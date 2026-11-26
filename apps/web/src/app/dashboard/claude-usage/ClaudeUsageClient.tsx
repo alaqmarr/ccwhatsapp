@@ -457,6 +457,40 @@ export function ClaudeUsageClient({
             />
           </div>
 
+          {report.organizationTotalSpendUsd !== null && (
+            <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-slate-700">
+                <span className="font-bold text-slate-900">
+                  Organization Spend Reconciliation (matches Claude Console):
+                </span>{" "}
+                <span className="font-mono font-bold text-slate-900">
+                  {formatUsd(report.organizationTotalSpendUsd)}
+                </span>{" "}
+                total org spend ={" "}
+                <span className="font-mono font-semibold text-emerald-800">
+                  {report.sharedWorkspaceSpend?.workspaceName || "Classic Concepts"}{" "}
+                  {formatUsd(
+                    report.sharedWorkspaceSpend?.totalSpendUsd ??
+                      (report.acrio.totalSpendUsd ?? 0) + (report.acro.totalSpendUsd ?? 0)
+                  )}
+                </span>
+                {typeof report.otherWorkspacesSpendUsd === "number" &&
+                  report.otherWorkspacesSpendUsd > 0 && (
+                    <>
+                      {" "}
+                      +{" "}
+                      <span className="font-mono font-semibold text-slate-700">
+                        Other Workspaces {formatUsd(report.otherWorkspacesSpendUsd)}
+                      </span>
+                    </>
+                  )}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Includes live today hourly UTC usage + finalized daily cost buckets.
+              </div>
+            </div>
+          )}
+
           {report.sharedWorkspaceSpend && (
             <ClaudeUsageSharedWorkspaceCard shared={report.sharedWorkspaceSpend} />
           )}

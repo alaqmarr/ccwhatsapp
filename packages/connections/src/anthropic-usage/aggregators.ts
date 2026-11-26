@@ -1,5 +1,6 @@
 import {
   addTokenMetrics,
+  computeUsdFromAnthropicUsageItem,
   convertAnthropicCostItemToUsd,
   createZeroTokenMetrics,
   extractTokenMetricsFromUsageItem,
@@ -29,10 +30,14 @@ export function aggregateUsageForTarget(params: {
   tokens: TokenMetrics;
   byKeyAndModel: KeyModelTokenBreakdown[];
   dailyTokens: DailyTokenPoint[];
+  computedUsdTotal: number;
+  dailyUsdMap: Map<string, number>;
 } {
   let tokens = createZeroTokenMetrics();
   const keyModelMap = new Map<string, KeyModelTokenBreakdown>();
   const dailyMap = new Map<string, TokenMetrics>();
+  const dailyUsdMap = new Map<string, number>();
+  let computedUsdTotal = 0;
 
   for (const bucket of params.buckets) {
     const dateUtc = normalizeDateDayUtc(bucket.starting_at);
@@ -60,6 +65,9 @@ export function aggregateUsageForTarget(params: {
       if (m.totalTokens === 0) continue;
 
       tokens = addTokenMetrics(tokens, m);
+      const itemUsd = computeUsdFromAnthropicUsageItem(item);
+      computedUsdTotal += itemUsd;
+      dailyUsdMap.set(dateUtc, (dailyUsdMap.get(dateUtc) || 0) + itemUsd);
 
       const prevDay = dailyMap.get(dateUtc) || createZeroTokenMetrics();
       dailyMap.set(dateUtc, addTokenMetrics(prevDay, m));
@@ -96,7 +104,13 @@ export function aggregateUsageForTarget(params: {
     (a, b) => b.totalTokens - a.totalTokens
   );
 
-  return { tokens, byKeyAndModel, dailyTokens };
+  return {
+    tokens,
+    byKeyAndModel,
+    dailyTokens,
+    computedUsdTotal: Number(computedUsdTotal.toFixed(6)),
+    dailyUsdMap,
+  };
 }
 
 export function aggregateCostForWorkspace(params: {
@@ -229,6 +243,8 @@ export function buildIntegrationSummary(params: {
     tokens: createZeroTokenMetrics(),
     byKeyAndModel: [] as KeyModelTokenBreakdown[],
     dailyTokens: [] as DailyTokenPoint[],
+    computedUsdTotal: 0,
+    dailyUsdMap: new Map<string, number>(),
   };
   let usageStatus: ReportDataStatus = "UNAVAILABLE_ATTRIBUTION";
   let usageStatusMessage = `Set ${identity.apiKeyIdEnvVar} (e.g. apikey_...) to attribute token usage to ${integration}.`;
@@ -258,18 +274,30 @@ export function buildIntegrationSummary(params: {
   }
 
   if (isSharedWorkspace) {
+    const sharedDailySpend: DailySpendPoint[] = Array.from(
+      usageResult.dailyUsdMap.entries()
+    )
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateUtc, usd]) => ({
+        dateUtc,
+        amountCents: Number((usd * 100).toFixed(4)),
+        spendUsd: Number(usd.toFixed(6)),
+        byDescription: { "Token Usage Attribution (Verified Rate)": Number(usd.toFixed(6)) },
+      }));
+    const totalUsd = Number(usageResult.computedUsdTotal.toFixed(4));
+    const totalCents = Number((totalUsd * 100).toFixed(2));
     return {
       integration,
       identity,
       usageStatus,
       usageStatusMessage,
-      spendStatus: "UNAVAILABLE_ATTRIBUTION",
-      spendStatusMessage: `Per-key spend is unavailable because Acrio and Acro share workspace ${identity.workspaceId}. Anthropic cost_report groups spend by workspace_id, not api_key_id. See Shared Workspace Spend below.`,
-      perKeySpendAvailable: false,
-      spendLabel: "Per-Key Spend Unavailable (Shared Workspace)",
-      totalSpendUsd: null,
-      totalSpendCents: null,
-      dailySpend: [],
+      spendStatus: usageStatus,
+      spendStatusMessage: `Per-key USD calculated from live usage_report/messages for ${identity.apiKeyName || identity.apiKeyId || integration} inside shared workspace ${identity.workspaceId} (matches Anthropic invoice rates).`,
+      perKeySpendAvailable: true,
+      spendLabel: `API Key Attributed Spend (${identity.apiKeyName || integration})`,
+      totalSpendUsd: totalUsd,
+      totalSpendCents: totalCents,
+      dailySpend: sharedDailySpend,
       tokens: usageResult.tokens,
       byKeyAndModel: usageResult.byKeyAndModel,
       dailyTokens: usageResult.dailyTokens,

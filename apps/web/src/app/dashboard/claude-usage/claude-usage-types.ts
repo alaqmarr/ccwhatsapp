@@ -107,6 +107,7 @@ export interface ClaudeUsageAndSpendComparisonReport {
   acro: IntegrationUsageAndSpendSummary;
   sharedWorkspaceSpend: SharedWorkspaceSpendSummary | null;
   organizationTotalSpendUsd: number | null;
+  otherWorkspacesSpendUsd?: number | null;
   organizationUnattributedTokens: TokenMetrics;
   requiredEnvConfigGuide: {
     missingVariables: string[];

@@ -160,6 +160,16 @@ export default function DevProfitTab({
               </div>
               <div className="font-mono text-[11px] text-emerald-800">
                 client_key: ${pricing.liveAnthropicBilling.clientKeyUsd.toFixed(4)} • admin_key: ${pricing.liveAnthropicBilling.adminKeyUsd.toFixed(4)}
+                {typeof pricing.liveAnthropicBilling.organizationSpendUsd === "number" && (
+                  <>
+                    {" "}
+                    • Org Total: ${pricing.liveAnthropicBilling.organizationSpendUsd.toFixed(2)}
+                    {typeof pricing.liveAnthropicBilling.otherWorkspacesSpendUsd === "number" &&
+                    pricing.liveAnthropicBilling.otherWorkspacesSpendUsd > 0
+                      ? ` (+$${pricing.liveAnthropicBilling.otherWorkspacesSpendUsd.toFixed(2)} other workspaces)`
+                      : ""}
+                  </>
+                )}
               </div>
             </div>
           )}

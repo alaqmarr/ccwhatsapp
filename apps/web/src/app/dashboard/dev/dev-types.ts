@@ -92,6 +92,8 @@ export interface DevPricingPayload {
     workspaceId: string | null;
     workspaceName: string | null;
     workspaceSpendUsd: number;
+    organizationSpendUsd?: number | null;
+    otherWorkspacesSpendUsd?: number | null;
     baseInr: number;
     gstInr: number;
     totalWithGstInr: number;

@@ -12,6 +12,8 @@ export interface LiveAnthropicActualCostsSnapshot {
   startingAtUtc: string;
   endingAtUtc: string;
   workspaceSpendUsd: number;
+  organizationSpendUsd: number | null;
+  otherWorkspacesSpendUsd: number | null;
   baseInr: number;
   gstInr: number;
   totalWithGstInr: number;
@@ -128,6 +130,8 @@ export async function fetchLiveAnthropicActualCostsSnapshot(opts?: {
       startingAtUtc: report.startingAtUtc,
       endingAtUtc: report.endingAtUtc,
       workspaceSpendUsd,
+      organizationSpendUsd: report.organizationTotalSpendUsd,
+      otherWorkspacesSpendUsd: report.otherWorkspacesSpendUsd ?? null,
       baseInr,
       gstInr,
       totalWithGstInr,

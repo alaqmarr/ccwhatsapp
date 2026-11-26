@@ -89,6 +89,7 @@ export async function fetchPaginatedAnthropicReport<T>(params: {
   adminApiKey: string;
   startingAtUtc: string;
   endingAtUtc: string;
+  bucketWidth?: "1d" | "1h";
   groupBy: string[];
   workspaceIds?: string[];
   apiKeyIds?: string[];
@@ -112,8 +113,8 @@ export async function fetchPaginatedAnthropicReport<T>(params: {
     const qs = new URLSearchParams();
     qs.set("starting_at", params.startingAtUtc);
     qs.set("ending_at", params.endingAtUtc);
-    qs.set("bucket_width", "1d");
-    qs.set("limit", params.limit ? String(params.limit) : "31");
+    qs.set("bucket_width", params.bucketWidth || "1d");
+    qs.set("limit", params.limit ? String(params.limit) : params.bucketWidth === "1h" ? "48" : "31");
     for (const g of params.groupBy) {
       qs.append("group_by[]", g);
     }

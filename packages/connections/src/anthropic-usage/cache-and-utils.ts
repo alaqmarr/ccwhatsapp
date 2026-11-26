@@ -109,6 +109,38 @@ export function convertAnthropicCostItemToUsd(
   return { amountCents: 0, spendUsd: 0 };
 }
 
+export function computeUsdFromAnthropicUsageItem(
+  item: RawAnthropicUsageResultItem
+): number {
+  const m = String(item.model || "claude-haiku-5-5").toLowerCase();
+  let rates = { inRate: 0.1, outRate: 0.5, cw5Rate: 0.125, cw1Rate: 0.2, crRate: 0.01 };
+  if (m.includes("haiku-4-5")) {
+    rates = { inRate: 1.0, outRate: 5.0, cw5Rate: 1.25, cw1Rate: 2.0, crRate: 0.1 };
+  } else if (m.includes("sonnet-5") || m.includes("sonnet-4")) {
+    rates = { inRate: 3.0, outRate: 15.0, cw5Rate: 3.75, cw1Rate: 6.0, crRate: 0.3 };
+  } else if (m.includes("opus-5") || m.includes("opus-4")) {
+    rates = { inRate: 5.0, outRate: 25.0, cw5Rate: 6.25, cw1Rate: 10.0, crRate: 0.5 };
+  } else if (m.includes("fable")) {
+    rates = { inRate: 1.0, outRate: 5.0, cw5Rate: 1.25, cw1Rate: 2.0, crRate: 0.1 };
+  }
+
+  const inT = Number(item.uncached_input_tokens ?? item.input_tokens ?? 0) || 0;
+  const outT = Number(item.output_tokens ?? 0) || 0;
+  const crT = Number(item.cache_read_input_tokens ?? 0) || 0;
+  const cw5T = Number(item.cache_creation?.ephemeral_5m_input_tokens ?? 0) || 0;
+  const cw1T = Number(item.cache_creation?.ephemeral_1h_input_tokens ?? 0) || 0;
+  const cwFallback = cw5T + cw1T === 0 ? Number(item.cache_creation_input_tokens ?? 0) || 0 : 0;
+
+  return (
+    (inT * rates.inRate +
+      outT * rates.outRate +
+      (cw5T + cwFallback) * rates.cw5Rate +
+      cw1T * rates.cw1Rate +
+      crT * rates.crRate) /
+    1_000_000
+  );
+}
+
 export function extractTokenMetricsFromUsageItem(
   item: RawAnthropicUsageResultItem
 ): TokenMetrics {

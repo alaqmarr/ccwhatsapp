@@ -13,10 +13,12 @@ import {
   REPORT_CACHE_TTL_MS,
   addTokenMetrics,
   classifyKeyType,
+  computeUsdFromAnthropicUsageItem,
   createZeroTokenMetrics,
   extractTokenMetricsFromUsageItem,
   getCachedOrgReport,
   maskKeyPrefix,
+  normalizeDateDayUtc,
   resolveReportWindowUtc,
   setCachedOrgReport,
 } from "./cache-and-utils";
@@ -213,7 +215,13 @@ export async function getClaudeUsageAndSpendComparison(params: {
       };
     }
 
-    const [usageRes, costRes, metaMaps] = await Promise.all([
+    const todayUtcDay = new Date().toISOString().slice(0, 10);
+    const todayStartUtc = `${todayUtcDay}T00:00:00Z`;
+    const coversTodayUtc =
+      windowUtc.startingAtUtc <= `${todayUtcDay}T23:59:59Z` &&
+      windowUtc.endingAtUtc > todayStartUtc;
+
+    const [usageRes, costRes, hourlyTodayRes, metaMaps] = await Promise.all([
       fetchPaginatedAnthropicReport<RawAnthropicUsageBucket>({
         endpointPath: "/v1/organizations/usage_report/messages",
         adminApiKey: adminKey,
@@ -230,6 +238,17 @@ export async function getClaudeUsageAndSpendComparison(params: {
         groupBy: ["workspace_id", "description"],
         fetchImpl,
       }),
+      coversTodayUtc
+        ? fetchPaginatedAnthropicReport<RawAnthropicUsageBucket>({
+            endpointPath: "/v1/organizations/usage_report/messages",
+            adminApiKey: adminKey,
+            startingAtUtc: todayStartUtc,
+            endingAtUtc: windowUtc.endingAtUtc,
+            bucketWidth: "1h",
+            groupBy: ["api_key_id", "workspace_id", "model"],
+            fetchImpl,
+          }).catch(() => ({ ok: false, buckets: [] as RawAnthropicUsageBucket[] }))
+        : Promise.resolve({ ok: false, buckets: [] as RawAnthropicUsageBucket[] }),
       discoverWorkspacesAndKeys(adminKey, fetchImpl),
     ]);
 
@@ -257,11 +276,62 @@ export async function getClaudeUsageAndSpendComparison(params: {
       };
     }
 
+    const mergedUsageBuckets = [...usageRes.buckets];
+    const hasTodayUsage1d = mergedUsageBuckets.some(
+      (b) => normalizeDateDayUtc(b.starting_at) === todayUtcDay
+    );
+    if (
+      coversTodayUtc &&
+      !hasTodayUsage1d &&
+      hourlyTodayRes.ok &&
+      hourlyTodayRes.buckets.length > 0
+    ) {
+      mergedUsageBuckets.push(...hourlyTodayRes.buckets);
+    }
+
+    const mergedCostBuckets = [...costRes.buckets];
+    const hasTodayCost = mergedCostBuckets.some(
+      (b) =>
+        normalizeDateDayUtc(b.starting_at) === todayUtcDay &&
+        Array.isArray(b.results) &&
+        b.results.length > 0
+    );
+    if (
+      coversTodayUtc &&
+      !hasTodayCost &&
+      hourlyTodayRes.ok &&
+      hourlyTodayRes.buckets.length > 0
+    ) {
+      const wsUsdToday = new Map<string, number>();
+      for (const hb of hourlyTodayRes.buckets) {
+        const items =
+          Array.isArray(hb.results) && hb.results.length > 0 ? hb.results : [hb];
+        for (const it of items) {
+          const usd = computeUsdFromAnthropicUsageItem(it);
+          if (usd <= 0) continue;
+          const wid = it.workspace_id ? String(it.workspace_id) : "";
+          wsUsdToday.set(wid, (wsUsdToday.get(wid) || 0) + usd);
+        }
+      }
+      if (wsUsdToday.size > 0) {
+        mergedCostBuckets.push({
+          starting_at: todayStartUtc,
+          ending_at: windowUtc.endingAtUtc,
+          results: Array.from(wsUsdToday.entries()).map(([wid, usd]) => ({
+            workspace_id: wid || null,
+            amount: (usd * 100).toFixed(4),
+            currency: "USD",
+            description: "Today Live Usage (Hourly API)",
+          })),
+        });
+      }
+    }
+
     const freshEntry: CachedOrgReportEntry = {
       fetchedAtMs: nowMs,
       fetchedAtUtc: new Date(nowMs).toISOString(),
-      usageBuckets: usageRes.buckets,
-      costBuckets: costRes.buckets,
+      usageBuckets: mergedUsageBuckets,
+      costBuckets: mergedCostBuckets,
       orgMeta: {
         id: knownOrgMeta.id || usageRes.organizationIdHeader || null,
         name: knownOrgMeta.name,
@@ -636,6 +706,21 @@ export async function getClaudeUsageAndSpendComparison(params: {
     acro: acroSummary,
     sharedWorkspaceSpend,
     organizationTotalSpendUsd,
+    otherWorkspacesSpendUsd:
+      organizationTotalSpendUsd !== null && sharedWorkspaceSpend
+        ? Number(
+            Math.max(0, organizationTotalSpendUsd - sharedWorkspaceSpend.totalSpendUsd).toFixed(4)
+          )
+        : organizationTotalSpendUsd !== null && acrioSummary.totalSpendUsd !== null
+        ? Number(
+            Math.max(
+              0,
+              organizationTotalSpendUsd -
+                (acrioSummary.totalSpendUsd || 0) -
+                (isSharedWorkspace ? 0 : acroSummary.totalSpendUsd || 0)
+            ).toFixed(4)
+          )
+        : null,
     organizationUnattributedTokens,
     requiredEnvConfigGuide: {
       missingVariables,
