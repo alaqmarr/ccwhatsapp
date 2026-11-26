@@ -210,12 +210,25 @@ export async function discoverWorkspacesAndKeys(
   fetchImpl: FetchLike
 ): Promise<{
   workspacesMap: Map<string, string>;
-  apiKeysMap: Map<string, { name: string; workspaceId: string | null }>;
+  apiKeysMap: Map<
+    string,
+    {
+      name: string;
+      workspaceId: string | null;
+      partialKeyHint?: string | null;
+      status?: string | null;
+    }
+  >;
 }> {
   const workspacesMap = new Map<string, string>();
   const apiKeysMap = new Map<
     string,
-    { name: string; workspaceId: string | null }
+    {
+      name: string;
+      workspaceId: string | null;
+      partialKeyHint?: string | null;
+      status?: string | null;
+    }
   >();
   if (!adminApiKey) return { workspacesMap, apiKeysMap };
 
@@ -245,6 +258,8 @@ export async function discoverWorkspacesAndKeys(
         apiKeysMap.set(String(k.id), {
           name: String(k.name || k.id),
           workspaceId: k.workspace_id ? String(k.workspace_id) : null,
+          partialKeyHint: k.partial_key_hint ? String(k.partial_key_hint) : null,
+          status: k.status ? String(k.status) : null,
         });
       }
     }

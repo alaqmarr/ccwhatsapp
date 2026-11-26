@@ -1,3 +1,7 @@
+import {
+  fetchLiveAnthropicActualCostsSnapshot,
+  type LiveAnthropicActualCostsSnapshot,
+} from "@cc/connections";
 import { computeClaudeAiCostBreakdown, readAiTraceLogs } from "@cc/database";
 
 type DbRow = Record<string, unknown>;
@@ -8,6 +12,7 @@ export function buildBillingAndAiSummary(params: {
   freeStaffRepliesCount: number;
   isDevPricing: boolean;
   cutoffIso: string;
+  liveAnthropicSnapshot?: LiveAnthropicActualCostsSnapshot | null;
 }) {
   const {
     ledgerAggRows,
@@ -15,6 +20,7 @@ export function buildBillingAndAiSummary(params: {
     freeStaffRepliesCount,
     isDevPricing,
     cutoffIso,
+    liveAnthropicSnapshot,
   } = params;
 
   let totalClientBilledInr = 0;
@@ -148,8 +154,14 @@ export function buildBillingAndAiSummary(params: {
   const periodMetaGstInr = Number(
     (totalPeriodMetaBaseInr * (gstRatePct / 100)).toFixed(2)
   );
+  const waActualWithGstInr =
+    periodAiCosts.whatsappHub.totalWithGstInr > 0
+      ? periodAiCosts.whatsappHub.totalWithGstInr
+      : liveAnthropicSnapshot?.configured
+      ? liveAnthropicSnapshot.clientKeyWithGstInr
+      : 0;
   const periodCombinedCostWithGstInr = Number(
-    (periodMetaWithGstInr + periodAiCosts.whatsappHub.totalWithGstInr).toFixed(2)
+    (periodMetaWithGstInr + waActualWithGstInr).toFixed(2)
   );
   const periodNetProfitWithGstInr = Number(
     (totalClientBilledInr - periodCombinedCostWithGstInr).toFixed(2)
@@ -157,10 +169,7 @@ export function buildBillingAndAiSummary(params: {
 
   if (isDevPricing && billingByCategory.ACRIO) {
     billingByCategory.ACRIO.actualMetaCostInr = Number(
-      (
-        (billingByCategory.ACRIO.actualMetaCostInr || 0) +
-        periodAiCosts.whatsappHub.totalWithGstInr
-      ).toFixed(2)
+      ((billingByCategory.ACRIO.actualMetaCostInr || 0) + waActualWithGstInr).toFixed(2)
     );
     billingByCategory.ACRIO.marginInr = Number(
       (
@@ -179,6 +188,7 @@ export function buildBillingAndAiSummary(params: {
     periodCombinedCostWithGstInr,
     periodNetProfitWithGstInr,
     periodAiCosts,
+    waActualWithGstInr,
     aiTokensIn,
     aiTokensOut,
     aiTokensTotal,
@@ -187,5 +197,6 @@ export function buildBillingAndAiSummary(params: {
     aiLiveCallsCount,
     aiLogsReport,
     aiTokensByWebsite,
+    liveAnthropicSnapshot: liveAnthropicSnapshot ?? null,
   };
 }

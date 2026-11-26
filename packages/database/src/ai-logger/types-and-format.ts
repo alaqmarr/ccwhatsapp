@@ -261,13 +261,18 @@ export function extractEntriesFromRawContent(raw: string): AiTraceLogEntry[] {
 }
 
 /**
- * Official Anthropic Claude Haiku token pricing in USD per 1M tokens.
+ * Official Anthropic Claude Haiku 5.5 (`claude-haiku-5-5`) token pricing in USD per 1M tokens,
+ * verified directly against Anthropic `/v1/organizations/cost_report` & `usage_report/messages`:
+ * - Uncached input: $0.10 / 1M
+ * - 5-min cache write: $0.125 / 1M
+ * - Cache read (hit): $0.01 / 1M
+ * - Output tokens: $0.50 / 1M
  */
 export const CLAUDE_HAIKU_RATES_USD_PER_1M = {
-  input: 1.0,
-  output: 5.0,
-  cacheWrite5m: 1.25,
-  cacheRead: 0.1,
+  input: 0.1,
+  output: 0.5,
+  cacheWrite5m: 0.125,
+  cacheRead: 0.01,
 } as const;
 
 export interface AiCostBucket {

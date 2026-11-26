@@ -19,12 +19,14 @@ export default function DevProfitTab({
   range,
   onRangeChange,
   rateForm,
+  onApplyProfitableMarketingRate,
 }: {
   pricing: DevPricingPayload;
   analytics: DevAnalyticsSlice | null;
   range: string;
   onRangeChange: (r: string) => void;
   rateForm: RateFormState;
+  onApplyProfitableMarketingRate?: (targetRateInr: number) => void;
 }) {
   const activeGstPct = pricing.rates.gstRatePct ?? 18;
   const gstMult = 1 + activeGstPct / 100;
@@ -110,8 +112,20 @@ export default function DevProfitTab({
       </div>
 
       {mktWithGst > pricing.rates.marketingRateInr && (
-        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900">
-          <strong>Wholesale Margin Alert ({activeGstPct}% GST included):</strong> Meta India Marketing (₹{pricing.rates.actualMetaMarketingRateInr.toFixed(4)} + {activeGstPct}% GST = <strong>₹{mktWithGst.toFixed(4)}</strong>) exceeds your current Client Marketing charge of <strong>₹{pricing.rates.marketingRateInr.toFixed(2)}</strong> by <strong>₹{(mktWithGst - pricing.rates.marketingRateInr).toFixed(4)}/msg</strong> (if GST Input Credit is not reclaimed).
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <strong>Wholesale Margin Alert ({activeGstPct}% GST included):</strong> Meta India Marketing (₹{pricing.rates.actualMetaMarketingRateInr.toFixed(4)} + {activeGstPct}% GST = <strong>₹{mktWithGst.toFixed(4)}</strong>) exceeds your current Client Marketing charge of <strong>₹{pricing.rates.marketingRateInr.toFixed(2)}</strong> by <strong>₹{(mktWithGst - pricing.rates.marketingRateInr).toFixed(4)}/msg</strong> (if GST Input Credit is not reclaimed).
+          </div>
+          {onApplyProfitableMarketingRate && (
+            <button
+              type="button"
+              disabled={rateForm.savingRates}
+              onClick={() => onApplyProfitableMarketingRate(Number(Math.max(1.15, recommendedMktInclGst).toFixed(2)))}
+              className="px-3 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold text-xs shrink-0 cursor-pointer"
+            >
+              Ensure Profit: Set ₹{Math.max(1.15, recommendedMktInclGst).toFixed(2)}
+            </button>
+          )}
         </div>
       )}
 
@@ -120,10 +134,10 @@ export default function DevProfitTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-neutral-900">
-                Actual Claude Haiku AI Cost Breakdown (from ai.logs @ ₹{pricing.aiCosts?.usdToInrRate.toFixed(2)}/USD + {activeGstPct}% GST)
+                Actual Claude Haiku 5.5 AI Cost Breakdown (@ ₹{pricing.aiCosts?.usdToInrRate.toFixed(2)}/USD + {activeGstPct}% GST)
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Includes uncached input ($1/M), 5-min cache write ($1.25/M), cache read ($0.10/M), and output ($5/M) across all traces.
+                Verified Anthropic Haiku 5.5 rates: uncached input ($0.10/M), 5-min cache write ($0.125/M), cache read ($0.01/M), and output ($0.50/M).
               </p>
             </div>
             <Link
@@ -133,6 +147,22 @@ export default function DevProfitTab({
               Compare with Anthropic Live Billing API
             </Link>
           </div>
+          {pricing.liveAnthropicBilling?.configured && (
+            <div className="p-3 rounded-lg bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>Live Anthropic Billing API ({pricing.liveAnthropicBilling.workspaceName || "Classic Concepts"} • 30d):</strong>{" "}
+                <span className="font-mono font-bold">
+                  ₹{pricing.liveAnthropicBilling.totalWithGstInr.toFixed(2)}
+                </span>{" "}
+                <span className="text-emerald-800 font-mono">
+                  (Base ₹{pricing.liveAnthropicBilling.baseInr.toFixed(2)} + GST ₹{pricing.liveAnthropicBilling.gstInr.toFixed(2)} | ${pricing.liveAnthropicBilling.workspaceSpendUsd.toFixed(4)})
+                </span>
+              </div>
+              <div className="font-mono text-[11px] text-emerald-800">
+                client_key: ${pricing.liveAnthropicBilling.clientKeyUsd.toFixed(4)} • admin_key: ${pricing.liveAnthropicBilling.adminKeyUsd.toFixed(4)}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3.5 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-1">
               <div className="font-semibold text-indigo-950">WhatsApp Hub (ACRIO)</div>

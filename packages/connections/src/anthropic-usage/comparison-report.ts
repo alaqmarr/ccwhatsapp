@@ -109,7 +109,7 @@ export async function getClaudeUsageAndSpendComparison(params: {
       ""
     ).trim() || null;
 
-  const acrioApiKeyId =
+  let acrioApiKeyId =
     (
       ov.acrioApiKeyId ??
       savedDbCfg.ACRIO_ANTHROPIC_API_KEY_ID ??
@@ -117,7 +117,7 @@ export async function getClaudeUsageAndSpendComparison(params: {
       ""
     ).trim() || null;
 
-  const acroApiKeyId =
+  let acroApiKeyId =
     (
       ov.acroApiKeyId ??
       savedDbCfg.ACRO_ANTHROPIC_API_KEY_ID ??
@@ -312,6 +312,58 @@ export async function getClaudeUsageAndSpendComparison(params: {
     ]);
     acrioOrgReport = r1;
     acroOrgReport = r2;
+  }
+
+  const autoMatchKeyAndWorkspace = (
+    entry: CachedOrgReportEntry | null,
+    runtimeKey: string,
+    fallbackKeyNameRe: RegExp
+  ): { keyId: string | null; workspaceId: string | null } => {
+    if (!entry) return { keyId: null, workspaceId: null };
+    const cleanRuntime = String(runtimeKey || "").trim();
+    const tail = cleanRuntime.length >= 4 ? cleanRuntime.slice(-4) : "";
+    const head = cleanRuntime.length >= 14 ? cleanRuntime.slice(0, 14) : "";
+
+    if (head && tail) {
+      for (const [kid, meta] of entry.apiKeysMap.entries()) {
+        const hint = String(meta.partialKeyHint || "");
+        if (hint.startsWith(head) && hint.endsWith(tail)) {
+          return { keyId: kid, workspaceId: meta.workspaceId || null };
+        }
+      }
+    }
+
+    for (const [kid, meta] of entry.apiKeysMap.entries()) {
+      if (meta.status !== "archived" && fallbackKeyNameRe.test(meta.name)) {
+        return { keyId: kid, workspaceId: meta.workspaceId || null };
+      }
+    }
+
+    for (const [wid, wName] of entry.workspacesMap.entries()) {
+      if (/classic\s*concepts/i.test(wName)) {
+        return { keyId: null, workspaceId: wid };
+      }
+    }
+    return { keyId: null, workspaceId: null };
+  };
+
+  if (!acrioApiKeyId || !acrioWorkspaceId) {
+    const matched = autoMatchKeyAndWorkspace(
+      acrioOrgReport.entry,
+      clientRuntime.apiKey,
+      /\b(client|acrio)\b/i
+    );
+    if (!acrioApiKeyId && matched.keyId) acrioApiKeyId = matched.keyId;
+    if (!acrioWorkspaceId && matched.workspaceId) acrioWorkspaceId = matched.workspaceId;
+  }
+  if (!acroApiKeyId || !acroWorkspaceId) {
+    const matched = autoMatchKeyAndWorkspace(
+      acroOrgReport.entry,
+      adminRuntime.apiKey,
+      /\b(admin|acro)\b/i
+    );
+    if (!acroApiKeyId && matched.keyId) acroApiKeyId = matched.keyId;
+    if (!acroWorkspaceId && matched.workspaceId) acroWorkspaceId = matched.workspaceId;
   }
 
   const acrioKeyMeta =

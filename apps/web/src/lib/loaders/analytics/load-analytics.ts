@@ -1,5 +1,6 @@
 import { fromZonedTime } from "date-fns-tz";
 import type { AuthenticatedUser } from "@cc/auth";
+import { fetchLiveAnthropicActualCostsSnapshot } from "@cc/connections";
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import { canViewCostBreakdown, isDevRole } from "@cc/rbac";
 import { rememberWhatsAppCache } from "@cc/storage";
@@ -360,12 +361,24 @@ export async function loadAnalyticsPayload(
 
   const bcAgg = (broadcastsAggRes.rows[0] || {}) as Record<string, unknown>;
 
+  const pricingCfg = (pricingCfgRes.rows[0] || {}) as Record<string, unknown>;
+  const liveAnthropicSnapshot = isDevPricing
+    ? await fetchLiveAnthropicActualCostsSnapshot({
+        startingAtUtc: range === "all" ? null : cutoffIso,
+        endingAtUtc: range === "all" ? null : new Date(nowMs).toISOString(),
+        preset: range === "7d" ? "7d" : "30d",
+        usdToInrRate: Number(pricingCfg.usd_to_inr_rate ?? 93.4),
+        gstRatePct: Number(pricingCfg.gst_rate_pct ?? 18.0),
+      }).catch(() => null)
+    : null;
+
   const billing = buildBillingAndAiSummary({
     ledgerAggRows: ledgerAggRes.rows as Record<string, unknown>[],
-    pricingCfg: (pricingCfgRes.rows[0] || {}) as Record<string, unknown>,
+    pricingCfg,
     freeStaffRepliesCount: metrics.freeStaffRepliesCount,
     isDevPricing,
     cutoffIso,
+    liveAnthropicSnapshot,
   });
 
   const totalConvsCount = metrics.totalConvsCount;
@@ -490,8 +503,13 @@ export async function loadAnalyticsPayload(
             metaWholesaleBaseInr: Number(billing.totalPeriodMetaBaseInr.toFixed(2)),
             metaWholesaleGstInr: billing.periodMetaGstInr,
             metaWholesaleWithGstInr: billing.periodMetaWithGstInr,
-            whatsappAiCostWithGstInr: billing.periodAiCosts.whatsappHub.totalWithGstInr,
-            ecosystemAiCostWithGstInr: billing.periodAiCosts.allEcosystem.totalWithGstInr,
+            whatsappAiCostWithGstInr: billing.waActualWithGstInr,
+            ecosystemAiCostWithGstInr:
+              liveAnthropicSnapshot?.configured &&
+              liveAnthropicSnapshot.totalWithGstInr >
+                billing.periodAiCosts.allEcosystem.totalWithGstInr
+                ? liveAnthropicSnapshot.totalWithGstInr
+                : billing.periodAiCosts.allEcosystem.totalWithGstInr,
             actualMetaCostInr: billing.periodCombinedCostWithGstInr,
             netMarginInr: billing.periodNetProfitWithGstInr,
           }

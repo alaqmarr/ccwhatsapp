@@ -259,6 +259,28 @@ export function DevClient({
     }
   }
 
+  async function handleApplyProfitableMarketingRate(targetRateInr: number) {
+    setSavingRates(true);
+    try {
+      setClientMkt(String(targetRateInr));
+      const res = await fetch("/api/pricing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientMarketingRateInr: targetRateInr }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (out.ok) {
+        setStatusBanner(
+          `Updated Client Marketing Rate to ₹${targetRateInr.toFixed(2)} so every Marketing template stays profitable incl. GST.`
+        );
+        setTimeout(() => setStatusBanner(""), 4500);
+        await loadAllDevData(range);
+      }
+    } finally {
+      setSavingRates(false);
+    }
+  }
+
   async function handleCreateDevAccount(e: React.FormEvent) {
     e.preventDefault();
     setDevFormError("");
@@ -476,6 +498,7 @@ export function DevClient({
           analytics={analytics}
           range={range}
           onRangeChange={setRange}
+          onApplyProfitableMarketingRate={handleApplyProfitableMarketingRate}
           rateForm={{
             clientMkt,
             setClientMkt,

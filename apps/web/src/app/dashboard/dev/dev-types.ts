@@ -85,6 +85,23 @@ export interface DevPricingPayload {
     classicEdge53: AiCostBucketClient;
     allEcosystem: AiCostBucketClient;
   };
+  liveAnthropicBilling?: {
+    configured: boolean;
+    source: string;
+    organizationName: string | null;
+    workspaceId: string | null;
+    workspaceName: string | null;
+    workspaceSpendUsd: number;
+    baseInr: number;
+    gstInr: number;
+    totalWithGstInr: number;
+    clientKeyId: string | null;
+    clientKeyUsd: number;
+    clientKeyWithGstInr: number;
+    adminKeyId: string | null;
+    adminKeyUsd: number;
+    adminKeyWithGstInr: number;
+  } | null;
   byCategory: CategoryProfitRow[];
   recentEntries: ProfitLedgerEntry[];
 }

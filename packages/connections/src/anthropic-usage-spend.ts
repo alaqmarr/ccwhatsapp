@@ -12,3 +12,7 @@ export {
   saveAnthropicBillingConfigToDb,
 } from "./anthropic-usage/api-client";
 export { getClaudeUsageAndSpendComparison } from "./anthropic-usage/comparison-report";
+export {
+  fetchLiveAnthropicActualCostsSnapshot,
+  type LiveAnthropicActualCostsSnapshot,
+} from "./anthropic-usage/actual-cost-bridge";

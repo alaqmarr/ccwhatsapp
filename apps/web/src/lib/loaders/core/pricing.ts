@@ -1,4 +1,5 @@
 import type { AuthenticatedUser } from "@cc/auth";
+import { fetchLiveAnthropicActualCostsSnapshot } from "@cc/connections";
 import {
   computeClaudeAiCostBreakdown,
   ensureDatabasesBootstrapped,
@@ -122,10 +123,19 @@ export async function loadDevPricingPayload() {
   const gstMultiplier = 1 + gstRatePct / 100;
 
   const aiReport = readAiTraceLogs({ limit: 5000 });
-  const aiCosts = computeClaudeAiCostBreakdown(aiReport.entries, {
-    usdToInrRate,
-    gstRatePct,
-  });
+  const [aiCosts, liveAnthropicBilling] = await Promise.all([
+    Promise.resolve(
+      computeClaudeAiCostBreakdown(aiReport.entries, {
+        usdToInrRate,
+        gstRatePct,
+      })
+    ),
+    fetchLiveAnthropicActualCostsSnapshot({
+      preset: "30d",
+      usdToInrRate,
+      gstRatePct,
+    }).catch(() => null),
+  ]);
 
   const metaRateForCategory = (cat: string): number => {
     switch (String(cat || "").toUpperCase()) {
@@ -146,6 +156,24 @@ export async function loadDevPricingPayload() {
   let metaBaseTotal = 0;
   let metaGstTotal = 0;
 
+  // When ai.logs has zero local WA traces (e.g. cold host) but Anthropic live billing API has real workspace spend, use live client_key cost
+  const waAiBaseInr =
+    aiCosts.whatsappHub.totalWithGstInr > 0
+      ? aiCosts.whatsappHub.baseInr
+      : liveAnthropicBilling?.configured
+      ? Number((liveAnthropicBilling.clientKeyUsd * usdToInrRate).toFixed(2))
+      : 0;
+  const waAiGstInr =
+    aiCosts.whatsappHub.totalWithGstInr > 0
+      ? aiCosts.whatsappHub.gstInr
+      : liveAnthropicBilling?.configured
+      ? Number((waAiBaseInr * (gstRatePct / 100)).toFixed(2))
+      : 0;
+  const waAiWithGstInr =
+    aiCosts.whatsappHub.totalWithGstInr > 0
+      ? aiCosts.whatsappHub.totalWithGstInr
+      : Number((waAiBaseInr + waAiGstInr).toFixed(2));
+
   const byCategory = summaryRes.rows.map((r) => {
     const category = String(r.category);
     const messageCount = Number(r.messageCount ?? 0);
@@ -161,9 +189,9 @@ export async function loadDevPricingPayload() {
     metaBaseTotal += metaBaseInr;
     metaGstTotal += metaGstInr;
 
-    const aiBaseInr = category === "ACRIO" ? aiCosts.whatsappHub.baseInr : 0;
-    const aiGstInr = category === "ACRIO" ? aiCosts.whatsappHub.gstInr : 0;
-    const aiWithGstInr = category === "ACRIO" ? aiCosts.whatsappHub.totalWithGstInr : 0;
+    const aiBaseInr = category === "ACRIO" ? waAiBaseInr : 0;
+    const aiGstInr = category === "ACRIO" ? waAiGstInr : 0;
+    const aiWithGstInr = category === "ACRIO" ? waAiWithGstInr : 0;
 
     const actualCombinedBaseInr = Number((metaBaseInr + aiBaseInr).toFixed(2));
     const actualCombinedWithGstInr = Number((metaWithGstInr + aiWithGstInr).toFixed(2));
@@ -238,13 +266,13 @@ export async function loadDevPricingPayload() {
   const totalMetaWithGstInr = Number((totalMetaBaseInr + totalMetaGstInr).toFixed(2));
 
   const totalActualCostExGstInr = Number(
-    (totalMetaBaseInr + aiCosts.whatsappHub.baseInr).toFixed(2)
+    (totalMetaBaseInr + waAiBaseInr).toFixed(2)
   );
   const totalActualGstInr = Number(
-    (totalMetaGstInr + aiCosts.whatsappHub.gstInr).toFixed(2)
+    (totalMetaGstInr + waAiGstInr).toFixed(2)
   );
   const totalActualMetaCostInr = Number(
-    (totalMetaWithGstInr + aiCosts.whatsappHub.totalWithGstInr).toFixed(2)
+    (totalMetaWithGstInr + waAiWithGstInr).toFixed(2)
   );
   const totalNetMarginExGstInr = Number(
     (totalClientBilledInr - totalActualCostExGstInr).toFixed(2)
@@ -252,8 +280,13 @@ export async function loadDevPricingPayload() {
   const totalNetMarginInr = Number(
     (totalClientBilledInr - totalActualMetaCostInr).toFixed(2)
   );
+  const effectiveEcosystemAiWithGstInr =
+    liveAnthropicBilling?.configured &&
+    liveAnthropicBilling.totalWithGstInr > aiCosts.allEcosystem.totalWithGstInr
+      ? liveAnthropicBilling.totalWithGstInr
+      : aiCosts.allEcosystem.totalWithGstInr;
   const totalEcosystemCostWithGstInr = Number(
-    (totalMetaWithGstInr + aiCosts.allEcosystem.totalWithGstInr).toFixed(2)
+    (totalMetaWithGstInr + effectiveEcosystemAiWithGstInr).toFixed(2)
   );
 
   return {
@@ -294,6 +327,7 @@ export async function loadDevPricingPayload() {
           : 0,
     },
     aiCosts,
+    liveAnthropicBilling,
     byCategory,
     recentEntries,
   };

@@ -127,7 +127,15 @@ export interface CachedOrgReportEntry {
   costBuckets: RawAnthropicCostBucket[];
   orgMeta: { id: string | null; name: string | null };
   workspacesMap: Map<string, string>;
-  apiKeysMap: Map<string, { name: string; workspaceId: string | null }>;
+  apiKeysMap: Map<
+    string,
+    {
+      name: string;
+      workspaceId: string | null;
+      partialKeyHint?: string | null;
+      status?: string | null;
+    }
+  >;
 }
 
 export interface RawAnthropicUsageResultItem {
