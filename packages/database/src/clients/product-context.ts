@@ -79,7 +79,7 @@ export function buildEcosystemDeepProductContextAndAnswer(params: {
     isFeatureOrSpecQuery ||
     Boolean(unverifiedThicknessOrSpecMatch);
 
-  const promptLines = matchedItems.slice(0, 12).map((it, idx) => {
+  const promptLines = matchedItems.slice(0, 5).map((it, idx) => {
     const priceLabel =
       typeof it.basePrice === "number" && it.basePrice > 0
         ? `₹${it.basePrice.toLocaleString("en-IN")}${
@@ -94,13 +94,13 @@ export function buildEcosystemDeepProductContextAndAnswer(params: {
 
     if (it.dimensions && it.dimensions.length > 0) {
       lines.push(
-        `   - Verified Dimensions: ${it.dimensions.map((d) => `${d.label || d.key || ""}: ${d.value}`).join("; ")}`
+        `   - Verified Dimensions: ${it.dimensions.slice(0, 6).map((d) => `${d.label || d.key || ""}: ${d.value}`).join("; ")}`
       );
     }
     const techSpecs = (it.specifications || []).filter((s) => s.type !== "dimension");
     if (techSpecs.length > 0) {
       lines.push(
-        `   - Verified Technical Specifications: ${techSpecs.map((s) => `${s.label || s.key || ""}: ${s.value}`).join("; ")}`
+        `   - Verified Technical Specifications: ${techSpecs.slice(0, 6).map((s) => `${s.label || s.key || ""}: ${s.value}`).join("; ")}`
       );
     } else if (it.specsSummary && (!it.dimensions || it.dimensions.length === 0)) {
       lines.push(`   - Verified Specifications: ${it.specsSummary}`);
@@ -108,6 +108,7 @@ export function buildEcosystemDeepProductContextAndAnswer(params: {
     if (it.variants && it.variants.length > 0) {
       lines.push(
         `   - Variants & Option Prices: ${it.variants
+          .slice(0, 8)
           .map((v) =>
             typeof v.price === "number" && v.price > 0
               ? `${v.name} (₹${v.price.toLocaleString("en-IN")})`
@@ -117,21 +118,21 @@ export function buildEcosystemDeepProductContextAndAnswer(params: {
       );
     }
     if (it.features && it.features.length > 0) {
-      lines.push(`   - Key Features: ${it.features.slice(0, 8).join(" | ")}`);
+      lines.push(`   - Key Features: ${it.features.slice(0, 5).join(" | ")}`);
     }
     if (it.models && it.models.length > 0) {
-      for (const m of it.models) {
-        const mSpecs = m.specifications.map((s) => `${s.label || s.key || ""}: ${s.value}`).join("; ");
+      for (const m of it.models.slice(0, 5)) {
+        const mSpecs = m.specifications.slice(0, 5).map((s) => `${s.label || s.key || ""}: ${s.value}`).join("; ");
         lines.push(`   - Machine Model [${m.modelName}]: ${mSpecs || "Standard configuration"}`);
       }
     }
-    if (it.descriptionHtmlText || it.description) {
+    if ((it.descriptionHtmlText || it.description) && techSpecs.length < 2) {
       lines.push(
-        `   - Detailed Description: ${(it.descriptionHtmlText || it.description || "").slice(0, 420)}`
+        `   - Detailed Description: ${(it.descriptionHtmlText || it.description || "").slice(0, 200)}`
       );
     }
     if (it.importantNoteText) {
-      lines.push(`   - Important Note: ${it.importantNoteText.slice(0, 260)}`);
+      lines.push(`   - Important Note: ${it.importantNoteText.slice(0, 160)}`);
     }
     if (it.industries && it.industries.length > 0) {
       lines.push(

@@ -118,8 +118,9 @@ export async function draftMetaCompliantTemplateWithAi(params: {
     try {
       const aiCall = await callClaudeHaikuMessagesDetailed({
         apiKey,
-        maxTokens: 2048,
-        effort: "medium",
+        maxTokens: 900,
+        effort: "low",
+        disableThinking: true,
         timeoutMs: 24000,
         system: `You design executive, high-converting, Meta WhatsApp Cloud API compliant templates for Classic Concepts & Classic Edge 53 using the Brand Name, Brand Prefix, and Category provided in the user turn.
 

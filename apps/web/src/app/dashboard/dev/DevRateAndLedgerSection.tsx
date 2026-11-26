@@ -49,7 +49,7 @@ export function DevRateAndLedgerSection({
             Configure Client Rates, Meta India Wholesale Rates, GST &amp; USD/INR
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Meta India base rates ex-GST (Marketing ₹0.8631, Utility ₹0.1150, Auth ₹0.1150, 24h Service ₹0.00). Enter base rates below and GST ({activeGstPct}%) is calculated automatically.
+            Meta India base rates ex-GST (Marketing ₹{pricing.rates.actualMetaMarketingRateInr.toFixed(4)}, Utility ₹{pricing.rates.actualMetaUtilityRateInr.toFixed(4)}, Auth ₹{pricing.rates.actualMetaAuthRateInr.toFixed(4)}, 24h Service ₹{pricing.rates.actualMetaServiceRateInr.toFixed(2)}). Enter base rates below and GST ({Number(rateForm.gstRatePct || activeGstPct)}%) is calculated automatically.
           </p>
         </div>
 
@@ -93,7 +93,7 @@ export function DevRateAndLedgerSection({
               className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
             />
             <span className="block text-[10.5px] text-neutral-500 mt-0.5 font-mono">
-              Incl. GST: ₹{mktWithGst.toFixed(4)}
+              Incl. GST: ₹{((Number(rateForm.metaMkt) || 0) * (1 + (Number(rateForm.gstRatePct) || 0) / 100)).toFixed(4)}
             </span>
           </div>
           <div>
@@ -108,7 +108,7 @@ export function DevRateAndLedgerSection({
               className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
             />
             <span className="block text-[10.5px] text-neutral-500 mt-0.5 font-mono">
-              Incl. GST: ₹{utilWithGst.toFixed(4)}
+              Incl. GST: ₹{((Number(rateForm.metaUtil) || 0) * (1 + (Number(rateForm.gstRatePct) || 0) / 100)).toFixed(4)}
             </span>
           </div>
           <div>
@@ -123,7 +123,7 @@ export function DevRateAndLedgerSection({
               className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
             />
             <span className="block text-[10.5px] text-neutral-500 mt-0.5 font-mono">
-              Incl. GST: ₹{(pricing.rates.actualMetaAuthRateInr * gstMult).toFixed(4)}
+              Incl. GST: ₹{((Number(rateForm.metaAuth) || 0) * (1 + (Number(rateForm.gstRatePct) || 0) / 100)).toFixed(4)}
             </span>
           </div>
           <div>
@@ -238,6 +238,7 @@ export function DevRateAndLedgerSection({
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono text-neutral-600">
                         ₹{(e.actualMetaUnitWithGstInr ?? e.actualMetaUnitCostInr ?? 0).toFixed(4)}
+                        {e.category === "ACRIO" ? " (ex-AI)" : ""}
                       </td>
                       <td
                         className={`py-2.5 pl-3 text-right font-mono font-semibold ${

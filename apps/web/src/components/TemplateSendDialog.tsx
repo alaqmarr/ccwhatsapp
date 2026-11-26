@@ -26,7 +26,7 @@ export interface TemplateSendPayload {
 
 type Step = "PICK" | "FILL" | "REVIEW";
 
-const COST: Record<string, string> = {
+const DEFAULT_COST: Record<string, string> = {
   MARKETING: "about ₹0.95",
   UTILITY: "about ₹0.30",
   AUTHENTICATION: "about ₹0.30",
@@ -49,6 +49,7 @@ export function TemplateSendDialog({
   templates,
   customer,
   windowOpen,
+  rates,
   onSend,
 }: {
   open: boolean;
@@ -56,8 +57,21 @@ export function TemplateSendDialog({
   templates: ApprovedTemplateOption[];
   customer: TemplateCustomerContext;
   windowOpen: boolean;
+  rates?: { marketingRateInr?: number; otherRateInr?: number };
   onSend: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
 }) {
+  const costLabelFor = (category: string): string => {
+    if (category === "MARKETING" && typeof rates?.marketingRateInr === "number") {
+      return `about ₹${rates.marketingRateInr.toFixed(2)}`;
+    }
+    if (
+      (category === "UTILITY" || category === "AUTHENTICATION") &&
+      typeof rates?.otherRateInr === "number"
+    ) {
+      return `about ₹${rates.otherRateInr.toFixed(2)}`;
+    }
+    return DEFAULT_COST[category] || "about ₹0.30";
+  };
   const [step, setStep] = useState<Step>("PICK");
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<"ALL" | "UTILITY" | "MARKETING" | "AUTHENTICATION">("ALL");
@@ -340,7 +354,7 @@ export function TemplateSendDialog({
                         </div>
                         <p className="text-xs text-slate-600 line-clamp-3 whitespace-pre-wrap">{t.bodyText}</p>
                         <p className="text-[10.5px] text-slate-400">
-                          {n === 0 ? "No values to fill" : `${n} value${n > 1 ? "s" : ""} to fill`} • {COST[t.category]} per message
+                          {n === 0 ? "No values to fill" : `${n} value${n > 1 ? "s" : ""} to fill`} • {costLabelFor(t.category)} per message
                         </p>
                       </button>
                     );
@@ -460,7 +474,7 @@ export function TemplateSendDialog({
                 <div className="rounded-xl border border-neutral-200 divide-y divide-neutral-100 text-sm">
                   <Row label="Sending to" value={`${customer.name}`} sub={customer.phone} />
                   <Row label="Template" value={tpl.name} sub={`${tpl.category === "AUTHENTICATION" ? "Authentication" : tpl.category[0] + tpl.category.slice(1).toLowerCase()} • ${tpl.language}`} />
-                  <Row label="Cost" value={`${COST[tpl.category]} per message`} sub="Billed once it is sent" />
+                  <Row label="Cost" value={`${costLabelFor(tpl.category)} per message`} sub="Billed once it is sent" />
                   {[...headerIdx.map((i) => ({ k: `Header {{${i}}}`, v: headerVals[i] })), ...bodyIdx.map((i) => ({ k: `Value {{${i}}}`, v: bodyVals[i] }))].map((r) => (
                     <Row key={r.k} label={r.k} value={(r.v || "").trim()} />
                   ))}

@@ -41,8 +41,9 @@ export async function runGuardedButtonFlowAiReply(params: {
   if (apiKey) {
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 1600,
-      effort: "medium",
+      maxTokens: 350,
+      effort: "low",
+      disableThinking: true,
       timeoutMs: 18000,
       system: `You are ACRIO for Classic Concepts & Classic Edge 53. Reply strictly to the button action below in under 75 words using simple everyday English, clean WhatsApp *bold* formatting, ₹ prices, and zero em-dashes or buzzwords.`,
       messages: [
@@ -267,8 +268,9 @@ export async function evaluateWebsiteEnquiryWithAi(params: {
     try {
       const aiCall = await callClaudeHaikuMessagesDetailed({
         apiKey,
-        maxTokens: 1200,
+        maxTokens: 600,
         effort: "low",
+        disableThinking: true,
         timeoutMs: 24000,
         system: `You draft concise, plain-English enquiry replies for Classic Concepts (acrylic products) & Classic Edge 53 (acrylic machines) matching the Brand specified in context.
 RULES:

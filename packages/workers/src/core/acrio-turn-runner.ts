@@ -38,7 +38,7 @@ export async function executeAcrioAutonomousPipeline(params: {
   let activePromptText = params.workingInboundText;
   let activeBurstAttachments = params.initialBurstAttachments;
 
-  for (let aiAttempt = 0; aiAttempt < 3; aiAttempt++) {
+  for (let aiAttempt = 0; aiAttempt < 2; aiAttempt++) {
     const seqAtAiStart = getInboundTurnSeq(inbound.conversationId);
 
     const recentRes = await conv.execute({
@@ -127,7 +127,7 @@ export async function executeAcrioAutonomousPipeline(params: {
       if (getInboundTurnSeq(inbound.conversationId) !== params.entrySeq) {
         return;
       }
-      if (aiAttempt < 2) {
+      if (aiAttempt < 1) {
         await sleepMs(850);
         const settledBurst = await loadPendingInboundBurst(
           inbound.conversationId,

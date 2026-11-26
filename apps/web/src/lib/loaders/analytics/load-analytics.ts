@@ -296,6 +296,7 @@ export async function loadAnalyticsPayload(
     bill.execute({
       sql: `SELECT UPPER(COALESCE(NULLIF(category, ''), 'UTILITY')) AS category,
                    COUNT(*) AS row_count,
+                   SUM(CASE WHEN COALESCE(delivery_mode, 'LIVE_META_CLOUD') = 'LIVE_META_CLOUD' THEN 1 ELSE 0 END) AS live_row_count,
                    COALESCE(SUM(COALESCE(client_unit_rate_inr, 0)), 0) AS client_billed_sum
             FROM message_billing_ledger
             WHERE billed_at >= ?

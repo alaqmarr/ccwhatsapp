@@ -83,8 +83,9 @@ export function buildBillingAndAiSummary(params: {
   for (const l of ledgerAggRows) {
     const cat = String(l.category || "UTILITY").toUpperCase();
     const rowCount = Number(l.row_count ?? 0);
+    const liveRowCount = Number(l.live_row_count ?? rowCount);
     const clientAmt = Number(l.client_billed_sum ?? 0);
-    const metaAmt = metaRateForPeriodCat(cat) * rowCount;
+    const metaAmt = metaRateForPeriodCat(cat) * liveRowCount;
     const metaWithGstAmt = metaAmt * (1 + gstRatePct / 100);
     const marginAmt = clientAmt - metaWithGstAmt;
 

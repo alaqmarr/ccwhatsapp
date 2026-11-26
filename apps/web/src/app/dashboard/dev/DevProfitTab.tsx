@@ -36,13 +36,22 @@ export default function DevProfitTab({
   const aiWeb = pricing.aiCosts?.websitesOnly;
   const aiAll = pricing.aiCosts?.allEcosystem;
 
+  const acrioRow = pricing.byCategory.find((c) => c.category === "ACRIO");
+  const acrioReplies = acrioRow?.messageCount ?? 0;
+  const acrioAvgCostWithGst =
+    acrioReplies > 0 && aiWa ? aiWa.totalWithGstInr / acrioReplies : 0;
+  const recommendedMktInclGst = Number((mktWithGst * 1.15).toFixed(2));
+  const recommendedAcrioRate = Number(
+    Math.max(pricing.rates.otherMessagesRateInr, Math.ceil((acrioAvgCostWithGst + 0.05) * 10) / 10).toFixed(2)
+  );
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricStatCard
           label="Client Billed Total"
           value={`₹${pricing.totals.totalBilledInr.toFixed(2)}`}
-          subtext={`Live: ₹${(pricing.totals.liveClientBilledInr ?? 0).toFixed(2)} (${pricing.totals.liveMessagesCount ?? 0}) • Sandbox/Seed: ${pricing.totals.sandboxOrSeedMessagesCount ?? 0}`}
+          subtext={`Live: ₹${(pricing.totals.liveClientBilledInr ?? 0).toFixed(2)} (${pricing.totals.liveMessagesCount ?? 0}) • Incl. ${activeGstPct}% GST: ₹${(pricing.totals.clientTotalInclGstInr ?? pricing.totals.totalBilledInr * gstMult).toFixed(2)} • Sandbox: ${pricing.totals.sandboxOrSeedMessagesCount ?? 0}`}
         />
         <MetricStatCard
           label={`Actual Cost (incl. ${activeGstPct}% GST)`}
@@ -52,13 +61,52 @@ export default function DevProfitTab({
         <MetricStatCard
           label={`WhatsApp Net Profit (incl. ${activeGstPct}% GST)`}
           value={`${netProfitPositive ? "+" : "-"}₹${Math.abs(netProfit).toFixed(2)}`}
-          subtext={`Ex-GST: ${(pricing.totals.totalNetMarginExGstInr ?? 0) >= 0 ? "+" : "-"}₹${Math.abs(pricing.totals.totalNetMarginExGstInr ?? 0).toFixed(2)} • Margin ${pricing.totals.marginPercentage}%`}
+          subtext={`With GST Credit (Ex-GST): ${(pricing.totals.totalNetMarginExGstInr ?? 0) >= 0 ? "+" : "-"}₹${Math.abs(pricing.totals.totalNetMarginExGstInr ?? 0).toFixed(2)} • Margin ${pricing.totals.marginPercentage}%`}
         />
         <MetricStatCard
           label={`Full Ecosystem AI + Meta (${activeGstPct}% GST)`}
           value={`₹${(pricing.totals.totalEcosystemCostWithGstInr ?? pricing.totals.totalActualMetaCostInr).toFixed(2)}`}
           subtext={`WA AI $${(aiWa?.totalUsd ?? 0).toFixed(2)} + Sites AI $${(aiWeb?.totalUsd ?? 0).toFixed(2)} (@ ₹${(pricing.aiCosts?.usdToInrRate ?? 93.4).toFixed(2)}/$)`}
         />
+      </div>
+
+      <div className="p-4 rounded-lg bg-amber-50/70 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+        <div className="font-semibold text-amber-950">
+          Break-Even &amp; Profit Advisor ({activeGstPct}% GST &amp; AI Unit Economics)
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-0.5">
+          <div className="bg-white/90 rounded border border-amber-200/80 p-2.5">
+            <div className="font-semibold text-neutral-900">Marketing Templates</div>
+            <div className="text-neutral-600 mt-0.5 font-mono">
+              Client: ₹{pricing.rates.marketingRateInr.toFixed(2)} vs Meta ₹{pricing.rates.actualMetaMarketingRateInr.toFixed(4)} (+GST ₹{mktWithGst.toFixed(4)})
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-neutral-800">
+              {mktWithGst > pricing.rates.marketingRateInr
+                ? `Loss without GST ITC (-₹${(mktWithGst - pricing.rates.marketingRateInr).toFixed(4)}/msg). Set >= ₹${Math.max(1.1, recommendedMktInclGst).toFixed(2)} if GST-inclusive, or reclaim ITC (+₹${(pricing.rates.marketingRateInr - pricing.rates.actualMetaMarketingRateInr).toFixed(4)}/msg).`
+                : `Profitable (+₹${(pricing.rates.marketingRateInr - mktWithGst).toFixed(4)}/msg incl. GST).`}
+            </div>
+          </div>
+          <div className="bg-white/90 rounded border border-amber-200/80 p-2.5">
+            <div className="font-semibold text-neutral-900">ACRIO Automated Replies</div>
+            <div className="text-neutral-600 mt-0.5 font-mono">
+              Client: ₹{pricing.rates.otherMessagesRateInr.toFixed(2)} vs Avg AI: ₹{acrioAvgCostWithGst.toFixed(2)}/reply ({acrioReplies} msgs)
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-neutral-800">
+              {acrioAvgCostWithGst > pricing.rates.otherMessagesRateInr
+                ? `Historical avg AI cost exceeded ₹${pricing.rates.otherMessagesRateInr.toFixed(2)}. Break-even rate at current avg is ₹${recommendedAcrioRate.toFixed(2)} (or ~₹0.20 once new compact prompt/caching runs).`
+                : `Profitable at ₹${pricing.rates.otherMessagesRateInr.toFixed(2)}/reply.`}
+            </div>
+          </div>
+          <div className="bg-white/90 rounded border border-amber-200/80 p-2.5">
+            <div className="font-semibold text-neutral-900">Utility &amp; Auth Templates</div>
+            <div className="text-neutral-600 mt-0.5 font-mono">
+              Client: ₹{pricing.rates.otherMessagesRateInr.toFixed(2)} vs Meta +GST: ₹{utilWithGst.toFixed(4)}
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-emerald-800">
+              Net +₹{(pricing.rates.otherMessagesRateInr - utilWithGst).toFixed(4)}/msg incl. GST.
+            </div>
+          </div>
+        </div>
       </div>
 
       {mktWithGst > pricing.rates.marketingRateInr && (

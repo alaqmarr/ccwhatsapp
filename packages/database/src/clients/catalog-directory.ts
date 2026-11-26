@@ -5,6 +5,65 @@ import {
 
 let cachedDirectoryKey = "";
 let cachedDirectoryText = "";
+let cachedCompactKey = "";
+let cachedCompactText = "";
+
+/**
+ * Compact catalog directory (~500-700 tokens instead of ~34,000 tokens) for Claude system prompts.
+ * Eliminates massive cold prompt-cache writes while keeping exact category visibility & anchor prices.
+ */
+export function buildCompactEcosystemDirectory(
+  allItems: MainWebsiteProduct[]
+): string {
+  const key = `${allItems.length}:${allItems[0]?.id || ""}:${allItems[allItems.length - 1]?.id || ""}`;
+  if (cachedCompactKey === key && cachedCompactText) {
+    return cachedCompactText;
+  }
+
+  const ccProducts = allItems.filter((i) => i.brand === "CLASSIC_CONCEPTS");
+  const ceMachines = allItems.filter(
+    (i) => i.brand === "CLASSIC_EDGE_53" && i.itemType === "MACHINE"
+  );
+  const ceConsumables = allItems.filter(
+    (i) => i.brand === "CLASSIC_EDGE_53" && i.itemType === "CONSUMABLE"
+  );
+  const podiums = ccProducts.filter((p) =>
+    /\b(podium|lectern|pulpit|rostrum)\b|^ccp\d/i.test(
+      `${p.name} ${p.categoryName} ${p.sku || ""}`
+    )
+  );
+  const formatMini = (it: MainWebsiteProduct) => {
+    const clean = cleanDisplayProductName(it.name);
+    const sku = it.sku ? ` [${it.sku}]` : "";
+    const price = it.basePrice ? `₹${it.basePrice.toLocaleString("en-IN")}` : "Quote";
+    return `${clean}${sku} (${price}) ${it.shortUrl || it.url}`;
+  };
+
+  const ccCategories = Array.from(
+    new Set(ccProducts.map((p) => p.categoryName).filter(Boolean))
+  ).slice(0, 14);
+  const keyFurniture = ccProducts
+    .filter((p) =>
+      /\b(chair|bar\s*stool|console\s*table|nesting\s*table|podium\s*ccp057s|ccp054|ccp065|ccp111)\b/i.test(
+        `${p.name} ${p.sku || ""}`
+      )
+    )
+    .slice(0, 10)
+    .map(formatMini);
+  const topMachines = ceMachines.slice(0, 10).map(formatMini);
+
+  const lines = [
+    `ECOSYSTEM SNAPSHOT (${allItems.length} total items: ${ccProducts.length} Classic Concepts [incl. ${podiums.length} Podiums], ${ceMachines.length} Classic Edge 53 Machines, ${ceConsumables.length} Consumables & Hardware Accessories):`,
+    `Classic Concepts Categories: ${ccCategories.join(", ")}`,
+    ...(keyFurniture.length > 0 ? [`Key Anchor Products:\n- ${keyFurniture.join("\n- ")}`] : []),
+    ...(topMachines.length > 0 ? [`Classic Edge 53 Machines:\n- ${topMachines.join("\n- ")}`] : []),
+    `Note: Exact query matches & full technical specs appear in the Matched Products section per turn.`,
+  ];
+
+  cachedCompactKey = key;
+  cachedCompactText = lines.join("\n");
+  return cachedCompactText;
+}
 
 export function buildCompleteEcosystemDatabaseDirectory(
   allItems: MainWebsiteProduct[]

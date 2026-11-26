@@ -66,6 +66,7 @@ export function buildConciergeFallbackReply(ctx: {
   salesTeamPingNote: string;
   lastAiError: string | null;
   lastUsage: AiTokenUsage | null;
+  deterministicFastPath?: boolean;
   rawText: string;
   contextLower: string;
   firstName: string;
@@ -103,6 +104,7 @@ export function buildConciergeFallbackReply(ctx: {
     burstImages,
     lastAiError,
     lastUsage,
+    deterministicFastPath = false,
     rawText,
     contextLower,
     firstName,
@@ -295,7 +297,9 @@ export function buildConciergeFallbackReply(ctx: {
       .replace(/\b(?:₹|Rs\.?)\s*[\d,]+(?:\s*to\s*(?:₹|Rs\.?)\s*[\d,]+)?/gi, "available on request");
   }
   addStep(
-    "Generated deterministic fallback WhatsApp reply",
+    deterministicFastPath
+      ? "Resolved deterministic non-catalog turn at ₹0 AI cost"
+      : "Generated deterministic fallback WhatsApp reply",
     `intent=${intentInfo.intent}, matchedProducts=${contextMatches.length}, smartCategory="${smartCategory}", salesPing=${needsSalesTeamPing}`
   );
 
@@ -305,12 +309,20 @@ export function buildConciergeFallbackReply(ctx: {
     feature: "Autonomous WhatsApp Concierge (ACRIO)",
     actor: params.customerName,
     question: rawText,
-    model: lastAiError ? `${LOCKED_CLAUDE_MODEL} -> local-fallback` : "local-catalog",
-    effort: "medium",
-    outcomeSource: fallbackHandoff ? "HUMAN_HANDOFF" : "LOCAL_FALLBACK",
-    responseCacheStatus: "BYPASS",
+    model: deterministicFastPath
+      ? "rule-deterministic-intent"
+      : lastAiError
+      ? `${LOCKED_CLAUDE_MODEL} -> local-fallback`
+      : "local-catalog",
+    effort: deterministicFastPath ? "low" : "medium",
+    outcomeSource: fallbackHandoff
+      ? "HUMAN_HANDOFF"
+      : deterministicFastPath
+      ? "LIVE_AI"
+      : "LOCAL_FALLBACK",
+    responseCacheStatus: deterministicFastPath ? "HIT" : "BYPASS",
     catalogCacheStatus: cacheMeta.catalogCacheStatus,
-    cacheDetails: `${cacheMeta.cacheSummary} • intent=${intentInfo.intent}`,
+    cacheDetails: `${cacheMeta.cacheSummary} • intent=${intentInfo.intent}${deterministicFastPath ? " • 0-credit deterministic fast-path" : ""}`,
     productLookupTriggered: intentInfo.requiresProductLookup || projectPlan.isMultiItemOrTotalling,
     productLookupQuery: usedLookupQuery,
     productLookupBudget: budgetLabel,

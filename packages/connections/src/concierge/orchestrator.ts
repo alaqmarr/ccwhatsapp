@@ -501,6 +501,73 @@ async function runAcrioAutonomousTurnCore(
     salesTeamPingNote = `ACRIO Consultative Ping: Customer asked about bulk/custom pricing or discount ("${rawText.slice(0, 140)}"). ACRIO stays assigned; drop a single reply if special pricing applies.`;
   }
 
+  const ZERO_AI_DETERMINISTIC_INTENTS = new Set<string>([
+    "GREETING",
+    "IDENTITY_META",
+    "COMPANY_INFO",
+    "HUMAN_HANDOFF_INFO",
+    "TOPIC_RESET",
+    "CATEGORY_OVERVIEW",
+    "LEADERSHIP_CONTACT_INFO",
+    "OFF_TOPIC",
+  ]);
+  const hasMatchingCustomTraining =
+    trainingGuidance.rules.length > 0 || trainingGuidance.examples.length > 0;
+  const canResolveZeroCostDeterministically =
+    ZERO_AI_DETERMINISTIC_INTENTS.has(intentInfo.intent) &&
+    !projectPlan.isMultiItemOrTotalling &&
+    !visionAnalysis &&
+    !hasBurstReferenceMedia &&
+    !quotedReplyContext &&
+    !mediaOutcome.asksForImages &&
+    customerProfileInfo.languageMode === "ENGLISH" &&
+    !hasMatchingCustomTraining;
+
+  if (canResolveZeroCostDeterministically) {
+    return buildConciergeFallbackReply({
+      params,
+      started,
+      steps,
+      addStep,
+      allItems,
+      contextMatches: lookup.contextMatches,
+      pinnedFocusItem: lookup.pinnedFocusItem,
+      top: lookup.top,
+      aggregateResult: lookup.aggregateResult,
+      deepProductInfo,
+      projectPlan,
+      liveBrandInfo,
+      convState,
+      intentInfo,
+      cacheMeta: lookup.cacheMeta,
+      usedLookupQuery: lookup.usedLookupQuery,
+      budgetLabel: lookup.budgetLabel,
+      budgetFallbackLowestPrice: lookup.budgetFallbackLowestPrice,
+      budgetFallbackLowestItem: lookup.budgetFallbackLowestItem,
+      prebuiltGroupedBlock,
+      podiumSubCategoriesText,
+      smartCategory: lookup.smartCategory,
+      priority: lookup.priority,
+      hidePricesActive,
+      isCustomStructureEnquiry: mediaOutcome.isCustomStructureEnquiry,
+      visionAnalysis,
+      visionUsage,
+      hasBurstReferenceMedia,
+      burstMediaLabel,
+      burstImages,
+      needsSalesTeamPing,
+      salesTeamPingNote,
+      lastAiError: null,
+      lastUsage: null,
+      deterministicFastPath: true,
+      rawText,
+      contextLower,
+      firstName,
+      alreadyGreeted,
+      history,
+    });
+  }
+
   const aiTurn = await runConciergeClaudeTurn({
     params,
     started,

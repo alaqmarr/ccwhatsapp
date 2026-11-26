@@ -1,5 +1,5 @@
 import {
-  buildCompleteEcosystemDatabaseDirectory,
+  buildCompactEcosystemDirectory,
   buildEcosystemDeepProductContextAndAnswer,
   cleanDisplayProductName,
   loadLiveDatabaseOperationalContext,
@@ -254,14 +254,14 @@ export async function runAcrioStaffQuestion(params: {
     : "";
 
   const transcript = params.chatMessages
-    .slice(-30)
+    .slice(-16)
     .map((m) => {
       const who = m.isNote
         ? `[Private team note by ${m.senderName || "team"}]`
         : m.direction === "INBOUND"
         ? `[Customer ${params.customerName}]`
         : `[${m.senderName || "Reply"} to customer]`;
-      return `${who} ${String(m.body).replace(/\s+/g, " ").slice(0, 500)}`;
+      return `${who} ${String(m.body).replace(/\s+/g, " ").slice(0, 350)}`;
     })
     .join("\n");
 
@@ -279,8 +279,9 @@ export async function runAcrioStaffQuestion(params: {
   if (apiKey) {
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 1600,
+      maxTokens: 750,
       effort: "low",
+      disableThinking: true,
       timeoutMs: 24000,
       cacheSystem: true,
       system: `You are ACRIO, the assistant and action copilot for the Classic Concepts and Classic Edge 53 team. A teammate is asking you a question OR asking you to perform an action inside a PRIVATE internal note on a customer chat.
@@ -315,7 +316,7 @@ WRITING RULES:
 3. Single asterisks for *bold*. Use ₹ and https://ccapl.cc/... shortlinks from verified data.
 4. Keep "answer" concise (2 to 6 short lines).
 
-${buildCompleteEcosystemDatabaseDirectory(allItems)}
+${buildCompactEcosystemDirectory(allItems)}
 
 Return ONLY valid JSON:
 {

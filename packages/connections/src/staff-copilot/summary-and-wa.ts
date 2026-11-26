@@ -41,8 +41,9 @@ export async function runAcrioConversationSummary(params: {
   if (apiKey && visibleMsgs.length > 0) {
     const aiRes = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 900,
+      maxTokens: 450,
       effort: "low",
+      disableThinking: true,
       timeoutMs: 20000,
       system: `You write quick, clear WhatsApp chat summaries for the Classic Concepts and Classic Edge 53 sales team.
 RULES:
@@ -195,8 +196,9 @@ export async function runAcrioStaffWhatsAppAssistant(params: {
     try {
       const aiRes = await callClaudeHaikuMessagesDetailed({
         apiKey,
-        maxTokens: 1200,
-        effort: "medium",
+        maxTokens: 650,
+        effort: "low",
+        disableThinking: true,
         timeoutMs: 18000,
         cacheLastCompletedTurn: staffMessages.length >= 3,
         system: `You are ACRIO speaking privately on WhatsApp with an INTERNAL team member at Classic Concepts & Classic Edge 53.

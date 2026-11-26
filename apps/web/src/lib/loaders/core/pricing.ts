@@ -90,6 +90,7 @@ export async function loadDevPricingPayload() {
       `SELECT
          category,
          COUNT(*) as messageCount,
+         SUM(CASE WHEN COALESCE(delivery_mode, 'LIVE_META_CLOUD') = 'LIVE_META_CLOUD' THEN 1 ELSE 0 END) as liveMessageCount,
          SUM(client_unit_rate_inr) as totalClientBilled,
          SUM(actual_meta_unit_cost_inr) as totalActualMetaCost,
          SUM(margin_inr) as totalMargin
@@ -148,11 +149,12 @@ export async function loadDevPricingPayload() {
   const byCategory = summaryRes.rows.map((r) => {
     const category = String(r.category);
     const messageCount = Number(r.messageCount ?? 0);
+    const liveCount = Number(r.liveMessageCount ?? messageCount);
     const clientRate =
       category === "MARKETING" ? clientMarketingRateInr : clientOtherRateInr;
     const totalBilledInr = Number(Number(r.totalClientBilled ?? 0).toFixed(2));
     const metaUnitBase = metaRateForCategory(category);
-    const metaBaseInr = Number((messageCount * metaUnitBase).toFixed(4));
+    const metaBaseInr = Number((liveCount * metaUnitBase).toFixed(4));
     const metaGstInr = Number((metaBaseInr * (gstRatePct / 100)).toFixed(4));
     const metaWithGstInr = Number((metaBaseInr + metaGstInr).toFixed(4));
 
@@ -213,7 +215,9 @@ export async function loadDevPricingPayload() {
   const recentEntries = recentRes.rows.map((r) => {
     const category = String(r.category);
     const clientRate = Number(r.client_unit_rate_inr ?? 0);
-    const unitMetaBase = metaRateForCategory(category);
+    const deliveryMode = String(r.delivery_mode || "LIVE_META_CLOUD");
+    const isLive = deliveryMode === "LIVE_META_CLOUD";
+    const unitMetaBase = isLive ? metaRateForCategory(category) : 0;
     const unitMetaWithGst = Number((unitMetaBase * gstMultiplier).toFixed(4));
     return {
       id: String(r.id),
@@ -222,7 +226,7 @@ export async function loadDevPricingPayload() {
       clientUnitRateInr: clientRate,
       staffName: String(r.staff_name),
       billedAt: String(r.billed_at),
-      deliveryMode: String(r.delivery_mode || "LIVE_META_CLOUD"),
+      deliveryMode,
       actualMetaUnitCostInr: unitMetaBase,
       actualMetaUnitWithGstInr: unitMetaWithGst,
       marginInr: Number((clientRate - unitMetaWithGst).toFixed(4)),

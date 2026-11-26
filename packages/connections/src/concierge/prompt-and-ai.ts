@@ -1,5 +1,5 @@
 import {
-  buildCompleteEcosystemDatabaseDirectory,
+  buildCompactEcosystemDirectory,
   cleanDisplayProductName,
   resolveSharedAnthropicApiKey,
   type AiTokenUsage,
@@ -159,7 +159,7 @@ export async function runConciergeClaudeTurn(ctx: {
   }
 
   try {
-    const trimmedHistory = history.slice(-16);
+    const trimmedHistory = history.slice(-8);
     const lastInHistory = trimmedHistory[trimmedHistory.length - 1];
     const historyWithoutDuplicateCurrent =
       lastInHistory &&
@@ -172,9 +172,13 @@ export async function runConciergeClaudeTurn(ctx: {
     for (const msg of historyWithoutDuplicateCurrent) {
       const role: "user" | "assistant" =
         msg.direction === "INBOUND" ? "user" : "assistant";
-      const body = String(msg.body || "")
+      const rawBody = String(msg.body || "")
         .replace(/93467\s*63253/g, "73372 22876")
         .trim();
+      const body =
+        role === "assistant" && rawBody.length > 360
+          ? `${rawBody.slice(0, 360)}...`
+          : rawBody;
       if (!body) continue;
       const prev = claudeMessages[claudeMessages.length - 1];
       if (prev && prev.role === role) {
@@ -235,13 +239,13 @@ export async function runConciergeClaudeTurn(ctx: {
         ? `Previously Discussed Products In Earlier Turns (for comparison/history ONLY. Do NOT mix their prices, sizes, or specs into the CURRENT active product unless asked to compare!): ${(convState.productHistory || []).map((h) => h.label).join(" -> ")}\n`
         : "";
 
-    const completeDatabaseDirectory = buildCompleteEcosystemDatabaseDirectory(allItems);
+    const compactDatabaseDirectory = buildCompactEcosystemDirectory(allItems);
     const safePromptCustomerName =
       firstName === "there"
         ? "Valued Customer (do NOT greet with a phone number; say 'Hi there' if greeting)"
         : params.customerName;
     const quotedMessagePromptLine = quotedReplyContext
-      ? `Customer Swiped / Replied Directly To This Earlier WhatsApp Message (${quotedReplyContext.senderName || "Earlier message"}): "${quotedBody.slice(0, 320)}"${quotedReplyContext.productName ? ` [Referenced Product: ${quotedReplyContext.productName}${quotedReplyContext.variantName ? `, Variant: ${quotedReplyContext.variantName}` : ""}]` : ""}\nCRITICAL QUOTED-REPLY RULE: Interpret the customer's short message below directly as a response to or question about that quoted message!\n`
+      ? `Customer Swiped / Replied Directly To This Earlier WhatsApp Message (${quotedReplyContext.senderName || "Earlier message"}): "${quotedBody.slice(0, 260)}"${quotedReplyContext.productName ? ` [Referenced Product: ${quotedReplyContext.productName}${quotedReplyContext.variantName ? `, Variant: ${quotedReplyContext.variantName}` : ""}]` : ""}\nCRITICAL QUOTED-REPLY RULE: Interpret the customer's short message below directly as a response to or question about that quoted message!\n`
       : "";
     const latestPromptPayload = `[Internal Context for ACRIO - never echo raw labels]
 Customer Name: ${safePromptCustomerName}
@@ -260,16 +264,17 @@ ${rawText}`;
       claudeMessages.push({ role: "user", content: latestPromptPayload });
     }
 
-    const needsMediumReasoning =
+    const isComplexReasoningTurn =
       projectPlan.isMultiItemOrTotalling ||
-      (!deepProductInfo?.isDeepQuestion && contextMatches.length > 3);
-    const turnEffort: "low" | "medium" = needsMediumReasoning ? "medium" : "low";
+      intentInfo.intent === "PRODUCT_COMPARISON";
+    const turnEffort: "low" | "medium" = isComplexReasoningTurn ? "medium" : "low";
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: needsMediumReasoning ? 3072 : 1800,
+      maxTokens: isComplexReasoningTurn ? 1200 : 650,
       effort: turnEffort,
+      disableThinking: !isComplexReasoningTurn,
       timeoutMs: 26000,
-      system: buildConciergeSystemPrompt(completeDatabaseDirectory),
+      system: buildConciergeSystemPrompt(compactDatabaseDirectory),
       cacheSystem: true,
       cacheLastCompletedTurn: claudeMessages.length >= 3,
       messages: claudeMessages,

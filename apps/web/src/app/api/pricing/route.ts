@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import { canViewCostBreakdown, isDevRole } from "@cc/rbac";
+import { invalidateWhatsAppCacheTags } from "@cc/storage";
 import { loadPricingPayload } from "@/lib/loaders/core";
 import { getCurrentUser } from "@/lib/session";
 
@@ -48,6 +49,12 @@ export async function POST(req: Request) {
   const bill = getRawLibSqlClient("billing_ops");
   const body = await req.json().catch(() => ({}));
 
+  const toFiniteOrNull = (val: unknown): number | null => {
+    if (val === undefined || val === null || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+
   await bill.execute({
     sql: `UPDATE pricing_config
           SET client_marketing_rate_inr = COALESCE(?, client_marketing_rate_inr),
@@ -62,18 +69,20 @@ export async function POST(req: Request) {
               updated_at = ?
           WHERE id = 'default'`,
     args: [
-      body.clientMarketingRateInr !== undefined ? Number(body.clientMarketingRateInr) : null,
-      body.clientOtherRateInr !== undefined ? Number(body.clientOtherRateInr) : null,
-      body.actualMetaMarketingRateInr !== undefined ? Number(body.actualMetaMarketingRateInr) : null,
-      body.actualMetaUtilityRateInr !== undefined ? Number(body.actualMetaUtilityRateInr) : null,
-      body.actualMetaAuthRateInr !== undefined ? Number(body.actualMetaAuthRateInr) : null,
-      body.actualMetaServiceRateInr !== undefined ? Number(body.actualMetaServiceRateInr) : null,
-      body.gstRatePct !== undefined ? Number(body.gstRatePct) : null,
-      body.usdToInrRate !== undefined ? Number(body.usdToInrRate) : null,
+      toFiniteOrNull(body.clientMarketingRateInr),
+      toFiniteOrNull(body.clientOtherRateInr),
+      toFiniteOrNull(body.actualMetaMarketingRateInr),
+      toFiniteOrNull(body.actualMetaUtilityRateInr),
+      toFiniteOrNull(body.actualMetaAuthRateInr),
+      toFiniteOrNull(body.actualMetaServiceRateInr),
+      toFiniteOrNull(body.gstRatePct),
+      toFiniteOrNull(body.usdToInrRate),
       user.name,
       new Date().toISOString(),
     ],
   });
+
+  invalidateWhatsAppCacheTags(["customer-history"]);
 
   return NextResponse.json({ ok: true });
 }
