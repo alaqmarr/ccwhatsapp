@@ -143,7 +143,7 @@ export function CampaignList({
                 <div className="space-y-1.5">
                   <div className="w-full h-2 rounded-full bg-neutral-200 overflow-hidden">
                     <div
-                      className={`h-full transition-all duration-300 ${
+                      className={`h-full transition-[width] duration-300 ${
                         isPaused
                           ? "bg-amber-500"
                           : b.failedCount > 0 && b.queuedCount === 0

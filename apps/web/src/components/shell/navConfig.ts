@@ -46,7 +46,7 @@ export function buildPinnedInboxNavItem(user: AuthenticatedUser): NavItem {
   const isInternalStaff = user.status === "ACTIVE" && user.role !== "CLIENT";
   return {
     href: "/dashboard/inbox",
-    label: "Customer Chats",
+    label: "Chats",
     icon: WhatsAppLogoIcon,
     visible: isInternalStaff,
   };
@@ -68,58 +68,32 @@ export function buildNavSections(
   return [
     {
       id: "workspace",
-      heading: "Workspace",
+      heading: "Daily Work",
       items: [
         {
           href: "/dashboard",
-          label: "Dashboard",
+          label: "Overview",
           icon: LayoutDashboard,
           visible: isInternalStaff,
         },
         {
-          href: "/dashboard/enquiries",
-          label: "Website Enquiries",
-          icon: Mail,
-          visible: isInternalStaff,
-          badge: "CC+CE53",
-        },
-        {
           href: "/dashboard/call-queue",
-          label: "Call & Lead Queue",
+          label: "Call Queue",
           icon: PhoneCall,
           visible: isInternalStaff,
-          badge: "Queue",
+        },
+        {
+          href: "/dashboard/enquiries",
+          label: "Web Enquiries",
+          icon: Mail,
+          visible: isInternalStaff,
         },
         {
           href: "/dashboard/contacts",
-          label: "Contacts Database",
+          label: "Contacts",
           icon: Contact2,
           visible: isInternalStaff,
         },
-        {
-          href: "/dashboard/teams",
-          label: "Teams & Escalation",
-          icon: Users,
-          visible: isInternalStaff,
-        },
-        {
-          href: "/dashboard/analytics",
-          label: "Analytics & Reports",
-          icon: BarChart3,
-          visible: isActiveAccount,
-        },
-        {
-          href: "/onboarding",
-          label: "How to Use",
-          icon: BookOpen,
-          visible: true,
-        },
-      ],
-    },
-    {
-      id: "campaigns",
-      heading: "Campaigns & Flows",
-      items: [
         {
           href: "/dashboard/tracking",
           label: "Order Tracking",
@@ -127,35 +101,58 @@ export function buildNavSections(
           visible: isInternalStaff,
         },
         {
+          href: "/dashboard/analytics",
+          label: "Reports",
+          icon: BarChart3,
+          visible: isActiveAccount,
+        },
+        {
+          href: "/onboarding",
+          label: "Help Guide",
+          icon: BookOpen,
+          visible: true,
+        },
+      ],
+    },
+    {
+      id: "campaigns",
+      heading: "Tools & Broadcasts",
+      items: [
+        {
           href: "/dashboard/marketing",
-          label: "Broadcasts & Short Links",
+          label: "Broadcasts",
           icon: Megaphone,
           visible: isInternalStaff,
         },
         {
+          href: "/dashboard/teams",
+          label: "Teams",
+          icon: Users,
+          visible: isInternalStaff,
+        },
+        {
           href: "/dashboard/templates",
-          label: "Templates & Button Flows",
+          label: "Templates",
           icon: FileText,
           visible: canManageFlows,
         },
         {
           href: "/dashboard/automations",
-          label: "Auto-Replies Builder",
+          label: "Auto-Replies",
           icon: Workflow,
           visible: canManageFlows,
         },
         {
           href: "/dashboard/ai-training",
-          label: "AI Training Studio",
+          label: "AI Training",
           icon: Bot,
           visible: isInternalStaff,
-          badge: "ACRIO",
         },
       ],
     },
     {
       id: "admin",
-      heading: canViewPricing ? "Admin & Costs" : "Administration",
+      heading: canViewPricing ? "Admin & Costs" : "Admin",
       items: [
         {
           href: "/dashboard/approvals",
@@ -181,27 +178,25 @@ export function buildNavSections(
         },
         {
           href: "/dashboard/claude-usage",
-          label: "Claude Usage & Spend",
+          label: "Claude Usage",
           icon: Cpu,
           visible: isDev,
-          badge: "USD",
         },
         {
           href: "/dashboard/issues-identifier",
-          label: "Issues Identifier",
+          label: "Issues Check",
           icon: ShieldAlert,
           visible: isDev,
-          badge: "ACRIO",
         },
         {
           href: "/dashboard/ai-logs",
-          label: "AI Logs (ai.logs)",
+          label: "AI Logs",
           icon: FileCode,
           visible: isDev,
         },
         {
           href: "/setup",
-          label: "Facebook Setup",
+          label: "WhatsApp Setup",
           icon: Settings,
           visible: isDev,
         },

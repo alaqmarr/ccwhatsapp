@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, ExternalLink, RefreshCw, Truck } from "lucide-react";
 import {
+  ConfirmDialog,
   MetricStatCard,
   StatCardsSkeleton,
   TRACKING_PUBLIC_DOMAIN,
@@ -158,10 +159,10 @@ export function TrackingClient({
     }
   }
 
-  async function handleDelete(row: OrderTrackingRow) {
-    if (!window.confirm(`Delete tracking link for Order ${row.orderId}?`)) {
-      return;
-    }
+  const [pendingDeleteRow, setPendingDeleteRow] =
+    useState<OrderTrackingRow | null>(null);
+
+  async function executeDelete(row: OrderTrackingRow) {
     try {
       const res = await fetch(
         `/api/tracking?id=${encodeURIComponent(row.id)}`,
@@ -176,6 +177,8 @@ export function TrackingClient({
       await fetchTrackings(false);
     } catch {
       showToast("Network error while deleting tracking record.");
+    } finally {
+      setPendingDeleteRow(null);
     }
   }
 
@@ -326,7 +329,24 @@ export function TrackingClient({
           showToast(`Copied ${publicLink}`);
         }}
         onEdit={startEdit}
-        onDelete={(row) => void handleDelete(row)}
+        onDelete={(row) => setPendingDeleteRow(row)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteRow)}
+        title="Delete tracking link?"
+        description={
+          pendingDeleteRow
+            ? `Remove the tracking link for Order ${pendingDeleteRow.orderId}?`
+            : ""
+        }
+        confirmLabel="Delete"
+        destructive
+        holdToConfirm
+        onCancel={() => setPendingDeleteRow(null)}
+        onConfirm={() => {
+          if (pendingDeleteRow) void executeDelete(pendingDeleteRow);
+        }}
       />
     </div>
   );

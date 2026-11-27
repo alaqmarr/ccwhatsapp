@@ -1,15 +1,18 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BarChart3,
   CheckSquare,
+  MessageSquarePlus,
+  MoreVertical,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Users,
+  X,
 } from "lucide-react";
-import { ClassicConceptsMark, WhatsAppLogoIcon } from "@cc/ui";
 import type { StaffOption, TeamOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 
@@ -45,7 +48,17 @@ export function InboxSidebarHeader({
   const bulkMode = useInboxStore((s) => s.bulkMode);
   const setBulkMode = useInboxStore((s) => s.setBulkMode);
   const setSelectedThreadIds = useInboxStore((s) => s.setSelectedThreadIds);
+
+  const [showFiltersPanel, setShowFiltersPanel] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const activeFilterButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const hasExtraFilterActive =
+    staffFilter !== "ALL" ||
+    teamFilter !== "ALL" ||
+    quickFilter === "ACRIO" ||
+    quickFilter === "LEAD_ASSIGNED" ||
+    quickFilter === "WAITING";
 
   useEffect(() => {
     const el = activeFilterButtonRef.current;
@@ -56,166 +69,138 @@ export function InboxSidebarHeader({
 
   return (
     <>
-      <div className="hidden lg:flex min-h-[56px] px-3.5 py-1.5 bg-[#f0f2f5] border-b border-[#d1d7db] items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <ClassicConceptsMark size={26} />
-          <div className="min-w-0">
-            <h1 className="font-display text-[17px] font-bold tracking-tight text-[#111b21] truncate flex items-center gap-1.5">
-              <span className="truncate">Customer Chats</span>
-              {waitingThreadsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white font-sans text-[10px] font-bold uppercase tracking-[0.04em] tabular-nums shrink-0">
-                  {waitingThreadsCount} waiting
-                </span>
-              )}
-            </h1>
-            <p className="text-[11.5px] font-medium text-[#667781] truncate">
-              System (ACRIO) • Handoff to Sales Team
-            </p>
-          </div>
-        </div>
+      <div className="min-h-[56px] px-3.5 py-2 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
+        <h1 className="font-display text-[19px] font-bold tracking-tight text-[#111b21] truncate">
+          Chats
+        </h1>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onRefreshThreads}
-            title="Refresh chats"
-            className="p-2 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${refreshingThreads ? "animate-spin" : ""}`}
-            />
-          </button>
-          <Link
-            href="/dashboard/analytics"
-            title="Assignment & First-Response Analytics"
-            className="p-2 rounded-full hover:bg-[#e9edef] text-[#54656f]"
-          >
-            <BarChart3 className="w-4 h-4" />
-          </Link>
-          <Link
-            href="/dashboard/teams"
-            title="Teams & Escalation Flow"
-            className="p-2 rounded-full hover:bg-[#e9edef] text-[#54656f]"
-          >
-            <Users className="w-4 h-4" />
-          </Link>
+        <div className="flex items-center gap-1 shrink-0 relative">
           <button
             type="button"
             onClick={onOpenNewChat}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+            title="Start a new WhatsApp chat"
+            className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <WhatsAppLogoIcon size={13} />
-            <span>New Chat</span>
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span>New</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowFiltersPanel((v) => !v)}
+            title="Filter by staff, team, or auto-reply"
+            aria-label="Filter chats"
+            className={`cc-press p-2 rounded-full cursor-pointer relative transition-colors ${
+              showFiltersPanel || hasExtraFilterActive
+                ? "bg-[#e7fce3] text-[#008069]"
+                : "hover:bg-[#e9edef] text-[#54656f]"
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {hasExtraFilterActive && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00a884]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMenu((v) => !v)}
+            title="More options"
+            aria-label="More chat list options"
+            className="cc-press p-2 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
+
+          {showMenu && (
+            <>
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setShowMenu(false)}
+              />
+              <div
+                style={{ ["--transform-origin" as string]: "top right" }}
+                className="cc-popover-in absolute right-0 top-full mt-1.5 w-48 rounded-xl bg-white border border-neutral-200 shadow-xl py-1 z-40 text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
+                    onRefreshThreads();
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 text-[#54656f] ${
+                      refreshingThreads ? "animate-spin" : ""
+                    }`}
+                  />
+                  <span>Refresh chats</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
+                    setBulkMode((prev) => !prev);
+                    setSelectedThreadIds([]);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                >
+                  <CheckSquare className="w-3.5 h-3.5 text-[#54656f]" />
+                  <span>{bulkMode ? "Exit multi-select" : "Select multiple chats"}</span>
+                </button>
+                <Link
+                  href="/dashboard/teams"
+                  onClick={() => setShowMenu(false)}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21]"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#54656f]" />
+                  <span>Teams</span>
+                </Link>
+                <Link
+                  href="/dashboard/analytics"
+                  onClick={() => setShowMenu(false)}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21]"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-[#54656f]" />
+                  <span>Reports</span>
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
-      <div className="px-2.5 sm:px-3 py-2 bg-white border-b border-[#e9edef] space-y-1.5 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 text-[#54656f] absolute left-2.5 top-2.5" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search customer, phone, or product"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[#f0f2f5] text-xs text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:ring-1 focus:ring-[#00a884]"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={onRefreshThreads}
-            title="Refresh chats"
-            className="lg:hidden p-1.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-[#54656f] cursor-pointer shrink-0"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${refreshingThreads ? "animate-spin" : ""}`}
-            />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenNewChat}
-            className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <WhatsAppLogoIcon size={12} />
-            <span>New</span>
-          </button>
+      <div className="px-3 py-2 bg-white border-b border-[#e9edef] space-y-2 shrink-0">
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#54656f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search or start a chat"
+            className="w-full pl-9 pr-8 py-2 rounded-full bg-[#f0f2f5] text-[13px] text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#00a884]/40 transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#667781] hover:bg-neutral-200/70 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        {(isAdminOrSuperadmin || teams.length > 0) && (
-          <div className="grid grid-cols-2 gap-1.5">
-            {isAdminOrSuperadmin && (
-              <select
-                value={staffFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setStaffFilter(val);
-                  if (val !== "ALL" && quickFilter === "MINE") {
-                    setQuickFilter("ACTIVE");
-                  }
-                }}
-                title="Filter active chats by assigned staff or collaborator"
-                className={`w-full px-2 py-1.5 rounded-lg bg-[#e7fce3] text-[11px] font-semibold text-[#008069] border border-[#b7ebaf] truncate focus:outline-none ${
-                  teams.length === 0 ? "col-span-2" : ""
-                }`}
-              >
-                <option value="ALL">All Staff</option>
-                <option value="ACRIO">ACRIO</option>
-                {staffList.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {teams.length > 0 && (
-              <select
-                value={teamFilter}
-                onChange={(e) => setTeamFilter(e.target.value)}
-                title="Filter by Team"
-                className={`w-full px-2 py-1.5 rounded-lg bg-[#f0f2f5] text-[11px] font-medium text-[#3b4a54] border-0 truncate focus:outline-none ${
-                  !isAdminOrSuperadmin ? "col-span-2" : ""
-                }`}
-              >
-                <option value="ALL">All Teams</option>
-                {teams.map((tm) => (
-                  <option key={tm.id} value={tm.id}>
-                    {tm.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {(
             [
-              { key: "MINE", label: "Mine" },
-              { key: "ACTIVE", label: "Active" },
               { key: "ALL", label: "All" },
-              {
-                key: "LEAD_ASSIGNED",
-                label:
-                  leadAssignedCount > 0
-                    ? `Lead Assigned (${leadAssignedCount})`
-                    : "Lead Assigned",
-              },
-              {
-                key: "WAITING",
-                label:
-                  waitingThreadsCount > 0
-                    ? `Needs Staff (${waitingThreadsCount})`
-                    : "Needs Staff",
-              },
-              {
-                key: "ACRIO",
-                label:
-                  acrioThreadsCount > 0 ? `System (${acrioThreadsCount})` : "System",
-              },
+              { key: "MINE", label: "Mine" },
               { key: "UNREAD", label: "Unread" },
-              { key: "RESOLVED", label: "Resolved" },
+              { key: "ACTIVE", label: "Open" },
+              { key: "RESOLVED", label: "Done" },
             ] as const
           ).map((pill) => {
             const active = quickFilter === pill.key;
@@ -225,9 +210,9 @@ export function InboxSidebarHeader({
                 ref={active ? activeFilterButtonRef : undefined}
                 type="button"
                 onClick={() => setQuickFilter(pill.key)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                className={`cc-press px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   active
-                    ? "bg-[#e7fce3] text-[#008069]"
+                    ? "bg-[#e7fce3] text-[#008069] font-semibold"
                     : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
                 }`}
               >
@@ -235,22 +220,114 @@ export function InboxSidebarHeader({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => {
-              setBulkMode((prev) => !prev);
-              setSelectedThreadIds([]);
-            }}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1 transition-colors ${
-              bulkMode
-                ? "bg-neutral-900 text-white"
-                : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
-            }`}
-          >
-            <CheckSquare className="w-3 h-3" />
-            <span>{bulkMode ? "Done" : "Bulk"}</span>
-          </button>
         </div>
+
+        {showFiltersPanel && (
+          <div className="pt-1.5 border-t border-[#f0f2f5] space-y-2 cc-popover-in">
+            {(isAdminOrSuperadmin || teams.length > 0) && (
+              <div className="grid grid-cols-2 gap-1.5">
+                {isAdminOrSuperadmin && (
+                  <select
+                    value={staffFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setStaffFilter(val);
+                      if (val !== "ALL" && quickFilter === "MINE") {
+                        setQuickFilter("ACTIVE");
+                      }
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] text-xs font-medium text-[#111b21] border border-transparent focus:border-[#00a884] focus:outline-none ${
+                      teams.length === 0 ? "col-span-2" : ""
+                    }`}
+                  >
+                    <option value="ALL">All Staff</option>
+                    <option value="ACRIO">ACRIO</option>
+                    {staffList.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {teams.length > 0 && (
+                  <select
+                    value={teamFilter}
+                    onChange={(e) => setTeamFilter(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] text-xs font-medium text-[#111b21] border border-transparent focus:border-[#00a884] focus:outline-none ${
+                      !isAdminOrSuperadmin ? "col-span-2" : ""
+                    }`}
+                  >
+                    <option value="ALL">All Teams</option>
+                    {teams.map((tm) => (
+                      <option key={tm.id} value={tm.id}>
+                        {tm.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    key: "ACRIO",
+                    label:
+                      acrioThreadsCount > 0
+                        ? `Auto-reply (${acrioThreadsCount})`
+                        : "Auto-reply",
+                  },
+                  {
+                    key: "LEAD_ASSIGNED",
+                    label:
+                      leadAssignedCount > 0
+                        ? `Assigned (${leadAssignedCount})`
+                        : "Assigned",
+                  },
+                  {
+                    key: "WAITING",
+                    label:
+                      waitingThreadsCount > 0
+                        ? `Unreplied (${waitingThreadsCount})`
+                        : "Unreplied",
+                  },
+                ] as const
+              ).map((pill) => {
+                const active = quickFilter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setQuickFilter(pill.key)}
+                    className={`cc-press px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                      active
+                        ? "bg-[#e7fce3] text-[#008069] font-semibold"
+                        : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+
+              {hasExtraFilterActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffFilter("ALL");
+                    setTeamFilter("ALL");
+                    setQuickFilter("ALL");
+                  }}
+                  className="ml-auto text-[11px] font-semibold text-[#008069] hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </>
   );

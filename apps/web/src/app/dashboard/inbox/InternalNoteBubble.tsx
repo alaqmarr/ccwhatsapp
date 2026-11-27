@@ -72,7 +72,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   return (
     <div id={`chat-msg-${m.id}`} className="flex justify-center my-0.5">
       <div
-        className={`w-full max-w-[94%] sm:max-w-[84%] lg:max-w-[78%] rounded-lg px-3 sm:px-3.5 py-2.5 shadow-2xs transition-all duration-300 min-w-0 [overflow-wrap:anywhere] ${
+        className={`w-full max-w-[94%] sm:max-w-[84%] lg:max-w-[78%] rounded-xl px-3 sm:px-3.5 py-2.5 shadow-2xs transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isAcrioNote
             ? "bg-violet-50 border border-violet-300/70 text-violet-950"
             : "bg-[#fef3c7] border border-[#f59e0b]/45 text-[#78350f]"

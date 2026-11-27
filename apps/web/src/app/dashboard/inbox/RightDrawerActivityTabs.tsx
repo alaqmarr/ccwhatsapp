@@ -34,7 +34,6 @@ import {
   emphasizeMentions,
   formatDateTimeShort,
   formatResponseSpeed,
-  formatWaitingDuration,
   vaultItemToPreviewMedia,
 } from "./inbox-helpers";
 
@@ -531,13 +530,6 @@ export function RightDrawerHistoryTab({
           <div className="space-y-2">
             {assignments.map((asg) => {
               const isSys = asg.toStaffId === "ACRIO";
-              const pendingWait =
-                !asg.firstResponseAt &&
-                asg.outcome === "ACTIVE" &&
-                !isSys &&
-                activeConv.status !== "RESOLVED"
-                  ? formatWaitingDuration(asg.assignedAt, nowMs)
-                  : null;
               return (
                 <div
                   key={asg.id}
@@ -583,10 +575,8 @@ export function RightDrawerHistoryTab({
                           {formatDateTimeShort(asg.firstResponseAt)} (
                           {formatResponseSpeed(asg.firstResponseSeconds)})
                         </strong>
-                      ) : pendingWait ? (
-                        <strong suppressHydrationWarning className="text-amber-800">
-                          Waiting {pendingWait.text}
-                        </strong>
+                      ) : asg.outcome === "ACTIVE" ? (
+                        <span className="text-slate-500">Not replied yet</span>
                       ) : (
                         <span>None before {asg.outcome.toLowerCase()}</span>
                       )}

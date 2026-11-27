@@ -93,7 +93,6 @@ export function DashboardEnquiriesAndTeam({
                 <tr className="text-left text-[10.5px] uppercase tracking-wide text-slate-500 bg-slate-50">
                   <th className="px-3.5 py-2 font-semibold">Teammate</th>
                   <th className="px-2 py-2 font-semibold text-right">Open</th>
-                  <th className="px-2 py-2 font-semibold text-right">Waiting</th>
                   <th className="px-2 py-2 font-semibold text-right">Today</th>
                   <th className="px-2 py-2 font-semibold text-right">30d</th>
                   <th className="px-2 py-2 font-semibold text-right">Avg 1st reply</th>
@@ -110,9 +109,6 @@ export function DashboardEnquiriesAndTeam({
                       <div className="text-[10.5px] text-slate-500">{t.role}</div>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{t.openChats}</td>
-                    <td className={`px-2 py-2 text-right tabular-nums ${t.waitingChats > 0 ? "text-amber-700 font-semibold" : ""}`}>
-                      {t.waitingChats}
-                    </td>
                     <td className="px-2 py-2 text-right tabular-nums">{t.resolvedToday}</td>
                     <td className="px-2 py-2 text-right tabular-nums font-semibold">{t.resolved30d}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{fmtDuration(t.avgFirstResponseSec)}</td>

@@ -66,12 +66,12 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
       <div
         onDoubleClick={() => onStartReplyToMessage(m)}
         title="Double-click or press Reply to quote this message"
-        className={`max-w-[92%] sm:max-w-[82%] lg:max-w-[74%] rounded-lg px-2.5 sm:px-3 py-2 shadow-2xs relative transition-all duration-300 min-w-0 [overflow-wrap:anywhere] ${
+        className={`max-w-[92%] sm:max-w-[80%] lg:max-w-[70%] rounded-xl px-3 py-2 shadow-2xs relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isHighlighted
             ? "ring-2 ring-[#00a884] bg-[#fff8d6] text-[#111b21]"
             : isOutbound
-            ? "bg-[#d9fdd3] text-[#111b21] rounded-tr-none"
-            : "bg-white text-[#111b21] rounded-tl-none"
+            ? "bg-[#d9fdd3] text-[#111b21] rounded-tr-xs"
+            : "bg-white text-[#111b21] rounded-tl-xs"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] mb-0.5 min-w-0">
@@ -81,7 +81,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 ? isAcrioBubble
                   ? "text-indigo-800"
                   : "text-[#008069]"
-                : "text-[#e31837]"
+                : "text-[#008069]"
             }`}
           >
             {m.senderName}
@@ -89,7 +89,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           <div className="flex flex-wrap items-center gap-1 shrink-0">
             {isAcrioBubble && (
               <span className="px-1.5 py-0.2 rounded bg-white/80 text-indigo-800 text-[10px] font-medium">
-                ACRIO
+                Auto
               </span>
             )}
             {isTemplateBubble && (
@@ -97,7 +97,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 Template
               </span>
             )}
-            <div className="inline-flex items-center gap-0.5 opacity-75 group-hover:opacity-100 transition">
+            <div className="inline-flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity duration-150">
               <button
                 type="button"
                 onClick={(ev) => {

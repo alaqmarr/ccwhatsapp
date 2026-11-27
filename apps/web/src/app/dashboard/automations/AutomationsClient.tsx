@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Zap } from "lucide-react";
 import {
   CardListSkeleton,
+  ConfirmDialog,
   ElementErrorState,
   SHORTLINK_PUBLIC_ORIGIN,
 } from "@cc/ui";
@@ -162,14 +163,21 @@ export function AutomationsClient({
     }
   }
 
-  async function deleteRule(rule: AutomationRule) {
-    if (!window.confirm(`Delete auto-reply rule "${rule.name}"?`)) return;
+  const [pendingDeleteRule, setPendingDeleteRule] =
+    useState<AutomationRule | null>(null);
+
+  function deleteRule(rule: AutomationRule) {
+    setPendingDeleteRule(rule);
+  }
+
+  async function executeDeleteRule(rule: AutomationRule) {
     const res = await fetch("/api/automations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "delete", id: rule.id }),
     });
     const data = await res.json().catch(() => ({}));
+    setPendingDeleteRule(null);
     if (data.ok) {
       if (editingRuleId === rule.id) resetForm();
       flashNotice("Rule deleted.");
@@ -391,6 +399,23 @@ export function AutomationsClient({
           onSubmit={handleSaveRule}
         />
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteRule)}
+        title="Delete auto-reply rule?"
+        description={
+          pendingDeleteRule
+            ? `Delete auto-reply rule "${pendingDeleteRule.name}"?`
+            : ""
+        }
+        confirmLabel="Delete"
+        destructive
+        holdToConfirm
+        onCancel={() => setPendingDeleteRule(null)}
+        onConfirm={() => {
+          if (pendingDeleteRule) void executeDeleteRule(pendingDeleteRule);
+        }}
+      />
     </div>
   );
 }

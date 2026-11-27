@@ -5,10 +5,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AtSign,
   Check,
-  Clock,
   PhoneCall,
   Pin,
-  Sparkles,
   UserCheck,
 } from "lucide-react";
 import {
@@ -19,7 +17,7 @@ import {
   stripWhatsAppFormatting,
 } from "@cc/ui";
 import type { ConversationSummary } from "@/lib/inbox-server-data";
-import { formatWaitingDuration, getInitials } from "./inbox-helpers";
+import { getInitials } from "./inbox-helpers";
 
 interface ThreadRowProps {
   t: ConversationSummary;
@@ -49,22 +47,9 @@ const ThreadRow = React.memo(function ThreadRow({
   onToggleBulk,
 }: ThreadRowProps) {
   const isAcrio = t.assignedStaffId === "ACRIO";
-  const waitObj =
-    t.status !== "RESOLVED" && !isAcrio
-      ? formatWaitingDuration(t.waitingSince, nowMs)
-      : null;
-  const isOverdue = waitObj && waitObj.minutes >= 5;
-  const leftBorderClass = hasThreadCallback
-    ? "border-l-[3.5px] border-l-rose-500"
-    : hasUnreadMention
-    ? "border-l-[3.5px] border-l-violet-500"
-    : isOverdue
-    ? "border-l-[3.5px] border-l-red-500"
-    : waitObj
-    ? "border-l-[3.5px] border-l-amber-500"
-    : active
-    ? "border-l-[3.5px] border-l-[#00a884]"
-    : "border-l-[3.5px] border-l-transparent";
+  const assigneeShort = t.assignedStaffName
+    ? t.assignedStaffName.split(" ")[0]
+    : t.assignedTeamName || "";
 
   return (
     <button
@@ -72,14 +57,14 @@ const ThreadRow = React.memo(function ThreadRow({
       onMouseEnter={() => onPrefetch(t.id)}
       onPointerDown={() => onPrefetch(t.id)}
       onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
-      className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors cursor-pointer border-b border-[#f0f2f5] ${leftBorderClass} ${
-        active ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"
+      className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors duration-150 cursor-pointer border-b border-[#f0f2f5] ${
+        active ? "bg-[#f0f2f5]" : "bg-white hover:bg-[#f5f6f6]"
       }`}
     >
       {bulkMode && (
         <span
           onClick={(ev) => onToggleBulk(t.id, ev)}
-          className={`mt-3 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
             isBulkChecked
               ? "bg-[#00a884] border-[#00a884] text-white"
               : "bg-white border-neutral-400"
@@ -92,23 +77,21 @@ const ThreadRow = React.memo(function ThreadRow({
       <div
         className={`w-11 h-11 rounded-full shrink-0 flex items-center justify-center text-xs font-semibold relative ${
           t.status === "RESOLVED"
-            ? "bg-neutral-200 text-neutral-600"
-            : isOverdue
-            ? "bg-red-100 text-red-800 ring-2 ring-red-300"
+            ? "bg-neutral-200/80 text-neutral-600"
             : isAcrio
-            ? "bg-[#eef2ff] text-[#3730a3]"
+            ? "bg-[#e7fce3] text-[#008069]"
             : "bg-[#dfe5e7] text-[#3b4a54]"
         }`}
       >
         {getInitials(t.customerName)}
-        <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#25d366] text-white flex items-center justify-center ring-2 ring-white">
-          <WhatsAppLogoIcon size={9} />
-        </span>
+        {t.unreadCount > 0 && (
+          <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#25d366] ring-2 ring-white" />
+        )}
       </div>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[14px] font-semibold tracking-[-0.015em] text-[#111b21] truncate">
+          <span className="text-[14.5px] font-semibold tracking-[-0.012em] text-[#111b21] truncate">
             {t.customerName}
           </span>
           <span
@@ -116,7 +99,7 @@ const ThreadRow = React.memo(function ThreadRow({
             className={`text-[11px] tabular-nums shrink-0 ${
               t.unreadCount > 0
                 ? "text-[#00a884] font-semibold"
-                : "text-[#667781] font-medium"
+                : "text-[#667781] font-normal"
             }`}
           >
             {formatThreadTimeIst(t.lastMessageAt, nowMs || serverNowMs)}
@@ -124,7 +107,7 @@ const ThreadRow = React.memo(function ThreadRow({
         </div>
 
         <div className="flex items-center justify-between gap-2 mt-0.5">
-          <p className="text-[12.5px] leading-snug text-[#54656f] truncate flex items-center gap-1 min-w-0">
+          <p className="text-[13px] leading-snug text-[#54656f] truncate flex items-center gap-1 min-w-0">
             {t.lastMessageDirection === "OUTBOUND" && (
               <WhatsAppMessageTicks
                 status={t.lastMessageStatus || "SENT"}
@@ -137,85 +120,45 @@ const ThreadRow = React.memo(function ThreadRow({
             </span>
           </p>
           {t.unreadCount > 0 && (
-            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25d366] text-white text-[10px] font-bold tabular-nums flex items-center justify-center shrink-0">
+            <span className="min-w-[19px] h-[19px] px-1.5 rounded-full bg-[#25d366] text-white text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0">
               {t.unreadCount}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 mt-1.5">
-          {hasThreadCallback && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 font-semibold inline-flex items-center gap-0.5">
-              <PhoneCall className="w-2.5 h-2.5" />
-              <span>Callback</span>
-            </span>
-          )}
-          {hasUnreadMention && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-200 font-semibold inline-flex items-center gap-0.5">
-              <AtSign className="w-2.5 h-2.5" />
-              <span>You</span>
-            </span>
-          )}
-          {t.status === "RESOLVED" ? (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">
-              Resolved
-            </span>
-          ) : isAcrio ? (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-medium inline-flex items-center gap-1">
-              <Sparkles className="w-2.5 h-2.5" />
-              <span>System (ACRIO)</span>
-            </span>
-          ) : (
-            <>
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                  t.escalationLevel === "P2"
-                    ? "bg-red-600 text-white"
-                    : t.escalationLevel === "P1"
-                    ? "bg-amber-500 text-white"
-                    : "bg-[#e9edef] text-[#3b4a54]"
-                }`}
-              >
-                {t.escalationLevel || "P0"}
+        {(hasThreadCallback ||
+          hasUnreadMention ||
+          t.status === "RESOLVED" ||
+          isAcrio ||
+          assigneeShort) && (
+          <div className="flex items-center gap-1.5 mt-1 min-w-0">
+            {hasThreadCallback && (
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium inline-flex items-center gap-0.5 shrink-0">
+                <PhoneCall className="w-2.5 h-2.5" />
+                <span>Callback</span>
               </span>
-
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 font-medium truncate max-w-[105px]">
-                {t.assignedTeamName || "Sales Team"}
+            )}
+            {hasUnreadMention && (
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium inline-flex items-center gap-0.5 shrink-0">
+                <AtSign className="w-2.5 h-2.5" />
+                <span>Mention</span>
               </span>
-
-              {t.assignedStaffName && (
-                <span className="text-[10px] text-[#54656f] truncate max-w-[85px]">
-                  • {t.assignedStaffName.split(" ")[0]}
-                </span>
-              )}
-
-              {t.collaborators && t.collaborators.length > 0 && (
-                <span
-                  title={t.collaborators.map((c) => c.staffName).join(", ")}
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-medium"
-                >
-                  +{t.collaborators.length}
-                </span>
-              )}
-
-              {waitObj && (
-                <span
-                  suppressHydrationWarning
-                  className={`text-[10px] px-1.5 py-0.5 rounded font-medium inline-flex items-center gap-0.5 ${
-                    waitObj.minutes >= 8
-                      ? "bg-red-100 text-red-800"
-                      : waitObj.minutes >= 3
-                      ? "bg-amber-100 text-amber-900"
-                      : "bg-emerald-50 text-emerald-800"
-                  }`}
-                >
-                  <Clock className="w-2.5 h-2.5" />
-                  <span suppressHydrationWarning>Wait {waitObj.text}</span>
-                </span>
-              )}
-            </>
-          )}
-        </div>
+            )}
+            {t.status === "RESOLVED" ? (
+              <span className="text-[10.5px] text-[#667781] font-medium">
+                Done
+              </span>
+            ) : isAcrio ? (
+              <span className="text-[10.5px] text-[#008069] font-medium">
+                Auto-reply (ACRIO)
+              </span>
+            ) : assigneeShort ? (
+              <span className="text-[10.5px] text-[#667781] truncate">
+                {assigneeShort}
+              </span>
+            ) : null}
+          </div>
+        )}
       </div>
     </button>
   );
@@ -289,7 +232,7 @@ export function ThreadListPane({
   return (
     <div
       ref={scrollParentRef}
-      className="flex-1 overflow-y-auto min-h-0"
+      className="flex-1 overflow-y-auto min-h-0 scroll-contain"
     >
       {threadsError && (
         <div className="p-3">

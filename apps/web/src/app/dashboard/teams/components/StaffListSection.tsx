@@ -328,7 +328,7 @@ export function StaffListSection({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
+                      className={`h-full rounded-full transition-[width] duration-300 ${
                         pct >= 85
                           ? "bg-red-500"
                           : pct >= 55

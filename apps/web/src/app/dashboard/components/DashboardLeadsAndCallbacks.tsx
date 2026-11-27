@@ -2,9 +2,9 @@
 
 import React from "react";
 import Link from "next/link";
-import { Clock, Flame, PhoneCall } from "lucide-react";
+import { Flame, PhoneCall } from "lucide-react";
 import { Panel } from "./DashboardPrimitives";
-import { ago, fmtDuration, heatStyle, type CallReq, type Lead, type LeadTabKey } from "./types";
+import { ago, heatStyle, type CallReq, type Lead, type LeadTabKey } from "./types";
 
 export function DashboardLeadsAndCallbacks({
   callRequests,
@@ -85,7 +85,6 @@ export function DashboardLeadsAndCallbacks({
               [
                 ["MINE", `Mine (${tabCounts.MINE})`],
                 ["HOT", `Hot (${tabCounts.HOT})`],
-                ["WAITING", `Waiting (${tabCounts.WAITING})`],
                 ["ALL", `Open (${tabCounts.ALL})`],
                 ["RECENT", `Recent (${tabCounts.RECENT})`],
               ] as const
@@ -94,9 +93,9 @@ export function DashboardLeadsAndCallbacks({
                 key={key}
                 type="button"
                 onClick={() => onChangeLeadTab(key)}
-                className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                className={`cc-press px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
                   leadTab === key
-                    ? "bg-slate-900 text-white"
+                    ? "bg-[#00a884] text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
@@ -150,13 +149,9 @@ export function DashboardLeadsAndCallbacks({
                   <span className="block text-xs text-slate-600 truncate">{l.lastMessage}</span>
                 </span>
                 <span className="text-right shrink-0">
-                  {l.waitingSeconds !== null ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
-                      <Clock className="w-3 h-3" /> {fmtDuration(l.waitingSeconds)}
-                    </span>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">{ago(l.lastMessageAt)}</span>
-                  )}
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    {ago(l.lastMessageAt)}
+                  </span>
                 </span>
               </Link>
             ))}

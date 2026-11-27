@@ -1,7 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { QueryProvider } from "@/components/QueryProvider";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
+};
 
 export const metadata: Metadata = {
   title: "Classic Concepts Internal Staff & Order Portal",
@@ -38,7 +45,7 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
         />
       </head>
-      <body className="min-h-screen w-full font-sans antialiased bg-slate-50 text-slate-900">
+      <body className="min-h-dvh w-full font-sans antialiased bg-slate-50 text-slate-900">
         <QueryProvider>
           <AppUpdateBanner />
           {children}

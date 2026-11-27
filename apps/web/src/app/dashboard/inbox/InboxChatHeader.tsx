@@ -1,15 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Check,
-  Clock,
   Copy,
   Download,
   Info,
   Link2,
-  MoreHorizontal,
+  MoreVertical,
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
@@ -18,15 +17,12 @@ import {
   Users,
 } from "lucide-react";
 import {
-  WhatsAppLogoIcon,
   WhatsAppMessageTicks,
   formatDateTimeShortIst,
 } from "@cc/ui";
 import type { ChatMessage, ConversationDetailBundle } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 import {
-  formatResponseSpeed,
-  formatWaitingDuration,
   formatWindowCountdown,
   getInitials,
 } from "./inbox-helpers";
@@ -73,221 +69,161 @@ export function InboxChatHeader({
   const showRightDrawer = useInboxStore((s) => s.showRightDrawer);
   const setShowRightDrawer = useInboxStore((s) => s.setShowRightDrawer);
 
+  useEffect(() => {
+    if (!showHeaderMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowHeaderMenu(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showHeaderMenu]);
+
   const activeConv = detail.conversation;
-  const activeCollaborators = activeConv.collaborators || [];
   const windowStatus = formatWindowCountdown(activeConv.windowExpiresAt, nowMs);
   const showSeparatePhone =
     activeConv.customerName.trim() !== activeConv.customerPhone.trim();
-  const activeWait =
-    activeConv.status !== "RESOLVED" && !isAcrioHandling
-      ? formatWaitingDuration(activeConv.waitingSince, nowMs)
-      : null;
+
+  const subtitleParts: string[] = [];
+  if (showSeparatePhone) subtitleParts.push(activeConv.customerPhone);
+  if (detail.customer?.companyName) subtitleParts.push(detail.customer.companyName);
+  if (activeConv.status === "RESOLVED") {
+    subtitleParts.push("Marked done");
+  } else if (isAcrioHandling) {
+    subtitleParts.push("Auto-reply (ACRIO)");
+  } else if (activeConv.assignedStaffName) {
+    subtitleParts.push(activeConv.assignedStaffName.split(" ")[0]);
+  }
 
   return (
-    <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#f0f2f5] border-b border-[#d1d7db] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2 shrink-0">
-      <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={() => setMobilePane("LIST")}
-            aria-label="Back to chats list"
-            className="lg:hidden p-1.5 rounded-md bg-white border border-[#d1d7db] text-[#111b21] hover:bg-neutral-50 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-[11px] sm:text-xs font-bold shrink-0 relative">
-            {getInitials(activeConv.customerName)}
-            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#25d366] text-white flex items-center justify-center ring-2 ring-[#f0f2f5]">
-              <WhatsAppLogoIcon size={8} />
-            </span>
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <h2 className="font-display text-[14px] sm:text-[16px] font-bold tracking-tight text-[#111b21] truncate max-w-full">
-                {activeConv.customerName}
-              </h2>
-              {showSeparatePhone && (
-                <span className="text-[11px] sm:text-xs font-mono font-medium text-[#54656f] truncate">
-                  {activeConv.customerPhone}
-                </span>
-              )}
-              {detail.customer?.companyName && (
-                <span className="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded bg-white border border-[#d1d7db] text-[#3b4a54]">
-                  {detail.customer.companyName}
-                </span>
-              )}
-              {syncingThread && (
-                <span className="text-[10px] text-[#667781]">Syncing...</span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10.5px] sm:text-[11px]">
-              <span
-                suppressHydrationWarning
-                className={`font-medium ${
-                  windowStatus.open ? "text-[#008069]" : "text-amber-700"
-                }`}
-              >
-                {windowStatus.label}
-              </span>
-
-              {isAcrioHandling && activeConv.status !== "RESOLVED" && (
-                <span className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-900 font-medium inline-flex items-center gap-1">
-                  <Sparkles className="w-2.5 h-2.5" />
-                  <span className="sm:hidden">ACRIO</span>
-                  <span className="hidden sm:inline">
-                    Assigned to System (ACRIO)
-                  </span>
-                </span>
-              )}
-
-              {activeWait && (
-                <span
-                  suppressHydrationWarning
-                  className={`px-1.5 py-0.5 rounded-full font-medium inline-flex items-center gap-1 ${
-                    activeWait.minutes >= 8
-                      ? "bg-red-100 text-red-800"
-                      : activeWait.minutes >= 3
-                      ? "bg-amber-100 text-amber-900"
-                      : "bg-emerald-100 text-emerald-800"
-                  }`}
-                >
-                  <Clock className="w-2.5 h-2.5" />
-                  <span suppressHydrationWarning>
-                    <span className="sm:hidden">{activeWait.text}</span>
-                    <span className="hidden sm:inline">
-                      Customer waiting {activeWait.text}
-                    </span>
-                  </span>
-                </span>
-              )}
-
-              {!activeWait &&
-                !isAcrioHandling &&
-                activeConv.lastResponseSeconds !== null && (
-                  <span className="text-[#667781]">
-                    • {formatResponseSpeed(activeConv.lastResponseSeconds)}
-                  </span>
-                )}
-            </div>
-          </div>
-        </div>
+    <header className="min-h-[56px] px-2.5 sm:px-4 py-2 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={() => setMobilePane("LIST")}
+          aria-label="Back to chats list"
+          className="cc-press lg:hidden p-2 -ml-1 rounded-full text-[#54656f] hover:bg-[#e9edef] cursor-pointer shrink-0"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
 
         <button
           type="button"
-          onClick={() => setMobilePane("INFO")}
-          title="Customer Details & Orders"
-          className="sm:hidden inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-white border border-[#d1d7db] hover:bg-neutral-50 text-[11px] font-medium text-[#3b4a54] cursor-pointer shrink-0"
+          onClick={() => {
+            if (window.innerWidth < 1024) {
+              setMobilePane("INFO");
+            } else {
+              setShowRightDrawer((p) => !p);
+            }
+          }}
+          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+          title="View contact info"
         >
-          <Info className="w-3.5 h-3.5 text-[#00a884]" />
-          <span>Details</span>
+          <div className="w-10 h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-xs font-semibold shrink-0">
+            {getInitials(activeConv.customerName)}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="font-display text-[15px] sm:text-[16px] font-semibold tracking-tight text-[#111b21] truncate group-hover:text-[#008069] transition-colors">
+                {activeConv.customerName}
+              </h2>
+              {syncingThread && (
+                <span className="text-[10.5px] text-[#667781] shrink-0">Syncing...</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 text-[11.5px] text-[#54656f] truncate">
+              <span className="truncate">
+                {subtitleParts.join(" • ") || activeConv.customerPhone}
+              </span>
+              {!windowStatus.open && (
+                <span
+                  suppressHydrationWarning
+                  className="text-amber-700 font-medium shrink-0"
+                >
+                  • Template only
+                </span>
+              )}
+            </div>
+          </div>
         </button>
       </div>
 
-      <div className="flex items-center justify-between sm:justify-end gap-1.5 relative w-full sm:w-auto pt-1 border-t border-[#e2e6ea] sm:border-0 sm:pt-0">
-        {activeCollaborators.length > 0 && (
-          <span
-            title={`Co-handlers: ${activeCollaborators
-              .map((c) => c.staffName)
-              .join(", ")}`}
-            className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-md bg-violet-50 border border-violet-200 text-violet-800 text-[11px] font-medium"
+      <div className="flex items-center gap-1.5 shrink-0 relative">
+        {activeConv.status !== "RESOLVED" && isAcrioHandling && (
+          <button
+            type="button"
+            onClick={onTakeOverChat}
+            disabled={takingOver}
+            className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
-            <Users className="w-3 h-3" />
-            <span>+{activeCollaborators.length} shared</span>
-          </span>
-        )}
-
-        <button
-          type="button"
-          onClick={onGenerateSummary}
-          disabled={summarizingChat}
-          title="Generate a private ACRIO chat summary note"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-violet-50 border border-violet-200 hover:bg-violet-100 text-violet-900 text-xs font-semibold cursor-pointer disabled:opacity-50"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-violet-700" />
-          <span className="hidden md:inline">
-            {summarizingChat ? "Summarizing..." : "Summary"}
-          </span>
-        </button>
-
-        {activeConv.status !== "RESOLVED" && isAcrioHandling ? (
-          <>
-            <button
-              type="button"
-              onClick={onTakeOverChat}
-              disabled={takingOver}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer shadow-2xs disabled:opacity-50"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>{takingOver ? "Taking over..." : "Take Over"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onSmartAssignSalesP0}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white border border-[#d1d7db] hover:bg-neutral-50 text-xs font-medium text-[#111b21] cursor-pointer"
-              title="Connect to Sales Team P0 member with fewest active chats"
-            >
-              <Users className="w-3.5 h-3.5 text-[#00a884]" />
-              <span className="hidden sm:inline">Assign Sales</span>
-            </button>
-          </>
-        ) : (
-          activeConv.status !== "RESOLVED" && (
-            <button
-              type="button"
-              onClick={onOpenAssignModal}
-              title="Click to reassign team, responder, or escalation tier"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white border border-[#d1d7db] hover:bg-neutral-50 text-xs text-[#111b21] cursor-pointer"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-[#00a884]" />
-              <span className="font-medium truncate max-w-[110px]">
-                {activeConv.assignedStaffName ||
-                  activeConv.assignedTeamName ||
-                  "Sales Team"}
-              </span>
-              <span
-                className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                  activeConv.escalationLevel === "P2"
-                    ? "bg-red-600 text-white"
-                    : activeConv.escalationLevel === "P1"
-                    ? "bg-amber-500 text-white"
-                    : "bg-neutral-100 text-neutral-700"
-                }`}
-              >
-                {activeConv.escalationLevel || "P0"}
-              </span>
-            </button>
-          )
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>{takingOver ? "Joining..." : "Take Over"}</span>
+          </button>
         )}
 
         {activeConv.status === "RESOLVED" ? (
           <button
             type="button"
             onClick={onReopen}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
+            className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reopen</span>
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={onOpenResolveModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-[#00a884]/60 hover:bg-[#e7fce3] text-[#008069] text-xs font-semibold cursor-pointer"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>Resolve</span>
-          </button>
+          !isAcrioHandling && (
+            <button
+              type="button"
+              onClick={onOpenResolveModal}
+              title="Mark chat as done"
+              className="cc-press inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-[#d1d7db] hover:border-[#00a884] hover:text-[#008069] text-[#111b21] text-xs font-semibold cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5 text-[#00a884]" />
+              <span className="hidden sm:inline">Done</span>
+            </button>
+          )
         )}
+
+        <button
+          type="button"
+          onClick={() => setMobilePane("INFO")}
+          title="Contact info"
+          aria-label="Contact info"
+          className="cc-press lg:hidden p-2 rounded-full text-[#54656f] hover:bg-[#e9edef] cursor-pointer"
+        >
+          <Info className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowRightDrawer((p) => !p)}
+          title={
+            showRightDrawer
+              ? "Hide contact info (Alt+D)"
+              : "Show contact info (Alt+D)"
+          }
+          aria-label="Toggle contact info panel"
+          className={`cc-press hidden lg:inline-flex p-2 rounded-full cursor-pointer transition-colors ${
+            showRightDrawer
+              ? "bg-[#e7fce3] text-[#008069]"
+              : "hover:bg-[#e9edef] text-[#54656f]"
+          }`}
+        >
+          {showRightDrawer ? (
+            <PanelRightClose className="w-4 h-4" />
+          ) : (
+            <PanelRightOpen className="w-4 h-4" />
+          )}
+        </button>
 
         <div className="relative">
           <button
             type="button"
             onClick={() => setShowHeaderMenu((v) => !v)}
-            title="More chat actions"
-            className="p-1.5 rounded-md bg-white border border-[#d1d7db] hover:bg-neutral-50 text-[#54656f] cursor-pointer"
+            title="Chat options"
+            aria-label="Chat options"
+            className="cc-press p-2 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
           >
-            <MoreHorizontal className="w-4 h-4" />
+            <MoreVertical className="w-4 h-4" />
           </button>
 
           {showHeaderMenu && (
@@ -296,7 +232,51 @@ export function InboxChatHeader({
                 className="fixed inset-0 z-30"
                 onClick={() => setShowHeaderMenu(false)}
               />
-              <div className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white border border-neutral-200 shadow-xl py-1 z-40 text-xs">
+              <div
+                style={{ ["--transform-origin" as string]: "top right" }}
+                className="cc-popover-in absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white border border-neutral-200 shadow-xl py-1 z-40 text-xs"
+              >
+                {activeConv.status !== "RESOLVED" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      onOpenAssignModal();
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#00a884]" />
+                    <span>Assign staff or team</span>
+                  </button>
+                )}
+
+                {activeConv.status !== "RESOLVED" && isAcrioHandling && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      onSmartAssignSalesP0();
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 text-[#00a884]" />
+                    <span>Auto-assign to Sales</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={summarizingChat}
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    onGenerateSummary();
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#008069]" />
+                  <span>{summarizingChat ? "Summarizing..." : "Create AI summary note"}</span>
+                </button>
+
                 {activeConv.status !== "RESOLVED" && !isAcrioHandling && (
                   <button
                     type="button"
@@ -304,29 +284,29 @@ export function InboxChatHeader({
                       setShowHeaderMenu(false);
                       onReturnToAcrio();
                     }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 font-medium text-indigo-800 cursor-pointer"
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Hand back to System (ACRIO)</span>
+                    <Sparkles className="w-3.5 h-3.5 text-[#54656f]" />
+                    <span>Turn auto-reply back on</span>
                   </button>
                 )}
-                {hasUnreadOutboundByCustomer && (
+
+                {activeConv.status !== "RESOLVED" && isAcrioHandling && (
                   <button
                     type="button"
                     onClick={() => {
                       setShowHeaderMenu(false);
-                      onSimulateCustomerRead();
+                      onOpenResolveModal();
                     }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-[#0088cc] font-medium cursor-pointer"
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#008069] font-medium cursor-pointer"
                   >
-                    <WhatsAppMessageTicks
-                      status="READ"
-                      showLabel={false}
-                      size={13}
-                    />
-                    <span>Mark customer Read (test)</span>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Mark chat done</span>
                   </button>
                 )}
+
+                <div className="my-1 border-t border-neutral-100" />
+
                 <button
                   type="button"
                   onClick={() => {
@@ -334,10 +314,10 @@ export function InboxChatHeader({
                     void navigator.clipboard?.writeText(activeConv.customerPhone);
                     onCopyToast(`Copied ${activeConv.customerPhone}`);
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#54656f] cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Copy phone ({activeConv.customerPhone})</span>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy phone number</span>
                 </button>
                 <button
                   type="button"
@@ -349,10 +329,10 @@ export function InboxChatHeader({
                     void navigator.clipboard?.writeText(url);
                     onCopyToast("Copied direct chat link.");
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#54656f] cursor-pointer"
                 >
-                  <Link2 className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Copy direct chat link</span>
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Copy chat link</span>
                 </button>
                 <button
                   type="button"
@@ -370,47 +350,33 @@ export function InboxChatHeader({
                     a.download = `chat_${activeConv.customerPhone.replace(/\D/g, "")}.txt`;
                     a.click();
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#54656f] cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Export transcript (.txt)</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download chat (.txt)</span>
                 </button>
+                {hasUnreadOutboundByCustomer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      onSimulateCustomerRead();
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#0088cc] cursor-pointer"
+                  >
+                    <WhatsAppMessageTicks
+                      status="READ"
+                      showLabel={false}
+                      size={13}
+                    />
+                    <span>Mark customer Read (test)</span>
+                  </button>
+                )}
               </div>
             </>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setMobilePane("INFO")}
-          title="Customer Details & Orders"
-          className="hidden sm:inline-flex lg:hidden items-center gap-1 px-2 py-1.5 rounded-md bg-white border border-[#d1d7db] hover:bg-neutral-50 text-xs font-medium text-[#3b4a54] cursor-pointer"
-        >
-          <Info className="w-3.5 h-3.5 text-[#00a884]" />
-          <span>Details</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowRightDrawer((p) => !p)}
-          title={
-            showRightDrawer
-              ? "Hide Customer Panel (Alt+D)"
-              : "Show Customer Panel (Alt+D)"
-          }
-          className={`hidden lg:inline-flex p-1.5 rounded-md border cursor-pointer transition ${
-            showRightDrawer
-              ? "bg-[#e7fce3] border-[#00a884]/50 text-[#008069]"
-              : "bg-white border-[#d1d7db] hover:bg-neutral-50 text-[#54656f]"
-          }`}
-        >
-          {showRightDrawer ? (
-            <PanelRightClose className="w-4 h-4" />
-          ) : (
-            <PanelRightOpen className="w-4 h-4" />
-          )}
-        </button>
       </div>
-    </div>
+    </header>
   );
 }

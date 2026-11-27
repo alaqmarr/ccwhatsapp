@@ -13,6 +13,17 @@
   --font-jakarta: "Plus Jakarta Sans";
   --font-outfit: "Outfit";
   --font-jetbrains-mono: "JetBrains Mono";
+  --cc-brand: #00a884;
+  --cc-brand-hover: #008069;
+  --cc-brand-tint: #e7fce3;
+  --cc-chrome: #f0f2f5;
+  --cc-canvas: #efeae2;
+  --cc-border: #d1d7db;
+  --cc-ink: #111b21;
+  --cc-muted: #54656f;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --cc-scrollbar-thumb: rgba(100, 116, 139, 0.36);
   --cc-scrollbar-thumb-hover: rgba(71, 85, 105, 0.62);
   --cc-scrollbar-thumb-active: #00a884;
@@ -24,6 +35,7 @@
     font-family: var(--font-sans);
     max-width: 100%;
     overflow-x: clip;
+    overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -35,9 +47,37 @@
     @apply bg-neutral-50 text-slate-900 antialiased;
     max-width: 100%;
     overflow-x: clip;
+    overscroll-behavior: none;
     font-family: var(--font-sans);
     letter-spacing: -0.008em;
     line-height: 1.5;
+    caret-color: var(--cc-brand);
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  a {
+    touch-action: manipulation;
+    text-underline-offset: 3px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cc-brand);
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
   }
 
   h1,
@@ -126,6 +166,151 @@
 
   .overflow-x-auto {
     -webkit-overflow-scrolling: touch;
+  }
+
+  .scroll-contain {
+    overscroll-behavior: contain;
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .cc-press {
+    transition: transform 130ms var(--ease-out), background-color 150ms ease,
+      border-color 150ms ease, opacity 150ms ease;
+  }
+
+  .cc-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .cc-popover-in {
+    transform-origin: var(--transform-origin, top right);
+    animation: ccPopoverIn 170ms var(--ease-out) both;
+  }
+
+  .cc-modal-in {
+    transform-origin: center;
+    animation: ccModalIn 210ms var(--ease-out) both;
+  }
+
+  .cc-sheet-up {
+    animation: ccSheetUp 280ms var(--ease-drawer) both;
+  }
+
+  .cc-drawer-left {
+    animation: ccDrawerLeft 280ms var(--ease-drawer) both;
+  }
+
+  .cc-toast-in {
+    animation: ccToastIn 220ms var(--ease-out) both;
+  }
+
+  .cc-backdrop-in {
+    animation: ccFadeIn 180ms var(--ease-out) both;
+  }
+
+  .cc-msg-in {
+    animation: ccMessageIn 200ms var(--ease-out) both;
+  }
+}
+
+@keyframes ccFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ccPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ccModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ccSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ccDrawerLeft {
+  from {
+    opacity: 0.7;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ccToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ccMessageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-popover-in,
+  .cc-modal-in,
+  .cc-sheet-up,
+  .cc-drawer-left,
+  .cc-toast-in,
+  .cc-msg-in {
+    animation-name: ccFadeIn;
+    animation-duration: 120ms;
+  }
+
+  .cc-press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .backdrop-blur-sm,
+  .backdrop-blur-md {
+    backdrop-filter: none;
   }
 }
 

@@ -223,7 +223,7 @@ export function TrackingPortalClient({
                     key={b.key}
                     type="button"
                     onClick={() => setBrandFilter(b.key)}
-                    className={`py-2 px-2 rounded-lg transition-all cursor-pointer truncate ${
+                    className={`py-2 px-2 rounded-lg transition-colors cursor-pointer truncate ${
                       brandFilter === b.key
                         ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"

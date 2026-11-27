@@ -1,18 +1,8 @@
 "use client";
 
 import React from "react";
-import {
-  CornerUpLeft,
-  FileText,
-  Link2,
-  MapPin,
-  Paperclip,
-  Settings2,
-  Truck,
-  X,
-  Zap,
-} from "lucide-react";
-import { WhatsAppLogoIcon, stripWhatsAppFormatting } from "@cc/ui";
+import { CornerUpLeft, X, Zap } from "lucide-react";
+import { stripWhatsAppFormatting } from "@cc/ui";
 import {
   StagedAttachmentBar,
   type StagedComposerAttachment,
@@ -69,145 +59,19 @@ export function ComposerToolbarAndBars({
 }) {
   return (
     <>
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2">
-        <div className="inline-flex max-w-full shrink-0 rounded-lg bg-white p-0.5 border border-[#d1d7db]">
+      {composerMode !== "REPLY" && (
+        <div className="flex items-center gap-1.5">
           {windowOpen && (
             <button
               type="button"
               onClick={() => setComposerMode("REPLY")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                composerMode === "REPLY"
-                  ? "bg-[#00a884] text-white"
-                  : "text-[#54656f] hover:text-[#111b21]"
-              }`}
+              className="cc-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#d1d7db] hover:border-[#00a884] text-[#008069] text-xs font-semibold cursor-pointer"
             >
-              <WhatsAppLogoIcon size={12} />
               <span>WhatsApp Reply</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setComposerMode("TEMPLATE");
-              onOpenTemplateDialog();
-            }}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-              composerMode === "TEMPLATE"
-                ? "bg-neutral-900 text-white"
-                : "text-[#54656f] hover:text-[#111b21]"
-            }`}
-          >
-            <FileText className="w-3 h-3" />
-            <span>Send Template</span>
-          </button>
         </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 sm:pb-0 sm:flex-wrap">
-          {windowOpen && (
-            <button
-              type="button"
-              onClick={onToggleAttachmentPicker}
-              title="Attach & send Image, Video, PDF, CAD/Office file, or Catalog Photo/Brochure"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-semibold cursor-pointer transition whitespace-nowrap shrink-0 ${
-                showAttachmentPicker || stagedAttachment
-                  ? "bg-[#00a884] text-white border-[#00a884]"
-                  : "bg-white hover:bg-[#e7fce3] border-[#d1d7db] text-[#111b21]"
-              }`}
-            >
-              <Paperclip
-                className={`w-3.5 h-3.5 ${
-                  showAttachmentPicker || stagedAttachment
-                    ? "text-white"
-                    : "text-[#00a884]"
-                }`}
-              />
-              <span className="hidden sm:inline">Attach Media / PDF</span>
-              <span className="sm:hidden">Attach</span>
-            </button>
-          )}
-
-          {windowOpen && (
-            <button
-              type="button"
-              onClick={onToggleTrackPopover}
-              title="Create & send a dynamic order tracking button (track.ccapl.cc)"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition whitespace-nowrap shrink-0 ${
-                showTrackPopover
-                  ? "bg-[#00a884] text-white border-[#00a884]"
-                  : "bg-white hover:bg-[#e7fce3] border-[#d1d7db] text-[#111b21]"
-              }`}
-            >
-              <Truck className="w-3.5 h-3.5 text-[#00a884]" />
-              <span>Track Order</span>
-            </button>
-          )}
-
-          {windowOpen && (
-            <button
-              type="button"
-              onClick={onToggleLocationPopover}
-              title="Share verified factory address, native WhatsApp pin, and Google Maps link"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition whitespace-nowrap shrink-0 ${
-                showLocationPopover
-                  ? "bg-[#00a884] text-white border-[#00a884]"
-                  : "bg-white hover:bg-[#e7fce3] border-[#d1d7db] text-[#111b21]"
-              }`}
-            >
-              <MapPin
-                className={`w-3.5 h-3.5 ${
-                  showLocationPopover ? "text-white" : "text-[#00a884]"
-                }`}
-              />
-              <span>Location</span>
-            </button>
-          )}
-
-          {windowOpen && customLinksCount > 0 && (
-            <button
-              type="button"
-              onClick={onToggleShortLinksPicker}
-              title="Search & insert verified product short links (ccapl.cc)"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition whitespace-nowrap shrink-0 ${
-                showShortLinksPicker
-                  ? "bg-[#00a884] text-white border-[#00a884]"
-                  : "bg-white hover:bg-[#e7fce3] border-[#d1d7db] text-[#111b21]"
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5 text-[#00a884]" />
-              <span className="hidden sm:inline">
-                Product Links ({customLinksCount})
-              </span>
-              <span className="sm:hidden">Links ({customLinksCount})</span>
-            </button>
-          )}
-
-          {windowOpen && composerMode === "REPLY" && (
-            <div className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setReplyText((prev) => (prev.startsWith("/") ? prev : "/"));
-                  composerInputRef.current?.focus();
-                }}
-                title="Open quick canned replies (/)"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#d1d7db] bg-white hover:bg-neutral-50 text-[#54656f] hover:text-[#111b21] text-xs font-medium cursor-pointer"
-              >
-                <Zap className="w-3 h-3 text-[#00a884]" />
-                <span className="hidden sm:inline">Quick Reply (/)</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenQuickRepliesModal}
-                title="Create or edit your personal /slash quick replies"
-                className="p-1.5 rounded-md border border-[#d1d7db] bg-white hover:bg-neutral-50 text-[#54656f] hover:text-[#111b21] cursor-pointer"
-              >
-                <Settings2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {replyingTo && (
         <div

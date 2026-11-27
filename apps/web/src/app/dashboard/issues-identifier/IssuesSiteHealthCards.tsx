@@ -57,7 +57,7 @@ export function IssuesSiteHealthCards({
           key={s.site}
           type="button"
           onClick={() => onToggleSite(s.site)}
-          className={`text-left bg-white rounded-xl p-4 border transition-all cursor-pointer ${
+          className={`text-left bg-white rounded-xl p-4 border transition-colors cursor-pointer ${
             siteFilter === s.site
               ? "border-indigo-600 ring-2 ring-indigo-600/15"
               : "border-slate-200 hover:border-slate-300"

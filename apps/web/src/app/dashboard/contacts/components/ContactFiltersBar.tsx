@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Megaphone, Search, Tag, Trash2, X } from "lucide-react";
+import { ConfirmDialog } from "@cc/ui";
 import {
   ORG_TYPES,
   STAGE_OPTIONS,
@@ -46,6 +47,7 @@ export function ContactFiltersBar({
 }) {
   const [bulkTagDraft, setBulkTagDraft] = useState<string>("");
   const [showBulkTagInput, setShowBulkTagInput] = useState<boolean>(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState<boolean>(false);
 
   return (
     <>
@@ -266,19 +268,8 @@ export function ContactFiltersBar({
             {data.permissions.canDelete && (
               <button
                 type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete ${selectedIds.length} selected contact(s) from the Contacts Database?`
-                    )
-                  ) {
-                    void onRunBulkAction(
-                      { subAction: "delete" },
-                      `Deleted ${selectedIds.length} contact(s).`
-                    );
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white border border-red-300 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                onClick={() => setConfirmBulkDelete(true)}
+                className="cc-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white border border-red-300 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" />
                 <span>Delete</span>
@@ -287,6 +278,23 @@ export function ContactFiltersBar({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title="Delete selected contacts?"
+        description={`Delete ${selectedIds.length} selected contact(s) from Contacts? This cannot be undone.`}
+        confirmLabel="Delete"
+        destructive
+        holdToConfirm
+        onCancel={() => setConfirmBulkDelete(false)}
+        onConfirm={() => {
+          setConfirmBulkDelete(false);
+          void onRunBulkAction(
+            { subAction: "delete" },
+            `Deleted ${selectedIds.length} contact(s).`
+          );
+        }}
+      />
     </>
   );
 }

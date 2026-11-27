@@ -6,6 +6,7 @@ import type { UserRole } from "@cc/rbac";
 import {
   AccountStatusBadge,
   CardListSkeleton,
+  ConfirmDialog,
   ElementErrorState,
 } from "@cc/ui";
 import {
@@ -138,12 +139,14 @@ export function ApprovalsClient({
     }
   }
 
-  async function handleDeleteMember(acc: StaffAccountItem) {
-    const confirmed = window.confirm(
-      `Permanently delete "${acc.name}" (${acc.email}) from the workspace? Their sessions and team memberships will be removed.`
-    );
-    if (!confirmed) return;
+  const [pendingDeleteAcc, setPendingDeleteAcc] =
+    useState<StaffAccountItem | null>(null);
 
+  function handleDeleteMember(acc: StaffAccountItem) {
+    setPendingDeleteAcc(acc);
+  }
+
+  async function executeDeleteMember(acc: StaffAccountItem) {
     setBusyId(acc.id);
     setBanner("");
     setErrorMsg("");
@@ -165,6 +168,7 @@ export function ApprovalsClient({
       }
     } finally {
       setBusyId("");
+      setPendingDeleteAcc(null);
     }
   }
 
@@ -352,7 +356,25 @@ export function ApprovalsClient({
         onRetry={() => void loadAccounts()}
         onDecision={(id, decision) => void handleDecision(id, decision)}
         onToggleAssignments={(acc) => void handleToggleAssignments(acc)}
-        onDeleteMember={(acc) => void handleDeleteMember(acc)}
+        onDeleteMember={(acc) => handleDeleteMember(acc)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteAcc)}
+        title="Delete team member?"
+        description={
+          pendingDeleteAcc
+            ? `Permanently delete "${pendingDeleteAcc.name}" (${pendingDeleteAcc.email})? Their sessions and team memberships will be removed.`
+            : ""
+        }
+        confirmLabel="Delete"
+        destructive
+        holdToConfirm
+        busy={Boolean(pendingDeleteAcc && busyId === pendingDeleteAcc.id)}
+        onCancel={() => setPendingDeleteAcc(null)}
+        onConfirm={() => {
+          if (pendingDeleteAcc) void executeDeleteMember(pendingDeleteAcc);
+        }}
       />
     </div>
   );

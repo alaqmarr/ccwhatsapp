@@ -36,10 +36,10 @@ export function AssignTeamModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-black/40 cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
       <form
         onSubmit={onSubmit}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-4 shadow-xl"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200 p-4 sm:p-5 pb-safe space-y-4 shadow-xl cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
@@ -73,7 +73,7 @@ export function AssignTeamModal({
           >
             {teams.map((tm) => (
               <option key={tm.id} value={tm.id}>
-                {tm.name} (P0 {tm.p0WaitMinutes}m -&gt; P1 {tm.p1WaitMinutes}m)
+                {tm.name}
               </option>
             ))}
           </select>
@@ -167,8 +167,8 @@ export function ResolveChatModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-4 shadow-xl">
+    <div className="fixed inset-0 z-50 bg-black/40 cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200 p-4 sm:p-5 pb-safe space-y-4 shadow-xl cc-modal-in">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
             Mark Chat Resolved

@@ -67,8 +67,8 @@ export default function AnalyticsVolumeCharts({
                   <span className="text-[9px] text-neutral-500 mb-0.5">{total}</span>
                 )}
                 <div className="w-full max-w-[18px] flex flex-col justify-end rounded-t overflow-hidden bg-neutral-100 h-[145px]">
-                  <div style={{ height: `${outPct}%` }} className="w-full bg-sky-500 transition-all" />
-                  <div style={{ height: `${inPct}%` }} className="w-full bg-[#00a884] transition-all" />
+                  <div style={{ height: `${outPct}%` }} className="w-full bg-sky-500 transition-opacity duration-200" />
+                  <div style={{ height: `${inPct}%` }} className="w-full bg-[#00a884] transition-opacity duration-200" />
                 </div>
                 <span className="text-[9px] text-neutral-500 mt-1.5 truncate max-w-full">
                   {day.label}

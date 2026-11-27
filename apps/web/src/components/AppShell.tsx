@@ -7,13 +7,13 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsLeft,
-  Link2,
   Loader2,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  Search,
   X,
 } from "lucide-react";
 import type { AuthenticatedUser } from "@cc/auth";
@@ -22,8 +22,6 @@ import {
   ClassicConceptsMark,
   ClassicConceptsWordmark,
   RoleBadge,
-  SHORTLINK_PUBLIC_DOMAIN,
-  WHATSAPP_PUBLIC_DOMAIN,
   WhatsAppLogoIcon,
 } from "@cc/ui";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -69,6 +67,8 @@ export function AppShell({
   });
   const [navigatingTo, setNavigatingTo] = useState<string | null>(null);
   const [checkingBridge, setCheckingBridge] = useState(false);
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [quickJumpQuery, setQuickJumpQuery] = useState("");
 
   useEffect(() => {
     try {
@@ -137,7 +137,23 @@ export function AppShell({
   useEffect(() => {
     setMobileNavOpen(false);
     setNavigatingTo(null);
+    setQuickJumpOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickJumpQuery("");
+        setQuickJumpOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setQuickJumpOpen(false);
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!navigatingTo) return;
@@ -273,18 +289,22 @@ export function AppShell({
             </div>
           </div>
           {!compactRail && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0 shadow-2xs">
-                <WhatsAppLogoIcon size={10} />
+            <button
+              type="button"
+              onClick={() => {
+                setQuickJumpQuery("");
+                setQuickJumpOpen(true);
+              }}
+              className="cc-press w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-left flex items-center justify-between gap-2 text-[11.5px] text-slate-600 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">Quick jump...</span>
               </span>
-              <span className="font-mono text-[10.5px] font-medium text-slate-500 tracking-tight truncate">
-                {WHATSAPP_PUBLIC_DOMAIN}
-              </span>
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-mono text-[10px] font-semibold text-emerald-800">
-                <Link2 className="w-2.5 h-2.5" />
-                {SHORTLINK_PUBLIC_DOMAIN}
-              </span>
-            </div>
+              <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 font-mono shrink-0">
+                Ctrl K
+              </kbd>
+            </button>
           )}
         </div>
 
@@ -466,7 +486,7 @@ export function AppShell({
             compactRail ? "p-2" : "p-2.5"
           } border-t border-neutral-200 shrink-0 bg-white space-y-1.5`}
         >
-          {!compactRail && (
+          {!compactRail && user.role === "DEV" && (
             <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between text-[10.5px] text-slate-600">
               <span className="font-medium">Ecosystem Sync</span>
               <span className="inline-flex items-center gap-1.5 font-mono">
@@ -592,10 +612,10 @@ export function AppShell({
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-900/45 cc-backdrop-in"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative w-72 max-w-[86vw] h-full bg-white flex flex-col shadow-2xl z-10 overflow-hidden overscroll-contain">
+          <aside className="relative w-72 max-w-[86vw] h-full bg-white flex flex-col shadow-2xl z-10 overflow-hidden scroll-contain pb-safe cc-drawer-left">
             {renderSidebarContent(false)}
           </aside>
         </div>
@@ -609,7 +629,7 @@ export function AppShell({
             : sidebarCollapsed
             ? "lg:w-[68px] border-r border-neutral-200 opacity-100"
             : "lg:w-60 border-r border-neutral-200 opacity-100"
-        } lg:h-dvh lg:max-h-dvh lg:sticky lg:top-0 bg-white flex-col shrink-0 overflow-hidden transition-[width,opacity] duration-200`}
+        } lg:h-dvh lg:max-h-dvh lg:sticky lg:top-0 bg-white flex-col shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-[var(--ease-drawer)]`}
       >
         <div
           className={`${
@@ -626,14 +646,106 @@ export function AppShell({
           onClick={toggleSidebarHidden}
           title="Slide out navigation sidebar"
           aria-label="Show navigation sidebar"
-          className="hidden lg:flex fixed left-0 top-1/2 -translate-y-1/2 z-40 h-14 w-5 rounded-r-lg bg-white border border-l-0 border-neutral-300 shadow-md hover:w-7 hover:bg-[#e7fce3] hover:text-[#008069] text-slate-600 items-center justify-center cursor-pointer transition-all"
+          className="cc-press hidden lg:flex fixed left-0 top-1/2 -translate-y-1/2 z-40 h-14 w-5 rounded-r-lg bg-white border border-l-0 border-neutral-300 shadow-md hover:w-7 hover:bg-[#e7fce3] hover:text-[#008069] text-slate-600 items-center justify-center cursor-pointer transition-[width,background-color,color] duration-150"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
       )}
 
+      {/* Instant 0ms Keyboard Quick Jump (Ctrl/Cmd + K) */}
+      {quickJumpOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick navigation"
+          className="fixed inset-0 z-[75] flex items-start justify-center pt-16 sm:pt-24 px-3"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setQuickJumpOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md bg-white border border-neutral-200 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-neutral-200 flex items-center gap-2">
+              <Search className="w-4 h-4 text-[#00a884] shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={quickJumpQuery}
+                onChange={(e) => setQuickJumpQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setQuickJumpOpen(false);
+                  } else if (e.key === "Enter") {
+                    const allItems = [
+                      ...(pinnedInbox.visible ? [pinnedInbox] : []),
+                      ...navSections.flatMap((s) => s.items.filter((i) => i.visible)),
+                    ];
+                    const q = quickJumpQuery.trim().toLowerCase();
+                    const firstMatch = allItems.find(
+                      (item) => !q || item.label.toLowerCase().includes(q)
+                    );
+                    if (firstMatch) {
+                      setQuickJumpOpen(false);
+                      router.push(firstMatch.href);
+                    }
+                  }
+                }}
+                placeholder="Jump to Chats, Overview, Orders, Contacts..."
+                className="w-full text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
+              />
+              <button
+                type="button"
+                onClick={() => setQuickJumpOpen(false)}
+                className="px-1.5 py-0.5 rounded bg-neutral-100 text-[10px] font-mono text-slate-500 cursor-pointer"
+              >
+                Esc
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
+              {[
+                ...(pinnedInbox.visible ? [pinnedInbox] : []),
+                ...navSections.flatMap((s) => s.items.filter((i) => i.visible)),
+              ]
+                .filter((item) => {
+                  const q = quickJumpQuery.trim().toLowerCase();
+                  return !q || item.label.toLowerCase().includes(q);
+                })
+                .map((item) => {
+                  const Icon = item.icon;
+                  const active = isNavActive(item.href);
+                  return (
+                    <button
+                      key={item.href}
+                      type="button"
+                      onClick={() => {
+                        setQuickJumpOpen(false);
+                        router.push(item.href);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                        active
+                          ? "bg-[#e7fce3] text-[#008069] font-semibold"
+                          : "text-slate-700 hover:bg-neutral-100"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Independent Scrollable Main Workspace */}
-      <main className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden flex flex-col">
+      <main className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden flex flex-col scroll-contain">
         {children}
       </main>
     </div>

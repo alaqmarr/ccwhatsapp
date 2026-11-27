@@ -43,6 +43,7 @@ export {
   ElementErrorState,
   WhatsAppMessageTicks,
 } from "./badges";
+export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 
 export {
   stripWhatsAppFormatting,

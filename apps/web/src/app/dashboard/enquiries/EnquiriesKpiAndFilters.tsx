@@ -30,7 +30,7 @@ export function EnquiriesKpiAndFilters({
             setBrandFilter("ALL");
             setStatusFilter("ALL");
           }}
-          className={`text-left p-3.5 rounded-xl border transition-all ${
+          className={`text-left p-3.5 rounded-xl border transition-colors ${
             brandFilter === "ALL" && statusFilter === "ALL"
               ? "bg-slate-900 text-white border-slate-900 shadow-xs"
               : "bg-white text-slate-800 border-slate-200 hover:border-slate-300"
@@ -45,7 +45,7 @@ export function EnquiriesKpiAndFilters({
         <button
           type="button"
           onClick={() => setStatusFilter(statusFilter === "New" ? "ALL" : "New")}
-          className={`text-left p-3.5 rounded-xl border transition-all ${
+          className={`text-left p-3.5 rounded-xl border transition-colors ${
             statusFilter === "New"
               ? "bg-amber-600 text-white border-amber-600 shadow-xs"
               : "bg-white text-slate-800 border-slate-200 hover:border-amber-300"
@@ -62,7 +62,7 @@ export function EnquiriesKpiAndFilters({
           onClick={() =>
             setStatusFilter(statusFilter === "Replied" ? "ALL" : "Replied")
           }
-          className={`text-left p-3.5 rounded-xl border transition-all ${
+          className={`text-left p-3.5 rounded-xl border transition-colors ${
             statusFilter === "Replied"
               ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
               : "bg-white text-slate-800 border-slate-200 hover:border-emerald-300"
@@ -81,7 +81,7 @@ export function EnquiriesKpiAndFilters({
               brandFilter === "CLASSIC_CONCEPTS" ? "ALL" : "CLASSIC_CONCEPTS"
             )
           }
-          className={`text-left p-3.5 rounded-xl border transition-all ${
+          className={`text-left p-3.5 rounded-xl border transition-colors ${
             brandFilter === "CLASSIC_CONCEPTS"
               ? "bg-blue-600 text-white border-blue-600 shadow-xs"
               : "bg-white text-slate-800 border-slate-200 hover:border-blue-300"
@@ -100,7 +100,7 @@ export function EnquiriesKpiAndFilters({
               brandFilter === "CLASSIC_EDGE_53" ? "ALL" : "CLASSIC_EDGE_53"
             )
           }
-          className={`text-left p-3.5 rounded-xl border transition-all ${
+          className={`text-left p-3.5 rounded-xl border transition-colors ${
             brandFilter === "CLASSIC_EDGE_53"
               ? "bg-purple-600 text-white border-purple-600 shadow-xs"
               : "bg-white text-slate-800 border-slate-200 hover:border-purple-300"
