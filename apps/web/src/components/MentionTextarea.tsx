@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Bot } from "lucide-react";
 
 export interface MentionPerson {
@@ -12,6 +12,7 @@ export interface MentionPerson {
 /**
  * Textarea that opens a small list when you type "@": pick a teammate to ping them,
  * or "ACRIO" to ask ACRIO a question that it answers in a private note.
+ * Supports auto-grow height and clipboard paste interception (Ctrl+V images/files).
  */
 export function MentionTextarea({
   value,
@@ -22,6 +23,8 @@ export function MentionTextarea({
   className,
   textareaRef,
   onKeyDown,
+  onPaste,
+  autoGrow = false,
   enabled = true,
   onPickMention,
 }: {
@@ -33,6 +36,8 @@ export function MentionTextarea({
   className?: string;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  autoGrow?: boolean;
   /** Turn mention suggestions on or off. */
   enabled?: boolean;
   /** Called when someone picks a name from the list (used to switch a reply box into note mode). */
@@ -43,6 +48,14 @@ export function MentionTextarea({
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const innerRef = React.useRef<HTMLTextAreaElement | null>(null);
   const ref = textareaRef || innerRef;
+
+  useEffect(() => {
+    if (!autoGrow) return;
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [value, autoGrow, ref]);
 
   const trigger = useMemo(() => {
     if (!enabled) return null;
@@ -132,7 +145,9 @@ export function MentionTextarea({
         rows={rows}
         value={value}
         placeholder={placeholder}
+        enterKeyHint="send"
         className={className}
+        onPaste={onPaste}
         onChange={(e) => {
           onChange(e.target.value);
           setCaret(e.target.selectionStart ?? e.target.value.length);

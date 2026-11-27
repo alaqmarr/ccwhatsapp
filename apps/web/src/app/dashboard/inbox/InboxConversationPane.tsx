@@ -1,12 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Search, Upload, X } from "lucide-react";
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
   ChatMessagesSkeleton,
   ElementErrorState,
   WhatsAppLogoIcon,
 } from "@cc/ui";
+import {
+  extractFilesFromClipboard,
+  uploadChatFileToStage,
+} from "./inbox-media-upload";
 import type {
   NormalizedMessageMedia,
   StagedComposerAttachment,
@@ -255,6 +260,124 @@ export function InboxConversationPane({
   handleComposerSubmit: (e: React.FormEvent) => Promise<void>;
 }) {
   const activeConv = detail?.conversation || null;
+  const [dragOver, setDragOver] = useState(false);
+  const [droppingFileName, setDroppingFileName] = useState<string | null>(null);
+  const dragDepthRef = useRef(0);
+
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [chatSearchIdx, setChatSearchIdx] = useState(0);
+  const chatSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setChatSearchOpen(false);
+    setChatSearchQuery("");
+    setChatSearchIdx(0);
+  }, [selectedId]);
+
+  const chatSearchMatches = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages.filter((m) =>
+      String(m.body || "").toLowerCase().includes(q)
+    );
+  }, [messages, chatSearchQuery]);
+
+  const jumpToSearchMatch = useCallback(
+    (idx: number) => {
+      if (chatSearchMatches.length === 0) return;
+      const safeIdx =
+        ((idx % chatSearchMatches.length) + chatSearchMatches.length) %
+        chatSearchMatches.length;
+      setChatSearchIdx(safeIdx);
+      const target = chatSearchMatches[safeIdx];
+      if (target) {
+        timelineScrollRef.current?.(target.id);
+      }
+    },
+    [chatSearchMatches, timelineScrollRef]
+  );
+
+  const handleStageIncomingFile = useCallback(
+    async (file: File) => {
+      if (!activeConv) return;
+      if (!isAssignedToCurrentUser) {
+        showToast("Take over this chat first to attach files.");
+        return;
+      }
+      if (!windowOpen) {
+        showToast("24-hour chat window is closed. Send a template first.");
+        return;
+      }
+      setDroppingFileName(file.name || "file");
+      try {
+        const res = await uploadChatFileToStage(file);
+        if (!res.ok) {
+          showToast(res.error);
+          return;
+        }
+        setStagedAttachment(res.attachment);
+        setComposerMode("REPLY");
+        showToast(`Attached ${res.attachment.fileName}. Press Enter to send.`);
+        setTimeout(() => composerInputRef.current?.focus(), 20);
+      } catch {
+        showToast("Could not upload file right now.");
+      } finally {
+        setDroppingFileName(null);
+      }
+    },
+    [
+      activeConv,
+      composerInputRef,
+      isAssignedToCurrentUser,
+      setComposerMode,
+      setStagedAttachment,
+      showToast,
+      windowOpen,
+    ]
+  );
+
+  // Allow Ctrl+V paste of images/files anywhere in the active chat pane & Ctrl+F in-chat search
+  useEffect(() => {
+    if (!activeConv || isMyLeadsSelected) return;
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setChatSearchOpen(true);
+        setTimeout(() => chatSearchInputRef.current?.focus(), 20);
+      } else if (e.key === "Escape" && chatSearchOpen) {
+        setChatSearchOpen(false);
+        setChatSearchQuery("");
+      }
+    };
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target === composerInputRef.current ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA")
+      ) {
+        return;
+      }
+      const files = extractFilesFromClipboard(e.clipboardData);
+      if (files.length === 0) return;
+      e.preventDefault();
+      void handleStageIncomingFile(files[0]);
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    window.addEventListener("paste", onWindowPaste);
+    return () => {
+      window.removeEventListener("keydown", onWindowKeyDown);
+      window.removeEventListener("paste", onWindowPaste);
+    };
+  }, [
+    activeConv,
+    chatSearchOpen,
+    composerInputRef,
+    handleStageIncomingFile,
+    isMyLeadsSelected,
+  ]);
 
   if (isMyLeadsSelected) {
     return (
@@ -278,10 +401,51 @@ export function InboxConversationPane({
 
   return (
     <div
+      onDragEnter={(e) => {
+        if (!activeConv || !e.dataTransfer?.types?.includes("Files")) return;
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setDragOver(true);
+      }}
+      onDragOver={(e) => {
+        if (!activeConv || !e.dataTransfer?.types?.includes("Files")) return;
+        e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!activeConv) return;
+        e.preventDefault();
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        if (!activeConv) return;
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setDragOver(false);
+        const f = e.dataTransfer?.files?.[0];
+        if (f) void handleStageIncomingFile(f);
+      }}
       className={`${
         mobilePane === "CHAT" ? "flex w-full" : "hidden"
-      } lg:flex flex-1 min-w-0 flex-col bg-[#efeae2]`}
+      } lg:flex flex-1 min-w-0 flex-col bg-[#efeae2] relative`}
     >
+      {(dragOver || droppingFileName) && activeConv && (
+        <div className="cc-backdrop-in absolute inset-0 z-40 bg-[#00a884]/12 backdrop-blur-[1px] flex items-center justify-center p-6 pointer-events-none">
+          <div className="bg-white/95 border-2 border-dashed border-[#00a884] rounded-2xl px-8 py-6 text-center shadow-xl space-y-2 max-w-sm">
+            <div className="mx-auto w-12 h-12 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center">
+              <Upload className="w-6 h-6" />
+            </div>
+            <p className="font-display text-base font-bold text-[#111b21]">
+              {droppingFileName
+                ? `Uploading ${droppingFileName}...`
+                : "Drop photo, PDF, or file to attach"}
+            </p>
+            <p className="text-xs text-[#54656f]">
+              Supports images, videos, PDFs, Office &amp; design files up to 64 MB
+            </p>
+          </div>
+        </div>
+      )}
       {!detail || !activeConv ? (
         <div
           style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
@@ -337,8 +501,81 @@ export function InboxConversationPane({
             onReopen={() => void handleReopen()}
             onReturnToAcrio={() => void handleReturnToAcrio()}
             onSimulateCustomerRead={() => void handleSimulateCustomerRead()}
+            onToggleSearch={() => {
+              setChatSearchOpen((prev) => {
+                const next = !prev;
+                if (next) {
+                  setTimeout(() => chatSearchInputRef.current?.focus(), 20);
+                } else {
+                  setChatSearchQuery("");
+                }
+                return next;
+              });
+            }}
             onCopyToast={showToast}
           />
+
+          {chatSearchOpen && (
+            <div className="cc-popover-in px-3 sm:px-4 py-2 bg-white border-b border-[#d1d7db] flex items-center gap-2 shrink-0">
+              <Search className="w-4 h-4 text-[#54656f] shrink-0" />
+              <input
+                ref={chatSearchInputRef}
+                type="text"
+                value={chatSearchQuery}
+                onChange={(e) => {
+                  setChatSearchQuery(e.target.value);
+                  setChatSearchIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    jumpToSearchMatch(e.shiftKey ? chatSearchIdx - 1 : chatSearchIdx + 1);
+                  } else if (e.key === "Escape") {
+                    setChatSearchOpen(false);
+                    setChatSearchQuery("");
+                  }
+                }}
+                placeholder="Search messages in this chat..."
+                className="flex-1 min-w-0 text-xs sm:text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none bg-transparent"
+              />
+              {chatSearchQuery.trim() && (
+                <span className="text-[11px] font-mono text-[#54656f] tabular-nums shrink-0">
+                  {chatSearchMatches.length > 0
+                    ? `${Math.min(chatSearchIdx + 1, chatSearchMatches.length)} / ${chatSearchMatches.length}`
+                    : "0 matches"}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={chatSearchMatches.length === 0}
+                onClick={() => jumpToSearchMatch(chatSearchIdx - 1)}
+                title="Previous match"
+                className="p-1 rounded-full hover:bg-[#f0f2f5] text-[#54656f] disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronUp className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={chatSearchMatches.length === 0}
+                onClick={() => jumpToSearchMatch(chatSearchIdx + 1)}
+                title="Next match"
+                className="p-1 rounded-full hover:bg-[#f0f2f5] text-[#54656f] disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setChatSearchOpen(false);
+                  setChatSearchQuery("");
+                }}
+                aria-label="Close chat search"
+                className="p-1 rounded-full hover:bg-[#f0f2f5] text-[#54656f] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           <MessageTimeline
             conversationId={activeConv.id}

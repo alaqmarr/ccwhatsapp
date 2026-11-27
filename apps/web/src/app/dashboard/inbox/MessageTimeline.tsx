@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, History, Loader2 } from "lucide-react";
+import { ArrowDown, Check, History, Loader2 } from "lucide-react";
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
   formatChatDateDividerIst,
@@ -106,6 +106,7 @@ export function MessageTimeline({
   const prevLenRef = useRef<number>(0);
   const prevFirstIdRef = useRef<string | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
 
   const todayKey = getIstDateKey(nowMs);
   const todayRefMs = useMemo(
@@ -185,6 +186,8 @@ export function MessageTimeline({
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     isNearBottomRef.current = distanceFromBottom < 180;
+    const shouldShow = distanceFromBottom > 260;
+    setShowJumpBottom((prev) => (prev === shouldShow ? prev : shouldShow));
   };
 
   useEffect(() => {
@@ -230,12 +233,13 @@ export function MessageTimeline({
   }, [conversationId, messages, rowVirtualizer, rows]);
 
   return (
-    <div
-      ref={parentRef}
-      onScroll={handleScroll}
-      style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
-      className="flex-1 overflow-y-auto overflow-x-hidden scroll-contain px-2.5 sm:px-5 py-3 sm:py-4 min-h-0"
-    >
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      <div
+        ref={parentRef}
+        onScroll={handleScroll}
+        style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
+        className="flex-1 overflow-y-auto overflow-x-hidden scroll-contain px-2.5 sm:px-5 py-3 sm:py-4 min-h-0"
+      >
       <div
         style={{
           height: `${rowVirtualizer.getTotalSize()}px`,
@@ -376,6 +380,23 @@ export function MessageTimeline({
           );
         })}
       </div>
+      </div>
+      {showJumpBottom && (
+        <button
+          type="button"
+          onClick={() => {
+            rowVirtualizer.scrollToIndex(rows.length - 1, {
+              align: "end",
+              behavior: "smooth",
+            });
+          }}
+          title="Jump to latest message"
+          aria-label="Jump to latest message"
+          className="cc-press cc-popover-in absolute right-4 bottom-3 z-20 w-10 h-10 rounded-full bg-white border border-[#d1d7db] shadow-md text-[#54656f] hover:text-[#111b21] hover:bg-neutral-50 flex items-center justify-center cursor-pointer"
+        >
+          <ArrowDown className="w-4 h-4" />
+        </button>
+      )}
     </div>
   );
 }

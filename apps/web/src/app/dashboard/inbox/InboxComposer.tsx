@@ -1,15 +1,20 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileText,
   Link2,
+  Loader2,
   Lock,
   MapPin,
+  Mic,
   Paperclip,
   Plus,
   SendHorizontal,
   Settings2,
+  Smile,
+  Square,
+  Trash2,
   Truck,
   X,
   Zap,
@@ -24,6 +29,17 @@ import type {
 import { ComposerNonOwnerBanner } from "./ComposerNonOwnerBanner";
 import { ComposerToolbarAndBars } from "./ComposerToolbarAndBars";
 import { shouldRouteTextAsInternalNote } from "./inbox-helpers";
+import {
+  extractFilesFromClipboard,
+  uploadChatFileToStage,
+} from "./inbox-media-upload";
+
+const QUICK_EMOJIS = [
+  "🙏", "👍", "✅", "😊", "👋", "🎉", "❤️",
+  "🔥", "📦", "🚚", "📞", "📍", "💰", "📄",
+  "⭐", "🤝", "👌", "✨", "📐", "🏭", "⏱️",
+  "✔️", "🙌", "💬", "📸", "🛠️", "🧾", "🔔",
+];
 
 export type CombinedQuickReplyItem = {
   id?: string;
@@ -112,15 +128,34 @@ export function InboxComposer({
   onShowToast: (msg: string) => void;
 }) {
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showEmojiMenu, setShowEmojiMenu] = useState(false);
+  const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSecs, setRecordSecs] = useState(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!showToolsMenu) return;
+    if (!showToolsMenu && !showEmojiMenu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowToolsMenu(false);
+      if (e.key === "Escape") {
+        setShowToolsMenu(false);
+        setShowEmojiMenu(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showToolsMenu]);
+  }, [showToolsMenu, showEmojiMenu]);
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.stop();
+      }
+    };
+  }, []);
 
   const activeConv = detail.conversation;
   const effectiveMode: "REPLY" | "TEMPLATE" | "NOTE" =
@@ -129,9 +164,163 @@ export function InboxComposer({
     effectiveMode === "NOTE" ||
     shouldRouteTextAsInternalNote(replyText, staffList);
 
+  const handleUploadAndStageFile = useCallback(
+    async (file: File) => {
+      if (!isAssignedToCurrentUser) {
+        onShowToast("Take over this chat first to attach files.");
+        return;
+      }
+      if (!windowOpen && !isAtNote) {
+        onShowToast("24-hour window is closed. Send a template first.");
+        return;
+      }
+      setUploadingFileName(file.name || "file");
+      try {
+        const res = await uploadChatFileToStage(file);
+        if (!res.ok) {
+          onShowToast(res.error);
+          return;
+        }
+        setStagedAttachment(res.attachment);
+        if (windowOpen && effectiveMode === "TEMPLATE") {
+          setComposerMode("REPLY");
+        }
+        onShowToast(`Attached ${res.attachment.fileName}. Press Enter to send.`);
+        setTimeout(() => composerInputRef.current?.focus(), 20);
+      } catch {
+        onShowToast("Could not upload file right now.");
+      } finally {
+        setUploadingFileName(null);
+      }
+    },
+    [
+      composerInputRef,
+      effectiveMode,
+      isAssignedToCurrentUser,
+      isAtNote,
+      onShowToast,
+      setComposerMode,
+      setStagedAttachment,
+      windowOpen,
+    ]
+  );
+
+  const handlePasteFiles = useCallback(
+    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const files = extractFilesFromClipboard(e.clipboardData);
+      if (files.length === 0) return;
+      e.preventDefault();
+      void handleUploadAndStageFile(files[0]);
+    },
+    [handleUploadAndStageFile]
+  );
+
+  const insertEmojiAtCursor = (emoji: string) => {
+    const el = composerInputRef.current;
+    if (!el) {
+      setReplyText((prev) => `${prev}${emoji}`);
+      return;
+    }
+    const start = el.selectionStart ?? replyText.length;
+    const end = el.selectionEnd ?? replyText.length;
+    const next = `${replyText.slice(0, start)}${emoji}${replyText.slice(end)}`;
+    setReplyText(next);
+    const pos = start + emoji.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const stopRecordingTimer = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  };
+
+  const startVoiceRecording = async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      onShowToast("Voice recording is not supported in this browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime = MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
+        ? "audio/ogg;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : "";
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+      recordChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setRecordSecs(0);
+      stopRecordingTimer();
+      recordTimerRef.current = setInterval(() => {
+        setRecordSecs((s) => s + 1);
+      }, 1000);
+    } catch {
+      onShowToast("Allow microphone access to record a voice note.");
+    }
+  };
+
+  const cancelVoiceRecording = () => {
+    stopRecordingTimer();
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      rec.onstop = () => {
+        rec.stream.getTracks().forEach((tr) => tr.stop());
+      };
+      rec.stop();
+    }
+    recorderRef.current = null;
+    recordChunksRef.current = [];
+    setRecording(false);
+    setRecordSecs(0);
+  };
+
+  const finishVoiceRecording = () => {
+    stopRecordingTimer();
+    const rec = recorderRef.current;
+    if (!rec || rec.state === "inactive") {
+      setRecording(false);
+      return;
+    }
+    rec.onstop = () => {
+      rec.stream.getTracks().forEach((tr) => tr.stop());
+      const mime = rec.mimeType || "audio/ogg";
+      const ext = mime.includes("ogg") ? "ogg" : "webm";
+      const blob = new Blob(recordChunksRef.current, { type: mime });
+      recordChunksRef.current = [];
+      if (blob.size > 0) {
+        const file = new File([blob], `voice-note-${Date.now()}.${ext}`, {
+          type: mime,
+        });
+        void handleUploadAndStageFile(file);
+      }
+    };
+    rec.stop();
+    recorderRef.current = null;
+    setRecording(false);
+    setRecordSecs(0);
+  };
+
   const canSend =
     Boolean(replyText.trim()) ||
     Boolean((effectiveMode === "REPLY" || isAtNote) && stagedAttachment);
+
+  const fmtRecTime = (secs: number) =>
+    `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 
   return (
     <>
@@ -208,6 +397,13 @@ export function InboxComposer({
             matchingQuickReplies={matchingQuickReplies}
           />
 
+          {uploadingFileName && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#00a884]/40 text-xs text-[#008069] font-medium cc-popover-in">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">Uploading {uploadingFileName}...</span>
+            </div>
+          )}
+
           {!windowOpen && (
             <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#d1d7db] px-3 py-2">
               <p className="text-xs text-[#54656f] truncate flex-1">
@@ -244,223 +440,317 @@ export function InboxComposer({
             </div>
           )}
 
-          <div className="flex items-end gap-1.5 sm:gap-2 relative">
-            <div className="flex items-center gap-0.5 shrink-0 pb-0.5 relative">
-              <button
-                type="button"
-                onClick={() => setShowToolsMenu((v) => !v)}
-                title="Attach, template, tracking, location, or quick replies"
-                aria-label="Open chat tools"
-                className={`cc-press w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                  showToolsMenu
-                    ? "bg-[#00a884] text-white"
-                    : "text-[#54656f] hover:bg-[#e2e7ea]"
-                }`}
-              >
-                {showToolsMenu ? (
-                  <X className="w-5 h-5" />
-                ) : (
-                  <Plus className="w-5 h-5" />
-                )}
-              </button>
+          {recording ? (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-rose-200 px-3.5 py-2 cc-popover-in">
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
+                <span>Recording voice note</span>
+                <span className="font-mono tabular-nums text-slate-600">
+                  {fmtRecTime(recordSecs)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={cancelVoiceRecording}
+                  title="Discard voice note"
+                  className="cc-press p-2 rounded-full text-slate-500 hover:bg-neutral-100 hover:text-rose-700 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={finishVoiceRecording}
+                  title="Attach voice note"
+                  className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>Done</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-end gap-1.5 sm:gap-2 relative">
+              <div className="flex items-center gap-0.5 shrink-0 pb-0.5 relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEmojiMenu(false);
+                    setShowToolsMenu((v) => !v);
+                  }}
+                  title="Attach, template, tracking, location, or quick replies"
+                  aria-label="Open chat tools"
+                  className={`cc-press w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                    showToolsMenu
+                      ? "bg-[#00a884] text-white"
+                      : "text-[#54656f] hover:bg-[#e2e7ea]"
+                  }`}
+                >
+                  {showToolsMenu ? (
+                    <X className="w-5 h-5" />
+                  ) : (
+                    <Plus className="w-5 h-5" />
+                  )}
+                </button>
 
-              {windowOpen && (
                 <button
                   type="button"
                   onClick={() => {
                     setShowToolsMenu(false);
-                    onToggleAttachmentPicker();
+                    setShowEmojiMenu((v) => !v);
                   }}
-                  title="Attach photo, video, or PDF"
-                  aria-label="Attach photo or PDF"
-                  className={`cc-press hidden sm:inline-flex w-9 h-9 rounded-full items-center justify-center cursor-pointer transition-colors ${
-                    showAttachmentPicker || stagedAttachment
+                  title="Insert emoji"
+                  aria-label="Insert emoji"
+                  className={`cc-press w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                    showEmojiMenu
                       ? "bg-[#e7fce3] text-[#008069]"
                       : "text-[#54656f] hover:bg-[#e2e7ea]"
                   }`}
                 >
-                  <Paperclip className="w-4 h-4" />
+                  <Smile className="w-5 h-5" />
                 </button>
-              )}
 
-              {showToolsMenu && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setShowToolsMenu(false)}
-                  />
-                  <div
-                    style={{ ["--transform-origin" as string]: "bottom left" }}
-                    className="cc-popover-in absolute left-0 bottom-full mb-2 w-56 rounded-2xl bg-white border border-neutral-200 shadow-xl py-1.5 z-40 text-xs"
+                {windowOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      setShowEmojiMenu(false);
+                      onToggleAttachmentPicker();
+                    }}
+                    title="Attach photo, video, or PDF (or press Ctrl+V / drag & drop)"
+                    aria-label="Attach photo or PDF"
+                    className={`cc-press hidden sm:inline-flex w-9 h-9 rounded-full items-center justify-center cursor-pointer transition-colors ${
+                      showAttachmentPicker || stagedAttachment
+                        ? "bg-[#e7fce3] text-[#008069]"
+                        : "text-[#54656f] hover:bg-[#e2e7ea]"
+                    }`}
                   >
-                    {windowOpen && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowToolsMenu(false);
-                          onToggleAttachmentPicker();
-                        }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
-                      >
-                        <Paperclip className="w-4 h-4 text-[#00a884]" />
-                        <span>Attach Photo / PDF</span>
-                      </button>
-                    )}
+                    <Paperclip className="w-4 h-4" />
+                  </button>
+                )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowToolsMenu(false);
-                        setComposerMode("TEMPLATE");
-                        onOpenTemplateDialog();
-                      }}
-                      className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                {showEmojiMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setShowEmojiMenu(false)}
+                    />
+                    <div
+                      style={{ ["--transform-origin" as string]: "bottom left" }}
+                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-64 rounded-2xl bg-white border border-neutral-200 shadow-xl p-2.5 z-40"
                     >
-                      <FileText className="w-4 h-4 text-slate-600" />
-                      <span>Send Template</span>
-                    </button>
+                      <div className="grid grid-cols-7 gap-1">
+                        {QUICK_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => {
+                              insertEmojiAtCursor(em);
+                              setShowEmojiMenu(false);
+                            }}
+                            className="cc-press h-8 w-8 rounded-lg hover:bg-[#f0f2f5] text-lg flex items-center justify-center cursor-pointer"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
 
-                    {windowOpen && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowToolsMenu(false);
-                          onToggleTrackPopover();
-                        }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
-                      >
-                        <Truck className="w-4 h-4 text-[#00a884]" />
-                        <span>Send Order Tracking</span>
-                      </button>
-                    )}
-
-                    {windowOpen && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowToolsMenu(false);
-                          onToggleLocationPopover();
-                        }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
-                      >
-                        <MapPin className="w-4 h-4 text-[#00a884]" />
-                        <span>Share Factory Location</span>
-                      </button>
-                    )}
-
-                    {windowOpen && detail.customLinks.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowToolsMenu(false);
-                          onToggleShortLinksPicker();
-                        }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
-                      >
-                        <Link2 className="w-4 h-4 text-[#00a884]" />
-                        <span>Product Links ({detail.customLinks.length})</span>
-                      </button>
-                    )}
-
-                    {windowOpen && (
-                      <>
-                        <div className="my-1 border-t border-neutral-100" />
+                {showToolsMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setShowToolsMenu(false)}
+                    />
+                    <div
+                      style={{ ["--transform-origin" as string]: "bottom left" }}
+                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-56 rounded-2xl bg-white border border-neutral-200 shadow-xl py-1.5 z-40 text-xs"
+                    >
+                      {windowOpen && (
                         <button
                           type="button"
                           onClick={() => {
                             setShowToolsMenu(false);
-                            setComposerMode("REPLY");
-                            setReplyText((prev) =>
-                              prev.startsWith("/") ? prev : "/"
-                            );
-                            composerInputRef.current?.focus();
+                            onToggleAttachmentPicker();
                           }}
                           className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                         >
-                          <Zap className="w-4 h-4 text-amber-600" />
-                          <span>Quick Replies (/)</span>
+                          <Paperclip className="w-4 h-4 text-[#00a884]" />
+                          <span>Attach Photo / PDF</span>
                         </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowToolsMenu(false);
+                          setComposerMode("TEMPLATE");
+                          onOpenTemplateDialog();
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                      >
+                        <FileText className="w-4 h-4 text-slate-600" />
+                        <span>Send Template</span>
+                      </button>
+
+                      {windowOpen && (
                         <button
                           type="button"
                           onClick={() => {
                             setShowToolsMenu(false);
-                            onOpenQuickRepliesModal();
+                            onToggleTrackPopover();
                           }}
-                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#54656f] cursor-pointer"
+                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                         >
-                          <Settings2 className="w-4 h-4" />
-                          <span>Manage Quick Replies</span>
+                          <Truck className="w-4 h-4 text-[#00a884]" />
+                          <span>Send Order Tracking</span>
                         </button>
-                      </>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
+                      )}
 
-            <div className="flex-1 min-w-0">
-              <MentionTextarea
-                textareaRef={composerInputRef}
-                rows={1}
-                enabled
-                onPickMention={() => {
-                  onShowToast(
-                    "Tagged with @, so this will save as a private team note."
-                  );
-                }}
-                people={staffList.map((s) => ({
-                  id: s.id,
-                  name: s.name,
-                  role: s.role,
-                }))}
-                value={replyText}
-                onChange={(v) => setReplyText(v)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && replyingTo) {
-                    e.preventDefault();
-                    setReplyingTo(null);
-                    return;
-                  }
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    onSubmit(e);
-                  }
-                }}
-                placeholder={
-                  isAtNote
-                    ? "Write a private note for your team..."
-                    : windowOpen
-                    ? "Type a message (or / for quick replies, @ for team note)"
-                    : "Type @teammate for a private team note..."
-                }
-                className={`w-full rounded-2xl px-3.5 py-2.5 text-sm text-[#111b21] placeholder:text-[#667781] resize-none focus:outline-none border transition-colors ${
-                  isAtNote
-                    ? "bg-white border-amber-400 focus:border-amber-500"
-                    : "bg-white border-[#d1d7db] focus:border-[#00a884]"
-                }`}
-              />
-            </div>
+                      {windowOpen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowToolsMenu(false);
+                            onToggleLocationPopover();
+                          }}
+                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                        >
+                          <MapPin className="w-4 h-4 text-[#00a884]" />
+                          <span>Share Factory Location</span>
+                        </button>
+                      )}
 
-            {(windowOpen || isAtNote) && (
-              <button
-                type="submit"
-                disabled={!canSend}
-                title={isAtNote ? "Save private note" : "Send message"}
-                aria-label={isAtNote ? "Save private note" : "Send message"}
-                className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 mb-0.5 ${
-                  isAtNote
-                    ? "bg-amber-600 hover:bg-amber-700"
-                    : "bg-[#00a884] hover:bg-[#008f6f]"
-                }`}
-              >
-                {isAtNote ? (
-                  <Lock className="w-4 h-4" />
-                ) : (
-                  <SendHorizontal className="w-4 h-4" />
+                      {windowOpen && detail.customLinks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowToolsMenu(false);
+                            onToggleShortLinksPicker();
+                          }}
+                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                        >
+                          <Link2 className="w-4 h-4 text-[#00a884]" />
+                          <span>Product Links ({detail.customLinks.length})</span>
+                        </button>
+                      )}
+
+                      {windowOpen && (
+                        <>
+                          <div className="my-1 border-t border-neutral-100" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowToolsMenu(false);
+                              setComposerMode("REPLY");
+                              setReplyText((prev) =>
+                                prev.startsWith("/") ? prev : "/"
+                              );
+                              composerInputRef.current?.focus();
+                            }}
+                            className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                          >
+                            <Zap className="w-4 h-4 text-amber-600" />
+                            <span>Quick Replies (/)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowToolsMenu(false);
+                              onOpenQuickRepliesModal();
+                            }}
+                            className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#54656f] cursor-pointer"
+                          >
+                            <Settings2 className="w-4 h-4" />
+                            <span>Manage Quick Replies</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
                 )}
-              </button>
-            )}
-          </div>
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <MentionTextarea
+                  textareaRef={composerInputRef}
+                  rows={1}
+                  autoGrow
+                  enabled
+                  onPaste={handlePasteFiles}
+                  onPickMention={() => {
+                    onShowToast(
+                      "Tagged with @, so this will save as a private team note."
+                    );
+                  }}
+                  people={staffList.map((s) => ({
+                    id: s.id,
+                    name: s.name,
+                    role: s.role,
+                  }))}
+                  value={replyText}
+                  onChange={(v) => setReplyText(v)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && replyingTo) {
+                      e.preventDefault();
+                      setReplyingTo(null);
+                      return;
+                    }
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      onSubmit(e);
+                    }
+                  }}
+                  placeholder={
+                    isAtNote
+                      ? "Write a private note for your team..."
+                      : windowOpen
+                      ? "Type a message, paste image (Ctrl+V), or type /"
+                      : "Type @teammate for a private team note..."
+                  }
+                  className={`w-full rounded-2xl px-3.5 py-2.5 text-sm text-[#111b21] placeholder:text-[#667781] resize-none focus:outline-none border transition-colors ${
+                    isAtNote
+                      ? "bg-white border-amber-400 focus:border-amber-500"
+                      : "bg-white border-[#d1d7db] focus:border-[#00a884]"
+                  }`}
+                />
+              </div>
+
+              {(windowOpen || isAtNote) &&
+                (!canSend && windowOpen && !isAtNote ? (
+                  <button
+                    type="button"
+                    onClick={() => void startVoiceRecording()}
+                    title="Record voice note"
+                    aria-label="Record voice note"
+                    className="cc-press w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white flex items-center justify-center cursor-pointer shrink-0 mb-0.5"
+                  >
+                    <Mic className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!canSend}
+                    title={isAtNote ? "Save private note" : "Send message"}
+                    aria-label={isAtNote ? "Save private note" : "Send message"}
+                    className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 mb-0.5 ${
+                      isAtNote
+                        ? "bg-amber-600 hover:bg-amber-700"
+                        : "bg-[#00a884] hover:bg-[#008f6f]"
+                    }`}
+                  >
+                    {isAtNote ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      <SendHorizontal className="w-4 h-4" />
+                    )}
+                  </button>
+                ))}
+            </div>
+          )}
         </form>
       )}
     </>

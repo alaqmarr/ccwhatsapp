@@ -1,7 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
+  Check,
+  Copy,
   Download,
   Eye,
   FileSpreadsheet,
@@ -10,6 +12,7 @@ import {
   Music,
   X,
 } from "lucide-react";
+import { copyImageUrlToClipboard } from "@/app/dashboard/inbox/inbox-media-upload";
 import {
   formatFileSize,
   getFileExtensionBadge,
@@ -24,6 +27,8 @@ export function MessageMediaRenderer({
   media: NormalizedMessageMedia;
   onOpenPreview: (media: NormalizedMessageMedia) => void;
 }) {
+  const [copiedImg, setCopiedImg] = useState(false);
+
   if (media.mediaType === "IMAGE") {
     return (
       <div className="my-1.5 w-full">
@@ -45,7 +50,26 @@ export function MessageMediaRenderer({
               className="w-full max-h-60 object-contain bg-white"
             />
           </button>
-          <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 transition">
+          <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 transition-opacity duration-150">
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.stopPropagation();
+                const ok = await copyImageUrlToClipboard(media.url);
+                if (ok) {
+                  setCopiedImg(true);
+                  setTimeout(() => setCopiedImg(false), 1600);
+                }
+              }}
+              title="Copy image (Ctrl+C)"
+              className="cc-press p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white cursor-pointer"
+            >
+              {copiedImg ? (
+                <Check className="w-3.5 h-3.5 text-[#25d366]" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+            </button>
             <button
               type="button"
               onClick={(e) => {
@@ -53,7 +77,7 @@ export function MessageMediaRenderer({
                 onOpenPreview(media);
               }}
               title="Preview full screen"
-              className="p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white cursor-pointer"
+              className="cc-press p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5" />
             </button>
@@ -64,7 +88,7 @@ export function MessageMediaRenderer({
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               title="Download image"
-              className="p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white"
+              className="cc-press p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white"
             >
               <Download className="w-3.5 h-3.5" />
             </a>

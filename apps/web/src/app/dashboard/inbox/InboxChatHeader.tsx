@@ -12,6 +12,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
+  Search,
   Sparkles,
   UserCheck,
   Users,
@@ -44,6 +45,7 @@ export function InboxChatHeader({
   onReopen,
   onReturnToAcrio,
   onSimulateCustomerRead,
+  onToggleSearch,
   onCopyToast,
 }: {
   detail: ConversationDetailBundle;
@@ -62,6 +64,7 @@ export function InboxChatHeader({
   onReopen: () => void;
   onReturnToAcrio: () => void;
   onSimulateCustomerRead: () => void;
+  onToggleSearch?: () => void;
   onCopyToast: (msg: string) => void;
 }) {
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
@@ -181,6 +184,18 @@ export function InboxChatHeader({
               <span className="hidden sm:inline">Done</span>
             </button>
           )
+        )}
+
+        {onToggleSearch && (
+          <button
+            type="button"
+            onClick={onToggleSearch}
+            title="Search messages in this chat (Ctrl+F)"
+            aria-label="Search messages in this chat"
+            className="cc-press p-2 rounded-full text-[#54656f] hover:bg-[#e9edef] cursor-pointer transition-colors"
+          >
+            <Search className="w-4 h-4" />
+          </button>
         )}
 
         <button
