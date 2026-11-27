@@ -275,7 +275,7 @@ export function CallQueueClient({
   const remainingItemsCount = Math.max(0, filteredItems.length - visibleItems.length);
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+    <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5">
       {toast && (
         <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-lg bg-neutral-900 text-white text-xs font-semibold shadow-xl text-center sm:text-left [overflow-wrap:anywhere]">
           {toast}

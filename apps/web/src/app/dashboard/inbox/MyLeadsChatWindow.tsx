@@ -229,7 +229,7 @@ export function MyLeadsChatWindow({
             </p>
           </div>
         ) : (
-          <div className="space-y-2.5 max-w-3xl">
+          <div className="w-full space-y-2.5">
             {leads.map((lead) => (
               <div
                 key={lead.id}
