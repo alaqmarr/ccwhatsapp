@@ -5,6 +5,7 @@ const TRACKING_HOSTS = new Set(["track.ccapl.cc", "track.ccapl.in"]);
 const SHORTLINK_HOSTS = new Set(["ccapl.cc", "www.ccapl.cc"]);
 const RESERVED_APP_SEGMENTS = new Set([
   "login",
+  "app-login",
   "register",
   "dashboard",
   "onboarding",
