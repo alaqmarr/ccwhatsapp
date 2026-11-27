@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { AuthPortalShell } from "@/components/auth/AuthPortalShell";
 
-export function LoginClient() {
+export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -33,6 +33,8 @@ export function LoginClient() {
         router.push("/register");
       } else if (data.user?.status !== "ACTIVE") {
         router.push("/onboarding");
+      } else if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
+        router.push(nextPath);
       } else {
         router.push("/dashboard");
       }
