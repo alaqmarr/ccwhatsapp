@@ -19,6 +19,32 @@ const RESERVED_APP_SEGMENTS = new Set([
 ]);
 
 export function proxy(request: NextRequest) {
+  const origin = request.headers.get("origin") || "";
+  const isNativeOrLocalOrigin =
+    origin.startsWith("http://localhost:") ||
+    origin.startsWith("http://127.0.0.1:") ||
+    origin.startsWith("app://") ||
+    origin.startsWith("capacitor://") ||
+    origin.startsWith("file://");
+
+  if (request.nextUrl.pathname.startsWith("/api/") && isNativeOrLocalOrigin) {
+    if (request.method === "OPTIONS") {
+      return new NextResponse(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization",
+          "Access-Control-Allow-Credentials": "true",
+        },
+      });
+    }
+    const nextRes = NextResponse.next();
+    nextRes.headers.set("Access-Control-Allow-Origin", origin);
+    nextRes.headers.set("Access-Control-Allow-Credentials", "true");
+    return nextRes;
+  }
+
   const forwardedHost = request.headers.get("x-forwarded-host");
   const rawHost = (forwardedHost || request.headers.get("host") || "")
     .split(",")[0]

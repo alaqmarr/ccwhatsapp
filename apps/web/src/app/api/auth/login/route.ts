@@ -29,7 +29,16 @@ export async function POST(req: Request) {
     );
   }
 
-  const res = NextResponse.json({ ok: true, user: result.user });
+  const includeToken =
+    body.includeToken === true ||
+    body.client === "mobile" ||
+    body.client === "desktop";
+
+  const res = NextResponse.json({
+    ok: true,
+    user: result.user,
+    ...(includeToken ? { sessionToken: result.sessionToken } : {}),
+  });
   res.cookies.set(SESSION_COOKIE_NAME, result.sessionToken, {
     httpOnly: true,
     sameSite: "lax",

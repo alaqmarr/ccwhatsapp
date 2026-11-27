@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSessionUserByToken } from "@cc/auth";
 import { socketHub } from "@cc/sockets";
 import { ensureBackgroundWorkersRunning } from "@cc/workers";
 import { getServerReleaseVersion } from "@/lib/app-version";
@@ -7,7 +8,13 @@ import { getCurrentUser } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const user = await getCurrentUser().catch(() => null);
+  let user = await getCurrentUser().catch(() => null);
+  if (!user) {
+    const tokenParam = new URL(req.url).searchParams.get("token");
+    if (tokenParam) {
+      user = await getSessionUserByToken(tokenParam).catch(() => null);
+    }
+  }
   if (!user) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }

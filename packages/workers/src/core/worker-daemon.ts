@@ -1,5 +1,8 @@
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
-import { executeMultiDatabaseBackup } from "@cc/connections";
+import {
+  dispatchExpoPushToStaff,
+  executeMultiDatabaseBackup,
+} from "@cc/connections";
 import {
   claimPendingJobs,
   completeJob,
@@ -21,6 +24,7 @@ const IDLE_BROADCAST_POLL_MS = 20000;
 
 const globalWorkerRunner = globalThis as unknown as {
   __ccBackgroundWorkersStarted?: boolean;
+  __ccPushBridgeAttached?: boolean;
   __ccLastMidnightBackupDate?: string;
   __ccBroadcastLoopTimer?: ReturnType<typeof setTimeout> | null;
 };
@@ -239,4 +243,53 @@ export function ensureBackgroundWorkersRunning(): void {
     void pruneOldJobs();
   }, 6 * 60 * 60 * 1000);
   pruneTimer.unref();
+
+  // Real-time mobile push notification bridge (Expo FCM / APNs)
+  if (!globalWorkerRunner.__ccPushBridgeAttached) {
+    globalWorkerRunner.__ccPushBridgeAttached = true;
+    socketHub.subscribe((evt) => {
+      const p = (evt.payload || {}) as Record<string, unknown>;
+      if (evt.type === "message:new" && String(p.direction || "") === "INBOUND") {
+        const assignedStaffId = p.assignedStaffId ? String(p.assignedStaffId) : "";
+        const targetStaff =
+          assignedStaffId && assignedStaffId !== "ACRIO"
+            ? [assignedStaffId]
+            : undefined;
+        void dispatchExpoPushToStaff({
+          staffIds: targetStaff,
+          title: String(p.customerName || p.senderName || "New WhatsApp Message"),
+          body: String(p.body || p.preview || "Sent a new message"),
+          conversationId: p.conversationId ? String(p.conversationId) : "",
+          kind: "message",
+        }).catch(() => {});
+      } else if (evt.type === "staff:mention" && p.staffId) {
+        void dispatchExpoPushToStaff({
+          staffIds: [String(p.staffId)],
+          title: `${String(p.fromName || "Teammate")} mentioned you`,
+          body: String(p.text || "Tagged you in a private team note"),
+          conversationId: p.conversationId ? String(p.conversationId) : "",
+          kind: "mention",
+        }).catch(() => {});
+      } else if (
+        evt.type === "conversation:assigned" &&
+        p.toStaffId &&
+        String(p.toStaffId) !== "ACRIO"
+      ) {
+        void dispatchExpoPushToStaff({
+          staffIds: [String(p.toStaffId)],
+          title: "Chat assigned to you",
+          body: String(p.customerName || "A customer chat needs your reply"),
+          conversationId: p.conversationId ? String(p.conversationId) : "",
+          kind: "assignment",
+        }).catch(() => {});
+      } else if (evt.type === "callback:new") {
+        void dispatchExpoPushToStaff({
+          title: "New callback request",
+          body: `${String(p.customerName || p.customerPhone || "Customer")} requested a call`,
+          conversationId: p.conversationId ? String(p.conversationId) : "",
+          kind: "callback",
+        }).catch(() => {});
+      }
+    });
+  }
 }
