@@ -77,16 +77,16 @@ const ONBOARDING_MODULES: Array<{
   },
   {
     id: "assignments_automations",
-    title: "5. Teams, Wait-Time Tracking & P0 to P1 Escalation",
+    title: "5. Everyday WhatsApp Shortcuts & Team Handoff",
     icon: Workflow,
     summary:
-      "Making sure no customer is kept waiting after ACRIO hands over a chat.",
+      "Fast everyday tools built right into Chats so staff work just like WhatsApp Web.",
     points: [
-      "When ACRIO connects a customer to staff, the chat goes to the Sales Team P0 member with the fewest active chats.",
-      "A live wait timer tracks how long the customer has been waiting for a human reply.",
-      "If the P0 member is busy past the team wait limit, the chat automatically escalates to P1 and then P2 so the customer gets a fast answer.",
+      "Press Ctrl+V (or drag and drop) anywhere inside a chat to attach screenshots, product photos, PDFs, or Corel/CAD files right away.",
+      "Click the Copy icon on any customer photo to copy it to your clipboard, record voice notes with the Mic button, or press Ctrl+F to search inside a chat.",
+      "Type @teammate or @ACRIO in the message box to leave a private team note without sending anything to the customer.",
     ],
-    tip: "Admins can create teams and adjust P0 and P1 wait limits anytime under 'Teams & Escalation'.",
+    tip: "Press Ctrl+K anywhere in the app to jump straight to Chats, Contacts, Orders, or Web Enquiries.",
   },
   {
     id: "marketing_links",

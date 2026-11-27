@@ -185,6 +185,17 @@
     transform: scale(0.97);
   }
 
+  .cc-card-lift {
+    transition: transform 160ms var(--ease-out), border-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .cc-card-lift:hover {
+      transform: translateY(-2px);
+    }
+  }
+
   .cc-popover-in {
     transform-origin: var(--transform-origin, top right);
     animation: ccPopoverIn 170ms var(--ease-out) both;
@@ -302,7 +313,8 @@
     animation-duration: 120ms;
   }
 
-  .cc-press:active:not(:disabled) {
+  .cc-press:active:not(:disabled),
+  .cc-card-lift:hover {
     transform: none;
   }
 }

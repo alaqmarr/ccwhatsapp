@@ -140,46 +140,32 @@ export default function AnalyticsPerformanceTables({
         <section className="xl:col-span-7 bg-white rounded-lg border border-neutral-200 overflow-hidden">
           <div className="px-5 py-4 border-b border-neutral-200">
             <h2 className="text-sm font-semibold text-neutral-900">
-              Team SLA & P0 / P1 / P2 Escalation Performance
+              Team Reply Performance
             </h2>
             <p className="text-xs text-neutral-500">
-              Shows how fast each specialist team responds and how often chats escalate past P0.
+              Shows chats assigned and average first-reply speed for each team.
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs min-w-[600px]">
+            <table className="w-full text-left border-collapse text-xs min-w-[460px]">
               <thead>
                 <tr className="bg-neutral-50 border-b border-neutral-200 text-neutral-600 font-semibold">
                   <th className="py-2.5 px-4">Team</th>
-                  <th className="py-2.5 px-3">SLA Timers</th>
                   <th className="py-2.5 px-3 text-right">Assigned</th>
                   <th className="py-2.5 px-3 text-right">Avg 1st Reply</th>
-                  <th className="py-2.5 px-3 text-right">P0 / P1 / P2</th>
-                  <th className="py-2.5 px-4 text-right">Waiting Now</th>
+                  <th className="py-2.5 px-4 text-right">Escalation Split</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
                 {data.teamBreakdown.map((tm) => (
                   <tr key={tm.teamId} className="hover:bg-neutral-50/80">
                     <td className="py-3 px-4 font-semibold text-neutral-900">{tm.teamName}</td>
-                    <td className="py-3 px-3 text-neutral-600">
-                      P0: {tm.p0WaitMinutes}m • P1: {tm.p1WaitMinutes}m
-                    </td>
-                    <td className="py-3 px-3 text-right font-medium">{tm.assignmentsCount}</td>
-                    <td className="py-3 px-3 text-right font-semibold text-emerald-800">
+                    <td className="py-3 px-3 text-right font-medium tabular-nums">{tm.assignmentsCount}</td>
+                    <td className="py-3 px-3 text-right font-semibold text-emerald-800 tabular-nums">
                       {formatDuration(tm.avgFirstResponseSeconds)}
                     </td>
-                    <td className="py-3 px-3 text-right text-neutral-700">
+                    <td className="py-3 px-4 text-right text-neutral-700 tabular-nums">
                       {tm.p0Count} / {tm.p1Count} / {tm.p2Count}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {tm.currentlyWaitingCount > 0 ? (
-                        <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-semibold">
-                          {tm.currentlyWaitingCount} waiting
-                        </span>
-                      ) : (
-                        <span className="text-emerald-700 font-medium">0 waiting</span>
-                      )}
                     </td>
                   </tr>
                 ))}

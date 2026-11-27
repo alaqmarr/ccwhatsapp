@@ -70,10 +70,6 @@ export function TeamsClient({
   const [showNewTeamModal, setShowNewTeamModal] = useState<boolean>(false);
 
   const totalOnlineResponders = ws.activeStaff.length;
-  const totalWaitingChats = ws.teams.reduce(
-    (acc, t) => acc + (t.waitingChatsCount || 0),
-    0
-  );
 
   async function onSubmitAiKey(e: React.FormEvent) {
     e.preventDefault();
@@ -91,10 +87,10 @@ export function TeamsClient({
           <div>
             <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
               <Users className="w-6 h-6 text-[#00a884] shrink-0" />
-              <span>Teams, Escalation Routing & Assignment Mailer</span>
+              <span>Teams &amp; Chat Routing</span>
             </h1>
             <p className="text-xs sm:text-[13.5px] leading-relaxed text-slate-600 mt-1">
-              Manage who receives customer chats after ACRIO or website form handoff, set P0 to P1 to P2 wait-time limits, and dispatch instant email alerts whenever a chat is assigned to a person.
+              Manage who receives customer chats after ACRIO or website form handoff, and keep team email alerts updated.
             </p>
           </div>
 
@@ -167,7 +163,7 @@ export function TeamsClient({
                 },
                 {
                   key: "BRIDGES",
-                  label: "3-Site Ecosystem (:3002 / :3003 / :3007)",
+                  label: "Website Connections",
                   icon: Globe,
                 },
               ] as const
@@ -179,9 +175,9 @@ export function TeamsClient({
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveView(tab.key)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  className={`cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                     active
-                      ? "bg-neutral-900 text-white"
+                      ? "bg-[#00a884] text-white"
                       : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
                   }`}
                 >
@@ -195,24 +191,13 @@ export function TeamsClient({
           <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-600">
             <span>
               Active Staff:{" "}
-              <strong className="text-neutral-900">
+              <strong className="text-neutral-900 tabular-nums">
                 {totalOnlineResponders}
               </strong>
             </span>
             <span>•</span>
             <span>
-              Waiting Chats:{" "}
-              <strong
-                className={
-                  totalWaitingChats > 0 ? "text-red-600" : "text-emerald-700"
-                }
-              >
-                {totalWaitingChats}
-              </strong>
-            </span>
-            <span>•</span>
-            <span>
-              Mailer:{" "}
+              Email Alerts:{" "}
               <strong
                 className={
                   ws.smtpSummary?.configured
@@ -220,7 +205,7 @@ export function TeamsClient({
                     : "text-amber-700"
                 }
               >
-                {ws.smtpSummary?.configured ? "Active" : "Needs SMTP"}
+                {ws.smtpSummary?.configured ? "Active" : "Needs Setup"}
               </strong>
             </span>
           </div>

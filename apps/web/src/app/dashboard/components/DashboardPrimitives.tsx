@@ -28,7 +28,11 @@ export function Kpi({
   href?: string;
 }) {
   const card = (
-    <div className="rounded-xl bg-white border border-neutral-200 px-3 py-2.5 shadow-2xs hover:border-neutral-300 transition-colors h-full">
+    <div
+      className={`rounded-xl bg-white border border-neutral-200 px-3.5 py-3 shadow-2xs hover:border-neutral-300 transition-colors h-full ${
+        href ? "cc-card-lift hover:shadow-xs" : ""
+      }`}
+    >
       <div className="flex items-center justify-between gap-1.5">
         <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 truncate">
           {label}

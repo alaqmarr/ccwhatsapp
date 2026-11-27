@@ -49,10 +49,10 @@ export function MarketingClient({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
             <ShieldCheck className="w-6 h-6 text-[#00a884] shrink-0" />
-            <span>Safe Broadcast Queue, ACRIO Lists & Short Links</span>
+            <span>Broadcasts &amp; Short Links</span>
           </h1>
           <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
-            Queue WhatsApp broadcasts one recipient at a time with safe anti-spam spacing, opt-out filtering, and Meta rate-limit protection.
+            Send WhatsApp broadcasts safely one customer at a time and share clean ccapl.cc product links.
           </p>
         </div>
 

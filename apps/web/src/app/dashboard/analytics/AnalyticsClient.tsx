@@ -126,10 +126,10 @@ export function AnalyticsClient({
           </div>
           <div>
             <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-              <span>WhatsApp Analytics, Assignments & First-Response SLA</span>
+              <span>Reports &amp; Team Performance</span>
             </h1>
             <p className="text-[13px] leading-relaxed text-slate-500 mt-0.5">
-              Tracks exact assignment times, agent first-response speed, P0/P1/P2 escalations, ACRIO automation, message ticks, and revenue.
+              Review reply speeds, team assignments, ACRIO auto-replies, message delivery, and order revenue.
             </p>
           </div>
         </div>

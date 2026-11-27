@@ -53,16 +53,16 @@ export function ContactsClient({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
             <Contact2 className="w-6 h-6 text-[#00a884] shrink-0" />
-            <span>Contacts Database</span>
+            <span>Contacts</span>
           </h1>
           <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
-            Central WhatsApp customer directory synced across Customer Chats, Broadcast Queue, CRM Orders, and Website Enquiries.
+            All your WhatsApp customers, orders, and website enquiries in one place.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {ws.toast && (
-            <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+            <div className="cc-toast-in px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
               {ws.toast}
             </div>
           )}
@@ -71,7 +71,7 @@ export function ContactsClient({
             type="button"
             onClick={() => void ws.handleSyncSources()}
             disabled={ws.syncingSources}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-60"
+            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-[#00a884] ${
@@ -87,7 +87,7 @@ export function ContactsClient({
             type="button"
             onClick={ws.handleExportCsv}
             disabled={!ws.data || ws.data.contacts.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             <span>
@@ -100,16 +100,16 @@ export function ContactsClient({
           <button
             type="button"
             onClick={() => setShowImportModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-800 cursor-pointer"
+            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-800 cursor-pointer"
           >
-            <Upload className="w-3.5 h-3.5 text-indigo-600" />
+            <Upload className="w-3.5 h-3.5 text-[#008069]" />
             <span>Import CSV / Paste</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-2xs cursor-pointer"
+            className="cc-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-2xs cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add Contact</span>

@@ -79,23 +79,16 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
             <span>
               Open: {data.kpis.openConversations + data.kpis.assignedConversations}
             </span>
-            <span
-              className={
-                data.kpis.waitingNowCount > 0
-                  ? "text-amber-800 font-semibold"
-                  : "text-emerald-700 font-semibold"
-              }
-            >
-              Waiting: {data.kpis.waitingNowCount} (P0: {data.kpis.waitingP0Count}, P1:{" "}
-              {data.kpis.waitingP1Count}, P2: {data.kpis.waitingP2Count})
+            <span className="text-[#008069] font-semibold">
+              Resolved: {data.kpis.resolvedConversations}
             </span>
           </div>
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200/90 p-4 space-y-2 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-            <span>System (ACRIO) Handling</span>
-            <Sparkles className="w-4 h-4 text-indigo-600" />
+            <span>Auto-Reply (ACRIO)</span>
+            <Sparkles className="w-4 h-4 text-[#00a884]" />
           </div>
           <div className="metric-value text-[28px] font-bold text-slate-900">
             {data.kpis.acrioAutonomousRatePct}%{" "}
@@ -104,14 +97,14 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
             </span>
           </div>
           <div className="text-xs text-slate-500 flex items-center justify-between tabular-nums">
-            <span>{data.kpis.acrioRepliesCount} ACRIO replies sent</span>
+            <span>{data.kpis.acrioRepliesCount} auto-replies sent</span>
             <span>
               In:{" "}
-              <strong className="text-indigo-700">
+              <strong className="text-slate-800">
                 {(data.kpis.aiTokensIn ?? 0).toLocaleString("en-IN")}
               </strong>{" "}
               • Out:{" "}
-              <strong className="text-purple-700">
+              <strong className="text-[#008069]">
                 {(data.kpis.aiTokensOut ?? 0).toLocaleString("en-IN")}
               </strong>
             </span>
