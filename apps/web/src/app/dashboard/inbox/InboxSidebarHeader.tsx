@@ -69,8 +69,8 @@ export function InboxSidebarHeader({
 
   return (
     <>
-      <div className="min-h-[56px] px-3.5 py-2 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
-        <h1 className="font-display text-[19px] font-bold tracking-tight text-[#111b21] truncate">
+      <div className="h-[60px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
+        <h1 className="font-display text-[19px] font-bold tracking-[-0.025em] text-[#111b21] truncate">
           Chats
         </h1>
 
@@ -79,7 +79,7 @@ export function InboxSidebarHeader({
             type="button"
             onClick={onOpenNewChat}
             title="Start a new WhatsApp chat"
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <MessageSquarePlus className="w-3.5 h-3.5" />
             <span>New</span>
@@ -90,7 +90,7 @@ export function InboxSidebarHeader({
             onClick={() => setShowFiltersPanel((v) => !v)}
             title="Filter by staff, team, or auto-reply"
             aria-label="Filter chats"
-            className={`cc-press p-2 rounded-full cursor-pointer relative transition-colors ${
+            className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors ${
               showFiltersPanel || hasExtraFilterActive
                 ? "bg-[#e7fce3] text-[#008069]"
                 : "hover:bg-[#e9edef] text-[#54656f]"
@@ -107,7 +107,7 @@ export function InboxSidebarHeader({
             onClick={() => setShowMenu((v) => !v)}
             title="More options"
             aria-label="More chat list options"
-            className="cc-press p-2 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
+            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
@@ -120,7 +120,7 @@ export function InboxSidebarHeader({
               />
               <div
                 style={{ ["--transform-origin" as string]: "top right" }}
-                className="cc-popover-in absolute right-0 top-full mt-1.5 w-48 rounded-xl bg-white border border-neutral-200 shadow-xl py-1 z-40 text-xs"
+                className="cc-popover-in absolute right-0 top-full mt-1.5 w-52 rounded-2xl bg-white border border-neutral-200/80 p-1.5 z-40 text-xs space-y-0.5"
               >
                 <button
                   type="button"
@@ -128,7 +128,7 @@ export function InboxSidebarHeader({
                     setShowMenu(false);
                     onRefreshThreads();
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  className="cc-press w-full text-left px-2.5 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 text-[#54656f] ${
@@ -144,7 +144,7 @@ export function InboxSidebarHeader({
                     setBulkMode((prev) => !prev);
                     setSelectedThreadIds([]);
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  className="cc-press w-full text-left px-2.5 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                 >
                   <CheckSquare className="w-3.5 h-3.5 text-[#54656f]" />
                   <span>{bulkMode ? "Exit multi-select" : "Select multiple chats"}</span>
@@ -152,7 +152,7 @@ export function InboxSidebarHeader({
                 <Link
                   href="/dashboard/teams"
                   onClick={() => setShowMenu(false)}
-                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21]"
+                  className="cc-press w-full text-left px-2.5 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21]"
                 >
                   <Users className="w-3.5 h-3.5 text-[#54656f]" />
                   <span>Teams</span>
@@ -160,7 +160,7 @@ export function InboxSidebarHeader({
                 <Link
                   href="/dashboard/analytics"
                   onClick={() => setShowMenu(false)}
-                  className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21]"
+                  className="cc-press w-full text-left px-2.5 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21]"
                 >
                   <BarChart3 className="w-3.5 h-3.5 text-[#54656f]" />
                   <span>Reports</span>

@@ -33,6 +33,22 @@ interface ThreadRowProps {
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
 }
 
+const AVATAR_TONES = [
+  "bg-[#e3f5ef] text-[#0d6b56]",
+  "bg-[#e6f0fb] text-[#1d4f91]",
+  "bg-[#f6ecd9] text-[#8a5a14]",
+  "bg-[#e8f2ee] text-[#265c4b]",
+  "bg-[#f5e9ea] text-[#8c3138]",
+];
+
+function getSoftAvatarTone(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+}
+
 const ThreadRow = React.memo(function ThreadRow({
   t,
   active,
@@ -52,15 +68,18 @@ const ThreadRow = React.memo(function ThreadRow({
     : t.assignedTeamName || "";
 
   return (
-    <button
-      type="button"
-      onMouseEnter={() => onPrefetch(t.id)}
-      onPointerDown={() => onPrefetch(t.id)}
-      onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
-      className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors duration-150 cursor-pointer border-b border-[#f0f2f5] ${
-        active ? "bg-[#f0f2f5]" : "bg-white hover:bg-[#f5f6f6]"
-      }`}
-    >
+    <div className="px-2 py-0.5">
+      <button
+        type="button"
+        onMouseEnter={() => onPrefetch(t.id)}
+        onPointerDown={() => onPrefetch(t.id)}
+        onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
+        className={`cc-press w-full text-left px-2.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 cursor-pointer ${
+          active
+            ? "bg-[#eff2f5] shadow-[inset_0_0_0_1px_rgba(17,27,33,0.05)]"
+            : "bg-white hover:bg-[#f6f8f9]"
+        }`}
+      >
       {bulkMode && (
         <span
           onClick={(ev) => onToggleBulk(t.id, ev)}
@@ -80,7 +99,7 @@ const ThreadRow = React.memo(function ThreadRow({
             ? "bg-neutral-200/80 text-neutral-600"
             : isAcrio
             ? "bg-[#e7fce3] text-[#008069]"
-            : "bg-[#dfe5e7] text-[#3b4a54]"
+            : getSoftAvatarTone(t.customerName || t.id)
         }`}
       >
         {getInitials(t.customerName)}
@@ -161,6 +180,7 @@ const ThreadRow = React.memo(function ThreadRow({
         )}
       </div>
     </button>
+    </div>
   );
 });
 

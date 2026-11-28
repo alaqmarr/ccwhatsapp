@@ -66,7 +66,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
       <div
         onDoubleClick={() => onStartReplyToMessage(m)}
         title="Double-click or press Reply to quote this message"
-        className={`max-w-[92%] sm:max-w-[80%] lg:max-w-[70%] rounded-xl px-3 py-2 shadow-2xs relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
+        className={`max-w-[92%] sm:max-w-[80%] lg:max-w-[70%] rounded-2xl px-3.5 py-2 cc-bubble-surface relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isHighlighted
             ? "ring-2 ring-[#00a884] bg-[#fff8d6] text-[#111b21]"
             : isOutbound

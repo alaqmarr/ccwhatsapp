@@ -27,10 +27,15 @@ Built around the familiar speed and calm clarity of WhatsApp Web so staff member
 - **Headings & Metric Numerals:** `Outfit` with `tabular-nums lining-nums` on timestamps, counts, and currency values (`₹`).
 - **Codes & IDs:** `JetBrains Mono` strictly for phones, tracking numbers, and short links (`ccapl.cc`).
 
-## 4. Motion & Interaction Guardrails
-- **Custom curves:**
-  - `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)` (entrances, popovers, button press `120-200ms`)
-  - `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` (drawers & mobile sheets `280ms`)
+## 4. Motion, Spring Physics & Concentric Geometry
+- **Damped harmonic-oscillator spring curves (GPU-composited CSS `linear()`):**
+  - `--spring-snappy`: critically damped spring (`240ms`) for tactile press release, popovers, and menus
+  - `--spring-fluid`: gentle under-damped spring (`280-300ms`) for modals, toasts, and card lifts
+  - `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)` & `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` for sheets and fast press compression (`90ms`)
+- **Concentric corner-radius math (`R_outer = R_inner + padding`):**
+  - `16px` popovers (`rounded-2xl`) with `6px` padding (`p-1.5`) contain `10px` inner rows (`rounded-[10px]`)
+  - `12px` cards (`rounded-xl`) with `4px` inset contain `8px` inner chips (`rounded-lg`)
+- **Optical elevation:** Layered `0.5px` contact ring + soft ambient shadow (`--shadow-bubble`, `--shadow-popover`, `--shadow-float`) paired with translucent glass headers (`.cc-chrome-glass`).
 - **Strict GPU-composited properties only:** Animate `transform`, `opacity`, and `clip-path`. Never `transition-all` or layout properties (`width`, `height`, `top`, `left`).
-- **Zero delay for high-frequency actions:** Keyboard palette (`Cmd/Ctrl + K`), filter switching, and virtualized thread selection respond at `0ms`.
+- **Zero delay for high-frequency actions:** Keyboard palette (`Cmd/Ctrl + K`), in-chat search (`Ctrl + F`), filter switching, and virtualized thread selection respond at `0ms`.
 - **Accessibility:** Honor `@media (prefers-reduced-motion: reduce)` and `@media (prefers-reduced-transparency: reduce)`.

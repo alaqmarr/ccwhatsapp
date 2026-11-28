@@ -98,7 +98,7 @@ export function InboxChatHeader({
   }
 
   return (
-    <header className="h-[60px] px-3 sm:px-4 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2.5 shrink-0">
+    <header className="h-[60px] px-3 sm:px-4 cc-chrome-glass border-b border-[#d1d7db] flex items-center justify-between gap-2.5 shrink-0">
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         <button
           type="button"

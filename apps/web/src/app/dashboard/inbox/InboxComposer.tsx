@@ -567,7 +567,7 @@ export function InboxComposer({
                     />
                     <div
                       style={{ ["--transform-origin" as string]: "bottom left" }}
-                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-56 rounded-2xl bg-white border border-neutral-200 shadow-xl py-1.5 z-40 text-xs"
+                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-60 rounded-2xl bg-white border border-neutral-200/80 p-1.5 z-40 text-xs space-y-0.5"
                     >
                       {windowOpen && (
                         <button
@@ -576,7 +576,7 @@ export function InboxComposer({
                             setShowToolsMenu(false);
                             onToggleAttachmentPicker();
                           }}
-                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                          className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                         >
                           <Paperclip className="w-4 h-4 text-[#00a884]" />
                           <span>Attach Photo / PDF</span>
@@ -590,7 +590,7 @@ export function InboxComposer({
                           setComposerMode("TEMPLATE");
                           onOpenTemplateDialog();
                         }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                        className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                       >
                         <FileText className="w-4 h-4 text-slate-600" />
                         <span>Send Template</span>
@@ -603,7 +603,7 @@ export function InboxComposer({
                             setShowToolsMenu(false);
                             onToggleTrackPopover();
                           }}
-                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                          className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                         >
                           <Truck className="w-4 h-4 text-[#00a884]" />
                           <span>Send Order Tracking</span>
@@ -617,7 +617,7 @@ export function InboxComposer({
                             setShowToolsMenu(false);
                             onToggleLocationPopover();
                           }}
-                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                          className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                         >
                           <MapPin className="w-4 h-4 text-[#00a884]" />
                           <span>Share Factory Location</span>
@@ -631,7 +631,7 @@ export function InboxComposer({
                             setShowToolsMenu(false);
                             onToggleShortLinksPicker();
                           }}
-                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                          className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                         >
                           <Link2 className="w-4 h-4 text-[#00a884]" />
                           <span>Product Links ({detail.customLinks.length})</span>
@@ -651,7 +651,7 @@ export function InboxComposer({
                               );
                               composerInputRef.current?.focus();
                             }}
-                            className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                            className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                           >
                             <Zap className="w-4 h-4 text-amber-600" />
                             <span>Quick Replies (/)</span>
@@ -662,7 +662,7 @@ export function InboxComposer({
                               setShowToolsMenu(false);
                               onOpenQuickRepliesModal();
                             }}
-                            className="w-full text-left px-3.5 py-2 hover:bg-neutral-50 flex items-center gap-2.5 text-[#54656f] cursor-pointer"
+                            className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#54656f] cursor-pointer"
                           >
                             <Settings2 className="w-4 h-4" />
                             <span>Manage Quick Replies</span>
