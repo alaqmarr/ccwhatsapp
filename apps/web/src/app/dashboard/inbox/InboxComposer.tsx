@@ -368,7 +368,7 @@ export function InboxComposer({
       ) : (
         <form
           onSubmit={onSubmit}
-          className={`px-2.5 sm:px-3.5 py-2 pb-safe border-t border-[#d1d7db] space-y-2 shrink-0 transition-colors duration-150 ${
+          className={`px-3 sm:px-4 py-2.5 pb-safe border-t border-[#d1d7db] space-y-2 shrink-0 transition-colors duration-150 ${
             isAtNote ? "bg-[#fef9e7]" : "bg-[#f0f2f5]"
           }`}
         >

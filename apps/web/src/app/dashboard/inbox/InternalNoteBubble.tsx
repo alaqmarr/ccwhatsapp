@@ -70,30 +70,34 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   const isBusy = acrioActionBusyId === m.id;
 
   return (
-    <div id={`chat-msg-${m.id}`} className="flex justify-center my-0.5">
+    <div id={`chat-msg-${m.id}`} className="flex justify-center my-1">
       <div
-        className={`w-full max-w-[94%] sm:max-w-[84%] lg:max-w-[78%] rounded-xl px-3 sm:px-3.5 py-2.5 shadow-2xs transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
+        className={`w-full max-w-[94%] sm:max-w-[82%] lg:max-w-[70%] rounded-xl px-3.5 sm:px-4 py-2.5 shadow-2xs transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isAcrioNote
-            ? "bg-violet-50 border border-violet-300/70 text-violet-950"
-            : "bg-[#fef3c7] border border-[#f59e0b]/45 text-[#78350f]"
+            ? "bg-white/95 border border-[#00a884]/35 text-[#111b21]"
+            : "bg-[#fef7d6] border border-[#f0d878] text-[#5c4300]"
         } ${isHighlighted ? "ring-2 ring-[#00a884]" : ""}`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-semibold mb-1 min-w-0">
-          <span className="inline-flex items-center gap-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold mb-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
             <Lock
-              className={`w-3 h-3 shrink-0 ${
-                isAcrioNote ? "text-violet-700" : "text-amber-700"
+              className={`w-3.5 h-3.5 shrink-0 ${
+                isAcrioNote ? "text-[#008069]" : "text-amber-700"
               }`}
             />
-            <span className="truncate">
+            <span
+              className={`truncate ${
+                isAcrioNote ? "text-[#008069]" : "text-amber-900"
+              }`}
+            >
               {isAcrioNote
                 ? "ACRIO • Private answer for your team"
                 : `Internal Team Note • ${m.senderName}`}
             </span>
           </span>
           <span
-            className={`font-normal ${
-              isAcrioNote ? "text-violet-800/80" : "text-amber-800/80"
+            className={`font-normal text-[11px] tabular-nums shrink-0 ${
+              isAcrioNote ? "text-[#667781]" : "text-amber-800/80"
             }`}
           >
             {formatTimeIst(m.createdAt)}

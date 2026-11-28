@@ -176,8 +176,8 @@ export function MessageMediaRenderer({
   const sizeLabel = formatFileSize(media.sizeBytes);
 
   return (
-    <div className="my-1.5 rounded-lg bg-white/95 border border-black/12 p-2.5 w-full max-w-[270px] sm:max-w-[320px] shadow-2xs">
-      <div className="flex items-start gap-2.5 min-w-0">
+    <div className="my-1.5 rounded-xl bg-white/95 border border-black/10 p-3 w-full min-w-[240px] max-w-[340px] shadow-2xs">
+      <div className="flex items-start gap-3 min-w-0">
         <div
           className={`w-10 h-10 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[10px] ${
             isPdf
@@ -194,7 +194,7 @@ export function MessageMediaRenderer({
         </div>
         <div className="min-w-0 flex-1">
           <div
-            className="text-xs font-semibold text-[#111b21] break-all line-clamp-2 [overflow-wrap:anywhere]"
+            className="text-[13px] font-semibold text-[#111b21] leading-snug break-words line-clamp-2"
             title={media.fileName}
           >
             {media.fileName}
@@ -202,16 +202,16 @@ export function MessageMediaRenderer({
           <div className="text-[11px] text-[#667781] mt-0.5">
             {badge} Document{sizeLabel ? ` • ${sizeLabel}` : ""}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+          <div className="flex items-center gap-2 mt-2.5">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenPreview(media);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#f0f2f5] hover:bg-[#e2e6ea] text-[#111b21] text-[11px] font-semibold cursor-pointer"
+              className="cc-press h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e2e6ea] text-[#111b21] text-[11.5px] font-semibold cursor-pointer"
             >
-              <Eye className="w-3 h-3 text-[#008069]" />
+              <Eye className="w-3.5 h-3.5 text-[#008069]" />
               <span>Preview</span>
             </button>
             <a
@@ -220,9 +220,9 @@ export function MessageMediaRenderer({
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold"
+              className="cc-press h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-[11.5px] font-semibold"
             >
-              <Download className="w-3 h-3" />
+              <Download className="w-3.5 h-3.5" />
               <span>Download</span>
             </a>
           </div>

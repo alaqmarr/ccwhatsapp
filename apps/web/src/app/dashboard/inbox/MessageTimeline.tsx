@@ -238,7 +238,7 @@ export function MessageTimeline({
         ref={parentRef}
         onScroll={handleScroll}
         style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
-        className="flex-1 overflow-y-auto overflow-x-hidden scroll-contain px-2.5 sm:px-5 py-3 sm:py-4 min-h-0"
+        className="flex-1 overflow-y-auto overflow-x-hidden scroll-contain px-3 sm:px-6 lg:px-8 py-3.5 sm:py-4 min-h-0"
       >
       <div
         style={{

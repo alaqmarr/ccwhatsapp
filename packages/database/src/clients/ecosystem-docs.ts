@@ -27,6 +27,14 @@ let cachedRemoteEcosystemDocs: {
   docs: VerifiedEcosystemDocument[];
 } | null = null;
 
+function cleanDocTitle(raw: string): string {
+  return String(raw || "")
+    .replace(/[\u2014\u2013]+/g, " ")
+    .replace(/\s*--\s*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function inferDocMediaMeta(url: string, title: string): {
   mediaType: "DOCUMENT" | "IMAGE";
   fileName: string;
@@ -34,8 +42,9 @@ function inferDocMediaMeta(url: string, title: string): {
 } {
   const cleanUrl = String(url || "").split("?")[0].toLowerCase();
   const safeBase =
-    String(title || "document")
-      .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    cleanDocTitle(title || "document")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/-+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 80) || "document";
   if (/\.(png)$/i.test(cleanUrl)) {
@@ -153,14 +162,16 @@ export async function fetchLiveEcosystemDocuments(opts?: {
       const cleanUrl = String(doc.mediaUrl || "").trim();
       if (!cleanUrl || !isRealAssetFileUrl(cleanUrl) || seenRemoteUrls.has(cleanUrl)) return;
       seenRemoteUrls.add(cleanUrl);
-      const inferred = inferDocMediaMeta(cleanUrl, doc.title);
+      const cleanTitle = cleanDocTitle(doc.title);
+      const inferred = inferDocMediaMeta(cleanUrl, cleanTitle);
       remoteCollected.push({
         ...doc,
+        title: cleanTitle,
         mediaUrl: cleanUrl,
         mediaType: inferred.mediaType,
         fileName: inferred.fileName,
         mimeType: inferred.mimeType,
-        keywords: buildSmartKeywordsForTitle(doc.title, `${doc.extraKeywords || ""} ${doc.sourceLabel}`),
+        keywords: buildSmartKeywordsForTitle(cleanTitle, `${doc.extraKeywords || ""} ${doc.sourceLabel}`),
       });
     };
 
