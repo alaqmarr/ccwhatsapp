@@ -98,6 +98,8 @@ export async function processInboundMediaAndVision(ctx: {
     cacheDetails: string;
     needsHumanHandoff: boolean;
     handoffReason: string;
+    needsSalesTeamPing?: boolean;
+    salesTeamPingNote?: string;
     smartCategory?: string;
     priority?: "URGENT" | "HIGH" | "NORMAL";
     tokenUsage?: AiTokenUsage | null;
@@ -140,6 +142,8 @@ export async function processInboundMediaAndVision(ctx: {
       earlyReturn: {
         needsHumanHandoff: opts.needsHumanHandoff,
         handoffReason: opts.handoffReason,
+        ...(opts.needsSalesTeamPing ? { needsSalesTeamPing: true } : {}),
+        ...(opts.salesTeamPingNote ? { salesTeamPingNote: opts.salesTeamPingNote } : {}),
         customerReply: formatted,
         smartCategory: opts.smartCategory || nextState.activeCategory || "General Enquiry",
         priority: opts.priority || "NORMAL",
@@ -460,10 +464,10 @@ export async function processInboundMediaAndVision(ctx: {
                   apiKey: visionKey,
                   system: callParams.system,
                   messages: callParams.messages,
-                  maxTokens: Math.min(callParams.maxTokens ?? 550, 550),
+                  maxTokens: Math.min(callParams.maxTokens ?? 900, 950),
                   effort: "low",
                   disableThinking: true,
-                  timeoutMs: callParams.timeoutMs || 18000,
+                  timeoutMs: callParams.timeoutMs || 26000,
                 }),
               parseJson: parseClaudeJson,
             })
@@ -473,10 +477,15 @@ export async function processInboundMediaAndVision(ctx: {
           visionResult.usage || visionResult.analysis?.analysisTokenUsage || null;
         if (!visionResult.ok || !visionResult.analysis) {
           const greetLine = alreadyGreeted ? "" : `Hi ${firstName}!\n\n`;
+          const isBase64Oversize = /base64 limit|exceeds 5 mb/i.test(
+            String(visionResult.error || "")
+          );
           return persistAndReturnEarly({
             stateInputText: rawText,
-            replyText: `${greetLine}I received your photo, but our image reader could not inspect it right now. Could you briefly tell me what product or machine you are looking for, or ask for our team to review it?`,
-            stepLabel: "Vision analysis unavailable; returned honest non-hallucinated fallback",
+            replyText: isBase64Oversize
+              ? `${greetLine}Thanks for sharing the photo! That image file is a bit too large to open automatically here, so I have alerted our team to review it. You can also send a smaller photo or tell me the product name and size you need.`
+              : `${greetLine}Thanks for sharing the photo! I could not open it clearly on my side just now, so I have alerted our team to take a look. Meanwhile, feel free to share the product name or size you need and I will help right away.`,
+            stepLabel: "Vision analysis unavailable; alerted team and returned safe fallback",
             stepDetail: visionResult.error || "Unknown Vision failure",
             stepStatus: "WARN",
             logQuestion: originalInboundText,
@@ -485,6 +494,8 @@ export async function processInboundMediaAndVision(ctx: {
             cacheDetails: `Vision call failed safely (${visionResult.error || "unavailable"})`,
             needsHumanHandoff: false,
             handoffReason: "",
+            needsSalesTeamPing: true,
+            salesTeamPingNote: `Customer sent a photo that ACRIO could not inspect automatically (${visionResult.error || "vision error"}). Please check the image in chat and reply.`,
             tokenUsage: visionUsage,
             error: visionResult.error || null,
             hasBurstRef: hasBurstReferenceMedia,
