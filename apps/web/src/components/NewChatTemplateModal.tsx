@@ -289,10 +289,10 @@ export function NewChatTemplateModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full sm:max-w-lg max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-xl border border-neutral-200 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in"
       >
         <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5]">
           <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 min-w-0">
@@ -364,7 +364,7 @@ export function NewChatTemplateModal({
                   onOpenExistingChat(existingMatch.id);
                   onClose();
                 }}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer"
+                className="shrink-0 cc-pill cc-pill-sm bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer"
               >
                 <span>Open Chat</span>
                 <ArrowRight className="w-3 h-3" />
@@ -410,14 +410,14 @@ export function NewChatTemplateModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded-md border border-neutral-300 bg-white text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
           >
-            Cancel
+            <span>Cancel</span>
           </button>
           <button
             type="submit"
             disabled={submitting || (mode === "TEMPLATE" && !activeTpl)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <WhatsAppLogoIcon size={13} />
             <span>

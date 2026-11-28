@@ -58,7 +58,7 @@ export function AiTrainingExamplesTab({
       <div className="lg:col-span-2 space-y-5">
         <form
           onSubmit={form.onSaveExample}
-          className="rounded-xl border border-neutral-200 bg-white p-5 space-y-4 shadow-2xs"
+          className="rounded-2xl border border-neutral-200/80 bg-white p-5 space-y-4 cc-bubble-surface"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-2.5">
             <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-1.5">
@@ -268,17 +268,19 @@ export function AiTrainingExamplesTab({
             <button
               type="submit"
               disabled={form.saving}
-              className="px-5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              {form.saving
-                ? "Saving..."
-                : form.editExId
-                ? form.exGuidanceType === "INSTRUCTION"
-                  ? "Update Instruction"
-                  : "Update Fixed Answer"
-                : form.exGuidanceType === "INSTRUCTION"
-                ? "Save Instruction"
-                : "Save Fixed Answer"}
+              <span>
+                {form.saving
+                  ? "Saving..."
+                  : form.editExId
+                  ? form.exGuidanceType === "INSTRUCTION"
+                    ? "Update Instruction"
+                    : "Update Fixed Answer"
+                  : form.exGuidanceType === "INSTRUCTION"
+                  ? "Save Instruction"
+                  : "Save Fixed Answer"}
+              </span>
             </button>
           </div>
         </form>
@@ -295,8 +297,8 @@ export function AiTrainingExamplesTab({
             examples.map((ex) => (
               <div
                 key={ex.id}
-                className={`rounded-xl border p-4 bg-white space-y-2 ${
-                  ex.isEnabled ? "border-neutral-200" : "border-neutral-200 opacity-60"
+                className={`rounded-xl border p-4 bg-white space-y-2 cc-card-surface ${
+                  ex.isEnabled ? "border-neutral-200/80" : "border-neutral-200 opacity-60"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -304,20 +306,20 @@ export function AiTrainingExamplesTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-neutral-900">{ex.title}</span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                        className={`cc-pill cc-pill-sm text-[10.5px] font-semibold ${
                           ex.guidanceType === "INSTRUCTION"
                             ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                             : "bg-neutral-100 text-neutral-700"
                         }`}
                       >
-                        {ex.guidanceType === "INSTRUCTION" ? "WHAT TO DO" : "FIXED ANSWER"}
+                        <span>{ex.guidanceType === "INSTRUCTION" ? "WHAT TO DO" : "FIXED ANSWER"}</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700 text-[10.5px] font-medium">
-                        {ex.category}
+                      <span className="cc-pill cc-pill-sm bg-neutral-100 text-neutral-700 text-[10.5px] font-medium">
+                        <span>{ex.category}</span>
                       </span>
                       {ex.priority === "HIGH" && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-semibold">
-                          HIGH PRIORITY
+                        <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[10.5px] font-semibold">
+                          <span>HIGH PRIORITY</span>
                         </span>
                       )}
                     </div>
@@ -330,13 +332,13 @@ export function AiTrainingExamplesTab({
                     <button
                       type="button"
                       onClick={() => onToggleExample(ex)}
-                      className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                      className={`cc-pill cc-pill-sm text-[11px] font-semibold cursor-pointer ${
                         ex.isEnabled
                           ? "bg-emerald-100 text-emerald-900"
                           : "bg-neutral-200 text-neutral-700"
                       }`}
                     >
-                      {ex.isEnabled ? "Active" : "Paused"}
+                      <span>{ex.isEnabled ? "Active" : "Paused"}</span>
                     </button>
                     <button
                       type="button"

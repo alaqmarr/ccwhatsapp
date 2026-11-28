@@ -28,7 +28,7 @@ export function EnquiriesListPane({
   });
 
   return (
-    <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+    <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 cc-bubble-surface overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/75 flex items-center justify-between">
         <span className="text-xs font-bold text-slate-700">
           Showing {filteredEnquiries.length} Enquir
@@ -91,16 +91,16 @@ export function EnquiriesListPane({
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
+                          className={`cc-pill cc-pill-sm text-[10px] font-bold uppercase tracking-wide ${
                             isEdge
-                              ? "bg-purple-100 text-purple-800 border border-purple-200"
-                              : "bg-blue-100 text-blue-800 border border-blue-200"
+                              ? "bg-slate-900 text-white"
+                              : "bg-sky-50 text-sky-800 border border-sky-200"
                           }`}
                         >
-                          {isEdge ? "Classic Edge 53" : "Classic Concepts"}
+                          <span>{isEdge ? "Classic Edge 53" : "Classic Concepts"}</span>
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`cc-pill cc-pill-sm text-[10px] font-bold ${
                             enq.status === "Replied"
                               ? "bg-emerald-100 text-emerald-800"
                               : "bg-amber-100 text-amber-800"
@@ -111,7 +111,7 @@ export function EnquiriesListPane({
                           ) : (
                             <Clock className="w-2.5 h-2.5" />
                           )}
-                          {enq.status}
+                          <span>{enq.status}</span>
                         </span>
                       </div>
                       <span className="text-[11px] text-slate-400 shrink-0">
@@ -127,7 +127,7 @@ export function EnquiriesListPane({
                       {enq.customerPhone ? `• ${enq.customerPhone}` : ""}
                     </div>
                     {enq.productName && (
-                      <div className="text-[11px] font-semibold text-indigo-700 mt-1 truncate">
+                      <div className="text-[11px] font-semibold text-[#008069] mt-1 truncate">
                         Product / Machine: {enq.productName}
                       </div>
                     )}

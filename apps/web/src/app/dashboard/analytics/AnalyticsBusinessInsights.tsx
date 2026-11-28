@@ -24,12 +24,12 @@ export default function AnalyticsBusinessInsights({
     <div className="space-y-6">
       {/* Follow-Up Opportunities & SLA Gap Snapshot */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white rounded-lg border border-neutral-200 p-4 space-y-1.5">
+        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
           <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
             <span>24h Free Window Closing Soon</span>
             <Clock className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">
+          <div className="text-2xl font-bold text-slate-900 tabular-nums">
             {followUpInsights.expiringWindowCount}
           </div>
           <p className="text-[11px] text-slate-500">
@@ -37,12 +37,12 @@ export default function AnalyticsBusinessInsights({
           </p>
         </div>
 
-        <div className="bg-white rounded-lg border border-neutral-200 p-4 space-y-1.5">
+        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
           <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
             <span>Hot Leads Needing Follow-Up</span>
             <AlertTriangle className="w-4 h-4 text-rose-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">
+          <div className="text-2xl font-bold text-slate-900 tabular-nums">
             {followUpInsights.staleHotLeadsCount}
           </div>
           <p className="text-[11px] text-slate-500">
@@ -50,12 +50,12 @@ export default function AnalyticsBusinessInsights({
           </p>
         </div>
 
-        <div className="bg-white rounded-lg border border-neutral-200 p-4 space-y-1.5">
+        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
           <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
             <span>Contacts Missing Preferred Staff</span>
             <UserCheck className="w-4 h-4 text-[#008069]" />
           </div>
-          <div className="text-2xl font-bold text-slate-900">
+          <div className="text-2xl font-bold text-slate-900 tabular-nums">
             {followUpInsights.missingPreferredStaffCount}
           </div>
           <div className="text-[11px] text-slate-500 flex items-center justify-between gap-2">
@@ -69,7 +69,7 @@ export default function AnalyticsBusinessInsights({
           </div>
         </div>
 
-        <div className="bg-white rounded-lg border border-neutral-200 p-4 space-y-1.5">
+        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
           <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
             <span>Top Delayed Response Hours (IST)</span>
             <TrendingUp className="w-4 h-4 text-sky-600" />
@@ -129,14 +129,14 @@ export default function AnalyticsBusinessInsights({
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold text-[11px]">
-                        {chat.minutesRemaining}m left
+                      <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 font-semibold text-[11px]">
+                        <span>{chat.minutesRemaining}m left</span>
                       </span>
                       <Link
                         href={`/dashboard/inbox?chat=${encodeURIComponent(
                           chat.conversationId
                         )}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold text-[11px]"
+                        className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold text-[11px]"
                       >
                         <span>Reply</span>
                         <ExternalLink className="w-3 h-3" />

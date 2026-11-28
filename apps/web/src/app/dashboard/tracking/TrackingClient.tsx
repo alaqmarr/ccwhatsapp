@@ -204,7 +204,7 @@ export function TrackingClient({
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-6">
       {toast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-lg bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere]">
+        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere] cc-toast-in">
           <Check className="w-4 h-4 text-[#00a884] shrink-0" />
           <span>{toast}</span>
         </div>
@@ -213,7 +213,7 @@ export function TrackingClient({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#008069] bg-[#e7fce3] px-2.5 py-1 rounded-full mb-2">
+          <div className="cc-pill cc-pill-sm text-xs font-semibold text-[#008069] bg-[#e7fce3] mb-2">
             <Truck className="w-3.5 h-3.5" />
             <span>
               {TRACKING_PUBLIC_DOMAIN} &amp; {TRACKING_SECONDARY_DOMAIN}
@@ -240,7 +240,7 @@ export function TrackingClient({
           <Link
             href="/tracking"
             target="_blank"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800"
+            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#008069]" />
             <span>Open Public /tracking Portal</span>
@@ -249,7 +249,7 @@ export function TrackingClient({
             type="button"
             onClick={() => void fetchTrackings(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cc-pill bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}

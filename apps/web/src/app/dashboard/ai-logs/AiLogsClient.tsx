@@ -165,12 +165,12 @@ export function AiLogsClient({
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
       {/* Top Header */}
-      <div className="bg-white rounded-xl border border-neutral-200 p-4 md:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-2xs">
+      <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 md:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 cc-bubble-surface">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-900 text-white">
+            <span className="cc-pill cc-pill-sm text-[11px] font-bold bg-slate-900 text-white">
               <FileCode className="w-3.5 h-3.5" />
-              DEV EXCLUSIVE • ai.logs
+              <span>DEV EXCLUSIVE • ai.logs</span>
             </span>
             {data && (
               <span className="font-mono text-[11.5px] text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">

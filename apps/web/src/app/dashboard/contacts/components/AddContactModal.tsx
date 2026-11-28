@@ -46,8 +46,8 @@ export function AddContactModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200 w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto shadow-2xl cc-modal-in">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-neutral-200 flex items-center justify-between gap-2 sticky top-0 bg-white z-10">
           <div className="min-w-0">
             <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
@@ -270,13 +270,13 @@ export function AddContactModal({
                             : [...prev.groups, g.id],
                         }))
                       }
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                      className={`cc-pill cc-pill-sm text-xs font-semibold border cursor-pointer ${
                         active
                           ? "bg-[#00a884] text-white border-[#00a884]"
                           : "bg-slate-50 text-slate-700 border-neutral-300"
                       }`}
                     >
-                      {g.name}
+                      <span>{g.name}</span>
                     </button>
                   );
                 })}
@@ -337,16 +337,16 @@ export function AddContactModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
             >
-              Cancel
+              <span>Cancel</span>
             </button>
             <button
               type="submit"
               disabled={savingContact}
-              className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
-              {savingContact ? "Saving..." : "Save Contact"}
+              <span>{savingContact ? "Saving..." : "Save Contact"}</span>
             </button>
           </div>
         </form>

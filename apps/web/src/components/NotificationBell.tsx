@@ -509,7 +509,7 @@ export function NotificationBell({
                     <span
                       className={`mt-0.5 w-6 h-6 rounded-full shrink-0 flex items-center justify-center ${
                         n.type === "ACRIO_REPLY"
-                          ? "bg-violet-100 text-violet-700"
+                          ? "bg-[#e7fce3] text-[#008069]"
                           : n.type === "CALLBACK"
                           ? "bg-rose-100 text-rose-700"
                           : "bg-amber-100 text-amber-800"

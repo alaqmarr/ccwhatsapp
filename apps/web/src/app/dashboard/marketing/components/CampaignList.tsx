@@ -48,7 +48,7 @@ export function CampaignList({
   ) => Promise<void>;
 }) {
   return (
-    <div className="xl:col-span-7 bg-white rounded-lg border border-neutral-200 p-5 space-y-4">
+    <div className="xl:col-span-7 bg-white rounded-2xl cc-bubble-surface p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-neutral-900">
@@ -59,7 +59,7 @@ export function CampaignList({
           </p>
         </div>
         {hasActiveQueue && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-medium">
+          <span className="cc-pill cc-pill-sm bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-medium">
             <RefreshCw className="w-3 h-3 animate-spin" />
             <span>Paced Queue Running</span>
           </span>
@@ -110,11 +110,11 @@ export function CampaignList({
                         {b.name}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${getStatusBadgeStyle(
+                        className={`cc-pill cc-pill-sm border text-[11px] font-semibold ${getStatusBadgeStyle(
                           b.status
                         )}`}
                       >
-                        {b.status}
+                        <span>{b.status}</span>
                       </span>
                       <span className="text-[11px] text-neutral-500">
                         1 msg / {b.delaySeconds}s

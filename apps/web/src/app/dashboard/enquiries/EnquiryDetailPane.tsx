@@ -52,7 +52,7 @@ export default function EnquiryDetailPane({
   onSendReply: (channel: "EMAIL" | "WHATSAPP" | "BOTH") => void;
 }) {
   return (
-    <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+    <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 cc-bubble-surface overflow-hidden">
       {!selectedEnquiry ? (
         <div className="p-12 text-center text-slate-400 space-y-2">
           <Mail className="w-10 h-10 mx-auto opacity-40" />
@@ -66,16 +66,16 @@ export default function EnquiryDetailPane({
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                  className={`cc-pill cc-pill-sm text-xs font-bold ${
                     selectedEnquiry.brand === "CLASSIC_EDGE_53"
-                      ? "bg-purple-100 text-purple-800 border border-purple-200"
-                      : "bg-blue-100 text-blue-800 border border-blue-200"
+                      ? "bg-slate-900 text-white"
+                      : "bg-sky-50 text-sky-800 border border-sky-200"
                   }`}
                 >
-                  {selectedEnquiry.brandLabel}
+                  <span>{selectedEnquiry.brandLabel}</span>
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                  className={`cc-pill cc-pill-sm text-xs font-bold ${
                     selectedEnquiry.status === "Replied"
                       ? "bg-emerald-100 text-emerald-800"
                       : "bg-amber-100 text-amber-800"
@@ -86,7 +86,7 @@ export default function EnquiryDetailPane({
                   ) : (
                     <Clock className="w-3.5 h-3.5" />
                   )}
-                  {selectedEnquiry.status}
+                  <span>{selectedEnquiry.status}</span>
                 </span>
               </div>
               <h2 className="text-xl font-extrabold text-slate-900 pt-1">
@@ -104,10 +104,10 @@ export default function EnquiryDetailPane({
                   href={`/dashboard/inbox?conversationId=${encodeURIComponent(
                     selectedEnquiry.conversationId
                   )}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"
+                  className="cc-pill cc-pill-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  Open in Customer Chats
+                  <span>Open in Customer Chats</span>
                 </Link>
               )}
               {selectedEnquiry.customerPhone && (
@@ -115,10 +115,10 @@ export default function EnquiryDetailPane({
                   href={buildDirectWaMeLink(selectedEnquiry, replyText)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+                  className="cc-pill cc-pill-sm bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  wa.me Link
+                  <span>wa.me Link</span>
                 </a>
               )}
             </div>
@@ -217,15 +217,15 @@ export default function EnquiryDetailPane({
             </div>
           )}
 
-          <div className="bg-gradient-to-r from-indigo-50 via-blue-50/70 to-indigo-50/40 border border-indigo-200/80 rounded-2xl p-4 space-y-3">
+          <div className="bg-emerald-50/50 border border-emerald-200/80 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
+                <span className="w-7 h-7 rounded-lg bg-[#00a884] text-white flex items-center justify-center">
                   <Sparkles className="w-4 h-4" />
                 </span>
                 <div>
                   <div className="text-xs font-extrabold text-slate-800">
-                    ACRIO (Claude Haiku 5.5) Smart Reply Drafter
+                    ACRIO Smart Reply Drafter
                   </div>
                   <div className="text-[11px] text-slate-500">
                     Generates a plain-English reply with verified{" "}
@@ -246,14 +246,14 @@ export default function EnquiryDetailPane({
                       "Friendly helpful quote reply recommending matching products/machines, pricing if known, and asking quantity plus delivery city."
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors disabled:opacity-50"
+                  className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {aiDrafting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Sparkles className="w-3.5 h-3.5" />
                   )}
-                  Draft Quote &amp; Options
+                  <span>Draft Quote &amp; Options</span>
                 </button>
                 <button
                   type="button"
@@ -263,10 +263,10 @@ export default function EnquiryDetailPane({
                       "Short, crisp WhatsApp & email follow-up (under 70 words) with clear next steps."
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors disabled:opacity-50"
+                  className="cc-pill cc-pill-sm bg-white hover:bg-emerald-50 text-[#008069] border border-emerald-200 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <Wand2 className="w-3.5 h-3.5" />
-                  Short Crisp Note
+                  <span>Short Crisp Note</span>
                 </button>
               </div>
             </div>
@@ -277,16 +277,16 @@ export default function EnquiryDetailPane({
                 value={customTone}
                 onChange={(e) => setCustomTone(e.target.value)}
                 placeholder="Optional custom instruction (e.g. 'Offer 10% bulk discount for 5+ units, dispatch in 4 days')..."
-                className="flex-1 px-3 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="flex-1 px-3 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00a884]/30"
               />
               {customTone.trim() && (
                 <button
                   type="button"
                   disabled={aiDrafting}
                   onClick={() => onDraftWithAcrio(customTone)}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="cc-pill cc-pill-sm bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold justify-center disabled:opacity-50 cursor-pointer"
                 >
-                  Draft Custom
+                  <span>Draft Custom</span>
                 </button>
               )}
             </div>
@@ -296,17 +296,17 @@ export default function EnquiryDetailPane({
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                  <Sparkles className="w-3.5 h-3.5 text-[#008069]" />
                   Review ACRIO Draft (Confirm to place in Reply Box)
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setPendingAiDraft(null)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700"
+                    className="cc-pill cc-pill-sm bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
-                    Discard
+                    <span>Discard</span>
                   </button>
                   <button
                     type="button"
@@ -314,10 +314,10 @@ export default function EnquiryDetailPane({
                       setReplyText(pendingAiDraft);
                       setPendingAiDraft(null);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                    className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-bold cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    Confirm &amp; Use Draft
+                    <span>Confirm &amp; Use Draft</span>
                   </button>
                 </div>
               </div>
@@ -368,14 +368,14 @@ export default function EnquiryDetailPane({
                   type="button"
                   disabled={sendingChannel !== null}
                   onClick={() => onSendReply("EMAIL")}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition-colors disabled:opacity-50"
+                  className="cc-pill bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {sendingChannel === "EMAIL" ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Mail className="w-4 h-4" />
                   )}
-                  Send Email Reply
+                  <span>Send Email Reply</span>
                 </button>
               )}
 
@@ -384,14 +384,14 @@ export default function EnquiryDetailPane({
                   type="button"
                   disabled={sendingChannel !== null}
                   onClick={() => onSendReply("WHATSAPP")}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#008069] hover:bg-[#006d59] text-white text-xs font-bold shadow-2xs transition-colors disabled:opacity-50"
+                  className="cc-pill bg-[#008069] hover:bg-[#006d59] text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {sendingChannel === "WHATSAPP" ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Send className="w-4 h-4" />
                   )}
-                  Send WhatsApp API Reply
+                  <span>Send WhatsApp API Reply</span>
                 </button>
               )}
 
@@ -400,14 +400,14 @@ export default function EnquiryDetailPane({
                   type="button"
                   disabled={sendingChannel !== null}
                   onClick={() => onSendReply("BOTH")}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-2xs transition-colors disabled:opacity-50"
+                  className="cc-pill bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {sendingChannel === "BOTH" ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <CheckCircle2 className="w-4 h-4" />
                   )}
-                  Send Both (Email + WhatsApp)
+                  <span>Send Both (Email + WhatsApp)</span>
                 </button>
               )}
             </div>

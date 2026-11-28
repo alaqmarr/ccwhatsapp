@@ -36,10 +36,10 @@ export function AppLoginRedirectClient({
 
         <a
           href={targetUrl}
-          className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#00a884] hover:bg-[#008f70] text-white font-medium py-2.5 px-4 text-sm transition-colors"
+          className="cc-press cc-pill cc-pill-lg mt-6 w-full bg-[#00a884] hover:bg-[#008f70] text-white font-semibold text-sm transition-colors"
         >
           <ExternalLink className="w-4 h-4" />
-          Open Classic Concepts App
+          <span>Open Classic Concepts App</span>
         </a>
 
         <div className="mt-4">

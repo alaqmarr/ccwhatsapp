@@ -36,10 +36,10 @@ export function AssignTeamModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
       <form
         onSubmit={onSubmit}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200 p-4 sm:p-5 pb-safe space-y-4 shadow-xl cc-modal-in"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
@@ -134,15 +134,15 @@ export function AssignTeamModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 rounded-md border border-neutral-300 text-xs font-medium text-neutral-700 cursor-pointer"
+              className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
             >
-              Cancel
+              <span>Cancel</span>
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-medium cursor-pointer"
+              className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
             >
-              Save Assignment
+              <span>Save Assignment</span>
             </button>
           </div>
         </div>
@@ -167,8 +167,8 @@ export function ResolveChatModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200 p-4 sm:p-5 pb-safe space-y-4 shadow-xl cc-modal-in">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
             Mark Chat Resolved
@@ -189,22 +189,22 @@ export function ResolveChatModal({
           rows={3}
           value={resolveSummary}
           onChange={(e) => setResolveSummary(e.target.value)}
-          className="w-full rounded-md border border-neutral-300 p-2.5 text-xs"
+          className="w-full rounded-xl border border-neutral-300 p-2.5 text-xs focus:outline-none focus:border-[#00a884]"
         />
         <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded-md border border-neutral-300 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
           >
-            Cancel
+            <span>Cancel</span>
           </button>
           <button
             type="button"
             onClick={onResolve}
-            className="px-4 py-2 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-medium cursor-pointer"
+            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
           >
-            Save &amp; Close Chat
+            <span>Save &amp; Close Chat</span>
           </button>
         </div>
       </div>

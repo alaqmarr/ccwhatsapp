@@ -47,8 +47,8 @@ export function ContactDetailDrawer({
   onSave: (e: React.FormEvent) => Promise<void>;
 }) {
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end">
-      <div className="w-full max-w-xl bg-white h-dvh overflow-y-auto shadow-2xl border-l border-neutral-200 flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex justify-end">
+      <div className="w-full max-w-xl bg-white h-dvh overflow-y-auto shadow-2xl border-l border-neutral-200/80 flex flex-col cc-modal-in">
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-neutral-200 flex items-center justify-between gap-2 sticky top-0 bg-white z-10">
           <div className="min-w-0">
             <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
@@ -71,7 +71,7 @@ export function ContactDetailDrawer({
                     conversationId: drawerDetail.conversation?.id,
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#25d366] hover:bg-[#1ebe5d] text-white text-xs font-semibold cursor-pointer"
+                className="cc-pill cc-pill-sm bg-[#25d366] hover:bg-[#1ebe5d] text-white text-xs font-semibold cursor-pointer"
               >
                 <WhatsAppLogoIcon size={13} />
                 <span>Open Chat</span>
@@ -99,7 +99,7 @@ export function ContactDetailDrawer({
           ) : drawerDetail ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200">
+                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200/80 cc-card-surface">
                   <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-slate-500">
                     Total Orders
                   </div>
@@ -107,7 +107,7 @@ export function ContactDetailDrawer({
                     {drawerDetail.totalOrdersCount}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200">
+                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200/80 cc-card-surface">
                   <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-slate-500">
                     Order Value
                   </div>
@@ -115,7 +115,7 @@ export function ContactDetailDrawer({
                     ₹{drawerDetail.lifetimeValueInr.toLocaleString("en-IN")}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200">
+                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200/80 cc-card-surface">
                   <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-slate-500">
                     Chat Status
                   </div>
@@ -363,13 +363,13 @@ export function ContactDetailDrawer({
                                   : [...drawerDetail.groups, g.id],
                               })
                             }
-                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                            className={`cc-pill cc-pill-sm text-xs font-semibold border cursor-pointer ${
                               active
                                 ? "bg-[#00a884] text-white border-[#00a884]"
                                 : "bg-slate-50 text-slate-700 border-neutral-300"
                             }`}
                           >
-                            {g.name}
+                            <span>{g.name}</span>
                           </button>
                         );
                       })}
@@ -413,9 +413,9 @@ export function ContactDetailDrawer({
                   <button
                     type="submit"
                     disabled={savingDrawer}
-                    className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                   >
-                    {savingDrawer ? "Saving..." : "Save Changes"}
+                    <span>{savingDrawer ? "Saving..." : "Save Changes"}</span>
                   </button>
                 </div>
               </form>

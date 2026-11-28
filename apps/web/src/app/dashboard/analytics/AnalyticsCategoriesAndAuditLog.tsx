@@ -29,7 +29,7 @@ export default function AnalyticsCategoriesAndAuditLog({
   return (
     <>
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <section className="xl:col-span-4 bg-white rounded-lg border border-neutral-200 p-5 space-y-4">
+        <section className="xl:col-span-4 bg-white rounded-2xl border border-neutral-200/80 cc-bubble-surface p-5 space-y-4">
           <div>
             <h2 className="text-sm font-semibold text-neutral-900">
               Enquiries by Product Category
@@ -273,7 +273,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                          className={`cc-pill cc-pill-sm text-[10.5px] font-semibold ${
                             log.outcome === "RESPONDED"
                               ? "bg-emerald-100 text-emerald-800"
                               : log.outcome === "ESCALATED"
@@ -283,13 +283,13 @@ export default function AnalyticsCategoriesAndAuditLog({
                               : "bg-neutral-100 text-neutral-700"
                           }`}
                         >
-                          {log.outcome}
+                          <span>{log.outcome}</span>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(log.conversationId)}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-800"
+                          className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-800"
                         >
                           <span>Open Chat</span>
                           <ExternalLink className="w-3 h-3" />

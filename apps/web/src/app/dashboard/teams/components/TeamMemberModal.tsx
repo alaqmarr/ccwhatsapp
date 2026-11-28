@@ -38,10 +38,10 @@ export function TeamMemberModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-t-2xl sm:rounded-xl border border-neutral-200 sm:max-w-lg w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-lg"
+        className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 sm:max-w-lg w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-neutral-900">
@@ -166,16 +166,16 @@ export function TeamMemberModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded-lg border border-neutral-300 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
           >
-            Cancel
+            <span>Cancel</span>
           </button>
           <button
             type="submit"
             disabled={creatingTeam}
-            className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
           >
-            {creatingTeam ? "Creating..." : "Create Team"}
+            <span>{creatingTeam ? "Creating..." : "Create Team"}</span>
           </button>
         </div>
       </form>

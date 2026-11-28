@@ -57,14 +57,14 @@ export function IssuesSiteHealthCards({
           key={s.site}
           type="button"
           onClick={() => onToggleSite(s.site)}
-          className={`text-left bg-white rounded-xl p-4 border transition-colors cursor-pointer ${
+          className={`text-left bg-white rounded-xl p-4 border transition-colors cursor-pointer cc-card-surface ${
             siteFilter === s.site
-              ? "border-indigo-600 ring-2 ring-indigo-600/15"
-              : "border-slate-200 hover:border-slate-300"
+              ? "border-[#00a884] ring-2 ring-[#00a884]/15"
+              : "border-slate-200/80 hover:border-slate-300"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] font-bold text-indigo-600">
+            <span className="font-mono text-[11px] font-bold text-[#008069]">
               {s.publicDomain}
             </span>
             <span

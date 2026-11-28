@@ -91,16 +91,16 @@ export function VirtualizedContactList({
           <button
             type="button"
             onClick={onResetFilters}
-            className="px-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+            className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
           >
-            Reset Filters
+            <span>Reset Filters</span>
           </button>
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="px-3.5 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
           >
-            Add First Contact
+            <span>Add First Contact</span>
           </button>
         </div>
       </div>

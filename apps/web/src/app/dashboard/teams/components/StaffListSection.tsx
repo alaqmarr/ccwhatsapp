@@ -101,14 +101,14 @@ export function StaffListSection({
   };
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 flex flex-col overflow-hidden">
+    <div className="rounded-2xl cc-bubble-surface bg-neutral-50/70 flex flex-col overflow-hidden">
       <div className={`px-3.5 py-2.5 border-b border-neutral-200/80 ${headerBgClass}`}>
         <div className="flex items-center justify-between gap-2">
-          <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${accentClass}`}>
-            {tier} • {title}
+          <span className={`cc-pill cc-pill-sm text-xs font-bold ${accentClass}`}>
+            <span>{tier} • {title}</span>
           </span>
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-neutral-600">
+            <span className="text-[11px] font-semibold text-neutral-600 tabular-nums">
               {tierMembers.length} {tierMembers.length === 1 ? "member" : "members"}
             </span>
             {canManage && (
@@ -116,7 +116,7 @@ export function StaffListSection({
                 type="button"
                 onClick={() => (isQuickAddOpen ? closeQuickAdd() : openQuickAdd())}
                 title={`Quickly add one or more staff members to ${tier}`}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
+                className={`cc-press cc-pill cc-pill-sm text-[11px] font-semibold border cursor-pointer ${
                   isQuickAddOpen
                     ? "bg-neutral-900 text-white border-neutral-900"
                     : "bg-white hover:bg-neutral-900 hover:text-white text-neutral-800 border-neutral-300 shadow-2xs"

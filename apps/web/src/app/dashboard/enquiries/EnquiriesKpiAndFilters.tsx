@@ -79,10 +79,10 @@ export function EnquiriesKpiAndFilters({
             key={c.id}
             type="button"
             onClick={c.onClick}
-            className={`cc-card-lift cc-press text-left p-3.5 rounded-xl border cursor-pointer transition-colors ${
+            className={`cc-card-surface cc-press text-left p-3.5 rounded-xl cursor-pointer transition-colors ${
               c.active
-                ? "bg-[#e7fce3] text-[#008069] border-[#00a884] shadow-2xs"
-                : "bg-white text-slate-800 border-neutral-200 hover:border-neutral-300"
+                ? "bg-[#e7fce3] text-[#008069] ring-1 ring-[#00a884]"
+                : "bg-white text-slate-800"
             }`}
           >
             <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80 truncate">
@@ -124,9 +124,9 @@ export function EnquiriesKpiAndFilters({
               setBrandFilter("ALL");
               setStatusFilter("ALL");
             }}
-            className="cc-press px-3 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-slate-700 cursor-pointer"
+            className="cc-press cc-pill cc-pill-sm bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-slate-700 cursor-pointer"
           >
-            Reset filter
+            <span>Reset filter</span>
           </button>
         )}
       </div>

@@ -116,12 +116,12 @@ export function AppUpdateBanner() {
 
   if (minimized) {
     return (
-      <div className="fixed bottom-4 right-4 z-[1200]">
+      <div className="fixed bottom-4 right-4 z-[1200] cc-toast-in">
         <button
           type="button"
           onClick={handleRefreshPage}
           disabled={reloading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-lg cursor-pointer disabled:opacity-70"
+          className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-lg cursor-pointer disabled:opacity-70"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} />
           <span>{reloading ? "Refreshing..." : "New update released · Refresh Page"}</span>
@@ -136,9 +136,9 @@ export function AppUpdateBanner() {
       aria-live="assertive"
       className="fixed top-3 left-1/2 -translate-x-1/2 z-[1200] w-[calc(100%-1.5rem)] max-w-2xl"
     >
-      <div className="bg-white border-2 border-[#00a884] rounded-xl shadow-xl px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+      <div className="cc-toast-in bg-white border border-[#00a884]/70 rounded-2xl px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-[#008f6f] flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center shrink-0">
             <RefreshCw className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`} />
           </div>
           <div className="min-w-0">
@@ -156,7 +156,7 @@ export function AppUpdateBanner() {
             type="button"
             onClick={handleRefreshPage}
             disabled={reloading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-70 whitespace-nowrap"
+            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-70 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} />
             <span>{reloading ? "Refreshing..." : "Refresh Page"}</span>
@@ -166,7 +166,7 @@ export function AppUpdateBanner() {
             onClick={() => setMinimized(true)}
             aria-label="Minimize update alert"
             title="Minimize for a moment"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+            className="cc-press w-8 h-8 rounded-full inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

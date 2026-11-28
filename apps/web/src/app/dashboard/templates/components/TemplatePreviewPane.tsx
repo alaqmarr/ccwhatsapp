@@ -52,7 +52,7 @@ export function TemplatePreviewPane({
 
   return (
     <div className="xl:col-span-5 xl:sticky xl:top-5 space-y-3">
-      <div className="bg-white rounded-lg border border-neutral-200 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-neutral-200/80 cc-bubble-surface overflow-hidden">
         <div className="px-4 py-2.5 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between">
           <span className="text-xs font-semibold text-neutral-900">
             Live Customer Preview

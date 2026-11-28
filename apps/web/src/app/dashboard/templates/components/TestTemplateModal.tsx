@@ -23,10 +23,10 @@ export function TestTemplateModal({
   onSubmit: (e?: React.FormEvent) => Promise<void>;
 }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
       <form
         onSubmit={onSubmit}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-lg border border-neutral-200 p-4 sm:p-5 space-y-4 shadow-xl text-xs"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 space-y-4 shadow-2xl text-xs cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
@@ -76,14 +76,14 @@ export function TestTemplateModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded-md border border-neutral-300 font-medium text-neutral-700 cursor-pointer"
+            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 font-medium text-neutral-700 cursor-pointer"
           >
-            Cancel
+            <span>Cancel</span>
           </button>
           <button
             type="submit"
             disabled={sendingTest}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
           >
             <WhatsAppLogoIcon size={13} />
             <span>{sendingTest ? "Sending..." : "Send Test Now"}</span>

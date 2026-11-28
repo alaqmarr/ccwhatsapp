@@ -70,7 +70,7 @@ export function ApprovalsDirectoryTable({
   onDeleteMember: (acc: StaffAccountItem) => void;
 }) {
   return (
-    <div className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5 space-y-4 shadow-2xs">
+    <div className="bg-white rounded-2xl cc-bubble-surface p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-neutral-900">
           Team Directory ({loading ? "..." : filteredDirectory.length})
@@ -93,13 +93,13 @@ export function ApprovalsDirectoryTable({
               key={tab.key}
               type="button"
               onClick={() => setStatusFilter(tab.key)}
-              className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer transition ${
+              className={`cc-press cc-pill cc-pill-sm border font-semibold cursor-pointer transition-colors ${
                 statusFilter === tab.key
                   ? "bg-slate-900 text-white border-slate-900"
                   : "bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50"
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
             </button>
           ))}
         </div>

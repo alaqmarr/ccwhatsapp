@@ -661,10 +661,10 @@ export function AppShell({
           className="fixed inset-0 z-[75] flex items-start justify-center pt-16 sm:pt-24 px-3"
         >
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]"
             onClick={() => setQuickJumpOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-md bg-white border border-neutral-200 rounded-2xl shadow-2xl overflow-hidden">
+          <div className="relative z-10 w-full max-w-md bg-white border border-neutral-200/80 rounded-2xl shadow-2xl overflow-hidden">
             <div className="px-3.5 py-2.5 border-b border-neutral-200 flex items-center gap-2">
               <Search className="w-4 h-4 text-[#00a884] shrink-0" />
               <input
@@ -721,7 +721,7 @@ export function AppShell({
                         setQuickJumpOpen(false);
                         router.push(item.href);
                       }}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                      className={`cc-press w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] text-xs font-medium cursor-pointer transition-colors ${
                         active
                           ? "bg-[#e7fce3] text-[#008069] font-semibold"
                           : "text-slate-700 hover:bg-neutral-100"
@@ -732,8 +732,8 @@ export function AppShell({
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
-                          {item.badge}
+                        <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[10px] font-bold">
+                          <span>{item.badge}</span>
                         </span>
                       )}
                     </button>

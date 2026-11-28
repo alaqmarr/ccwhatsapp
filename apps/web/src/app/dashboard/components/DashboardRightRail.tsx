@@ -95,9 +95,9 @@ export function DashboardRightRail({
                   <span className="truncate">{c.category}</span>
                   <span className="font-semibold tabular-nums">{c.count}</span>
                 </div>
-                <div className="h-1.5 rounded-full bg-slate-100">
+                <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
                   <div
-                    className="h-1.5 rounded-full bg-violet-500"
+                    className="h-1.5 rounded-full bg-[#00a884]"
                     style={{ width: `${(c.count / maxCat) * 100}%` }}
                   />
                 </div>

@@ -29,19 +29,19 @@ export function Kpi({
 }) {
   const card = (
     <div
-      className={`rounded-xl bg-white border border-neutral-200 px-3.5 py-3 shadow-2xs hover:border-neutral-300 transition-colors h-full ${
-        href ? "cc-card-lift hover:shadow-xs" : ""
+      className={`cc-card-surface rounded-xl bg-white px-3.5 py-3 h-full ${
+        href ? "cursor-pointer" : ""
       }`}
     >
       <div className="flex items-center justify-between gap-1.5">
-        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500 truncate">
           {label}
         </span>
-        <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${kpiTones[tone]}`}>
+        <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${kpiTones[tone]}`}>
           {icon}
         </span>
       </div>
-      <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums leading-tight">{value}</div>
+      <div className="mt-1.5 metric-value text-xl font-bold text-slate-900 tabular-nums leading-tight">{value}</div>
       {hint && <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">{hint}</div>}
     </div>
   );
@@ -60,8 +60,8 @@ export function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-xl bg-white border border-neutral-200 shadow-2xs overflow-hidden">
-      <header className="px-4 py-2.5 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
+    <section className="rounded-2xl bg-white cc-bubble-surface overflow-hidden">
+      <header className="px-4 py-3 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
           {icon}
           {title}

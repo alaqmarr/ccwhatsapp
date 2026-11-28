@@ -74,7 +74,7 @@ export function BroadcastComposer({
   const estSeconds = estimateSafeQueueDuration(estCount, bcPacingMode);
 
   return (
-    <div className="xl:col-span-5 bg-white rounded-lg border border-neutral-200 p-5 space-y-4">
+    <div className="xl:col-span-5 bg-white rounded-2xl border border-neutral-200/80 cc-bubble-surface p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
           <span className="w-5 h-5 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0">
@@ -82,8 +82,8 @@ export function BroadcastComposer({
           </span>
           <span>Queue Safe WhatsApp Broadcast</span>
         </h2>
-        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium">
-          Staggered Queue
+        <span className="cc-pill cc-pill-sm bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium">
+          <span>Staggered Queue</span>
         </span>
       </div>
 

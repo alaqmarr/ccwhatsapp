@@ -56,17 +56,17 @@ export function DashboardLeadsAndCallbacks({
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/dashboard/inbox?chat=${encodeURIComponent(c.conversationId)}`}
-                    className="px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    Open chat
+                    <span>Open chat</span>
                   </Link>
                   <button
                     type="button"
                     disabled={busyCb === c.id}
                     onClick={() => onMarkCallbackDone(c.id)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008f6f] disabled:opacity-50 cursor-pointer"
+                    className="cc-press cc-pill cc-pill-sm bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008f6f] disabled:opacity-50 cursor-pointer"
                   >
-                    Mark called
+                    <span>Mark called</span>
                   </button>
                 </div>
               </div>
@@ -93,13 +93,13 @@ export function DashboardLeadsAndCallbacks({
                 key={key}
                 type="button"
                 onClick={() => onChangeLeadTab(key)}
-                className={`cc-press px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                className={`cc-press cc-pill cc-pill-sm font-semibold cursor-pointer transition-colors ${
                   leadTab === key
                     ? "bg-[#00a884] text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                {label}
+                <span>{label}</span>
               </button>
             ))}
           </div>

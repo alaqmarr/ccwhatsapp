@@ -102,8 +102,8 @@ export function InboxRightDrawer({
       } shrink-0 bg-white flex-col overflow-hidden transition-[width,opacity] duration-200`}
     >
       <div className="w-full lg:min-w-[330px] xl:min-w-[360px] flex-1 min-h-0 flex flex-col overflow-hidden">
-        <div className="hidden lg:flex h-[38px] px-3 bg-[#f0f2f5] border-b border-[#d1d7db] items-center justify-between shrink-0">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-[#54656f]">
+        <div className="hidden lg:flex h-[60px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] items-center justify-between shrink-0">
+          <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#54656f]">
             Customer details
           </span>
           <button
@@ -111,7 +111,7 @@ export function InboxRightDrawer({
             onClick={() => setShowRightDrawer(false)}
             title="Hide customer panel (Alt+D)"
             aria-label="Hide customer details panel"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#d1d7db] hover:bg-neutral-50 text-[11px] font-medium text-[#3b4a54] cursor-pointer"
+            className="cc-press cc-pill cc-pill-sm bg-white border border-[#d1d7db] hover:bg-neutral-50 text-[11px] font-medium text-[#3b4a54] cursor-pointer"
           >
             <ChevronsRight className="w-3.5 h-3.5" />
             <span>Hide</span>
@@ -154,8 +154,8 @@ export function InboxRightDrawer({
                 </button>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10.5px] font-semibold text-slate-700 shrink-0">
-              {detail?.customer?.city || "No city"}
+            <span className="cc-pill cc-pill-sm bg-white border border-slate-200 text-[10.5px] font-semibold text-slate-700 shrink-0">
+              <span>{detail?.customer?.city || "No city"}</span>
             </span>
           </div>
 

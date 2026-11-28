@@ -33,12 +33,12 @@ export function CallQueueItemCard({
 }) {
   return (
     <div
-      className={`rounded-xl border bg-white p-4 space-y-3 shadow-2xs ${
+      className={`cc-card-surface rounded-xl border bg-white p-4 space-y-3 ${
         item.priority === "URGENT"
           ? "border-red-300"
           : item.status === "RESOLVED"
           ? "border-emerald-200 opacity-85"
-          : "border-neutral-200"
+          : "border-neutral-200/80"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -62,17 +62,17 @@ export function CallQueueItemCard({
         <div className="flex items-center gap-1.5 shrink-0">
           {item.priority !== "NORMAL" && (
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              className={`cc-pill cc-pill-sm text-[10px] font-bold ${
                 item.priority === "URGENT"
                   ? "bg-red-100 text-red-800"
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {item.priority}
+              <span>{item.priority}</span>
             </span>
           )}
           <span
-            className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+            className={`cc-pill cc-pill-sm text-[10.5px] font-semibold ${
               item.status === "RESOLVED"
                 ? "bg-emerald-100 text-emerald-800"
                 : item.status === "IN_PROGRESS"
@@ -80,7 +80,7 @@ export function CallQueueItemCard({
                 : "bg-amber-100 text-amber-900"
             }`}
           >
-            {item.status.replace("_", " ")}
+            <span>{item.status.replace("_", " ")}</span>
           </span>
         </div>
       </div>

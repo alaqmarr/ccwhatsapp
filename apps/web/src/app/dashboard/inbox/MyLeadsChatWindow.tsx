@@ -110,7 +110,7 @@ export function MyLeadsChatWindow({
       } lg:flex flex-1 min-w-0 flex-col bg-[#efeae2]`}
     >
       {/* WhatsApp-style Header */}
-      <div className="min-h-[58px] px-3 sm:px-4 py-2 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
+      <div className="h-[60px] px-3 sm:px-4 cc-chrome-glass border-b border-[#d1d7db]/80 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -133,8 +133,8 @@ export function MyLeadsChatWindow({
               <h2 className="text-[15px] font-bold text-[#111b21] truncate">
                 MY LEADS
               </h2>
-              <span className="px-1.5 py-0.5 rounded bg-[#e7fce3] text-[#008069] text-[10px] font-semibold border border-[#b7ebaf]">
-                Pinned
+              <span className="cc-pill cc-pill-sm bg-[#e7fce3] text-[#008069] text-[10px] font-semibold border border-[#b7ebaf]">
+                <span>Pinned</span>
               </span>
             </div>
             <p className="text-[11.5px] text-[#54656f] truncate">
@@ -233,7 +233,7 @@ export function MyLeadsChatWindow({
             {leads.map((lead) => (
               <div
                 key={lead.id}
-                className="bg-white border border-[#d1d7db] rounded-xl rounded-tl-xs px-3.5 py-2.5 shadow-2xs space-y-2"
+                className="bg-white border border-[#d1d7db]/80 rounded-2xl rounded-tl-sm px-3.5 py-2.5 cc-bubble-surface space-y-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -321,7 +321,7 @@ export function MyLeadsChatWindow({
                       <button
                         type="button"
                         onClick={() => onOpenChat(lead.conversationId!)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-medium cursor-pointer"
+                        className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
                       >
                         <MessageSquare className="w-3 h-3" />
                         <span>Open Chat</span>
@@ -334,7 +334,7 @@ export function MyLeadsChatWindow({
                         onClick={() =>
                           onOpenNewChatWithPhone(lead.customerPhone)
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-[#111b21] text-[11px] font-medium cursor-pointer"
+                        className="cc-pill cc-pill-sm bg-[#f0f2f5] hover:bg-[#e9edef] text-[#111b21] text-[11px] font-medium cursor-pointer"
                       >
                         <Send className="w-3 h-3" />
                         <span>Send Template</span>
@@ -348,7 +348,7 @@ export function MyLeadsChatWindow({
                         onClick={() =>
                           void handleStatusAction(lead, "IN_PROGRESS")
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                        className="cc-pill cc-pill-sm bg-blue-50 hover:bg-blue-100 text-blue-800 text-[11px] font-medium cursor-pointer disabled:opacity-50"
                       >
                         <span>Pick Up</span>
                       </button>
@@ -361,7 +361,7 @@ export function MyLeadsChatWindow({
                         onClick={() =>
                           void handleStatusAction(lead, "RESOLVED")
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                        className="cc-pill cc-pill-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-medium cursor-pointer disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3 h-3" />
                         <span>Mark Done</span>
@@ -376,7 +376,7 @@ export function MyLeadsChatWindow({
                           prev === lead.id ? null : lead.id
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                      className="cc-pill cc-pill-sm bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-medium cursor-pointer disabled:opacity-50"
                     >
                       <Forward className="w-3 h-3" />
                       <span>Forward Lead</span>

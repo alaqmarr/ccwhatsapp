@@ -170,20 +170,20 @@ export function TrackingPortalClient({
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col justify-between">
       {/* Top Brand Header */}
-      <header className="bg-white border-b border-slate-200">
-        <div className="w-full px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="cc-chrome-glass border-b border-slate-200/80">
+        <div className="w-full px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <ClassicConceptsWordmark height={40} variant="light" />
             <span className="hidden sm:inline-block h-5 w-px bg-slate-200" />
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-900 text-white tracking-tight">
-              + Classic Edge 53
+            <span className="cc-pill cc-pill-sm text-xs font-semibold bg-slate-900 text-white tracking-tight">
+              <span>+ Classic Edge 53</span>
             </span>
           </div>
           <a
             href={waSupportUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#25d366]/12 hover:bg-[#25d366]/20 text-[#008069] text-xs font-semibold transition-colors"
+            className="cc-pill cc-pill-sm bg-[#25d366]/12 hover:bg-[#25d366]/20 text-[#008069] text-xs font-semibold transition-colors"
           >
             <WhatsAppLogoIcon size={14} />
             <span>WhatsApp Support</span>
@@ -194,7 +194,7 @@ export function TrackingPortalClient({
       {/* Main Order Lookup Card */}
       <main className="flex-1 flex items-center justify-center px-3 sm:px-4 py-6 sm:py-14">
         <div className="w-full max-w-xl space-y-5">
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-8 space-y-5 sm:space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200/80 cc-bubble-surface p-4 sm:p-8 space-y-5 sm:space-y-6">
             <div className="space-y-2 text-center">
               <div className="mx-auto w-12 h-12 rounded-2xl bg-[#00a884]/10 text-[#008069] flex items-center justify-center">
                 <Truck className="w-6 h-6" />

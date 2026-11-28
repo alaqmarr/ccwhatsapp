@@ -48,12 +48,12 @@ export function MessagePolishModal({
 
   return (
     <div
-      className="fixed inset-0 z-[910] flex items-end sm:items-center justify-center bg-slate-900/45 p-0 sm:p-4"
+      className="fixed inset-0 z-[910] flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Review and format reply"
     >
-      <div className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden">
+      <div className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in">
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 bg-neutral-50">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-neutral-900 truncate">
@@ -91,16 +91,16 @@ export function MessagePolishModal({
                 )}
               </span>
               {!state.loading && (
-                <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-800">
-                  {state.changed ? "Polished" : "Already clean"}
+                <span className="cc-pill cc-pill-sm text-[10.5px] font-medium bg-white border border-emerald-200 text-emerald-800">
+                  <span>{state.changed ? "Polished" : "Already clean"}</span>
                 </span>
               )}
             </div>
 
             {state.loading ? (
               <div className="space-y-2 py-1">
-                <div className="h-4 w-5/6 rounded bg-emerald-200/60 animate-pulse" />
-                <div className="h-4 w-2/3 rounded bg-emerald-200/50 animate-pulse" />
+                <div className="h-4 w-5/6 rounded-lg cc-skeleton" />
+                <div className="h-4 w-2/3 rounded-lg cc-skeleton" />
               </div>
             ) : (
               <textarea
@@ -122,7 +122,7 @@ export function MessagePolishModal({
                 type="button"
                 disabled={state.loading || !trimmedEnhanced}
                 onClick={() => onSendChosen(trimmedEnhanced)}
-                className="h-8 px-3.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="cc-pill bg-[#00a884] hover:bg-[#008f6f] disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
               >
                 <WhatsAppLogoIcon size={13} />
                 <span>Send Enhanced</span>
@@ -144,14 +144,14 @@ export function MessagePolishModal({
               <button
                 type="button"
                 onClick={onCancel}
-                className="text-xs font-medium text-neutral-600 hover:text-neutral-900 px-2 py-1 rounded hover:bg-neutral-200/60 cursor-pointer"
+                className="text-xs font-medium text-neutral-600 hover:text-neutral-900 px-2 py-1 rounded-lg hover:bg-neutral-200/60 cursor-pointer"
               >
                 Back to edit
               </button>
               <button
                 type="button"
                 onClick={() => onSendChosen(state.originalText)}
-                className="h-8 px-3.5 rounded-lg bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="cc-pill bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-800 text-xs font-semibold cursor-pointer"
               >
                 <Send className="w-3 h-3" />
                 <span>Send Original</span>

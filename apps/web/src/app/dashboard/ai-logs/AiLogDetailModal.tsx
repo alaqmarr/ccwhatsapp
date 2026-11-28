@@ -17,8 +17,8 @@ export default function AiLogDetailModal({
 }) {
   const jsonText = JSON.stringify(entry, null, 2);
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-neutral-200 shadow-2xl w-full max-w-3xl max-h-[85dvh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl border border-neutral-200/80 shadow-2xl w-full max-w-3xl max-h-[85dvh] flex flex-col overflow-hidden cc-modal-in">
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 bg-slate-50">
           <div className="min-w-0">
             <div className="text-sm font-bold text-slate-900 truncate">
@@ -32,10 +32,10 @@ export default function AiLogDetailModal({
             <button
               type="button"
               onClick={() => onCopy(`json_${entry.id}`, jsonText)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+              className="cc-pill cc-pill-sm border border-neutral-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" />
-              {copiedId === `json_${entry.id}` ? "Copied" : "Copy JSON"}
+              <span>{copiedId === `json_${entry.id}` ? "Copied" : "Copy JSON"}</span>
             </button>
             <button
               type="button"

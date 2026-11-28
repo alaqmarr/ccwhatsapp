@@ -52,7 +52,7 @@ export function QuickJumpPalette({
       aria-label="Quick navigation"
       className="fixed inset-0 z-[75] flex items-start justify-center pt-[12vh] px-3 sm:px-4"
     >
-      <div className="fixed inset-0 bg-slate-900/35" onClick={onClose} />
+      <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-[2px]" onClick={onClose} />
       <div className="relative z-10 w-full max-w-md bg-white border border-[#d1d7db] rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-neutral-200">
           <Search className="w-4 h-4 text-[#54656f] shrink-0" />
@@ -95,7 +95,7 @@ export function QuickJumpPalette({
           </kbd>
         </div>
 
-        <div className="max-h-72 overflow-y-auto scroll-contain py-1.5">
+        <div className="max-h-72 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
           {filtered.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs text-[#667781]">
               No matching pages.
@@ -110,7 +110,7 @@ export function QuickJumpPalette({
                   type="button"
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => choose(item)}
-                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
+                  className={`cc-press w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
                     selected
                       ? "bg-[#e7fce3] text-[#008069] font-semibold"
                       : "text-[#111b21] hover:bg-neutral-50"

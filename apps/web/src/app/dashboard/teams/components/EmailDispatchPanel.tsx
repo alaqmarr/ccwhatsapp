@@ -302,24 +302,26 @@ export function EcosystemBridgesPanel({
 }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div className="bg-white rounded-xl border border-neutral-200 p-4 space-y-2.5 shadow-2xs">
+      <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
             <Activity className="w-4 h-4 text-[#00a884]" />
             <span>Classic Concepts (:3003)</span>
           </span>
           <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+            className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
               ecosystemHealth?.classicConcepts3003.online
                 ? "bg-emerald-100 text-emerald-900"
                 : "bg-amber-100 text-amber-900"
             }`}
           >
-            {ecosystemHealth?.classicConcepts3003.online
-              ? `HTTP Live (${ecosystemHealth.classicConcepts3003.latencyMs}ms)`
-              : ecosystemHealth?.classicConcepts3003.dbFallbackAvailable
-              ? "Local DB Ready"
-              : "Standby"}
+            <span>
+              {ecosystemHealth?.classicConcepts3003.online
+                ? `HTTP Live (${ecosystemHealth.classicConcepts3003.latencyMs}ms)`
+                : ecosystemHealth?.classicConcepts3003.dbFallbackAvailable
+                ? "Local DB Ready"
+                : "Standby"}
+            </span>
           </span>
         </div>
         <p className="text-xs text-neutral-600">
@@ -330,24 +332,26 @@ export function EcosystemBridgesPanel({
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-neutral-200 p-4 space-y-2.5 shadow-2xs">
+      <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-indigo-600" />
+            <Activity className="w-4 h-4 text-sky-600" />
             <span>Classic Edge 53 (:3002)</span>
           </span>
           <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+            className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
               ecosystemHealth?.classicEdge3002.online
                 ? "bg-emerald-100 text-emerald-900"
                 : "bg-amber-100 text-amber-900"
             }`}
           >
-            {ecosystemHealth?.classicEdge3002.online
-              ? `HTTP Live (${ecosystemHealth.classicEdge3002.latencyMs}ms)`
-              : ecosystemHealth?.classicEdge3002.dbFallbackAvailable
-              ? "Local DB Ready"
-              : "Standby"}
+            <span>
+              {ecosystemHealth?.classicEdge3002.online
+                ? `HTTP Live (${ecosystemHealth.classicEdge3002.latencyMs}ms)`
+                : ecosystemHealth?.classicEdge3002.dbFallbackAvailable
+                ? "Local DB Ready"
+                : "Standby"}
+            </span>
           </span>
         </div>
         <p className="text-xs text-neutral-600">
@@ -358,14 +362,14 @@ export function EcosystemBridgesPanel({
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-neutral-200 p-4 space-y-2.5 shadow-2xs">
+      <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>WhatsApp Hub (:3007)</span>
           </span>
-          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-semibold">
-            Online (:3007)
+          <span className="cc-pill cc-pill-sm bg-emerald-100 text-emerald-900 text-[11px] font-semibold">
+            <span>Online (:3007)</span>
           </span>
         </div>
         <p className="text-xs text-neutral-600">

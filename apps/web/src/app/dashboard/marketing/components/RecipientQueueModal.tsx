@@ -30,8 +30,8 @@ export function RecipientQueueModal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white rounded-t-2xl sm:rounded-xl border border-neutral-200 sm:max-w-3xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 sm:max-w-3xl w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden cc-modal-in">
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold text-neutral-900 truncate">
@@ -45,7 +45,7 @@ export function RecipientQueueModal({
             <button
               type="button"
               onClick={onRefresh}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+              className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
             >
               <RefreshCw
                 className={`w-3 h-3 ${recipientsLoading ? "animate-spin" : ""}`}

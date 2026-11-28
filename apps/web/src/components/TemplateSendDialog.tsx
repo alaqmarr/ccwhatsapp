@@ -224,8 +224,8 @@ export function TemplateSendDialog({
   );
 
   return (
-    <div className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog" aria-modal="true">
-      <div className="w-full sm:max-w-3xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4" role="dialog" aria-modal="true">
+      <div className="w-full sm:max-w-3xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in">
         {/* Header */}
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -262,11 +262,11 @@ export function TemplateSendDialog({
               {(["PICK", "FILL", "REVIEW"] as Step[]).map((s, i) => (
                 <span
                   key={s}
-                  className={`px-2 py-0.5 rounded-full ${
+                  className={`cc-pill cc-pill-sm ${
                     s === step ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-500"
                   }`}
                 >
-                  {i + 1}. {s === "PICK" ? "Choose" : s === "FILL" ? "Values" : "Review"}
+                  <span>{i + 1}. {s === "PICK" ? "Choose" : s === "FILL" ? "Values" : "Review"}</span>
                 </span>
               ))}
             </div>
@@ -297,11 +297,11 @@ export function TemplateSendDialog({
                       key={c}
                       type="button"
                       onClick={() => setCat(c)}
-                      className={`px-2.5 py-1 rounded-full cursor-pointer ${
+                      className={`cc-pill cc-pill-sm cursor-pointer ${
                         cat === c ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                       }`}
                     >
-                      {c === "ALL" ? "All" : c === "AUTHENTICATION" ? "Auth" : c[0] + c.slice(1).toLowerCase()}
+                      <span>{c === "ALL" ? "All" : c === "AUTHENTICATION" ? "Auth" : c[0] + c.slice(1).toLowerCase()}</span>
                     </button>
                   ))}
                 </div>
@@ -517,8 +517,8 @@ export function TemplateSendDialog({
           <div className="px-4 py-3 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-50">
             <div className="text-xs text-rose-700 min-h-4">{error}</div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={onClose} className="px-3 py-2 rounded-lg text-sm text-slate-600 hover:bg-slate-200 cursor-pointer">
-                Cancel
+              <button type="button" onClick={onClose} className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-slate-700 cursor-pointer">
+                <span>Cancel</span>
               </button>
               {step === "FILL" ? (
                 <button
@@ -528,16 +528,16 @@ export function TemplateSendDialog({
                     setConfirmed(false);
                     setStep("REVIEW");
                   }}
-                  className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold disabled:opacity-40 cursor-pointer"
+                  className="cc-pill bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
                 >
-                  Review message
+                  <span>Review message</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={sending || !confirmed || allErrors.length > 0}
                   onClick={() => void doSend()}
-                  className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
                 >
                   {sending ? (
                     <>
@@ -546,7 +546,8 @@ export function TemplateSendDialog({
                     </>
                   ) : (
                     <>
-                      <Send className="w-3.5 h-3.5" /> Send template
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send template</span>
                     </>
                   )}
                 </button>

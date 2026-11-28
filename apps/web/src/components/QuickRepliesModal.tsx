@@ -107,8 +107,8 @@ export function QuickRepliesModal({
   const sharedByOthers = customReplies.filter((r) => !r.isMine && r.isShared);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-xl border border-neutral-200 shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in">
         <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5]">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-7 h-7 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center shrink-0">
@@ -220,13 +220,15 @@ export function QuickRepliesModal({
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {saving
-                  ? "Saving..."
-                  : editingId
-                  ? "Update Quick Reply"
-                  : "Save Quick Reply"}
+                <span>
+                  {saving
+                    ? "Saving..."
+                    : editingId
+                    ? "Update Quick Reply"
+                    : "Save Quick Reply"}
+                </span>
               </button>
             </div>
           </form>
@@ -244,18 +246,18 @@ export function QuickRepliesModal({
                 {myReplies.map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-lg border border-neutral-200 p-3 flex items-start justify-between gap-3 bg-white"
+                    className="rounded-xl border border-neutral-200/80 p-3 flex items-start justify-between gap-3 bg-white cc-card-surface"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#008069] bg-[#e7fce3] px-1.5 py-0.5 rounded">
+                        <span className="font-mono text-xs font-semibold text-[#008069] bg-[#e7fce3] px-1.5 py-0.5 rounded-md">
                           {item.cmd}
                         </span>
                         <span className="text-xs font-semibold text-neutral-900">
                           {item.title}
                         </span>
                         {item.isShared && (
-                          <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
+                          <span className="cc-pill cc-pill-sm text-[10px] bg-blue-50 text-blue-700 font-medium">
                             <Users className="w-2.5 h-2.5" />
                             <span>Shared</span>
                           </span>
