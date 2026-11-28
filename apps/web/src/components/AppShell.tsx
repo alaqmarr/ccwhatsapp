@@ -361,11 +361,11 @@ export function AppShell({
                   setNavigatingTo(pinnedInbox.href);
                 }
               }}
-              className={`flex items-center ${
+              className={`cc-press flex items-center ${
                 compactRail ? "justify-center px-2 py-2" : "justify-between px-3 py-2"
-              } rounded-lg text-[13px] font-semibold transition-colors ${
+              } rounded-[10px] text-[13px] font-semibold transition-colors ${
                 pinnedActive
-                  ? "bg-[#00a884] text-white shadow-2xs"
+                  ? "bg-[#00a884] text-white shadow-[0_2px_8px_-2px_rgba(0,168,132,0.45)]"
                   : "bg-[#e7fce3]/70 border border-emerald-200 text-[#008069] hover:bg-[#d8f8d2]"
               }`}
             >
@@ -442,13 +442,13 @@ export function AppShell({
                             setNavigatingTo(item.href);
                           }
                         }}
-                        className={`flex items-center ${
+                        className={`cc-press flex items-center ${
                           compactRail
                             ? "justify-center px-2 py-2"
                             : "justify-between gap-2 px-2.5 py-1.5"
-                        } rounded-lg text-[12.5px] tracking-[-0.01em] transition-colors ${
+                        } rounded-[10px] text-[12.5px] tracking-[-0.01em] transition-colors ${
                           active
-                            ? "bg-[#00a884] text-white font-semibold shadow-2xs"
+                            ? "bg-[#00a884] text-white font-semibold shadow-[0_2px_8px_-2px_rgba(0,168,132,0.4)]"
                             : "text-slate-700 font-medium hover:bg-slate-100/90 hover:text-slate-950"
                         }`}
                       >

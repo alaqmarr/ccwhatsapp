@@ -21,11 +21,11 @@ export function RoleBadge({ role }: { role: UserRole }) {
   };
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-[0.06em] border ${
+      className={`cc-pill cc-pill-sm text-[10px] font-bold uppercase tracking-[0.06em] border ${
         styles[role] || styles.STAFF
       }`}
     >
-      {label[role] || role}
+      <span>{label[role] || role}</span>
     </span>
   );
 }
@@ -47,9 +47,9 @@ export function AccountStatusBadge({ status }: { status: AccountStatus }) {
   };
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-[0.055em] border ${styles[status]}`}
+      className={`cc-pill cc-pill-sm text-[10px] font-bold uppercase tracking-[0.055em] border ${styles[status]}`}
     >
-      {labels[status]}
+      <span>{labels[status]}</span>
     </span>
   );
 }
@@ -65,7 +65,7 @@ export function MetricStatCard({
   accent?: "blue" | "emerald" | "purple" | "amber";
 }) {
   return (
-    <div className="bg-white rounded-xl border border-neutral-200/90 p-4 shadow-2xs">
+    <div className="cc-card-surface bg-white rounded-xl p-4">
       <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
         {label}
       </p>
@@ -87,7 +87,7 @@ export function SkeletonBlock({ className = "" }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded bg-neutral-200/80 ${className}`}
+      className={`cc-skeleton rounded-md ${className}`}
     />
   );
 }
@@ -299,9 +299,9 @@ export function ElementErrorState({
           type="button"
           disabled={retrying}
           onClick={onRetry}
-          className="px-3 py-1.5 rounded-md bg-white hover:bg-red-100/70 border border-red-300 text-red-900 text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+          className="cc-press cc-pill cc-pill-sm bg-white hover:bg-red-100/70 border border-red-300 text-red-900 text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
         >
-          {retrying ? "Retrying..." : "Try Again"}
+          <span>{retrying ? "Retrying..." : "Try Again"}</span>
         </button>
       )}
     </div>

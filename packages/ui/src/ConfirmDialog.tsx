@@ -82,10 +82,10 @@ export function ConfirmDialog({
       className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-slate-900/45 cc-backdrop-in"
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in"
         onClick={() => !busy && onCancel()}
       />
-      <div className="relative z-10 w-full sm:max-w-md bg-white border border-neutral-200 rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl space-y-4 cc-modal-in pb-safe">
+      <div className="relative z-10 w-full sm:max-w-md bg-white border border-neutral-200/80 rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl space-y-4 cc-modal-in pb-safe">
         <div className="space-y-1.5">
           <h3
             id="cc-confirm-title"
@@ -103,9 +103,9 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="cc-press px-4 py-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
           >
-            {cancelLabel}
+            <span>{cancelLabel}</span>
           </button>
 
           {holdToConfirm ? (
@@ -122,7 +122,7 @@ export function ConfirmDialog({
                   void onConfirm();
                 }
               }}
-              className="cc-press relative overflow-hidden px-4 py-2 rounded-xl bg-rose-100 text-rose-900 border border-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="cc-press cc-pill relative overflow-hidden bg-rose-100 text-rose-900 border border-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               <span
                 aria-hidden="true"
@@ -143,13 +143,13 @@ export function ConfirmDialog({
               type="button"
               disabled={busy}
               onClick={() => void onConfirm()}
-              className={`cc-press px-4 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+              className={`cc-press cc-pill text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                 destructive
                   ? "bg-rose-600 hover:bg-rose-700"
                   : "bg-[#00a884] hover:bg-[#008f6f]"
               }`}
             >
-              {busy ? "Working..." : confirmLabel}
+              <span>{busy ? "Working..." : confirmLabel}</span>
             </button>
           )}
         </div>
