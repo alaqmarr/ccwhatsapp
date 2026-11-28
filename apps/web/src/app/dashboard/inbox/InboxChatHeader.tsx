@@ -156,9 +156,9 @@ export function InboxChatHeader({
             type="button"
             onClick={onTakeOverChat}
             disabled={takingOver}
-            className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
-            <UserCheck className="w-3.5 h-3.5" />
+            <UserCheck className="w-4 h-4" />
             <span>{takingOver ? "Joining..." : "Take Over"}</span>
           </button>
         )}
@@ -167,9 +167,9 @@ export function InboxChatHeader({
           <button
             type="button"
             onClick={onReopen}
-            className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
+            className="cc-press cc-pill border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-4 h-4" />
             <span>Reopen</span>
           </button>
         ) : (
@@ -178,9 +178,9 @@ export function InboxChatHeader({
               type="button"
               onClick={onOpenResolveModal}
               title="Mark chat as done"
-              className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-white border border-[#d1d7db] hover:border-[#00a884] hover:text-[#008069] text-[#111b21] text-xs font-semibold cursor-pointer"
+              className="cc-press cc-pill bg-white border border-[#d1d7db] hover:border-[#00a884] hover:text-[#008069] text-[#111b21] text-xs font-semibold cursor-pointer"
             >
-              <Check className="w-3.5 h-3.5 text-[#00a884]" />
+              <Check className="w-4 h-4 text-[#00a884]" />
               <span className="hidden sm:inline">Done</span>
             </button>
           )

@@ -32,6 +32,11 @@ Built around the familiar speed and calm clarity of WhatsApp Web so staff member
   - `--spring-snappy`: critically damped spring (`240ms`) for tactile press release, popovers, and menus
   - `--spring-fluid`: gentle under-damped spring (`280-300ms`) for modals, toasts, and card lifts
   - `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)` & `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` for sheets and fast press compression (`90ms`)
+- **Optical pill math (`.cc-pill`, `.cc-pill-sm`, `.cc-pill-lg`):**
+  - Uses true semicircular cap radius `--pill: calc(var(--py) + 0.5lh)` instead of `999px`
+  - Pulls leading/trailing icons concentrically into the cap via `--edge: calc(var(--py) - var(--px))`
+  - Compensates text label corner loss via `--edge: calc(var(--r) * (1 - pi / 4) * var(--r) / var(--pill))`
+  - Adapts automatically for icon-left, icon-right, text-only, and icon-only pills
 - **Concentric corner-radius math (`R_outer = R_inner + padding`):**
   - `16px` popovers (`rounded-2xl`) with `6px` padding (`p-1.5`) contain `10px` inner rows (`rounded-[10px]`)
   - `12px` cards (`rounded-xl`) with `4px` inset contain `8px` inner chips (`rounded-lg`)

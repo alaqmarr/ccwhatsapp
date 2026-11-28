@@ -412,9 +412,9 @@ export function InboxComposer({
               <button
                 type="button"
                 onClick={onOpenTemplateDialog}
-                className="cc-press h-8 px-3 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer shrink-0"
               >
-                <FileText className="w-3.5 h-3.5" />
+                <FileText className="w-4 h-4" />
                 <span>Send Template</span>
               </button>
             </div>

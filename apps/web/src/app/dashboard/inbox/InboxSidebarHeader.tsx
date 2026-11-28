@@ -79,9 +79,9 @@ export function InboxSidebarHeader({
             type="button"
             onClick={onOpenNewChat}
             title="Start a new WhatsApp chat"
-            className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <MessageSquarePlus className="w-4 h-4" />
             <span>New</span>
           </button>
 
@@ -210,13 +210,13 @@ export function InboxSidebarHeader({
                 ref={active ? activeFilterButtonRef : undefined}
                 type="button"
                 onClick={() => setQuickFilter(pill.key)}
-                className={`cc-press px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   active
                     ? "bg-[#e7fce3] text-[#008069] font-semibold"
                     : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
                 }`}
               >
-                {pill.label}
+                <span>{pill.label}</span>
               </button>
             );
           })}
@@ -301,13 +301,13 @@ export function InboxSidebarHeader({
                     key={pill.key}
                     type="button"
                     onClick={() => setQuickFilter(pill.key)}
-                    className={`cc-press px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                    className={`cc-press cc-pill cc-pill-sm text-[11px] font-medium cursor-pointer transition-colors ${
                       active
                         ? "bg-[#e7fce3] text-[#008069] font-semibold"
                         : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
                     }`}
                   >
-                    {pill.label}
+                    <span>{pill.label}</span>
                   </button>
                 );
               })}

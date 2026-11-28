@@ -87,7 +87,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               onStartReplyToMessage(m);
             }}
             title="Quote & reply to customer"
-            className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
+            className="cc-press cc-pill cc-pill-sm text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
           >
             <CornerUpLeft className="w-3 h-3" />
             <span>Reply</span>
@@ -99,7 +99,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               onStartNoteReplyToMessage(m);
             }}
             title="Quote this message in a private team note (@mention or @ACRIO)"
-            className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
+            className="cc-press cc-pill cc-pill-sm text-[10.5px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
           >
             <StickyNote className="w-3 h-3" />
             <span>Note</span>

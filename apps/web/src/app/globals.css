@@ -255,6 +255,53 @@
     -webkit-backdrop-filter: blur(16px) saturate(150%);
   }
 
+  /* ========================================================================
+     Optical Pill Geometry (Concentric Icons + π/4 Curve Area Compensation)
+     - Icons pull concentrically into semicircular caps: --edge = --py - --px
+     - Text labels compensate curve corner loss: r * (1 - pi / 4) * (r / pill)
+     - Works with icon-left, icon-right, text-only, or icon-only automatically
+     ======================================================================== */
+  .cc-pill {
+    --py: 0.52em;
+    --px: 1em;
+    --pill: calc(var(--py) + 0.5lh);
+    --r: var(--pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.35;
+    padding: var(--py) var(--px);
+    gap: max(var(--py), calc(var(--px) - (1lh - 1cap) / 2));
+    border-radius: var(--r);
+  }
+
+  .cc-pill-sm {
+    --py: 0.36em;
+    --px: 0.85em;
+  }
+
+  .cc-pill-lg {
+    --py: 0.62em;
+    --px: 1.12em;
+  }
+
+  .cc-pill > svg {
+    --edge: calc(var(--py) - var(--px));
+    flex-shrink: 0;
+  }
+
+  .cc-pill > span {
+    --edge: calc(var(--r) * (1 - pi / 4) * var(--r) / var(--pill));
+  }
+
+  .cc-pill > :first-child {
+    margin-inline-start: var(--edge, 0px);
+  }
+
+  .cc-pill > :last-child {
+    margin-inline-end: var(--edge, 0px);
+  }
+
   .cc-backdrop-in {
     animation: ccFadeIn 180ms var(--ease-out) both;
   }
