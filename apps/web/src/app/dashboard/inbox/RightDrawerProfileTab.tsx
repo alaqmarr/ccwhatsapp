@@ -533,9 +533,9 @@ export function RightDrawerProfileTab({
         <button
           type="submit"
           disabled={saving}
-          className="w-full cc-pill justify-center bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+          className="w-full py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
         >
-          <span>{saving ? "Saving..." : "Save Customer Details"}</span>
+          {saving ? "Saving..." : "Save Customer Details"}
         </button>
       </form>
     </div>

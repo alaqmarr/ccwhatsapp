@@ -74,10 +74,10 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             : "bg-white text-[#111b21] rounded-tl-xs"
         }`}
       >
-        {/* Floating hover quick-action pill (does not stretch short bubbles or wrap headers) */}
+        {/* Floating hover quick-action pill (always single-row, extends into open canvas space) */}
         <div
-          className={`hidden sm:inline-flex items-center gap-0.5 absolute -top-3 z-10 rounded-full bg-white/95 border border-[#d1d7db] shadow-xs px-1 py-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 ${
-            isOutbound ? "left-2" : "right-2"
+          className={`hidden sm:inline-flex items-center gap-0.5 w-max whitespace-nowrap [overflow-wrap:normal] absolute -top-3.5 z-20 rounded-full bg-white/95 border border-[#d1d7db] shadow-sm px-1 py-0.5 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150 ${
+            isOutbound ? "right-2" : "left-2"
           }`}
         >
           <button
@@ -112,28 +112,20 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               onCopyToast("Message text copied.");
             }}
             title="Copy message text"
-            className="cc-press p-1 rounded-full text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
+            className="cc-press p-1 rounded-full text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer shrink-0"
           >
             <Copy className="w-3 h-3" />
           </button>
         </div>
 
         <div className="flex items-center justify-between gap-2 text-[11px] mb-0.5 min-w-0">
-          <span
-            className={`font-semibold truncate min-w-0 ${
-              isOutbound
-                ? isAcrioBubble
-                  ? "text-indigo-800"
-                  : "text-[#008069]"
-                : "text-[#008069]"
-            }`}
-          >
+          <span className="font-semibold truncate min-w-0 text-[#008069]">
             {m.senderName}
           </span>
           {(isAcrioBubble || isTemplateBubble) && (
             <div className="flex items-center gap-1 shrink-0">
               {isAcrioBubble && (
-                <span className="px-1.5 py-0.5 rounded bg-white/80 text-indigo-800 text-[10px] font-medium leading-none">
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#008069] text-[10px] font-medium leading-none">
                   Auto
                 </span>
               )}
