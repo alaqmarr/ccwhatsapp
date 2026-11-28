@@ -471,7 +471,7 @@ export function InboxComposer({
             </div>
           ) : (
             <div className="flex items-end gap-1.5 sm:gap-2 relative">
-              <div className="flex items-center gap-0.5 shrink-0 pb-0.5 relative">
+              <div className="flex items-center gap-0.5 shrink-0 relative">
                 <button
                   type="button"
                   onClick={() => {
@@ -480,7 +480,7 @@ export function InboxComposer({
                   }}
                   title="Attach, template, tracking, location, or quick replies"
                   aria-label="Open chat tools"
-                  className={`cc-press w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`cc-press w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     showToolsMenu
                       ? "bg-[#00a884] text-white"
                       : "text-[#54656f] hover:bg-[#e2e7ea]"
@@ -501,7 +501,7 @@ export function InboxComposer({
                   }}
                   title="Insert emoji"
                   aria-label="Insert emoji"
-                  className={`cc-press w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`cc-press w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     showEmojiMenu
                       ? "bg-[#e7fce3] text-[#008069]"
                       : "text-[#54656f] hover:bg-[#e2e7ea]"
@@ -520,13 +520,13 @@ export function InboxComposer({
                     }}
                     title="Attach photo, video, or PDF (or press Ctrl+V / drag & drop)"
                     aria-label="Attach photo or PDF"
-                    className={`cc-press hidden sm:inline-flex w-9 h-9 rounded-full items-center justify-center cursor-pointer transition-colors ${
+                    className={`cc-press hidden sm:inline-flex w-10 h-10 rounded-full items-center justify-center cursor-pointer transition-colors ${
                       showAttachmentPicker || stagedAttachment
                         ? "bg-[#e7fce3] text-[#008069]"
                         : "text-[#54656f] hover:bg-[#e2e7ea]"
                     }`}
                   >
-                    <Paperclip className="w-4 h-4" />
+                    <Paperclip className="w-[18px] h-[18px]" />
                   </button>
                 )}
 
@@ -711,7 +711,7 @@ export function InboxComposer({
                       ? "Type a message, paste image (Ctrl+V), or type /"
                       : "Type @teammate for a private team note..."
                   }
-                  className={`w-full rounded-2xl px-3.5 py-2.5 text-sm text-[#111b21] placeholder:text-[#667781] resize-none focus:outline-none border transition-colors ${
+                  className={`w-full min-h-[40px] rounded-[20px] px-4 py-[9px] text-sm leading-[20px] text-[#111b21] placeholder:text-[#667781] resize-none focus:outline-none border transition-colors ${
                     isAtNote
                       ? "bg-white border-amber-400 focus:border-amber-500"
                       : "bg-white border-[#d1d7db] focus:border-[#00a884]"
@@ -726,9 +726,9 @@ export function InboxComposer({
                     onClick={() => void startVoiceRecording()}
                     title="Record voice note"
                     aria-label="Record voice note"
-                    className="cc-press w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white flex items-center justify-center cursor-pointer shrink-0 mb-0.5"
+                    className="cc-press w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <Mic className="w-4 h-4" />
+                    <Mic className="w-[18px] h-[18px]" />
                   </button>
                 ) : (
                   <button
@@ -736,16 +736,16 @@ export function InboxComposer({
                     disabled={!canSend}
                     title={isAtNote ? "Save private note" : "Send message"}
                     aria-label={isAtNote ? "Save private note" : "Send message"}
-                    className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 mb-0.5 ${
+                    className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 ${
                       isAtNote
                         ? "bg-amber-600 hover:bg-amber-700"
                         : "bg-[#00a884] hover:bg-[#008f6f]"
                     }`}
                   >
                     {isAtNote ? (
-                      <Lock className="w-4 h-4" />
+                      <Lock className="w-[18px] h-[18px]" />
                     ) : (
-                      <SendHorizontal className="w-4 h-4" />
+                      <SendHorizontal className="w-[18px] h-[18px]" />
                     )}
                   </button>
                 ))}

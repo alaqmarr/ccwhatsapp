@@ -59,7 +59,7 @@ export function ComposerToolbarAndBars({
 }) {
   return (
     <>
-      {composerMode !== "REPLY" && (
+      {composerMode === "TEMPLATE" && (
         <div className="flex items-center gap-1.5">
           {windowOpen && (
             <button

@@ -516,7 +516,7 @@ export function InboxConversationPane({
           />
 
           {chatSearchOpen && (
-            <div className="cc-popover-in px-3 sm:px-4 py-2 bg-white border-b border-[#d1d7db] flex items-center gap-2 shrink-0">
+            <div className="h-11 px-3 sm:px-4 bg-white border-b border-[#d1d7db] flex items-center gap-2 shrink-0">
               <Search className="w-4 h-4 text-[#54656f] shrink-0" />
               <input
                 ref={chatSearchInputRef}

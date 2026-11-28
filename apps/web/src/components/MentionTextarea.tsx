@@ -106,10 +106,10 @@ export function MentionTextarea({
   }
 
   return (
-    <div className="relative flex-1 min-w-0">
+    <div className="relative flex-1 min-w-0 flex">
       {open && (
-        <div className="absolute bottom-full left-0 mb-1.5 w-64 max-w-full rounded-lg bg-white border border-neutral-200 shadow-xl overflow-hidden z-40">
-          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 bg-slate-50 border-b border-neutral-100">
+        <div className="absolute bottom-full left-0 mb-2 w-64 max-w-full rounded-xl bg-white border border-neutral-200 shadow-xl overflow-hidden z-40">
+          <div className="px-3 py-1.5 text-[10.5px] font-semibold text-slate-500 bg-slate-50 border-b border-neutral-100">
             Mention a teammate or ACRIO
           </div>
           {options.map((p, i) => (
@@ -121,20 +121,20 @@ export function MentionTextarea({
                 pick(p);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs cursor-pointer ${
-                i === active ? "bg-emerald-50" : "bg-white"
+              className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer transition-colors ${
+                i === active ? "bg-emerald-50" : "bg-white hover:bg-neutral-50"
               }`}
             >
               <span
-                className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-[10px] font-bold ${
-                  p.id === "ACRIO" ? "bg-violet-100 text-violet-700" : "bg-amber-100 text-amber-800"
+                className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[10px] font-bold ${
+                  p.id === "ACRIO" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
                 }`}
               >
-                {p.id === "ACRIO" ? <Bot className="w-3 h-3" /> : p.name.charAt(0).toUpperCase()}
+                {p.id === "ACRIO" ? <Bot className="w-3.5 h-3.5" /> : p.name.charAt(0).toUpperCase()}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold text-slate-900 truncate">{p.name}</span>
-                {p.role && <span className="block text-[10px] text-slate-500 truncate">{p.role}</span>}
+                {p.role && <span className="block text-[10.5px] text-slate-500 truncate">{p.role}</span>}
               </span>
             </button>
           ))}
@@ -146,7 +146,7 @@ export function MentionTextarea({
         value={value}
         placeholder={placeholder}
         enterKeyHint="send"
-        className={className}
+        className={`block w-full ${className || ""}`}
         onPaste={onPaste}
         onChange={(e) => {
           onChange(e.target.value);

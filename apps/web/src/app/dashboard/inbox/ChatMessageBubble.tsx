@@ -74,7 +74,51 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             : "bg-white text-[#111b21] rounded-tl-xs"
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] mb-0.5 min-w-0">
+        {/* Floating hover quick-action pill (does not stretch short bubbles or wrap headers) */}
+        <div
+          className={`hidden sm:inline-flex items-center gap-0.5 absolute -top-3 z-10 rounded-full bg-white/95 border border-[#d1d7db] shadow-xs px-1 py-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 ${
+            isOutbound ? "left-2" : "right-2"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onStartReplyToMessage(m);
+            }}
+            title="Quote & reply to customer"
+            className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
+          >
+            <CornerUpLeft className="w-3 h-3" />
+            <span>Reply</span>
+          </button>
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onStartNoteReplyToMessage(m);
+            }}
+            title="Quote this message in a private team note (@mention or @ACRIO)"
+            className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
+          >
+            <StickyNote className="w-3 h-3" />
+            <span>Note</span>
+          </button>
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              void navigator.clipboard?.writeText(stripWhatsAppFormatting(m.body));
+              onCopyToast("Message text copied.");
+            }}
+            title="Copy message text"
+            className="cc-press p-1 rounded-full text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
+          >
+            <Copy className="w-3 h-3" />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[11px] mb-0.5 min-w-0">
           <span
             className={`font-semibold truncate min-w-0 ${
               isOutbound
@@ -86,56 +130,20 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           >
             {m.senderName}
           </span>
-          <div className="flex flex-wrap items-center gap-1 shrink-0">
-            {isAcrioBubble && (
-              <span className="px-1.5 py-0.2 rounded bg-white/80 text-indigo-800 text-[10px] font-medium">
-                Auto
-              </span>
-            )}
-            {isTemplateBubble && (
-              <span className="px-1.5 py-0.2 rounded bg-white/80 text-[#54656f] text-[10px] font-medium">
-                Template
-              </span>
-            )}
-            <div className="inline-flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity duration-150">
-              <button
-                type="button"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onStartReplyToMessage(m);
-                }}
-                title="Quote & reply to customer"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-black/8 cursor-pointer"
-              >
-                <CornerUpLeft className="w-3 h-3" />
-                <span>Reply</span>
-              </button>
-              <button
-                type="button"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onStartNoteReplyToMessage(m);
-                }}
-                title="Quote this message in a private team note (@mention or @ACRIO)"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-medium text-amber-800 hover:bg-amber-500/15 cursor-pointer"
-              >
-                <StickyNote className="w-3 h-3" />
-                <span>Note</span>
-              </button>
-              <button
-                type="button"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  void navigator.clipboard?.writeText(stripWhatsAppFormatting(m.body));
-                  onCopyToast("Message text copied.");
-                }}
-                title="Copy message text"
-                className="p-1 rounded text-[#54656f] hover:text-[#111b21] hover:bg-black/8 cursor-pointer"
-              >
-                <Copy className="w-3 h-3" />
-              </button>
+          {(isAcrioBubble || isTemplateBubble) && (
+            <div className="flex items-center gap-1 shrink-0">
+              {isAcrioBubble && (
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-indigo-800 text-[10px] font-medium leading-none">
+                  Auto
+                </span>
+              )}
+              {isTemplateBubble && (
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#54656f] text-[10px] font-medium leading-none">
+                  Template
+                </span>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
         {quotedReply && (

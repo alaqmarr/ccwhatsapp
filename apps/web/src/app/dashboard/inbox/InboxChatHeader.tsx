@@ -98,7 +98,7 @@ export function InboxChatHeader({
   }
 
   return (
-    <header className="min-h-[56px] px-2.5 sm:px-4 py-2 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
+    <header className="h-[60px] px-3 sm:px-4 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2.5 shrink-0">
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         <button
           type="button"
@@ -156,7 +156,7 @@ export function InboxChatHeader({
             type="button"
             onClick={onTakeOverChat}
             disabled={takingOver}
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <UserCheck className="w-3.5 h-3.5" />
             <span>{takingOver ? "Joining..." : "Take Over"}</span>
@@ -167,7 +167,7 @@ export function InboxChatHeader({
           <button
             type="button"
             onClick={onReopen}
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
+            className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reopen</span>
@@ -178,7 +178,7 @@ export function InboxChatHeader({
               type="button"
               onClick={onOpenResolveModal}
               title="Mark chat as done"
-              className="cc-press inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-[#d1d7db] hover:border-[#00a884] hover:text-[#008069] text-[#111b21] text-xs font-semibold cursor-pointer"
+              className="cc-press h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full bg-white border border-[#d1d7db] hover:border-[#00a884] hover:text-[#008069] text-[#111b21] text-xs font-semibold cursor-pointer"
             >
               <Check className="w-3.5 h-3.5 text-[#00a884]" />
               <span className="hidden sm:inline">Done</span>
@@ -192,7 +192,7 @@ export function InboxChatHeader({
             onClick={onToggleSearch}
             title="Search messages in this chat (Ctrl+F)"
             aria-label="Search messages in this chat"
-            className="cc-press p-2 rounded-full text-[#54656f] hover:bg-[#e9edef] cursor-pointer transition-colors"
+            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] cursor-pointer transition-colors"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -203,7 +203,7 @@ export function InboxChatHeader({
           onClick={() => setMobilePane("INFO")}
           title="Contact info"
           aria-label="Contact info"
-          className="cc-press lg:hidden p-2 rounded-full text-[#54656f] hover:bg-[#e9edef] cursor-pointer"
+          className="cc-press lg:hidden w-9 h-9 rounded-full inline-flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] cursor-pointer"
         >
           <Info className="w-4 h-4" />
         </button>
@@ -217,7 +217,7 @@ export function InboxChatHeader({
               : "Show contact info (Alt+D)"
           }
           aria-label="Toggle contact info panel"
-          className={`cc-press hidden lg:inline-flex p-2 rounded-full cursor-pointer transition-colors ${
+          className={`cc-press hidden lg:inline-flex w-9 h-9 rounded-full items-center justify-center cursor-pointer transition-colors ${
             showRightDrawer
               ? "bg-[#e7fce3] text-[#008069]"
               : "hover:bg-[#e9edef] text-[#54656f]"
@@ -236,7 +236,7 @@ export function InboxChatHeader({
             onClick={() => setShowHeaderMenu((v) => !v)}
             title="Chat options"
             aria-label="Chat options"
-            className="cc-press p-2 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
+            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
