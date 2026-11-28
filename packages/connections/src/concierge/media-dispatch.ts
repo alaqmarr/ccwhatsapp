@@ -3,6 +3,7 @@ import {
   countCoreNounMatches,
   extractCustomerCoreNouns,
   extractExplicitProductOrModelCodes,
+  fetchLiveEcosystemDocuments,
   type AiTraceStep,
   type MainWebsiteProduct,
 } from "@cc/database";
@@ -19,6 +20,7 @@ import {
   type AcrioMediaAttachment,
   type CatalogCacheMeta,
   extractNormalizedColourTokens,
+  isCatalogPdfRequest,
   isMultiProductReference,
   isProductImageRequest,
   matchProductVariantsByColourTokens,
@@ -104,7 +106,15 @@ export async function tryResolveConciergeMediaReply(ctx: {
             String(convState.focusProductSlug).toLowerCase()
         ) || null
       : null);
-  const pdfResolved = resolveCatalogPdfAttachments(allItems, rawText, focusForPdf);
+  const ecoDocsForPdf = isCatalogPdfRequest(rawText)
+    ? await fetchLiveEcosystemDocuments().catch(() => [])
+    : [];
+  const pdfResolved = resolveCatalogPdfAttachments(
+    allItems,
+    rawText,
+    focusForPdf,
+    ecoDocsForPdf
+  );
   if (pdfResolved && pdfResolved.attachments.length > 0 && !projectPlan.isMultiItemOrTotalling) {
     const greetPrefix = alreadyGreeted ? "" : `Hi ${firstName}!\n\n`;
     const pdfReply = stripRepeatedGreeting(

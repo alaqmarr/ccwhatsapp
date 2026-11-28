@@ -2,8 +2,8 @@ import {
   cleanDisplayProductName,
   extractCustomerCoreNouns,
   countCoreNounMatches,
-  resolveWhatsAppWebAppOrigin,
   type MainWebsiteProduct,
+  type VerifiedEcosystemDocument,
 } from "@cc/database";
 import { normalizeCustomerProductTypos } from "./intent-classifier";
 import type { AcrioMediaAttachment } from "./types";
@@ -167,15 +167,25 @@ export function isCatalogPdfRequest(rawText: string): boolean {
   return true;
 }
 
+function isRealWebsitePdfUrl(url: string): boolean {
+  const clean = String(url || "").trim();
+  if (!clean || /\/api\/media\/pdf_/i.test(clean)) return false;
+  if (/^\/api\/media\//i.test(clean)) return true;
+  if (!/^https?:\/\//i.test(clean)) return false;
+  const pathOnly = clean.split(/[?#]/)[0].toLowerCase();
+  return /\.pdf$/i.test(pathOnly);
+}
+
 export function resolveCatalogPdfAttachments(
   allItems: MainWebsiteProduct[],
   rawText: string,
-  focusItem?: MainWebsiteProduct | null
+  focusItem?: MainWebsiteProduct | null,
+  ecoDocs?: VerifiedEcosystemDocument[]
 ): { attachments: AcrioMediaAttachment[]; replyText: string } | null {
   if (!isCatalogPdfRequest(rawText)) return null;
   const lower = String(rawText || "").toLowerCase();
-  const appOrigin = resolveWhatsAppWebAppOrigin();
 
+  // 1. If the user asks for a PDF of a specific product AND that product has a real PDF resource, send it.
   if (
     focusItem &&
     /\b(this|it|its|model|podium|machine|spec\s*sheet|datasheet|ccpo?\d{2,4})\b/i.test(lower)
@@ -183,31 +193,57 @@ export function resolveCatalogPdfAttachments(
     const cleanName = cleanDisplayProductName(focusItem.name);
     const link = focusItem.shortUrl || focusItem.url;
     const prodRes = (focusItem.resources || []).find(
-      (r) => r.url && /^https?:\/\//i.test(r.url)
+      (r) => r.url && isRealWebsitePdfUrl(r.url)
     );
-    const pdfUrl =
-      prodRes?.url ||
-      `${appOrigin}/api/media/pdf_spec_${encodeURIComponent(focusItem.slug)}`;
-    const safeFile = `${focusItem.slug || "product"}-spec-sheet.pdf`;
-    return {
-      attachments: [
-        {
-          mediaType: "DOCUMENT",
-          imageUrl: pdfUrl,
-          caption: `*${cleanName}* - Official Specification Sheet (PDF)\n${link}`,
-          fileName: safeFile,
-          mimeType: "application/pdf",
-          productName: cleanName,
-          productSlug: focusItem.slug,
-          variantName: null,
-        },
-      ],
-      replyText: `Here is the *PDF Specification Sheet* for *${cleanName}*.\n• *Product page:* ${link}`,
-    };
+    if (prodRes?.url) {
+      const safeSlug = String(prodRes.title || prodRes.name || focusItem.slug || "product")
+        .replace(/[^a-zA-Z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const safeFile = /\.pdf$/i.test(safeSlug) ? safeSlug : `${safeSlug || "Catalogue"}.pdf`;
+      return {
+        attachments: [
+          {
+            mediaType: "DOCUMENT",
+            imageUrl: prodRes.url,
+            caption: `*${cleanName}* - Official Brochure (PDF)\n${link}`,
+            fileName: safeFile,
+            mimeType: "application/pdf",
+            productName: cleanName,
+            productSlug: focusItem.slug,
+            variantName: null,
+          },
+        ],
+        replyText: `Here is the official PDF brochure for *${cleanName}*.\n• *Product page:* ${link}`,
+      };
+    }
   }
 
+  // 2. Collect ONLY real website PDFs (from classicconcepts.in/resources, classicedge53.com, & uploaded company docs).
+  // Never generate or return /api/media/pdf_* synthetic API-route PDFs.
   const seenUrls = new Set<string>();
-  const allResources: { name: string; url: string }[] = [];
+  const allResources: { name: string; url: string; fileName?: string; keywords?: string; category?: string }[] = [];
+
+  for (const ed of ecoDocs || []) {
+    const url = String(ed.mediaUrl || "").trim();
+    const name = String(ed.title || "").trim();
+    if (
+      !name ||
+      !isRealWebsitePdfUrl(url) ||
+      ed.mediaType !== "DOCUMENT" ||
+      ed.category === "CERTIFICATE" ||
+      seenUrls.has(url)
+    ) {
+      continue;
+    }
+    seenUrls.add(url);
+    allResources.push({
+      name,
+      url,
+      fileName: ed.fileName,
+      keywords: ed.keywords,
+      category: ed.category,
+    });
+  }
 
   for (const it of allItems) {
     const itemResList = [
@@ -217,54 +253,32 @@ export function resolveCatalogPdfAttachments(
     for (const r of itemResList) {
       const name = String(r.title || r.name || "").trim();
       const url = String(r.url || "").trim();
-      if (!name || !url || !/^https?:\/\//i.test(url) || seenUrls.has(url)) continue;
+      if (!name || !isRealWebsitePdfUrl(url) || seenUrls.has(url)) continue;
       seenUrls.add(url);
       allResources.push({ name, url });
     }
   }
 
-  const builtinCatalogues = [
-    {
-      name: "Classic Concepts - Acrylic Podiums & Pulpits Catalogue",
-      url: `${appOrigin}/api/media/pdf_podium_catalogue`,
-    },
-    {
-      name: "Classic Concepts - Acrylic Furniture, Chairs & Tables Catalogue",
-      url: `${appOrigin}/api/media/pdf_furniture_catalogue`,
-    },
-    {
-      name: "Classic Concepts - Acrylic Trophies, Mementos & Corporate Gifts Catalogue",
-      url: `${appOrigin}/api/media/pdf_memento_catalogue`,
-    },
-    {
-      name: "Classic Edge 53 - Industrial Acrylic Machines & Tools Catalogue",
-      url: `${appOrigin}/api/media/pdf_machines_catalogue`,
-    },
-    {
-      name: "Classic Concepts - Complete Product & Display Catalogue",
-      url: `${appOrigin}/api/media/pdf_full_catalogue`,
-    },
-  ];
-  for (const b of builtinCatalogues) {
-    if (!seenUrls.has(b.url)) {
-      seenUrls.add(b.url);
-      allResources.push(b);
-    }
-  }
+  if (allResources.length === 0) return null;
 
   const matched = allResources.filter((r) => {
-    const rn = r.name.toLowerCase();
-    if (/podium|pulpit|lectern/.test(lower) && /podium/.test(rn)) return true;
-    if (/furniture|chair|table|stool/.test(lower) && /furniture/.test(rn)) return true;
-    if (/trophy|trophies|memento|award|gift/.test(lower) && /memento|award|trophy/.test(rn)) return true;
-    if (/machine|polisher|bender|ce53/.test(lower) && /machine|edge|polish|bend/.test(rn)) return true;
+    const rn = `${r.name} ${r.keywords || ""}`.toLowerCase();
+    if (/podium|pulpit|lectern/.test(lower) && /podium|pulpit/.test(rn)) return true;
+    if (/furniture|chair|table|stool/.test(lower) && /furniture|chair|table/.test(rn)) return true;
+    if (/trophy|trophies|memento|momento|award|gift/.test(lower) && /memento|momento|award|trophy|gift/.test(rn)) return true;
+    if (/machine|machinery|polisher|bender|ce53|classic\s*edge/.test(lower) && /machine|machinery|edge|polish|bend/.test(rn)) return true;
     return false;
   });
 
-  const chosen = (matched.length > 0 ? matched : [builtinCatalogues[4], builtinCatalogues[0]]).slice(0, 3);
+  const chosen = (matched.length > 0 ? matched : allResources).slice(0, 3);
   const attachments: AcrioMediaAttachment[] = chosen.map((r) => {
     const safeName = r.name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-    const fileName = /\.pdf$/i.test(safeName) ? safeName : `${safeName || "Catalogue"}.pdf`;
+    const fileName =
+      r.fileName && /\.pdf$/i.test(r.fileName)
+        ? r.fileName
+        : /\.pdf$/i.test(safeName)
+        ? safeName
+        : `${safeName || "Catalogue"}.pdf`;
     return {
       mediaType: "DOCUMENT",
       imageUrl: r.url,

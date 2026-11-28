@@ -139,9 +139,19 @@ export async function fetchLiveEcosystemDocuments(opts?: {
     const remoteCollected: VerifiedEcosystemDocument[] = [];
     const seenRemoteUrls = new Set<string>();
 
+    const isRealAssetFileUrl = (url: string, resourceType?: string): boolean => {
+      const clean = String(url || "").trim();
+      if (!clean || /\/api\/media\/pdf_/i.test(clean)) return false;
+      if (!/^https?:\/\//i.test(clean)) return false;
+      const typeUpper = String(resourceType || "").toUpperCase();
+      if (typeUpper === "VIDEO" || typeUpper === "LINK") return false;
+      const pathOnly = clean.split(/[?#]/)[0].toLowerCase();
+      return /\.(pdf|png|jpe?g|webp|doc|docx|xls|xlsx|ppt|pptx)$/i.test(pathOnly);
+    };
+
     const pushRemote = (doc: Omit<VerifiedEcosystemDocument, "mediaType" | "fileName" | "mimeType" | "keywords"> & { extraKeywords?: string }) => {
       const cleanUrl = String(doc.mediaUrl || "").trim();
-      if (!cleanUrl || seenRemoteUrls.has(cleanUrl)) return;
+      if (!cleanUrl || !isRealAssetFileUrl(cleanUrl) || seenRemoteUrls.has(cleanUrl)) return;
       seenRemoteUrls.add(cleanUrl);
       const inferred = inferDocMediaMeta(cleanUrl, doc.title);
       remoteCollected.push({
@@ -257,13 +267,31 @@ export async function fetchLiveEcosystemDocuments(opts?: {
         });
         if (!res.ok) continue;
         const data: any = await res.json().catch(() => null);
-        const list = Array.isArray(data?.products) ? data.products : [];
         let foundAny = false;
+        const topResources = Array.isArray(data?.resources) ? data.resources : [];
+        for (const r of topResources) {
+          const urlStr = String(r?.url || r?.fileUrl || "").trim();
+          const titleStr = String(r?.name || r?.title || "").trim();
+          if (!titleStr || !isRealAssetFileUrl(urlStr, r?.type)) continue;
+          foundAny = true;
+          pushRemote({
+            id: `cc_res_${titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+            slug: titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+            title: titleStr,
+            source: "CLASSIC_CONCEPTS",
+            sourceLabel: "classicconcepts.in",
+            category: "CATALOGUE",
+            mediaUrl: urlStr,
+            extraKeywords: `${r?.description || ""} classic concepts catalogue brochure pdf`,
+          });
+        }
+        const list = Array.isArray(data?.products) ? data.products : [];
         for (const p of list) {
           for (const r of p?.resources || []) {
-            if (!r?.url || !r?.name) continue;
+            const urlStr = String(r?.url || "").trim();
+            const titleStr = String(r?.name || r?.title || "").trim();
+            if (!titleStr || !isRealAssetFileUrl(urlStr)) continue;
             foundAny = true;
-            const titleStr = String(r.name).trim();
             pushRemote({
               id: `cc_cat_${titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
               slug: titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -271,11 +299,11 @@ export async function fetchLiveEcosystemDocuments(opts?: {
               source: "CLASSIC_CONCEPTS",
               sourceLabel: "classicconcepts.in",
               category: "CATALOGUE",
-              mediaUrl: String(r.url),
+              mediaUrl: urlStr,
               extraKeywords: "classic concepts catalogue brochure pdf",
             });
           }
-          if (foundAny && remoteCollected.filter((d) => d.category === "CATALOGUE").length >= 10) break;
+          if (foundAny && remoteCollected.filter((d) => d.category === "CATALOGUE").length >= 20) break;
         }
         if (foundAny) break;
       } catch {
@@ -334,14 +362,14 @@ export async function fetchLiveEcosystemDocuments(opts?: {
     }
 
     pushRemote({
-      id: "ce_builtin_machines_catalogue",
-      slug: "classic-edge-53-machines-catalogue",
-      title: "Classic Edge 53 Machines Catalogue (PDF)",
+      id: "ce_official_machinery_catalogue",
+      slug: "classic-edge-53-machinery-catalogue",
+      title: "Classic Edge 53 Machinery Catalogue (PDF)",
       source: "CLASSIC_EDGE_53",
       sourceLabel: "classicedge53.com",
       category: "CATALOGUE",
-      mediaUrl: "/api/media/pdf_machines_catalogue",
-      extraKeywords: "classic edge 53 diamond polishing bending flame machine catalogue brochure",
+      mediaUrl: "https://www.classicedge53.com/Machinery%20Catalogue.pdf",
+      extraKeywords: "classic edge 53 diamond polishing bending flame machine machinery catalogue brochure",
     });
 
     cachedRemoteEcosystemDocs = { fetchedAt: Date.now(), docs: remoteCollected };

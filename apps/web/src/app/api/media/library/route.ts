@@ -40,12 +40,26 @@ interface CachedMediaProduct {
   searchHaystack: string;
 }
 
+function isRealDownloadableDocUrl(url: string, mimeType?: string): boolean {
+  const clean = String(url || "").trim();
+  if (!clean) return false;
+  if (/\/api\/media\/pdf_/i.test(clean)) return false;
+  if (/^\/api\/media\//i.test(clean)) {
+    return !mimeType || /pdf|image\//i.test(mimeType);
+  }
+  if (!/^https?:\/\//i.test(clean)) return false;
+  const pathOnly = clean.split(/[?#]/)[0].toLowerCase();
+  if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx)$/i.test(pathOnly)) return true;
+  if (mimeType && /pdf/i.test(mimeType) && !/\/products?\//i.test(pathOnly)) return true;
+  return false;
+}
+
 async function getCachedMediaLibraryBundle(): Promise<{
   resources: CachedMediaResource[];
   products: CachedMediaProduct[];
 }> {
   return rememberWhatsAppCache(
-    "media-library:v1",
+    "media-library:v2",
     ["cc-products", "ce53-machines", "company-docs"],
     300,
     async () => {
@@ -62,7 +76,11 @@ async function getCachedMediaLibraryBundle(): Promise<{
         for (const r of it.resources || []) {
           const title = String(r.title || r.name || "").trim();
           const url = String(r.url || "").trim();
-          if (!title || !url || !/^https?:\/\//i.test(url) || seenResourceUrls.has(url)) {
+          if (
+            !title ||
+            !isRealDownloadableDocUrl(url) ||
+            seenResourceUrls.has(url)
+          ) {
             continue;
           }
           seenResourceUrls.add(url);
@@ -78,50 +96,13 @@ async function getCachedMediaLibraryBundle(): Promise<{
         }
       }
 
-      const builtinCatalogues = [
-        {
-          title: "Acrylic Podiums & Pulpits Catalogue (PDF)",
-          url: "/api/media/pdf_podium_catalogue",
-          fileName: "Classic-Concepts-Podium-Catalogue.pdf",
-          brandLabel: "Classic Concepts",
-        },
-        {
-          title: "Acrylic Furniture, Chairs & Tables Catalogue (PDF)",
-          url: "/api/media/pdf_furniture_catalogue",
-          fileName: "Classic-Concepts-Furniture-Catalogue.pdf",
-          brandLabel: "Classic Concepts",
-        },
-        {
-          title: "Acrylic Trophies, Mementos & Corporate Gifts Catalogue (PDF)",
-          url: "/api/media/pdf_memento_catalogue",
-          fileName: "Classic-Concepts-Memento-Catalogue.pdf",
-          brandLabel: "Classic Concepts",
-        },
-        {
-          title: "Classic Edge 53 Industrial Acrylic Machines Catalogue (PDF)",
-          url: "/api/media/pdf_machines_catalogue",
-          fileName: "Classic-Edge-53-Machines-Catalogue.pdf",
-          brandLabel: "Classic Edge 53",
-        },
-        {
-          title: "Complete Product & Fabrication Catalogue (PDF)",
-          url: "/api/media/pdf_full_catalogue",
-          fileName: "Classic-Concepts-Full-Catalogue.pdf",
-          brandLabel: "Classic Concepts",
-        },
-      ];
-      for (const b of builtinCatalogues) {
-        if (!seenResourceUrls.has(b.url)) {
-          seenResourceUrls.add(b.url);
-          resources.push({
-            ...b,
-            searchHaystack: `${b.title} ${b.brandLabel}`.toLowerCase(),
-          });
-        }
-      }
-
       for (const ed of ecoDocs) {
-        if (ed.source === "HUB_UPLOAD" || !ed.mediaUrl || seenResourceUrls.has(ed.mediaUrl)) {
+        if (
+          ed.source === "HUB_UPLOAD" ||
+          !ed.mediaUrl ||
+          !isRealDownloadableDocUrl(ed.mediaUrl, ed.mimeType) ||
+          seenResourceUrls.has(ed.mediaUrl)
+        ) {
           continue;
         }
         seenResourceUrls.add(ed.mediaUrl);
@@ -136,7 +117,11 @@ async function getCachedMediaLibraryBundle(): Promise<{
       }
 
       for (const d of companyDocs) {
-        if (d.mediaUrl && !seenResourceUrls.has(d.mediaUrl)) {
+        if (
+          d.mediaUrl &&
+          isRealDownloadableDocUrl(d.mediaUrl, d.mimeType) &&
+          !seenResourceUrls.has(d.mediaUrl)
+        ) {
           seenResourceUrls.add(d.mediaUrl);
           const title = d.docNumber ? `${d.title} (${d.docNumber})` : d.title;
           resources.unshift({
