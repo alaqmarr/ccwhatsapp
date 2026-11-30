@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 
 const TRACKING_HOSTS = new Set(["track.ccapl.cc", "track.ccapl.in"]);
 const SHORTLINK_HOSTS = new Set(["ccapl.cc", "www.ccapl.cc"]);
+const API_HOSTS = new Set(["api.ccapl.cc", "api.ccapl.in"]);
 const RESERVED_APP_SEGMENTS = new Set([
   "login",
   "app-login",
@@ -11,7 +12,9 @@ const RESERVED_APP_SEGMENTS = new Set([
   "onboarding",
   "setup",
   "tracking",
+  "orders",
   "api",
+  "v1",
   "l",
   "_next",
   "favicon.ico",
@@ -54,6 +57,26 @@ export function proxy(request: NextRequest) {
     .replace(/:\d+$/, "");
 
   const { pathname, search } = request.nextUrl;
+
+  // 0. Dedicated External API Domain: api.ccapl.cc -> /v1/* routes
+  const isApiHost = API_HOSTS.has(rawHost) || rawHost.startsWith("api.");
+  if (isApiHost) {
+    if (pathname.startsWith("/v1/") || pathname.startsWith("/api/")) {
+      return NextResponse.next();
+    }
+    return NextResponse.json(
+      {
+        ok: true,
+        service: "Classic Concepts Orders & Quotations API",
+        endpoints: [
+          "POST /v1/orders/insert",
+          "POST /v1/orders/update/{id}",
+          "POST /v1/quotations/insert",
+        ],
+      },
+      { status: 200 }
+    );
+  }
 
   // 1. Order Tracking Domain: track.ccapl.cc / track.ccapl.in -> /tracking & /tracking/{id}
   const isTrackingHost =

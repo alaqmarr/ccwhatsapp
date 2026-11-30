@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  ClipboardList,
   Contact2,
   Cpu,
   FileCode,
@@ -92,6 +93,12 @@ export function buildNavSections(
           href: "/dashboard/contacts",
           label: "Contacts",
           icon: Contact2,
+          visible: isInternalStaff,
+        },
+        {
+          href: "/dashboard/orders",
+          label: "Orders",
+          icon: ClipboardList,
           visible: isInternalStaff,
         },
         {

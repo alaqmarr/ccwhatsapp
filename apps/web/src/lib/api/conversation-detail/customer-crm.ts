@@ -96,17 +96,20 @@ export async function handleUpdateCustomerProfile(ctx: ConversationActionContext
 export async function handleAddOrder(ctx: ConversationActionContext) {
   const { body, crm, customerPhone, nowIso } = ctx;
   const custRes = await crm.execute({
-    sql: `SELECT id, lifetime_value_inr, total_orders_count FROM customers WHERE phone = ? LIMIT 1`,
+    sql: `SELECT id, name, lifetime_value_inr, total_orders_count FROM customers WHERE phone = ? LIMIT 1`,
     args: [customerPhone],
   });
   const custId = custRes.rows[0]
     ? String(custRes.rows[0].id)
     : `cust_${crypto.randomUUID().slice(0, 6)}`;
+  const custName = custRes.rows[0] ? String(custRes.rows[0].name || customerPhone) : customerPhone;
   const prevLtv = custRes.rows[0] ? Number(custRes.rows[0].lifetime_value_inr ?? 0) : 0;
   const prevOrders = custRes.rows[0]
     ? Number(custRes.rows[0].total_orders_count ?? 0)
     : 0;
   const amount = Number(body.totalAmountInr || 0);
+  const qtyNum = Number(body.quantity || 1);
+  const itemsSummary = String(body.itemsSummary || "Custom Acrylic Order");
   const orderNumber =
     String(body.orderNumber || "").trim() ||
     `CC-2026-${Math.floor(1100 + Math.random() * 8900)}`;
@@ -115,19 +118,31 @@ export async function handleAddOrder(ctx: ConversationActionContext) {
     [
       {
         sql: `INSERT INTO customer_orders (
-          id, order_number, customer_id, customer_phone, items_summary, quantity,
-          total_amount_inr, payment_status, fulfillment_status, ordered_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, order_number, orderno, customer_id, customer_phone, custname, custmobile,
+          items_summary, itemname, quantity, qty, total_amount_inr, ordamt, paidamt, dueamt,
+          orderstatus, msgstatus, payment_status, fulfillment_status, source, ordered_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?)`,
         args: [
           `ord_${crypto.randomUUID().slice(0, 8)}`,
           orderNumber,
+          orderNumber,
           custId,
           customerPhone,
-          String(body.itemsSummary || "Custom Acrylic Order"),
-          Number(body.quantity || 1),
+          custName,
+          customerPhone,
+          itemsSummary,
+          itemsSummary,
+          qtyNum,
+          String(qtyNum),
           amount,
+          String(amount),
+          String(amount),
+          "0",
+          "new",
+          "pending",
           String(body.paymentStatus || "ADVANCE_PAID"),
-          String(body.fulfillmentStatus || "IN_PRODUCTION"),
+          String(body.fulfillmentStatus || "UNDER_CUTTING"),
+          nowIso,
           nowIso,
         ],
       },

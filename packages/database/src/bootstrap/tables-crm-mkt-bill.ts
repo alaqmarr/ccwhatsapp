@@ -28,16 +28,57 @@ export async function createCrmMarketingBillingQueueTables(): Promise<void> {
       )`,
       `CREATE TABLE IF NOT EXISTS customer_orders (
         id TEXT PRIMARY KEY,
+        external_order_id INTEGER,
         order_number TEXT NOT NULL UNIQUE,
+        orderno TEXT NOT NULL DEFAULT '',
         customer_id TEXT NOT NULL,
         customer_phone TEXT NOT NULL,
+        custname TEXT NOT NULL DEFAULT '',
+        custmobile TEXT NOT NULL DEFAULT '',
         items_summary TEXT NOT NULL,
+        itemname TEXT NOT NULL DEFAULT '',
         quantity INTEGER NOT NULL DEFAULT 1,
+        qty TEXT NOT NULL DEFAULT '1',
         total_amount_inr REAL NOT NULL,
+        ordamt TEXT NOT NULL DEFAULT '0',
+        paidamt TEXT NOT NULL DEFAULT '0',
+        dueamt TEXT NOT NULL DEFAULT '0',
+        salesperson TEXT NOT NULL DEFAULT '',
+        dispatchdate TEXT NOT NULL DEFAULT '',
+        orderstatus TEXT NOT NULL DEFAULT 'pending',
+        msgstatus TEXT NOT NULL DEFAULT 'pending',
+        courier_name TEXT NOT NULL DEFAULT '',
+        awb_no TEXT NOT NULL DEFAULT '',
         payment_status TEXT NOT NULL DEFAULT 'PAID',
-        fulfillment_status TEXT NOT NULL DEFAULT 'IN_PRODUCTION',
+        fulfillment_status TEXT NOT NULL DEFAULT 'PENDING',
         invoice_url TEXT,
-        ordered_at TEXT NOT NULL
+        source TEXT NOT NULL DEFAULT 'EXTERNAL_API',
+        ordered_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT ''
+      )`,
+      `CREATE TABLE IF NOT EXISTS quotations (
+        id TEXT PRIMARY KEY,
+        external_quotation_id TEXT DEFAULT '',
+        quotation_no TEXT DEFAULT '',
+        quotation_link TEXT NOT NULL,
+        custname TEXT NOT NULL DEFAULT '',
+        custmobile TEXT NOT NULL DEFAULT '',
+        customer_phone TEXT NOT NULL,
+        customer_id TEXT,
+        conversation_id TEXT,
+        amount TEXT DEFAULT '',
+        salesperson TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        msgstatus TEXT NOT NULL DEFAULT 'pending',
+        last_sent_at TEXT,
+        last_sent_by TEXT,
+        source TEXT NOT NULL DEFAULT 'EXTERNAL_API',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS _crm_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at TEXT NOT NULL
       )`,
       `CREATE TABLE IF NOT EXISTS customer_relations (
         id TEXT PRIMARY KEY,
@@ -112,12 +153,49 @@ export async function createCrmMarketingBillingQueueTables(): Promise<void> {
   for (const ddl of [
     `ALTER TABLE customers ADD COLUMN preferred_staff_id TEXT`,
     `ALTER TABLE customers ADD COLUMN preferred_staff_name TEXT DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN external_order_id INTEGER`,
+    `ALTER TABLE customer_orders ADD COLUMN orderno TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN custname TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN custmobile TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN itemname TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN qty TEXT NOT NULL DEFAULT '1'`,
+    `ALTER TABLE customer_orders ADD COLUMN ordamt TEXT NOT NULL DEFAULT '0'`,
+    `ALTER TABLE customer_orders ADD COLUMN paidamt TEXT NOT NULL DEFAULT '0'`,
+    `ALTER TABLE customer_orders ADD COLUMN dueamt TEXT NOT NULL DEFAULT '0'`,
+    `ALTER TABLE customer_orders ADD COLUMN salesperson TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN dispatchdate TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN orderstatus TEXT NOT NULL DEFAULT 'pending'`,
+    `ALTER TABLE customer_orders ADD COLUMN msgstatus TEXT NOT NULL DEFAULT 'pending'`,
+    `ALTER TABLE customer_orders ADD COLUMN courier_name TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN awb_no TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE customer_orders ADD COLUMN source TEXT NOT NULL DEFAULT 'EXTERNAL_API'`,
+    `ALTER TABLE customer_orders ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`,
   ]) {
     try {
       await crm.execute(ddl);
     } catch {
       // Column already exists
     }
+  }
+
+  // One-time migration on next update: clear legacy demo/old rows from customer_orders
+  const clearOrdersMigrationId = "clear_orders_for_erp_v1_20261201";
+  const migCheck = await crm.execute({
+    sql: `SELECT id FROM _crm_migrations WHERE id = ? LIMIT 1`,
+    args: [clearOrdersMigrationId],
+  });
+  if (migCheck.rows.length === 0) {
+    const nowIso = new Date().toISOString();
+    await crm.batch(
+      [
+        { sql: `DELETE FROM customer_orders`, args: [] },
+        {
+          sql: `INSERT OR IGNORE INTO _crm_migrations (id, applied_at) VALUES (?, ?)`,
+          args: [clearOrdersMigrationId, nowIso],
+        },
+      ],
+      "write"
+    );
   }
 
   await mkt.batch(

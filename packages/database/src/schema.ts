@@ -164,16 +164,54 @@ export const customersTable = sqliteTable("customers", {
 
 export const customerOrdersTable = sqliteTable("customer_orders", {
   id: text("id").primaryKey(),
+  externalOrderId: integer("external_order_id"),
   orderNumber: text("order_number").notNull().unique(),
+  orderno: text("orderno").notNull().default(""),
   customerId: text("customer_id").notNull(),
   customerPhone: text("customer_phone").notNull(),
+  custname: text("custname").notNull().default(""),
+  custmobile: text("custmobile").notNull().default(""),
   itemsSummary: text("items_summary").notNull(),
+  itemname: text("itemname").notNull().default(""),
   quantity: integer("quantity").notNull().default(1),
+  qty: text("qty").notNull().default("1"),
   totalAmountInr: real("total_amount_inr").notNull(),
+  ordamt: text("ordamt").notNull().default("0"),
+  paidamt: text("paidamt").notNull().default("0"),
+  dueamt: text("dueamt").notNull().default("0"),
+  salesperson: text("salesperson").notNull().default(""),
+  dispatchdate: text("dispatchdate").notNull().default(""),
+  orderstatus: text("orderstatus").notNull().default("pending"),
+  msgstatus: text("msgstatus").notNull().default("pending"),
+  courierName: text("courier_name").notNull().default(""),
+  awbNo: text("awb_no").notNull().default(""),
   paymentStatus: text("payment_status").notNull().default("PAID"), // PAID | ADVANCE_PAID | PENDING | QUOTE_SENT
-  fulfillmentStatus: text("fulfillment_status").notNull().default("IN_PRODUCTION"), // DELIVERED | DISPATCHED | IN_PRODUCTION | DESIGN_PENDING
+  fulfillmentStatus: text("fulfillment_status").notNull().default("PENDING"), // PENDING | NEW | UNDER_CUTTING | READY_TO_SHIP | DISPATCHED | DELIVERED
   invoiceUrl: text("invoice_url"),
+  source: text("source").notNull().default("EXTERNAL_API"), // EXTERNAL_API | MANUAL | WEBSITE
   orderedAt: text("ordered_at").notNull(),
+  updatedAt: text("updated_at").notNull().default(""),
+});
+
+export const quotationsTable = sqliteTable("quotations", {
+  id: text("id").primaryKey(),
+  externalQuotationId: text("external_quotation_id").default(""),
+  quotationNo: text("quotation_no").default(""),
+  quotationLink: text("quotation_link").notNull(),
+  custname: text("custname").notNull().default(""),
+  custmobile: text("custmobile").notNull().default(""),
+  customerPhone: text("customer_phone").notNull(),
+  customerId: text("customer_id"),
+  conversationId: text("conversation_id"),
+  amount: text("amount").default(""),
+  salesperson: text("salesperson").default(""),
+  notes: text("notes").default(""),
+  msgstatus: text("msgstatus").notNull().default("pending"), // pending | sent | failed
+  lastSentAt: text("last_sent_at"),
+  lastSentBy: text("last_sent_by"),
+  source: text("source").notNull().default("EXTERNAL_API"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
 });
 
 export const customerRelationsTable = sqliteTable("customer_relations", {

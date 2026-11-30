@@ -267,15 +267,19 @@ export async function lookupOrderTracking(params: {
     const orderNum = String(matchedCrmOrder.order_number || decoded);
     const items = String(matchedCrmOrder.items_summary || "");
     const brand = inferOrderBrand(orderNum, params.preferredBrand, items);
-    const fStatus = String(matchedCrmOrder.fulfillment_status || "IN_PRODUCTION");
+    const fStatus = String(
+      matchedCrmOrder.orderstatus || matchedCrmOrder.fulfillment_status || "IN_PRODUCTION"
+    ).toUpperCase();
     const shipmentStatus: ShipmentStatus =
       fStatus === "DELIVERED"
         ? "DELIVERED"
-        : fStatus === "DISPATCHED"
+        : fStatus === "DISPATCHED" || fStatus === "SHIPPED"
         ? "DISPATCHED"
-        : fStatus === "DESIGN_PENDING"
-        ? "ORDER_CONFIRMED"
-        : "IN_PRODUCTION";
+        : fStatus === "READY_TO_SHIP" || fStatus === "READY TO SHIP"
+        ? "READY_FOR_DISPATCH"
+        : fStatus === "IN_PRODUCTION" || fStatus === "UNDER_CUTTING" || fStatus === "UNDER CUTTING"
+        ? "IN_PRODUCTION"
+        : "ORDER_CONFIRMED";
     const maybeUrl = String(matchedCrmOrder.invoice_url || "").trim();
     const isExternalProviderUrl =
       /^https?:\/\//i.test(maybeUrl) &&

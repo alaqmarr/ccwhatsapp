@@ -429,14 +429,48 @@ export async function upsertOrderTracking(params: {
   const mappedFulfillment =
     params.shipmentStatus === "DELIVERED"
       ? "DELIVERED"
-      : params.shipmentStatus === "IN_PRODUCTION" ||
-        params.shipmentStatus === "ORDER_CONFIRMED"
-      ? "IN_PRODUCTION"
-      : "DISPATCHED";
+      : params.shipmentStatus === "DISPATCHED" ||
+        params.shipmentStatus === "IN_TRANSIT" ||
+        params.shipmentStatus === "OUT_FOR_DELIVERY"
+      ? "DISPATCHED"
+      : params.shipmentStatus === "READY_FOR_DISPATCH"
+      ? "READY_TO_SHIP"
+      : params.shipmentStatus === "IN_PRODUCTION"
+      ? "UNDER_CUTTING"
+      : "NEW";
+  const mappedOrderStatus =
+    params.shipmentStatus === "DELIVERED"
+      ? "delivered"
+      : params.shipmentStatus === "DISPATCHED" ||
+        params.shipmentStatus === "IN_TRANSIT" ||
+        params.shipmentStatus === "OUT_FOR_DELIVERY"
+      ? "shipped"
+      : params.shipmentStatus === "READY_FOR_DISPATCH"
+      ? "ready to ship"
+      : params.shipmentStatus === "IN_PRODUCTION"
+      ? "under cutting"
+      : "new";
   await crm
     .execute({
-      sql: `UPDATE customer_orders SET fulfillment_status = ? WHERE LOWER(order_number) = ?`,
-      args: [mappedFulfillment, cleanOrderId.toLowerCase()],
+      sql: `UPDATE customer_orders
+            SET fulfillment_status = COALESCE(?, fulfillment_status),
+                orderstatus = CASE WHEN ? IS NOT NULL THEN ? ELSE orderstatus END,
+                courier_name = CASE WHEN ? != '' THEN ? ELSE courier_name END,
+                awb_no = CASE WHEN ? != '' THEN ? ELSE awb_no END,
+                updated_at = ?
+            WHERE LOWER(order_number) = ? OR LOWER(orderno) = ?`,
+      args: [
+        params.shipmentStatus ? mappedFulfillment : null,
+        params.shipmentStatus ? mappedOrderStatus : null,
+        mappedOrderStatus,
+        finalProviderName,
+        finalProviderName,
+        (params.awbNumber || "").trim(),
+        (params.awbNumber || "").trim(),
+        nowIso,
+        cleanOrderId.toLowerCase(),
+        cleanOrderId.toLowerCase(),
+      ],
     })
     .catch(() => {});
 

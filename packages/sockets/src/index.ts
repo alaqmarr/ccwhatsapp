@@ -17,6 +17,8 @@ export type RealtimeEventType =
   | "queue:updated"
   | "call_queue:updated"
   | "enquiry:updated"
+  | "order:updated"
+  | "quotation:updated"
   | "ai:training_updated"
   | "ai:log";
 
