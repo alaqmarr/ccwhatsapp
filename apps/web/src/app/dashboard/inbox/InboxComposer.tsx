@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import {
   FileText,
   Link2,
@@ -63,7 +64,9 @@ export function InboxComposer({
   replyingTo,
   setReplyingTo,
   stagedAttachment,
+  stagedAttachments,
   setStagedAttachment,
+  onRemoveStagedAttachmentAt,
   composerInputRef,
   matchingQuickReplies,
   showAttachmentPicker,
@@ -98,7 +101,9 @@ export function InboxComposer({
   replyingTo: QuotedMessageRef | null;
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   stagedAttachment: StagedComposerAttachment | null;
+  stagedAttachments?: StagedComposerAttachment[];
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
+  onRemoveStagedAttachmentAt?: (index: number) => void;
   composerInputRef: React.RefObject<HTMLTextAreaElement | null>;
   matchingQuickReplies: CombinedQuickReplyItem[];
   showAttachmentPicker: boolean;
@@ -113,6 +118,9 @@ export function InboxComposer({
     slot: string;
     topic: string;
     phone: string;
+    assignedStaffId?: string;
+    assignedStaffName?: string;
+    createdAt?: string;
   } | null;
   onMarkPendingCallbackDone: () => void;
   onTakeOverChat: () => void;
@@ -317,7 +325,10 @@ export function InboxComposer({
 
   const canSend =
     Boolean(replyText.trim()) ||
-    Boolean((effectiveMode === "REPLY" || isAtNote) && stagedAttachment);
+    Boolean(
+      (effectiveMode === "REPLY" || isAtNote) &&
+        (stagedAttachment || (stagedAttachments && stagedAttachments.length > 0))
+    );
 
   const fmtRecTime = (secs: number) =>
     `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
@@ -327,6 +338,12 @@ export function InboxComposer({
       {pendingCallback && (
         <div className="px-4 py-2 bg-rose-50 border-t border-rose-200 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-rose-950 shrink-0">
           <span className="font-semibold">Callback requested</span>
+          {pendingCallback.assignedStaffName && (
+            <Badge
+              variant="teal"
+              label={`Assigned to: ${pendingCallback.assignedStaffName}`}
+            />
+          )}
           <span>
             Wants a call in the <strong>{pendingCallback.slot}</strong>
             {pendingCallback.topic ? ` about ${pendingCallback.topic}` : ""}
@@ -378,7 +395,9 @@ export function InboxComposer({
             windowOpen={windowOpen}
             customLinksCount={detail.customLinks.length}
             stagedAttachment={stagedAttachment}
+            stagedAttachments={stagedAttachments}
             setStagedAttachment={setStagedAttachment}
+            onRemoveStagedAttachmentAt={onRemoveStagedAttachmentAt}
             showAttachmentPicker={showAttachmentPicker}
             showTrackPopover={showTrackPopover}
             showLocationPopover={showLocationPopover}

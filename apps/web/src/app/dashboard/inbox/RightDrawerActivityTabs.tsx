@@ -290,13 +290,17 @@ export function RightDrawerMediaTab({
   customerPhone,
   onOpenPreview,
   onCopyToast,
+  onAttachSelected,
 }: {
   items: CustomerSharedMediaRecord[];
   customerPhone?: string;
   onOpenPreview: (media: NormalizedMessageMedia) => void;
   onCopyToast?: (msg: string) => void;
+  onAttachSelected?: (atts: import("@/components/MediaAttachmentTools").StagedComposerAttachment[]) => void;
 }) {
   const [filter, setFilter] = useState<MediaVaultFilter>("ALL");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const visualCount = items.filter(
     (i) => i.itemKind === "IMAGE" || i.itemKind === "VIDEO"
@@ -312,18 +316,82 @@ export function RightDrawerMediaTab({
     return i.itemKind === filter;
   });
 
+  const attachableSelected = items.filter(
+    (i) =>
+      selectedIds.includes(i.id) &&
+      i.itemKind !== "LOCATION" &&
+      Boolean(i.mediaUrl)
+  );
+
+  function toggleSelectedId(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
   return (
     <div className="space-y-3">
-      <div className="space-y-0.5">
-        <h4 className="text-xs font-semibold text-neutral-900">
-          Client Shared Media &amp; Locations ({items.length})
-        </h4>
-        {customerPhone && (
-          <p className="text-[10.5px] text-neutral-500">
-            Saved permanently for {customerPhone} across owner &amp; staff chats.
-          </p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-0.5 min-w-0">
+          <h4 className="text-xs font-semibold text-neutral-900">
+            Client Shared Media &amp; Uploaded Files ({items.length})
+          </h4>
+          {customerPhone && (
+            <p className="text-[10.5px] text-neutral-500">
+              Saved permanently for {customerPhone} across owner &amp; staff chats.
+            </p>
+          )}
+        </div>
+        {onAttachSelected && items.some((i) => i.itemKind !== "LOCATION" && Boolean(i.mediaUrl)) && (
+          <button
+            type="button"
+            onClick={() => {
+              if (selectMode) setSelectedIds([]);
+              setSelectMode((v) => !v);
+            }}
+            className={`px-2 py-1 rounded-md text-[10.5px] font-semibold border cursor-pointer shrink-0 ${
+              selectMode
+                ? "bg-[#e7fce3] text-[#008069] border-[#00a884]"
+                : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50"
+            }`}
+          >
+            {selectMode ? "Done" : "Select Multiple"}
+          </button>
         )}
       </div>
+
+      {selectMode && attachableSelected.length > 0 && onAttachSelected && (
+        <div className="p-2 rounded-lg bg-[#e7fce3] border border-[#00a884]/40 flex items-center justify-between gap-2 text-[11px]">
+          <span className="font-semibold text-[#008069]">
+            {attachableSelected.length} selected
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const atts = attachableSelected.map((it) => ({
+                mediaId: it.localMediaId || undefined,
+                waMediaId: it.waMediaId || undefined,
+                mediaType: (it.itemKind === "VIDEO"
+                  ? "VIDEO"
+                  : it.itemKind === "AUDIO"
+                  ? "AUDIO"
+                  : it.itemKind === "DOCUMENT"
+                  ? "DOCUMENT"
+                  : "IMAGE") as "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT",
+                url: it.mediaUrl || "",
+                fileName: it.title || "file",
+                mimeType: it.mimeType || undefined,
+              }));
+              onAttachSelected(atts);
+              setSelectedIds([]);
+              setSelectMode(false);
+            }}
+            className="px-2.5 py-1 rounded bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer"
+          >
+            Attach to Chat ({attachableSelected.length})
+          </button>
+        </div>
+      )}
 
       {items.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
@@ -364,13 +432,34 @@ export function RightDrawerMediaTab({
             const previewMedia = vaultItemToPreviewMedia(item);
             const contextNote =
               item.caption || item.leadContext || "";
+            const isSelectable =
+              selectMode && item.itemKind !== "LOCATION" && Boolean(item.mediaUrl);
+            const isChecked = selectedIds.includes(item.id);
             return (
               <div
                 key={item.id}
-                className="p-2.5 rounded-lg border border-neutral-200 bg-neutral-50/70 space-y-1.5"
+                onClick={() => {
+                  if (isSelectable) toggleSelectedId(item.id);
+                }}
+                className={`p-2.5 rounded-lg border space-y-1.5 transition-colors ${
+                  isSelectable ? "cursor-pointer" : ""
+                } ${
+                  isChecked
+                    ? "border-[#00a884] bg-[#e7fce3]/60"
+                    : "border-neutral-200 bg-neutral-50/70"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0 flex-1">
+                    {isSelectable && (
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectedId(item.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-1 accent-[#00a884] w-4 h-4 shrink-0 cursor-pointer"
+                      />
+                    )}
                     {item.itemKind === "IMAGE" && item.mediaUrl ? (
                       <button
                         type="button"

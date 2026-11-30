@@ -22,6 +22,7 @@ export function InboxSidebarHeader({
   leadAssignedCount,
   refreshingThreads,
   isAdminOrSuperadmin,
+  canUseChatFilters,
   staffList,
   teams,
   onRefreshThreads,
@@ -32,6 +33,7 @@ export function InboxSidebarHeader({
   leadAssignedCount: number;
   refreshingThreads: boolean;
   isAdminOrSuperadmin: boolean;
+  canUseChatFilters: boolean;
   staffList: StaffOption[];
   teams: TeamOption[];
   onRefreshThreads: () => void;
@@ -85,22 +87,24 @@ export function InboxSidebarHeader({
             <span>New</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowFiltersPanel((v) => !v)}
-            title="Filter by staff, team, or auto-reply"
-            aria-label="Filter chats"
-            className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors ${
-              showFiltersPanel || hasExtraFilterActive
-                ? "bg-[#e7fce3] text-[#008069]"
-                : "hover:bg-[#e9edef] text-[#54656f]"
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-            {hasExtraFilterActive && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00a884]" />
-            )}
-          </button>
+          {canUseChatFilters && (
+            <button
+              type="button"
+              onClick={() => setShowFiltersPanel((v) => !v)}
+              title="Filter by staff, team, or status"
+              aria-label="Filter chats"
+              className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors ${
+                showFiltersPanel || hasExtraFilterActive
+                  ? "bg-[#e7fce3] text-[#008069]"
+                  : "hover:bg-[#e9edef] text-[#54656f]"
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              {hasExtraFilterActive && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00a884]" />
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -178,7 +182,7 @@ export function InboxSidebarHeader({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search or start a chat"
+            placeholder="Search name, phone, or message"
             className="w-full pl-9 pr-8 py-2 rounded-full bg-[#f0f2f5] text-[13px] text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#00a884]/40 transition-colors"
           />
           {searchQuery && (
@@ -193,40 +197,42 @@ export function InboxSidebarHeader({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {(
-            [
-              { key: "ALL", label: "All" },
-              { key: "MINE", label: "Mine" },
-              { key: "UNREAD", label: "Unread" },
-              { key: "ACTIVE", label: "Open" },
-              { key: "RESOLVED", label: "Done" },
-            ] as const
-          ).map((pill) => {
-            const active = quickFilter === pill.key;
-            return (
-              <button
-                key={pill.key}
-                ref={active ? activeFilterButtonRef : undefined}
-                type="button"
-                onClick={() => setQuickFilter(pill.key)}
-                className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                  active
-                    ? "bg-[#e7fce3] text-[#008069] font-semibold"
-                    : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
-                }`}
-              >
-                <span>{pill.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {canUseChatFilters && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {(
+              [
+                { key: "ALL", label: "All" },
+                { key: "MINE", label: "Mine" },
+                { key: "UNREAD", label: "Unread" },
+                { key: "ACTIVE", label: "Open" },
+                { key: "RESOLVED", label: "Done" },
+              ] as const
+            ).map((pill) => {
+              const active = quickFilter === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  ref={active ? activeFilterButtonRef : undefined}
+                  type="button"
+                  onClick={() => setQuickFilter(pill.key)}
+                  className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? "bg-[#e7fce3] text-[#008069] font-semibold"
+                      : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {showFiltersPanel && (
+        {canUseChatFilters && showFiltersPanel && (
           <div className="pt-1.5 border-t border-[#f0f2f5] space-y-2 cc-popover-in">
-            {(isAdminOrSuperadmin || teams.length > 0) && (
+            {(canUseChatFilters || isAdminOrSuperadmin || teams.length > 0) && (
               <div className="grid grid-cols-2 gap-1.5">
-                {isAdminOrSuperadmin && (
+                {(canUseChatFilters || isAdminOrSuperadmin) && (
                   <select
                     value={staffFilter}
                     onChange={(e) => {
@@ -255,7 +261,7 @@ export function InboxSidebarHeader({
                     value={teamFilter}
                     onChange={(e) => setTeamFilter(e.target.value)}
                     className={`w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] text-xs font-medium text-[#111b21] border border-transparent focus:border-[#00a884] focus:outline-none ${
-                      !isAdminOrSuperadmin ? "col-span-2" : ""
+                      !canUseChatFilters && !isAdminOrSuperadmin ? "col-span-2" : ""
                     }`}
                   >
                     <option value="ALL">All Teams</option>

@@ -234,11 +234,78 @@ export function MessageMediaRenderer({
 
 export function StagedAttachmentBar({
   attachment,
+  attachments,
   onClear,
+  onRemoveAt,
 }: {
   attachment: StagedComposerAttachment;
+  attachments?: StagedComposerAttachment[];
   onClear: () => void;
+  onRemoveAt?: (index: number) => void;
 }) {
+  const list =
+    attachments && attachments.length > 0 ? attachments : [attachment];
+
+  if (list.length > 1) {
+    return (
+      <div className="rounded-xl bg-white px-3 py-2 border border-[#00a884] shadow-2xs space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#008069] text-[10.5px] font-bold uppercase">
+            Ready to send • {list.length} selected items
+          </span>
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+          >
+            Clear all ({list.length})
+          </button>
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {list.map((att, idx) => (
+            <div
+              key={`${att.url}_${idx}`}
+              className="relative shrink-0 w-24 rounded-lg border border-neutral-200 bg-neutral-50 p-1.5"
+            >
+              {att.mediaType === "IMAGE" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={att.url}
+                  alt={att.fileName}
+                  className="w-full h-14 rounded object-cover border border-neutral-200 bg-white"
+                />
+              ) : att.mediaType === "VIDEO" ? (
+                <div className="w-full h-14 rounded bg-neutral-900 text-white flex items-center justify-center">
+                  <Film className="w-5 h-5 text-emerald-400" />
+                </div>
+              ) : (
+                <div className="w-full h-14 rounded bg-red-50 text-red-700 border border-red-200 flex items-center justify-center text-[10px] font-bold">
+                  FILE
+                </div>
+              )}
+              <div
+                className="text-[10px] font-medium text-[#111b21] truncate mt-1"
+                title={att.productName || att.fileName}
+              >
+                {att.productName || att.fileName}
+              </div>
+              {onRemoveAt && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveAt(idx)}
+                  title="Remove item"
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-neutral-300 text-neutral-700 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center shadow-xs cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   const sizeText = formatFileSize(attachment.sizeBytes);
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 border border-[#00a884] shadow-2xs">

@@ -4,6 +4,7 @@ import {
   parseConversationCollaborators,
 } from "@cc/database";
 import { canAssignToDev, type UserRole } from "@cc/rbac";
+import { resolveChatFilterEnabled } from "@cc/auth";
 import { ensureBackgroundWorkersRunning } from "@cc/workers";
 import { getConversationDetailServer } from "./detail";
 import { mapApprovedTemplateRow } from "./template-mapper";
@@ -78,7 +79,7 @@ export async function getInitialInboxPayload(params: {
       ),
       conv.execute(`SELECT * FROM teams ORDER BY priority_rank ASC, name ASC`),
       auth.execute(
-        `SELECT id, name, role, department, COALESCE(assignments_enabled, 1) AS assignments_enabled
+        `SELECT id, name, role, department, COALESCE(assignments_enabled, 1) AS assignments_enabled, chat_filter_enabled
          FROM users
          WHERE status = 'ACTIVE' AND role != 'CLIENT'
          ORDER BY name ASC`
@@ -198,11 +199,24 @@ export async function getInitialInboxPayload(params: {
     isMine: String(qr.staff_id) === params.userId,
   }));
 
+  const currentUserRow = staffRes.rows.find(
+    (s) => String(s.id) === params.userId
+  );
+  const canUseChatFilters = resolveChatFilterEnabled(
+    params.userRole,
+    currentUserRow?.chat_filter_enabled
+  );
+
+  const effectiveInitialFilter =
+    canUseChatFilters || params.initialFilter === "ACRIO"
+      ? params.initialFilter
+      : "MINE";
+
   const preferredId = pickInitialConversationId({
     threads,
     currentUserId: params.userId,
     selectedConversationId: params.selectedConversationId,
-    initialFilter: params.initialFilter,
+    initialFilter: effectiveInitialFilter,
   });
 
   const initialDetail = preferredId
@@ -218,11 +232,12 @@ export async function getInitialInboxPayload(params: {
     currentUserId: params.userId,
     currentUserName: params.userName,
     currentUserRole: params.userRole,
+    canUseChatFilters,
     serverNowMs: Date.now(),
     threads,
     initialSelectedId: preferredId,
     initialDetail,
-    initialFilter: params.initialFilter,
+    initialFilter: effectiveInitialFilter,
     requestedChatId: params.selectedConversationId,
     teams,
     staffList,

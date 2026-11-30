@@ -87,6 +87,10 @@ export function InboxConversationPane({
   setShowShortLinksPicker,
   replyText,
   setStagedAttachment,
+  stagedAttachments,
+  setStagedAttachments,
+  addStagedAttachments,
+  removeStagedAttachmentAt,
   executeComposerSend,
   trackOrderId,
   setTrackOrderId,
@@ -209,8 +213,13 @@ export function InboxConversationPane({
   setShowShortLinksPicker: React.Dispatch<React.SetStateAction<boolean>>;
   replyText: string;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
+  stagedAttachments?: StagedComposerAttachment[];
+  setStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
+  addStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
+  removeStagedAttachmentAt?: (index: number) => void;
   executeComposerSend: (opts?: {
     overrideAttachment?: StagedComposerAttachment | null;
+    overrideAttachments?: StagedComposerAttachment[];
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
   }) => Promise<void>;
@@ -252,6 +261,9 @@ export function InboxConversationPane({
     slot: string;
     topic: string;
     phone: string;
+    assignedStaffId?: string;
+    assignedStaffName?: string;
+    createdAt?: string;
   } | null;
   markPendingCallbackDone: () => Promise<void>;
   setTemplateDialogOpen: (v: boolean) => void;
@@ -298,9 +310,10 @@ export function InboxConversationPane({
     [chatSearchMatches, timelineScrollRef]
   );
 
-  const handleStageIncomingFile = useCallback(
-    async (file: File) => {
-      if (!activeConv) return;
+  const handleStageIncomingFiles = useCallback(
+    async (incoming: File[]) => {
+      const files = incoming.filter(Boolean);
+      if (!activeConv || files.length === 0) return;
       if (!isAssignedToCurrentUser) {
         showToast("Take over this chat first to attach files.");
         return;
@@ -309,16 +322,34 @@ export function InboxConversationPane({
         showToast("24-hour chat window is closed. Send a template first.");
         return;
       }
-      setDroppingFileName(file.name || "file");
+      const uploaded: StagedComposerAttachment[] = [];
       try {
-        const res = await uploadChatFileToStage(file);
-        if (!res.ok) {
-          showToast(res.error);
-          return;
+        for (let i = 0; i < files.length; i += 1) {
+          const file = files[i];
+          setDroppingFileName(
+            files.length > 1
+              ? `${file.name || "file"} (${i + 1}/${files.length})`
+              : file.name || "file"
+          );
+          const res = await uploadChatFileToStage(file);
+          if (!res.ok) {
+            showToast(res.error);
+            continue;
+          }
+          uploaded.push(res.attachment);
         }
-        setStagedAttachment(res.attachment);
+        if (uploaded.length === 0) return;
+        if (addStagedAttachments) {
+          addStagedAttachments(uploaded);
+        } else {
+          setStagedAttachment(uploaded[0]);
+        }
         setComposerMode("REPLY");
-        showToast(`Attached ${res.attachment.fileName}. Press Enter to send.`);
+        showToast(
+          uploaded.length === 1
+            ? `Attached ${uploaded[0].fileName}. Press Enter to send.`
+            : `Attached ${uploaded.length} files. Press Enter to send.`
+        );
         setTimeout(() => composerInputRef.current?.focus(), 20);
       } catch {
         showToast("Could not upload file right now.");
@@ -328,6 +359,7 @@ export function InboxConversationPane({
     },
     [
       activeConv,
+      addStagedAttachments,
       composerInputRef,
       isAssignedToCurrentUser,
       setComposerMode,
@@ -363,7 +395,7 @@ export function InboxConversationPane({
       const files = extractFilesFromClipboard(e.clipboardData);
       if (files.length === 0) return;
       e.preventDefault();
-      void handleStageIncomingFile(files[0]);
+      void handleStageIncomingFiles(files);
     };
     window.addEventListener("keydown", onWindowKeyDown);
     window.addEventListener("paste", onWindowPaste);
@@ -375,7 +407,7 @@ export function InboxConversationPane({
     activeConv,
     chatSearchOpen,
     composerInputRef,
-    handleStageIncomingFile,
+    handleStageIncomingFiles,
     isMyLeadsSelected,
   ]);
 
@@ -422,8 +454,8 @@ export function InboxConversationPane({
         e.preventDefault();
         dragDepthRef.current = 0;
         setDragOver(false);
-        const f = e.dataTransfer?.files?.[0];
-        if (f) void handleStageIncomingFile(f);
+        const dropped = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+        if (dropped.length > 0) void handleStageIncomingFiles(dropped);
       }}
       className={`${
         mobilePane === "CHAT" ? "flex w-full" : "hidden"
@@ -663,6 +695,7 @@ export function InboxConversationPane({
             replyText={replyText}
             setReplyText={setReplyText}
             setStagedAttachment={setStagedAttachment}
+            addStagedAttachments={addStagedAttachments}
             setComposerMode={setComposerMode}
             composerInputRef={composerInputRef}
             executeComposerSend={executeComposerSend}
@@ -704,7 +737,9 @@ export function InboxConversationPane({
             replyingTo={replyingTo}
             setReplyingTo={setReplyingTo}
             stagedAttachment={stagedAttachment}
+            stagedAttachments={stagedAttachments}
             setStagedAttachment={setStagedAttachment}
+            onRemoveStagedAttachmentAt={removeStagedAttachmentAt}
             composerInputRef={composerInputRef}
             matchingQuickReplies={matchingQuickReplies}
             showAttachmentPicker={showAttachmentPicker}

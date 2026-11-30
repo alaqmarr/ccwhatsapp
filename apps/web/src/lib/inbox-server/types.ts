@@ -262,6 +262,7 @@ export interface InitialInboxPayload {
   currentUserId: string;
   currentUserName: string;
   currentUserRole: UserRole;
+  canUseChatFilters: boolean;
   serverNowMs: number;
   threads: ConversationSummary[];
   initialSelectedId: string | null;

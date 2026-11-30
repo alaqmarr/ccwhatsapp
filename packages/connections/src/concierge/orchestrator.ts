@@ -26,8 +26,7 @@ import {
   type AcrioReplyToMessageContext,
   type AcrioTurnParams,
   type AcrioUiSink,
-  ACRIO_TEAM_ASK_TEXT,
-  buildTeamConnectInteractive,
+  buildCallbackSlotInteractive,
   decorateAcrioReplyWithInteractive,
 } from "@cc/connections/interactive.acrio.ai";
 import { executeConciergeCatalogLookup } from "./catalog-lookup";
@@ -220,47 +219,53 @@ async function runAcrioAutonomousTurnCore(
     };
   }
 
-  if (
-    intentInfo.intent === "HUMAN_HANDOFF_REQUEST" &&
-    params.enableInteractive !== false &&
-    !String(outboundBodies[0] || "").includes(ACRIO_TEAM_ASK_TEXT) &&
-    !String(lastOutboundBody || "").includes(ACRIO_TEAM_ASK_TEXT)
-  ) {
-    const askReply = `Sure ${firstName}, happy to connect you with our team.\n\n${ACRIO_TEAM_ASK_TEXT}`;
+  if (intentInfo.intent === "CALLBACK_REQUEST") {
+    if (params.uiSink) {
+      (params.uiSink as AcrioUiSink & { skipInteractiveOverride?: boolean }).skipInteractiveOverride = true;
+    }
+    const phoneDisplay = params.customerPhone || "your number";
+    const cbReply = `${alreadyGreeted ? "" : `Hi ${firstName}!\n\n`}Sure, I have logged a callback request for you on ${phoneDisplay}. Our team has been notified and will call you shortly.${
+      params.enableInteractive !== false ? "\n\nIf you prefer a specific time slot, tap below:" : ""
+    }`;
+    addStep("Logged direct callback request", `phone=${phoneDisplay}`);
     recordAndBroadcastAiLog({
       website: "WHATSAPP_HUB",
       websiteLabel: "Classic Concepts WhatsApp Hub",
       feature: "Autonomous WhatsApp Concierge (ACRIO)",
       actor: params.customerName,
       question: rawText,
-      model: "rule-team-connect-choice",
+      model: "rule-callback-booking",
       outcomeSource: "LIVE_AI",
       responseCacheStatus: "BYPASS",
       catalogCacheStatus: "BYPASS",
-      cacheDetails: "Offered Chat with team / Request a callback buttons",
+      cacheDetails: "Booked direct callback request and notified assigned sales responder",
       productLookupTriggered: false,
       productLookupQuery: "",
       productLookupBudget: null,
       productLookupTotalScanned: 0,
       productsLookedUp: [],
       steps,
-      response: askReply,
+      response: cbReply,
       durationMs: Date.now() - started,
     });
-    const askState = reconstructAcrioConversationState({
-      persistedState: params.persistedState !== undefined ? params.persistedState : await loadConversationAiState(params.conversationId),
+    const cbState = reconstructAcrioConversationState({
+      persistedState:
+        params.persistedState !== undefined
+          ? params.persistedState
+          : await loadConversationAiState(params.conversationId),
       recentMessages: history,
       currentInboundText: rawText,
     });
-    await saveConversationAiState(params.conversationId, askState);
+    await saveConversationAiState(params.conversationId, cbState);
     return {
       needsHumanHandoff: false,
       handoffReason: "",
-      customerReply: askReply,
-      smartCategory: "General Enquiry",
+      triggerCallbackBooking: true,
+      customerReply: cbReply,
+      smartCategory: cbState.activeCategory || "General Enquiry",
       priority: "HIGH",
-      conversationState: askState,
-      interactive: buildTeamConnectInteractive(),
+      conversationState: cbState,
+      ...(params.enableInteractive !== false ? { interactive: buildCallbackSlotInteractive() } : {}),
     };
   }
 
@@ -510,11 +515,25 @@ async function runAcrioAutonomousTurnCore(
     "CATEGORY_OVERVIEW",
     "LEADERSHIP_CONTACT_INFO",
     "OFF_TOPIC",
+    "UNKNOWN_QUERY",
   ]);
   const hasMatchingCustomTraining =
     trainingGuidance.rules.length > 0 || trainingGuidance.examples.length > 0;
+  const isZeroMatchLookup =
+    intentInfo.requiresProductLookup &&
+    lookup.contextMatches.length === 0 &&
+    !lookup.pinnedFocusItem &&
+    !lookup.aggregateResult &&
+    !projectPlan.isMultiItemOrTotalling &&
+    !mediaOutcome.isCustomStructureEnquiry &&
+    !visionAnalysis &&
+    !hasBurstReferenceMedia &&
+    !(lookup.budgetFallbackLowestPrice && lookup.budgetFallbackLowestItem);
+  if ((intentInfo.intent === "UNKNOWN_QUERY" || isZeroMatchLookup) && params.uiSink) {
+    (params.uiSink as AcrioUiSink & { skipInteractiveOverride?: boolean }).skipInteractiveOverride = true;
+  }
   const canResolveZeroCostDeterministically =
-    ZERO_AI_DETERMINISTIC_INTENTS.has(intentInfo.intent) &&
+    (ZERO_AI_DETERMINISTIC_INTENTS.has(intentInfo.intent) || isZeroMatchLookup) &&
     !projectPlan.isMultiItemOrTotalling &&
     !visionAnalysis &&
     !hasBurstReferenceMedia &&

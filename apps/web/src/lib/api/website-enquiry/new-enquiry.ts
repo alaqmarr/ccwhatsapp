@@ -3,17 +3,20 @@ import { NextResponse } from "next/server";
 import {
   evaluateWebsiteEnquiryWithAi,
   extractQuoteRequestDetails,
+  sendStaffAssignmentEmailNotification,
   sendWebsiteEnquiryReceivedTemplate,
   sendWhatsAppCloudMessage,
 } from "@cc/connections";
 import {
   getRawLibSqlClient,
   normalizeWhatsAppPhone,
+  resolveSushilaMadamStaffMember,
   upsertEcosystemEnquiry,
   upsertSyncedContact,
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import {
+  logConversationAssignment,
   recordDualPricingLedgerEntry,
   smartAssignConversation,
 } from "@cc/workers";
@@ -235,28 +238,123 @@ export async function handleNewWebsiteEnquiry(body: Record<string, unknown>) {
       });
     }
 
-    const extractedQuote = extractQuoteRequestDetails({
-      text: messageText,
-      smartCategory: aiEval.smartCategory,
-      productName: productName || aiEval.matchedItems?.[0]?.name || "",
-    });
-    await smartAssignConversation({
-      conversationId,
-      inboundText: inboundDisplayBody,
-      preferredTeamId: "team_sales",
-      startWaitingTimer: true,
-      triggeredByName: "Website Enquiry Router",
-      quoteProduct: extractedQuote.isQuoteRequest
-        ? extractedQuote.product
-        : productName || undefined,
-      quoteQuantity: extractedQuote.isQuoteRequest
-        ? extractedQuote.quantity
-        : undefined,
-      handoffReasonFromAcrio: `New ${brandTag} website enquiry evaluated by ACRIO AI and routed to Sales Team for follow-up.`,
-    });
+    const isMachineWebsiteEnquiry =
+      brand === "CLASSIC_EDGE_53" || /classicedge|machine/i.test(sourceLabel);
+    const sushilaTarget = isMachineWebsiteEnquiry
+      ? await resolveSushilaMadamStaffMember().catch(() => null)
+      : null;
+
+    if (sushilaTarget) {
+      await conv.execute({
+        sql: `UPDATE conversations
+              SET status = 'ASSIGNED',
+                  assigned_staff_id = ?,
+                  assigned_staff_name = ?,
+                  assigned_team_id = 'team_ce53_machines',
+                  assigned_team_name = 'Classic Edge 53 Machines Team',
+                  escalation_level = 'P0',
+                  waiting_since = COALESCE(waiting_since, ?)
+              WHERE id = ?`,
+        args: [sushilaTarget.id, sushilaTarget.name, nowIso, conversationId],
+      });
+      await upsertSyncedContact({
+        phone: normalizedPhone,
+        preferredStaffId: sushilaTarget.id,
+        preferredStaffName: sushilaTarget.name,
+      }).catch(() => {});
+      await logConversationAssignment({
+        conversationId,
+        customerPhone: normalizedPhone,
+        customerName,
+        fromStaffId: "ACRIO",
+        fromStaffName: "ACRIO Website Concierge",
+        fromTeamName: "Website Enquiry Router",
+        toStaffId: sushilaTarget.id,
+        toStaffName: sushilaTarget.name,
+        toTeamId: "team_ce53_machines",
+        toTeamName: "Classic Edge 53 Machines Team",
+        escalationLevel: "P0",
+        assignmentSource: "MACHINE_WEBSITE_AUTO",
+        assignedByName: "Machine Website Router",
+        reason: `Auto-assigned Classic Edge 53 machine website enquiry to ${sushilaTarget.name}.`,
+        assignedAt: nowIso,
+      }).catch(() => {});
+      await conv
+        .execute({
+          sql: `INSERT INTO messages (
+            id, conversation_id, direction, sender_type, sender_name, message_type,
+            billing_category, body, delivery_status, created_at
+          ) VALUES (?, ?, 'INTERNAL', 'SYSTEM', 'Machine Enquiry Router', 'INTERNAL_NOTE', 'INTERNAL', ?, 'SAVED', ?)`,
+          args: [
+            `msg_ce53_${crypto.randomUUID().slice(0, 8)}`,
+            conversationId,
+            `Auto-assigned machine website enquiry from ${sourceLabel} directly to @${sushilaTarget.name}.`,
+            new Date(Date.now() + 300).toISOString(),
+          ],
+        })
+        .catch(() => {});
+      void sendStaffAssignmentEmailNotification({
+        staffId: sushilaTarget.id,
+        staffName: sushilaTarget.name,
+        customerName,
+        customerPhone: normalizedPhone,
+        smartCategory: "Acrylic Machines (CE53)",
+        priority: "HIGH",
+        escalationLevel: "P0",
+        teamName: "Classic Edge 53 Machines Team",
+        reason: `New machine website enquiry from ${sourceLabel} auto-assigned to ${sushilaTarget.name}.`,
+        latestMessage: messageText,
+        conversationId,
+      }).catch(() => {});
+      socketHub.emit("conversation:assigned", {
+        conversationId,
+        assignedTeamName: "Classic Edge 53 Machines Team",
+        assignedStaffName: sushilaTarget.name,
+        escalationLevel: "P0",
+      });
+    } else {
+      const extractedQuote = extractQuoteRequestDetails({
+        text: messageText,
+        smartCategory: aiEval.smartCategory,
+        productName: productName || aiEval.matchedItems?.[0]?.name || "",
+      });
+      await smartAssignConversation({
+        conversationId,
+        inboundText: inboundDisplayBody,
+        preferredTeamId: isMachineWebsiteEnquiry
+          ? "team_ce53_machines"
+          : "team_sales",
+        startWaitingTimer: true,
+        triggeredByName: "Website Enquiry Router",
+        quoteProduct: extractedQuote.isQuoteRequest
+          ? extractedQuote.product
+          : productName || undefined,
+        quoteQuantity: extractedQuote.isQuoteRequest
+          ? extractedQuote.quantity
+          : undefined,
+        handoffReasonFromAcrio: `New ${brandTag} website enquiry evaluated by ACRIO AI and routed to Sales Team for follow-up.`,
+      });
+    }
 
     socketHub.emit("message:new", { conversationId, source: "WEBSITE_ENQUIRY" });
     socketHub.emit("conversation:assigned", { conversationId });
+  } else if (brand === "CLASSIC_EDGE_53" || /classicedge|machine/i.test(sourceLabel)) {
+    const sushilaEmailTarget = await resolveSushilaMadamStaffMember().catch(() => null);
+    if (sushilaEmailTarget) {
+      void sendStaffAssignmentEmailNotification({
+        staffId: sushilaEmailTarget.id,
+        staffName: sushilaEmailTarget.name,
+        customerName,
+        customerPhone: rawPhone || customerEmail || "Website Form",
+        smartCategory: "Acrylic Machines (CE53)",
+        priority: "HIGH",
+        escalationLevel: "P0",
+        teamName: "Classic Edge 53 Machines Team",
+        reason: `New machine website enquiry from ${sourceLabel} auto-assigned to ${sushilaEmailTarget.name}.`,
+        latestMessage: messageText,
+        conversationId: "",
+      }).catch(() => {});
+    }
   }
 
   await upsertEcosystemEnquiry({

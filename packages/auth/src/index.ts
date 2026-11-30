@@ -1,5 +1,6 @@
 export {
   SESSION_COOKIE_NAME,
+  resolveChatFilterEnabled,
   type AuthenticatedUser,
   type FacebookWhatsAppSetupConfig,
 } from "./types";
@@ -30,6 +31,7 @@ export {
   createDevAccountByDev,
   reviewStaffAccount,
   setStaffAssignmentsEnabled,
+  setStaffChatFilterEnabled,
   deleteStaffAccount,
   recordOnboardingStep,
 } from "./users-management";

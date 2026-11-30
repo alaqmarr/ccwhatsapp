@@ -23,6 +23,7 @@ export interface StaffAccountItem {
   approvedAt: string | null;
   onboardingCompletedAt: string | null;
   assignmentsEnabled?: boolean;
+  chatFilterEnabled?: boolean;
   createdAt: string;
 }
 
@@ -48,6 +49,7 @@ export function ApprovalsDirectoryTable({
   onRetry,
   onDecision,
   onToggleAssignments,
+  onToggleChatFilter,
   onDeleteMember,
 }: {
   loading: boolean;
@@ -67,6 +69,7 @@ export function ApprovalsDirectoryTable({
     decision: "APPROVE" | "REJECT" | "SUSPEND"
   ) => void;
   onToggleAssignments: (acc: StaffAccountItem) => void;
+  onToggleChatFilter: (acc: StaffAccountItem) => void;
   onDeleteMember: (acc: StaffAccountItem) => void;
 }) {
   return (
@@ -106,7 +109,7 @@ export function ApprovalsDirectoryTable({
       </div>
 
       {loading ? (
-        <TableRowsSkeleton rows={5} cols={5} />
+        <TableRowsSkeleton rows={5} cols={8} />
       ) : loadError ? (
         <ElementErrorState
           compact
@@ -121,7 +124,7 @@ export function ApprovalsDirectoryTable({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs min-w-[680px]">
+          <table className="w-full text-left border-collapse text-xs min-w-[780px]">
             <thead>
               <tr className="border-b border-neutral-200 text-neutral-500">
                 <th className="py-2.5 pr-3 font-medium">Name &amp; Email</th>
@@ -131,6 +134,7 @@ export function ApprovalsDirectoryTable({
                 <th className="py-2.5 px-3 font-medium">Role</th>
                 <th className="py-2.5 px-3 font-medium">Status</th>
                 <th className="py-2.5 px-3 font-medium">Assignments &amp; Leads</th>
+                <th className="py-2.5 px-3 font-medium">Chat Filters</th>
                 <th className="py-2.5 px-3 font-medium">Reviewed By</th>
                 <th className="py-2.5 pl-3 text-right font-medium">Actions</th>
               </tr>
@@ -198,6 +202,39 @@ export function ApprovalsDirectoryTable({
                           {acc.assignmentsEnabled !== false ? "On" : "Off"}
                         </span>
                       </button>
+                    </td>
+                    <td className="py-3 px-3">
+                      {acc.role === "DEV" || acc.role === "SUPERADMIN" ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                          <span>Always On</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === acc.id}
+                          onClick={() => onToggleChatFilter(acc)}
+                          title={
+                            acc.chatFilterEnabled
+                              ? "User can see the chat filter option in Inbox. Click to hide it."
+                              : "Chat filter option is hidden for this user. Click to show it."
+                          }
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                            acc.chatFilterEnabled
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                              : "bg-neutral-100 text-neutral-700 border-neutral-300 hover:bg-neutral-200"
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              acc.chatFilterEnabled
+                                ? "bg-emerald-500"
+                                : "bg-neutral-400"
+                            }`}
+                          />
+                          <span>{acc.chatFilterEnabled ? "Shown" : "Hidden"}</span>
+                        </button>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-neutral-500">
                       {acc.approvedByName || "Initial Setup"}

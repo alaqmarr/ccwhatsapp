@@ -15,6 +15,7 @@ import {
 } from "./inbound-burst";
 import type { InboundAutomationParams } from "./inbound-ai-orchestrator";
 import { smartAssignConversation } from "./routing-and-escalation";
+import { registerCustomerCallbackRequest } from "./callback-requests";
 import { getInboundTurnSeq } from "./webhook-idempotency";
 
 /**
@@ -188,7 +189,22 @@ export async function executeAcrioAutonomousPipeline(params: {
       respondedAt: replyIso,
     });
 
-    const teamLabel = acrioTurn.needsSalesTeamPing
+    if (acrioTurn.triggerCallbackBooking) {
+      await registerCustomerCallbackRequest({
+        conversationId: inbound.conversationId,
+        customerPhone: inbound.customerPhone,
+        customerName: String(convRow.customer_name || inbound.customerPhone),
+        slotLabel: "As soon as possible",
+        topic:
+          acrioTurn.conversationState?.focusProductSlug?.replace(/-/g, " ") ||
+          acrioTurn.conversationState?.primaryProductQuery ||
+          "General enquiry",
+      }).catch(() => null);
+    }
+
+    const teamLabel = acrioTurn.triggerCallbackBooking
+      ? "System (ACRIO) • Callback requested"
+      : acrioTurn.needsSalesTeamPing
       ? "System (ACRIO) • Sales Pinged"
       : "System (ACRIO)";
     await conv.execute({
@@ -212,8 +228,10 @@ export async function executeAcrioAutonomousPipeline(params: {
         null,
         teamLabel,
         acrioTurn.smartCategory,
-        acrioTurn.needsSalesTeamPing ? "HIGH" : acrioTurn.priority,
-        acrioTurn.needsSalesTeamPing ? 1 : 0,
+        acrioTurn.triggerCallbackBooking || acrioTurn.needsSalesTeamPing
+          ? "HIGH"
+          : acrioTurn.priority,
+        acrioTurn.triggerCallbackBooking || acrioTurn.needsSalesTeamPing ? 1 : 0,
         `ACRIO: ${acrioTurn.customerReply}`.slice(0, 140),
         replyIso,
         inbound.conversationId,

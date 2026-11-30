@@ -55,6 +55,7 @@ export interface CallReq {
   topic: string;
   createdAt: string;
   ownerName: string;
+  assignedStaffName: string;
   ageSeconds: number;
 }
 

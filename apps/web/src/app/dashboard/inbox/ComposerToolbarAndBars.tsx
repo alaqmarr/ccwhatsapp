@@ -16,7 +16,9 @@ export function ComposerToolbarAndBars({
   windowOpen,
   customLinksCount,
   stagedAttachment,
+  stagedAttachments,
   setStagedAttachment,
+  onRemoveStagedAttachmentAt,
   showAttachmentPicker,
   showTrackPopover,
   showLocationPopover,
@@ -39,7 +41,9 @@ export function ComposerToolbarAndBars({
   windowOpen: boolean;
   customLinksCount: number;
   stagedAttachment: StagedComposerAttachment | null;
+  stagedAttachments?: StagedComposerAttachment[];
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
+  onRemoveStagedAttachmentAt?: (index: number) => void;
   showAttachmentPicker: boolean;
   showTrackPopover: boolean;
   showLocationPopover: boolean;
@@ -139,7 +143,9 @@ export function ComposerToolbarAndBars({
         (composerMode === "REPLY" || composerMode === "NOTE") && (
           <StagedAttachmentBar
             attachment={stagedAttachment}
+            attachments={stagedAttachments}
             onClear={() => setStagedAttachment(null)}
+            onRemoveAt={onRemoveStagedAttachmentAt}
           />
         )}
 

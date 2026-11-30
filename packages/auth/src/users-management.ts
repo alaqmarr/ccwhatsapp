@@ -264,6 +264,44 @@ export async function reviewStaffAccount(params: {
   return { ok: true, updated: updated ?? undefined };
 }
 
+export async function setStaffChatFilterEnabled(params: {
+  actor: AuthenticatedUser;
+  targetUserId: string;
+  enabled: boolean;
+}): Promise<{ ok: boolean; updated?: AuthenticatedUser; error?: string }> {
+  if (!isSuperAdminCapable(params.actor.role)) {
+    return {
+      ok: false,
+      error: "Only SUPERADMIN or DEV accounts can change chat filter permissions.",
+    };
+  }
+
+  const target = await getUserById(params.targetUserId);
+  if (!target) {
+    return { ok: false, error: "Staff account not found." };
+  }
+
+  if (target.role === "DEV" || target.role === "SUPERADMIN") {
+    return {
+      ok: false,
+      error: "DEV and SUPERADMIN accounts always keep full chat filter access.",
+    };
+  }
+
+  const auth = getRawLibSqlClient("core_auth");
+  const flag = params.enabled ? 1 : 0;
+
+  await auth.execute({
+    sql: `UPDATE users SET chat_filter_enabled = ? WHERE id = ?`,
+    args: [flag, target.id],
+  });
+
+  invalidatePendingApprovalsCache();
+  invalidateSetupStatusCache();
+  const updated = await getUserById(target.id);
+  return { ok: true, updated: updated ?? undefined };
+}
+
 export async function setStaffAssignmentsEnabled(params: {
   actor: AuthenticatedUser;
   targetUserId: string;

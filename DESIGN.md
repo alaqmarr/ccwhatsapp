@@ -44,3 +44,9 @@ Built around the familiar speed and calm clarity of WhatsApp Web so staff member
 - **Strict GPU-composited properties only:** Animate `transform`, `opacity`, and `clip-path`. Never `transition-all` or layout properties (`width`, `height`, `top`, `left`).
 - **Zero delay for high-frequency actions:** Keyboard palette (`Cmd/Ctrl + K`), in-chat search (`Ctrl + F`), filter switching, and virtualized thread selection respond at `0ms`.
 - **Accessibility:** Honor `@media (prefers-reduced-motion: reduce)` and `@media (prefers-reduced-transparency: reduce)`.
+
+## 5. Meta Astryx Integration (`github.com/meta/astryx`)
+- **Packages:** `@astryxdesign/core`, `@astryxdesign/theme-neutral`, `@stylexjs/stylex`, and `@astryxdesign/cli`.
+- **Cascade Layer Order:** `@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;` declared at the very top of `apps/web/src/app/globals.css` before Tailwind CSS, `@astryxdesign/core/reset.css`, `@astryxdesign/core/astryx.css`, and `@astryxdesign/theme-neutral/theme.css`.
+- **Root Theme Provider:** `apps/web/src/app/layout.tsx` wraps the app in Astryx `<Theme theme={themes[defaultThemeSlug]}>` (`apps/web/src/lib/astryx-themes.ts`) paired with Classic Concepts brand variables (`--cc-brand: #00a884`) inherited via CSS cascade.
+- **Shared Astryx Primitives (`packages/ui` & `apps/web`):** Use Astryx `Button`, `Banner`, `Badge`, `Card`, `EmptyState`, `Skeleton`, and `Tooltip` where appropriate while keeping WhatsApp-native ergonomics and zero em-dashes.

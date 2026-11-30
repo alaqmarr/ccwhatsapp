@@ -29,13 +29,16 @@ export interface NormalizedMessageMedia {
 export interface PreSendFileConfirmationTarget {
   mode: "UPLOAD" | "SEND";
   file?: File;
+  files?: File[];
   staged?: StagedComposerAttachment;
+  stagedList?: StagedComposerAttachment[];
   fileName: string;
   fileTypeLabel: string;
   mimeType: string;
   sizeBytes?: number | null;
   mediaType: MediaAttachmentKind;
   previewUrl?: string | null;
+  previewUrls?: (string | null)[];
   recipientName: string;
   recipientPhone?: string;
   captionPreview?: string;

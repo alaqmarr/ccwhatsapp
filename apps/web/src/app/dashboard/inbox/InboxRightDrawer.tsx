@@ -47,6 +47,7 @@ export function InboxRightDrawer({
   onSaveQuickNote,
   onOpenNewChatWithPhone,
   onOpenMediaPreview,
+  onAttachMediaList,
 }: {
   selectedId: string | null;
   detail: ConversationDetailBundle | null;
@@ -79,6 +80,7 @@ export function InboxRightDrawer({
   onSaveQuickNote: (noteText: string) => Promise<void>;
   onOpenNewChatWithPhone: (phone: string, rawDisplay: string) => void;
   onOpenMediaPreview: (media: NormalizedMessageMedia) => void;
+  onAttachMediaList?: (atts: import("@/components/MediaAttachmentTools").StagedComposerAttachment[]) => void;
 }) {
   const mobilePane = useInboxStore((s) => s.mobilePane);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
@@ -296,6 +298,7 @@ export function InboxRightDrawer({
             customerPhone={detail.conversation.customerPhone}
             onOpenPreview={onOpenMediaPreview}
             onCopyToast={onCopyToast}
+            onAttachSelected={onAttachMediaList}
           />
         ) : (
           <RightDrawerHistoryTab detail={detail} nowMs={nowMs} />

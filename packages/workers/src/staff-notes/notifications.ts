@@ -3,6 +3,7 @@ import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
   pickNextSequentialStaffAtoZ,
+  resolveRequestedOrPreferredStaffForInbound,
 } from "@cc/database";
 import {
   sendCallbackRequestAlertTemplate,
@@ -150,7 +151,7 @@ export async function alertStaffOutsideApp(params: {
   }
 }
 
-/** Tells the assigned sales handler (or single least-loaded sales member if unassigned) about a new callback request. */
+/** Tells the assigned sales handler (or preferred/sequential sales member if unassigned) about a callback request and stores assigned staff on callback_requests. */
 export async function notifyCallbackRequest(params: {
   conversationId: string;
   customerName: string;
@@ -158,13 +159,28 @@ export async function notifyCallbackRequest(params: {
   slot: string;
   topic: string;
   requestId: string;
-}): Promise<void> {
+  onlyAssignIfUnset?: boolean;
+}): Promise<{ assignedStaffId: string; assignedStaffName: string } | null> {
   try {
     await ensureDatabasesBootstrapped();
     const conv = getRawLibSqlClient("conversations");
     const auth = getRawLibSqlClient("core_auth");
 
-    // 1. If the chat is already assigned to a specific human teammate, notify ONLY them.
+    if (params.onlyAssignIfUnset) {
+      const existingAssignee = await conv
+        .execute({
+          sql: `SELECT assigned_staff_id, assigned_staff_name FROM callback_requests WHERE id = ? LIMIT 1`,
+          args: [params.requestId],
+        })
+        .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      const eid = String(existingAssignee.rows[0]?.assigned_staff_id || "").trim();
+      const ename = String(existingAssignee.rows[0]?.assigned_staff_name || "").trim();
+      if (eid && ename) {
+        return { assignedStaffId: eid, assignedStaffName: ename };
+      }
+    }
+
+    // 1. If the chat is already assigned to a specific human teammate, assign callback to them.
     const convRes = await conv
       .execute({
         sql: `SELECT assigned_staff_id, assigned_staff_name FROM conversations WHERE id = ? LIMIT 1`,
@@ -187,17 +203,13 @@ export async function notifyCallbackRequest(params: {
     if (currentAssignedId) {
       const uRes = await auth
         .execute({
-          sql: `SELECT id, name, email, whatsapp_number, status, COALESCE(assignments_enabled, 1) AS assignments_enabled
+          sql: `SELECT id, name, email, whatsapp_number, status
                 FROM users WHERE id = ? LIMIT 1`,
           args: [currentAssignedId],
         })
         .catch(() => ({ rows: [] as Record<string, unknown>[] }));
       const u = uRes.rows[0];
-      if (
-        u &&
-        String(u.status) === "ACTIVE" &&
-        Number(u.assignments_enabled ?? 1) !== 0
-      ) {
+      if (u && String(u.status) === "ACTIVE") {
         targetStaff = {
           id: String(u.id),
           name: String(u.name || convRes.rows[0]?.assigned_staff_name || "Team Member"),
@@ -207,7 +219,33 @@ export async function notifyCallbackRequest(params: {
       }
     }
 
-    // 2. Otherwise pick ONLY ONE Sales Team responder in A-to-Z sequence (never blast the entire team).
+    // 2. Check if this existing client already has a preferred staff member or previous handler.
+    if (!targetStaff && params.customerPhone) {
+      const prefMatch = await resolveRequestedOrPreferredStaffForInbound({
+        customerPhone: params.customerPhone,
+        conversationId: params.conversationId,
+        allowAnyActivePreferred: true,
+      }).catch(() => null);
+      if (prefMatch) {
+        const uRes = await auth
+          .execute({
+            sql: `SELECT id, name, email, whatsapp_number, status FROM users WHERE id = ? LIMIT 1`,
+            args: [prefMatch.staffId],
+          })
+          .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+        const u = uRes.rows[0];
+        if (!u || String(u.status) === "ACTIVE") {
+          targetStaff = {
+            id: prefMatch.staffId,
+            name: String(u?.name || prefMatch.staffName),
+            email: String(u?.email || ""),
+            whatsappNumber: String(u?.whatsapp_number || ""),
+          };
+        }
+      }
+    }
+
+    // 3. Otherwise pick ONE Sales Team responder in A-to-Z sequence (never blast the entire team).
     if (!targetStaff) {
       const [members, devRes] = await Promise.all([
         conv.execute(
@@ -253,9 +291,29 @@ export async function notifyCallbackRequest(params: {
       }
     }
 
-    if (!targetStaff) return;
+    if (!targetStaff) return null;
 
-    const detail = `${params.customerName} (${params.customerPhone}) wants a call in the ${params.slot}.\nInterested in: ${params.topic}.`;
+    await conv
+      .execute({
+        sql: `UPDATE callback_requests
+              SET assigned_staff_id = ?, assigned_staff_name = ?, updated_at = ?
+              WHERE id = ?`,
+        args: [targetStaff.id, targetStaff.name, new Date().toISOString(), params.requestId],
+      })
+      .catch(() => {});
+
+    socketHub.emit("callback:new", {
+      conversationId: params.conversationId,
+      requestId: params.requestId,
+      assignedStaffId: targetStaff.id,
+      assignedStaffName: targetStaff.name,
+    });
+
+    if (params.onlyAssignIfUnset) {
+      return { assignedStaffId: targetStaff.id, assignedStaffName: targetStaff.name };
+    }
+
+    const detail = `${params.customerName} (${params.customerPhone}) wants a call in the ${params.slot}.\nInterested in: ${params.topic}.\nAssigned to: ${targetStaff.name}.`;
     await createNotification({
       staffId: targetStaff.id,
       type: "CALLBACK",
@@ -290,8 +348,10 @@ export async function notifyCallbackRequest(params: {
         preferredTime: params.slot || "As soon as possible",
       }).catch(() => {});
     }
+    return { assignedStaffId: targetStaff.id, assignedStaffName: targetStaff.name };
   } catch (err) {
     console.warn("[notify] callback notification failed:", (err as Error)?.message || err);
+    return null;
   }
 }
 

@@ -12,30 +12,41 @@ import {
 export function CustomUploadTab({
   uploading,
   onFileSelected,
+  onFilesSelected,
 }: {
   uploading: boolean;
-  onFileSelected: (file: File) => void;
+  onFileSelected?: (file: File) => void;
+  onFilesSelected?: (files: File[]) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function dispatchFiles(fileList: FileList | null | undefined) {
+    const picked = fileList ? Array.from(fileList).filter(Boolean) : [];
+    if (picked.length === 0) return;
+    if (onFilesSelected) {
+      onFilesSelected(picked);
+    } else if (onFileSelected) {
+      onFileSelected(picked[0]);
+    }
+  }
 
   return (
     <div
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        const f = e.dataTransfer?.files?.[0];
-        if (f) onFileSelected(f);
+        dispatchFiles(e.dataTransfer?.files);
       }}
       className="border-2 border-dashed border-[#00a884]/45 hover:border-[#00a884] rounded-xl p-4 sm:p-6 text-center bg-[#f8fbf9] transition"
     >
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip,.cdr,.dxf,.ai"
         className="hidden"
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onFileSelected(f);
+          dispatchFiles(e.target.files);
           e.target.value = "";
         }}
       />
@@ -45,10 +56,10 @@ export function CustomUploadTab({
         <FileText className="w-6 h-6" />
       </div>
       <div className="text-xs font-semibold text-[#111b21]">
-        Drag and drop any Image, Video, PDF, Quotation, or CAD/Design file here
+        Drag and drop one or multiple Images, Videos, PDFs, or CAD files here
       </div>
       <p className="text-[11px] text-[#667781] mt-1">
-        Supports JPG, PNG, WEBP, MP4, MOV, PDF, DOCX, XLSX, CSV, DXF, CDR, ZIP (up to 64 MB)
+        Supports selecting multiple images at once (JPG, PNG, WEBP, MP4, PDF, DOCX, XLSX, CSV, DXF, CDR, ZIP up to 64 MB)
       </p>
       <button
         type="button"
@@ -64,7 +75,7 @@ export function CustomUploadTab({
         ) : (
           <>
             <Paperclip className="w-3.5 h-3.5" />
-            <span>Choose File from Device</span>
+            <span>Choose Files / Images from Device</span>
           </>
         )}
       </button>

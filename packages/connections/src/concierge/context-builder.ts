@@ -136,13 +136,18 @@ CRITICAL: Set "needsHumanHandoff": false because they are only asking *whom* you
       return `Turn Intent: OFF_TOPIC.
 Reply politely in 1 to 2 short lines without pushing or listing products. If the sender is an outside supplier or vendor pitching their own goods, rate cards, or services to us, politely acknowledge it for the team without pitching our products back at them.`;
     }
+    if (intentInfo.intent === "UNKNOWN_QUERY") {
+      return `Turn Intent: UNKNOWN_QUERY (The message could not be matched to a clear product, machine, or service).
+Reply politely in 2 short lines saying you did not quite understand what they need, invite them to clarify or share a photo, or let them know they can reply "callback" or "talk to someone" for direct team help.
+CRITICAL: NEVER guess or list random products, menus, or product links!`;
+    }
     if (intentInfo.intent === "CONVERSATIONAL_FOLLOWUP") {
       const activeRecSummary =
         convState.lastRecommendedProducts.length > 0
           ? `\nActive product(s) in this chat: ${convState.lastRecommendedProducts.map((p) => `*${p.name}*${p.priceInr ? ` (₹${p.priceInr.toLocaleString("en-IN")})` : ""} ${p.shortUrl || ""}`).join(", ")}`
           : "";
       return `Turn Intent: CONVERSATIONAL_FOLLOWUP.${activeRecSummary}
-Answer ONLY what the customer just asked in 1 to 3 concise lines. Do NOT push unrelated products, menus, or product links.`;
+Answer ONLY what the customer just asked in 1 to 3 concise lines. If their question is unclear, say so honestly and ask them to clarify or request a callback. Do NOT push unrelated products, menus, or product links.`;
     }
     return `Turn Intent: GREETING (or simple introduction).
 Reply warmly in 1 to 2 short lines and ask how you can help them today.

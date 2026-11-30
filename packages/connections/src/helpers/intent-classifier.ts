@@ -201,6 +201,21 @@ export function classifyAcrioInboundIntent(
 
   if (
     !/^(?:who|whom|which\s+team|what\s+team|how\s+does)\b/i.test(lower) &&
+    /\b(call\s*back|callback|request\s*(?:a\s*)?call\s*back|schedule\s*(?:a\s*)?call|book\s*(?:a\s*)?call|want\s*(?:a\s*)?call\s*back|need\s*(?:a\s*)?call\s*back|arrange\s*(?:a\s*)?call|call\s*kar(?:o|wa|waiye|na)?|mujhe\s*call)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      intent: "CALLBACK_REQUEST",
+      requiresProductLookup: false,
+      allowRollingContextFallback: false,
+      needsImmediateHandoff: false,
+      reason: "Customer explicitly requested a callback",
+    };
+  }
+
+  if (
+    !/^(?:who|whom|which\s+team|what\s+team|how\s+does)\b/i.test(lower) &&
     /\b(talk\s*to\s*(?:a\s*|the\s*|your\s*|some\s*)?(?:team|human|person|agent|staff|sales|someone|manager|executive)|speak\s*(?:to|with)\s*(?:a\s*|the\s*|your\s*|some\s*)?(?:team|human|person|agent|staff|sales|someone|manager|executive)|connect\s*(?:me\s*)?(?:now|right\s*away|please)?(?:\s*(?:to|with)\s*(?:a\s*|the\s*|your\s*|some\s*)?(?:team|human|person|agent|staff|sales|someone|manager|executive))?|connect\s*me|yes\s*,?\s*(?:please\s*)?connect\s*me|human\s*agent|real\s*person|call\s*me|can\s+someone\s+call|please\s*call|need\s*a\s*call|want\s*a\s*call|transfer\s*(?:me|chat)\s*to\s*(?:human|sales|team|person)|assign\s*(?:to\s*)?(?:human|sales|team))\b/i.test(
       lower
     ) &&
@@ -504,11 +519,28 @@ export function classifyAcrioInboundIntent(
     };
   }
 
+  const looksLikeGenuineConversationalFollowup =
+    hasConversationHistory &&
+    (/\?/.test(trimmed) ||
+      /\b(what|which|how|why|when|where|can|could|would|does|do|is|are|will|color|colour|size|height|width|warranty|weight|material|thickness|deliver|shipping|discount|guarantee|price|cost|quote)\b/i.test(
+        lower
+      ));
+
+  if (looksLikeGenuineConversationalFollowup) {
+    return {
+      intent: "CONVERSATIONAL_FOLLOWUP",
+      requiresProductLookup: false,
+      allowRollingContextFallback: true,
+      needsImmediateHandoff: false,
+      reason: "Conversational follow-up question preserving active context without dumping unrelated products",
+    };
+  }
+
   return {
-    intent: hasConversationHistory ? "CONVERSATIONAL_FOLLOWUP" : "GREETING",
+    intent: "UNKNOWN_QUERY",
     requiresProductLookup: false,
-    allowRollingContextFallback: hasConversationHistory,
+    allowRollingContextFallback: false,
     needsImmediateHandoff: false,
-    reason: "Conversational follow-up or general turn; preserving conversation memory without dumping unrelated products",
+    reason: "Unrecognized or ambiguous message; ask customer to clarify or connect with team instead of pitching random products",
   };
 }

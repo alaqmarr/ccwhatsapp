@@ -39,7 +39,9 @@ export function AttachmentPickerPopover({
   recipientPhone = "",
   onClose,
   onStageAttachment,
+  onStageAttachments,
   onSendUploadedAttachment,
+  onSendUploadedAttachments,
   onShowToast,
 }: {
   open: boolean;
@@ -47,7 +49,9 @@ export function AttachmentPickerPopover({
   recipientPhone?: string;
   onClose: () => void;
   onStageAttachment: (att: StagedComposerAttachment) => void;
+  onStageAttachments?: (atts: StagedComposerAttachment[]) => void;
   onSendUploadedAttachment?: (att: StagedComposerAttachment) => Promise<void> | void;
+  onSendUploadedAttachments?: (atts: StagedComposerAttachment[]) => Promise<void> | void;
   onShowToast: (msg: string) => void;
 }) {
   const [tab, setTab] = useState<"UPLOAD" | "CATALOG">("UPLOAD");
@@ -83,22 +87,37 @@ export function AttachmentPickerPopover({
 
   if (!open) return null;
 
-  function openPreUploadConfirmation(file: File | null | undefined) {
-    if (!file) return;
-    const mediaType = inferKindFromMeta("", file.type || "", "", file.name);
-    const previewUrl =
-      mediaType === "IMAGE" && typeof URL !== "undefined"
-        ? URL.createObjectURL(file)
+  function openPreUploadConfirmation(pickedFiles: File[]) {
+    if (!pickedFiles || pickedFiles.length === 0) return;
+    const first = pickedFiles[0];
+    const mediaType = inferKindFromMeta("", first.type || "", "", first.name);
+    const previewUrls = pickedFiles.map((f) => {
+      const k = inferKindFromMeta("", f.type || "", "", f.name);
+      return k === "IMAGE" && typeof URL !== "undefined"
+        ? URL.createObjectURL(f)
         : null;
+    });
+    const totalBytes = pickedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
     setPendingConfirm({
       mode: "UPLOAD",
-      file,
-      fileName: file.name,
-      fileTypeLabel: describeAttachmentType(file.name, file.type || "", mediaType),
-      mimeType: file.type || "application/octet-stream",
-      sizeBytes: file.size,
+      file: first,
+      files: pickedFiles,
+      fileName:
+        pickedFiles.length > 1
+          ? `${pickedFiles.length} files (${first.name} + ${pickedFiles.length - 1} more)`
+          : first.name,
+      fileTypeLabel:
+        pickedFiles.length > 1
+          ? "Multiple Images / Files"
+          : describeAttachmentType(first.name, first.type || "", mediaType),
+      mimeType:
+        pickedFiles.length > 1
+          ? `${pickedFiles.length} selected items`
+          : first.type || "application/octet-stream",
+      sizeBytes: totalBytes,
       mediaType,
-      previewUrl,
+      previewUrl: previewUrls[0] || null,
+      previewUrls,
       recipientName,
       recipientPhone,
     });
@@ -108,45 +127,72 @@ export function AttachmentPickerPopover({
     if (pendingConfirm?.previewUrl && pendingConfirm.previewUrl.startsWith("blob:")) {
       URL.revokeObjectURL(pendingConfirm.previewUrl);
     }
+    for (const u of pendingConfirm?.previewUrls || []) {
+      if (u && u.startsWith("blob:")) URL.revokeObjectURL(u);
+    }
     setPendingConfirm(null);
   }
 
   async function executeConfirmedUpload(sendImmediately: boolean) {
-    const file = pendingConfirm?.file;
-    if (!file) return;
+    const filesToUpload =
+      pendingConfirm?.files && pendingConfirm.files.length > 0
+        ? pendingConfirm.files
+        : pendingConfirm?.file
+        ? [pendingConfirm.file]
+        : [];
+    if (filesToUpload.length === 0) return;
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/media/upload", {
-        method: "POST",
-        body: form,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok || !data?.attachment) {
-        onShowToast(data?.error || "Failed to upload file.");
-        return;
+      const uploadedList: StagedComposerAttachment[] = [];
+      for (const file of filesToUpload) {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/media/upload", {
+          method: "POST",
+          body: form,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok || !data?.attachment) {
+          onShowToast(data?.error || `Failed to upload ${file.name}.`);
+          if (uploadedList.length === 0) return;
+          continue;
+        }
+        uploadedList.push({
+          mediaId: data.attachment.mediaId,
+          waMediaId: data.attachment.waMediaId,
+          mediaType: data.attachment.mediaType,
+          url: data.attachment.url,
+          fileName: data.attachment.fileName,
+          mimeType: data.attachment.mimeType,
+          sizeBytes: data.attachment.sizeBytes,
+        });
       }
-      const stagedAtt: StagedComposerAttachment = {
-        mediaId: data.attachment.mediaId,
-        waMediaId: data.attachment.waMediaId,
-        mediaType: data.attachment.mediaType,
-        url: data.attachment.url,
-        fileName: data.attachment.fileName,
-        mimeType: data.attachment.mimeType,
-        sizeBytes: data.attachment.sizeBytes,
-      };
+      if (uploadedList.length === 0) return;
       closePendingConfirm();
-      if (sendImmediately && onSendUploadedAttachment) {
-        await onSendUploadedAttachment(stagedAtt);
+      if (sendImmediately) {
+        if (onSendUploadedAttachments) {
+          await onSendUploadedAttachments(uploadedList);
+        } else if (onSendUploadedAttachment) {
+          for (const item of uploadedList) {
+            await onSendUploadedAttachment(item);
+          }
+        }
         onClose();
       } else {
-        onStageAttachment(stagedAtt);
-        onShowToast(`Attached ${data.attachment.fileName}`);
+        if (onStageAttachments) {
+          onStageAttachments(uploadedList);
+        } else {
+          onStageAttachment(uploadedList[0]);
+        }
+        onShowToast(
+          uploadedList.length > 1
+            ? `Attached ${uploadedList.length} files`
+            : `Attached ${uploadedList[0].fileName}`
+        );
         onClose();
       }
     } catch {
-      onShowToast("Network error while uploading file.");
+      onShowToast("Network error while uploading files.");
     } finally {
       setUploading(false);
     }
@@ -211,7 +257,7 @@ export function AttachmentPickerPopover({
       {tab === "UPLOAD" ? (
         <CustomUploadTab
           uploading={uploading}
-          onFileSelected={(f) => openPreUploadConfirmation(f)}
+          onFilesSelected={(files) => openPreUploadConfirmation(files)}
         />
       ) : (
         <CataloguePickerTab
@@ -222,6 +268,14 @@ export function AttachmentPickerPopover({
           resources={resources}
           onStageAndClose={(att) => {
             onStageAttachment(att);
+            onClose();
+          }}
+          onStageManyAndClose={(atts) => {
+            if (onStageAttachments) {
+              onStageAttachments(atts);
+            } else if (atts[0]) {
+              onStageAttachment(atts[0]);
+            }
             onClose();
           }}
         />

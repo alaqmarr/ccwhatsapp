@@ -32,6 +32,7 @@ export interface AcrioAutonomousTurnResult {
   handoffReason: string;
   needsSalesTeamPing?: boolean;
   salesTeamPingNote?: string;
+  triggerCallbackBooking?: boolean;
   customerReply: string;
   smartCategory: string;
   priority: "URGENT" | "HIGH" | "NORMAL";

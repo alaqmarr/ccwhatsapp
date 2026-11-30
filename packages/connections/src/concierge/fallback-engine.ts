@@ -184,6 +184,9 @@ export function buildConciergeFallbackReply(ctx: {
   } else if (intentInfo.intent === "OFF_TOPIC") {
     fallbackReply = `${greetOnce}Thank you for sharing this with us. I only assist with *Classic Concepts* and *Classic Edge 53* product enquiries, so please let me know if you need help with those.`;
     priority = "NORMAL";
+  } else if (intentInfo.intent === "UNKNOWN_QUERY") {
+    fallbackReply = `${greetOnce}Sorry, I did not quite understand what you are looking for.\n\nPlease share the product or machine name (or send a photo), or reply *talk to someone* or *callback* and our team will assist you directly.`;
+    priority = "NORMAL";
   } else if (/\b(cloudy|white\s*edge|rough\s*edge|dull\s*edge|polish\s*problem|flame|burn|bubble|crack|bend\s*issue|warping|scratch|yellow)\b/i.test(lower)) {
     const issueSolutions: string[] = [];
     if (/cloudy|white|rough|dull|polish/i.test(lower)) {
@@ -282,7 +285,10 @@ export function buildConciergeFallbackReply(ctx: {
     const link = budgetFallbackLowestItem.shortUrl || budgetFallbackLowestItem.url;
     fallbackReply = `${greetOnce}Our starting ready model in this category is:\n\n1. *${cleanTitle}* (₹${budgetFallbackLowestPrice.toLocaleString("en-IN")})\n   ${link}\n\nWould you like to check this model or explore a custom-built option for your budget?`;
   } else {
-    fallbackReply = `${greetOnce}I would love to help find the right option for you.\n\nCould you share a little more about what you need?\n• *Stage & Events:* acrylic podiums/pulpits, awards, or plaques\n• *Furniture & Offices:* acrylic chairs, bar stools, tables, or office name plates\n• *Hotels & Retail:* menu/QR stands, risers, or display boxes\n• *Acrylic Machines:* cutting, bending, or diamond polishing`;
+    const queryLabel = (usedLookupQuery || rawText || "").trim().slice(0, 60);
+    fallbackReply = queryLabel && intentInfo.requiresProductLookup
+      ? `${greetOnce}Sorry, I could not find a matching product for "${queryLabel}".\n\nPlease share more details or a reference photo, or reply *talk to someone* or *callback* and our team will assist you directly.`
+      : `${greetOnce}Sorry, I did not quite understand what you are looking for.\n\nPlease share the product or machine name you need help with, or reply *talk to someone* or *callback* to speak directly with our team.`;
     priority = "NORMAL";
   }
 

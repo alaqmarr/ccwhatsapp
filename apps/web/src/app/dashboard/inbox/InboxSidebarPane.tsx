@@ -24,6 +24,7 @@ export function InboxSidebarPane({
   leadAssignedCount,
   refreshingThreads,
   isAdminOrSuperadmin,
+  canUseChatFilters,
   staffList,
   teams,
   onRefreshThreads,
@@ -56,6 +57,7 @@ export function InboxSidebarPane({
   leadAssignedCount: number;
   refreshingThreads: boolean;
   isAdminOrSuperadmin: boolean;
+  canUseChatFilters: boolean;
   staffList: StaffOption[];
   teams: TeamOption[];
   onRefreshThreads: () => void;
@@ -108,6 +110,7 @@ export function InboxSidebarPane({
         leadAssignedCount={leadAssignedCount}
         refreshingThreads={refreshingThreads}
         isAdminOrSuperadmin={isAdminOrSuperadmin}
+        canUseChatFilters={canUseChatFilters}
         staffList={staffList}
         teams={teams}
         onRefreshThreads={onRefreshThreads}

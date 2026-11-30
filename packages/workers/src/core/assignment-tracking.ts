@@ -17,6 +17,7 @@ export type AssignmentSourceType =
   | "REQUESTED_BY_CUSTOMER"
   | "PREFERRED_STAFF"
   | "PAST_HANDLER"
+  | "MACHINE_WEBSITE_AUTO"
   | "WHATSAPP_FIRST_COME_CLAIM";
 
 async function patchAssignmentEventMessageMeta(

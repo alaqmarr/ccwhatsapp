@@ -66,6 +66,7 @@ export function InboxClient({
     initialData.currentUserRole === "DEV" ||
     initialData.currentUserRole === "SUPERADMIN" ||
     initialData.currentUserRole === "ADMIN";
+  const canUseChatFilters = initialData.canUseChatFilters;
 
   const composerMode = useInboxStore((s) => s.composerMode);
   const setComposerMode = useInboxStore((s) => s.setComposerMode);
@@ -88,6 +89,12 @@ export function InboxClient({
   const setHighlightedMsgId = useInboxStore((s) => s.setHighlightedMsgId);
   const stagedAttachment = useInboxStore((s) => s.stagedAttachment);
   const setStagedAttachment = useInboxStore((s) => s.setStagedAttachment);
+  const stagedAttachments = useInboxStore((s) => s.stagedAttachments);
+  const setStagedAttachments = useInboxStore((s) => s.setStagedAttachments);
+  const addStagedAttachments = useInboxStore((s) => s.addStagedAttachments);
+  const removeStagedAttachmentAt = useInboxStore(
+    (s) => s.removeStagedAttachmentAt
+  );
   const pendingSendConfirm = useInboxStore((s) => s.pendingSendConfirm);
   const setPendingSendConfirm = useInboxStore((s) => s.setPendingSendConfirm);
 
@@ -159,7 +166,11 @@ export function InboxClient({
     const navKey = `${initialData.requestedChatId || ""}|${initialData.initialFilter || ""}`;
     if (lastAppliedNavKeyRef.current !== navKey) {
       lastAppliedNavKeyRef.current = navKey;
-      if (initialData.initialFilter) {
+      if (!canUseChatFilters) {
+        setQuickFilter("MINE");
+        setTeamFilter("ALL");
+        setStaffFilter("ALL");
+      } else if (initialData.initialFilter) {
         setQuickFilter(initialData.initialFilter);
         setTeamFilter("ALL");
         setStaffFilter("ALL");
@@ -180,6 +191,7 @@ export function InboxClient({
       );
     }
   }, [
+    canUseChatFilters,
     initialData.requestedChatId,
     initialData.initialFilter,
     initialData.initialSelectedId,
@@ -378,6 +390,8 @@ export function InboxClient({
     setReplyingTo,
     stagedAttachment,
     setStagedAttachment,
+    stagedAttachments,
+    setStagedAttachments,
     setDraft,
     setPendingSendConfirm,
     setShowAttachmentPicker,
@@ -448,6 +462,7 @@ export function InboxClient({
         leadAssignedCount={rt.leadAssignedThreadsCount}
         refreshingThreads={rt.refreshingThreads}
         isAdminOrSuperadmin={isAdminOrSuperadmin}
+        canUseChatFilters={canUseChatFilters}
         staffList={staffList}
         teams={teams}
         onRefreshThreads={() => {
@@ -556,6 +571,10 @@ export function InboxClient({
         setShowShortLinksPicker={helpers.setShowShortLinksPicker}
         replyText={replyText}
         setStagedAttachment={setStagedAttachment}
+        stagedAttachments={stagedAttachments}
+        setStagedAttachments={setStagedAttachments}
+        addStagedAttachments={addStagedAttachments}
+        removeStagedAttachmentAt={removeStagedAttachmentAt}
         executeComposerSend={msgActions.executeComposerSend}
         trackOrderId={helpers.trackOrderId}
         setTrackOrderId={helpers.setTrackOrderId}
@@ -643,9 +662,20 @@ export function InboxClient({
           helpers.openTrackPopoverForOrder(prefill)
         }
         onSaveQuickNote={wfActions.handleQuickNoteSave}
-          onOpenNewChatWithPhone={handleOpenNewChatWithPhone}
-          onOpenMediaPreview={(media) => setPreviewMedia(media)}
-        />
+        onOpenNewChatWithPhone={handleOpenNewChatWithPhone}
+        onOpenMediaPreview={(media) => setPreviewMedia(media)}
+        onAttachMediaList={(atts) => {
+          addStagedAttachments(atts);
+          setComposerMode("REPLY");
+          setMobilePane("CHAT");
+          showToast(
+            atts.length > 1
+              ? `Attached ${atts.length} files to chat composer`
+              : `Attached ${atts[0]?.fileName || "file"}`
+          );
+          setTimeout(() => composerInputRef.current?.focus(), 20);
+        }}
+      />
       )}
 
       {!isMyLeadsSelected && !showRightDrawer && (

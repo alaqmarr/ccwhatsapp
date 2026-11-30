@@ -35,6 +35,7 @@ interface InboxUiState {
   draftsByKey: Record<string, string>;
   replyingTo: QuotedMessageRef | null;
   stagedAttachment: StagedComposerAttachment | null;
+  stagedAttachments: StagedComposerAttachment[];
   pendingSendConfirm: PreSendFileConfirmationTarget | null;
   highlightedMsgId: string | null;
 
@@ -64,6 +65,9 @@ interface InboxUiState {
   moveReplyDraftToNote: (convId: string | null, text: string) => void;
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
+  setStagedAttachments: (atts: StagedComposerAttachment[]) => void;
+  addStagedAttachments: (atts: StagedComposerAttachment[]) => void;
+  removeStagedAttachmentAt: (index: number) => void;
   setPendingSendConfirm: (target: PreSendFileConfirmationTarget | null) => void;
   setHighlightedMsgId: (id: string | null) => void;
 }
@@ -92,6 +96,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
   draftsByKey: {},
   replyingTo: null,
   stagedAttachment: null,
+  stagedAttachments: [],
   pendingSendConfirm: null,
   highlightedMsgId: null,
 
@@ -110,6 +115,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
             replyingTo: null,
             highlightedMsgId: null,
             stagedAttachment: null,
+            stagedAttachments: [],
             pendingSendConfirm: null,
           }
     ),
@@ -174,7 +180,33 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       },
     })),
   setReplyingTo: (replyingTo) => set({ replyingTo }),
-  setStagedAttachment: (stagedAttachment) => set({ stagedAttachment }),
+  setStagedAttachment: (stagedAttachment) =>
+    set({
+      stagedAttachment,
+      stagedAttachments: stagedAttachment ? [stagedAttachment] : [],
+    }),
+  setStagedAttachments: (stagedAttachments) =>
+    set({
+      stagedAttachments,
+      stagedAttachment: stagedAttachments[0] ?? null,
+    }),
+  addStagedAttachments: (atts) =>
+    set((s) => {
+      if (atts.length === 0) return s;
+      const merged = [...s.stagedAttachments, ...atts];
+      return {
+        stagedAttachments: merged,
+        stagedAttachment: merged[0] ?? null,
+      };
+    }),
+  removeStagedAttachmentAt: (index) =>
+    set((s) => {
+      const next = s.stagedAttachments.filter((_, idx) => idx !== index);
+      return {
+        stagedAttachments: next,
+        stagedAttachment: next[0] ?? null,
+      };
+    }),
   setPendingSendConfirm: (pendingSendConfirm) => set({ pendingSendConfirm }),
   setHighlightedMsgId: (highlightedMsgId) => set({ highlightedMsgId }),
 }));

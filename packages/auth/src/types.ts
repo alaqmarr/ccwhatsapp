@@ -17,7 +17,20 @@ export interface AuthenticatedUser {
   approvedAt: string | null;
   rejectionReason: string | null;
   assignmentsEnabled: boolean;
+  chatFilterEnabled: boolean;
   createdAt: string;
+}
+
+export function resolveChatFilterEnabled(
+  role: unknown,
+  rawFlag: unknown
+): boolean {
+  const roleStr = String(role || "STAFF");
+  if (roleStr === "DEV" || roleStr === "SUPERADMIN") return true;
+  if (rawFlag !== null && rawFlag !== undefined && String(rawFlag) !== "") {
+    return Number(rawFlag) !== 0;
+  }
+  return roleStr === "ADMIN";
 }
 
 export interface FacebookWhatsAppSetupConfig {
@@ -65,6 +78,7 @@ export function mapUserRow(r: Record<string, unknown>): AuthenticatedUser {
     approvedAt: r.approved_at ? String(r.approved_at) : null,
     rejectionReason: r.rejection_reason ? String(r.rejection_reason) : null,
     assignmentsEnabled: Number(r.assignments_enabled ?? 1) !== 0,
+    chatFilterEnabled: resolveChatFilterEnabled(r.role, r.chat_filter_enabled),
     createdAt: String(r.created_at),
   };
 }

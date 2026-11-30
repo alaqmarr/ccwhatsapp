@@ -291,6 +291,7 @@ export async function smartAssignConversation(params: {
     customerPhone: String(current.customer_phone || ""),
     inboundText: params.inboundText,
     conversationId: params.conversationId,
+    allowAnyActivePreferred: true,
   }).catch(() => null);
   if (stickyMatch && !devUserIds.has(stickyMatch.staffId)) {
     chosenMember = {

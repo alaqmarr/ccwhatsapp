@@ -1,7 +1,9 @@
+import "./globals.css";
 import type { Metadata, Viewport } from "next";
+import { Theme } from "@astryxdesign/core/theme";
 import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { QueryProvider } from "@/components/QueryProvider";
-import "./globals.css";
+import { defaultThemeSlug, themes } from "@/lib/astryx-themes";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -46,10 +48,12 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-dvh w-full font-sans antialiased bg-slate-50 text-slate-900">
-        <QueryProvider>
-          <AppUpdateBanner />
-          {children}
-        </QueryProvider>
+        <Theme theme={themes[defaultThemeSlug]} mode="light">
+          <QueryProvider>
+            <AppUpdateBanner />
+            {children}
+          </QueryProvider>
+        </Theme>
       </body>
     </html>
   );

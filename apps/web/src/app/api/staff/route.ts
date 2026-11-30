@@ -4,6 +4,7 @@ import {
   deleteStaffAccount,
   reviewStaffAccount,
   setStaffAssignmentsEnabled,
+  setStaffChatFilterEnabled,
 } from "@cc/auth";
 import {
   isDevRole,
@@ -93,6 +94,35 @@ export async function POST(req: Request) {
       message: `${
         enabled ? "Enabled" : "Turned off"
       } assignments and leads for "${updatedRes.updated?.name || "member"}".`,
+    });
+  }
+
+  if (body.action === "toggle_chat_filter") {
+    const enabled = Boolean(body.chatFilterEnabled);
+    const updatedRes = await setStaffChatFilterEnabled({
+      actor: user,
+      targetUserId: String(body.targetUserId || ""),
+      enabled,
+    });
+    if (!updatedRes.ok) {
+      return NextResponse.json(
+        { ok: false, error: updatedRes.error },
+        { status: 400 }
+      );
+    }
+    socketHub.emit("staff:approval_changed", {
+      targetUserId: updatedRes.updated?.id,
+      status: updatedRes.updated?.status,
+      role: updatedRes.updated?.role,
+      chatFilterEnabled: updatedRes.updated?.chatFilterEnabled,
+      approvedBy: user.name,
+    });
+    return NextResponse.json({
+      ok: true,
+      updated: updatedRes.updated,
+      message: `${
+        enabled ? "Showed" : "Hid"
+      } chat filter options for "${updatedRes.updated?.name || "member"}".`,
     });
   }
 

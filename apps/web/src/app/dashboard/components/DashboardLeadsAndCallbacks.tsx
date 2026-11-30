@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Flame, PhoneCall } from "lucide-react";
 import { Panel } from "./DashboardPrimitives";
 import { ago, heatStyle, type CallReq, type Lead, type LeadTabKey } from "./types";
@@ -35,12 +36,16 @@ export function DashboardLeadsAndCallbacks({
             {callRequests.map((c) => (
               <div key={c.id} className="px-4 py-2.5 flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
                     <span className="truncate">{c.customerName || c.customerPhone}</span>
+                    {c.assignedStaffName && (
+                      <Badge
+                        variant="teal"
+                        label={`Assigned to: ${c.assignedStaffName}`}
+                      />
+                    )}
                     {c.ageSeconds > 7200 && (
-                      <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">
-                        Overdue
-                      </span>
+                      <Badge variant="error" label="Overdue" />
                     )}
                   </div>
                   <div className="text-xs text-slate-600 mt-0.5">
@@ -50,7 +55,7 @@ export function DashboardLeadsAndCallbacks({
                     {" • "}Wants a call: <strong>{c.slot}</strong>
                   </div>
                   <div className="text-[11px] text-slate-500 truncate">
-                    About: {c.topic || "General enquiry"} • Asked {ago(c.createdAt)} • Owner: {c.ownerName}
+                    About: {c.topic || "General enquiry"} • Asked {ago(c.createdAt)} • Assigned to: {c.assignedStaffName || c.ownerName}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

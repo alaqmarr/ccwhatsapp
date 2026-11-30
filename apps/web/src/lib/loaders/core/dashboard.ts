@@ -237,20 +237,27 @@ export async function loadDashboardPayload(user: AuthenticatedUser) {
 
   const convById = new Map(openLeads.map((l) => [l.id, l]));
   const callRequests = pendingCallbacks
-    .map((c) => ({
-      id: String(c.id),
-      conversationId: String(c.conversation_id),
-      customerName: String(c.customer_name || ""),
-      customerPhone: String(c.customer_phone || ""),
-      slot: String(c.preferred_slot || ""),
-      topic: String(c.topic || ""),
-      createdAt: String(c.created_at),
-      ownerName: convById.get(String(c.conversation_id))?.owner || "ACRIO",
-      ageSeconds: Math.max(
-        0,
-        Math.floor((nowMs - new Date(String(c.created_at)).getTime()) / 1000)
-      ),
-    }))
+    .map((c) => {
+      const convOwner = convById.get(String(c.conversation_id))?.owner || "ACRIO";
+      const assignedStaffName = String(
+        c.assigned_staff_name || (convOwner !== "ACRIO" ? convOwner : "")
+      ).trim();
+      return {
+        id: String(c.id),
+        conversationId: String(c.conversation_id),
+        customerName: String(c.customer_name || ""),
+        customerPhone: String(c.customer_phone || ""),
+        slot: String(c.preferred_slot || ""),
+        topic: String(c.topic || ""),
+        createdAt: String(c.created_at),
+        ownerName: convOwner,
+        assignedStaffName: assignedStaffName || "Pending assignment",
+        ageSeconds: Math.max(
+          0,
+          Math.floor((nowMs - new Date(String(c.created_at)).getTime()) / 1000)
+        ),
+      };
+    })
     .sort((a, b) => b.ageSeconds - a.ageSeconds);
   const callbacksDoneToday = callbacks.filter(
     (c) => String(c.status) === "DONE" && String(c.updated_at || "") >= todayStartIso

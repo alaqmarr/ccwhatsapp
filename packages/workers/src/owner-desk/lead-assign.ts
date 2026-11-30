@@ -7,6 +7,7 @@ import {
   pickNextSequentialStaffAtoZ,
   recordCustomerSharedMediaBatch,
   resolveInternalStaffCallerByPhone,
+  resolveRequestedOrPreferredStaffForInbound,
   resolveStaffMemberByQuery,
   upsertSyncedContact,
   type UpsertCustomerSharedMediaInput,
@@ -125,9 +126,11 @@ export async function assignLeadFromOwner(
     };
   }
 
-  // 2. Find the staff member.
+  // 2. Check existing-client preferred staff or previous handler before falling back to A-Z rotation.
   const [allStaff] = await Promise.all([loadDeskStaff()]);
   const windows = await loadWindowStates(allStaff);
+  const rawCombinedHintText = items.map((i) => i.text).filter(Boolean).join("\n");
+  const preHints = extractCustomerHints(rawCombinedHintText, [ownerSuffix]);
 
   let chosen: DeskStaff | null = null;
   let mode: "NAMED" | "AUTO_SALES" = "NAMED";
@@ -157,26 +160,48 @@ export async function assignLeadFromOwner(
         handled: true,
         reply: `Could not find a staff member called *${parsed.targetQuery}*, ${callerTag}. Nothing was assigned.\n\nActive staff: ${
           names || "none found"
-        }.\n\nTry again with a first name, or say *assign* and I will pick the next person in A-Z sequence.`,
+        }.\n\nTry again with a first name, or say *assign* and I will pick the preferred/previous handler or next person in A-Z sequence.`,
       };
     }
   } else {
-    mode = "AUTO_SALES";
-    const pick = await pickGenericStaff(allStaff, windows, ownerSuffix);
-    if (!pick) {
-      return {
-        handled: true,
-        reply:
-          `Could not find any active staff member with assignments turned on and a WhatsApp number saved, ${callerTag}. Please check Team Approvals in the hub.`,
-      };
+    if (preHints.phone) {
+      const existingPref = await resolveRequestedOrPreferredStaffForInbound({
+        customerPhone: preHints.phone,
+        inboundText: leadText,
+        allowAnyActivePreferred: true,
+      }).catch(() => null);
+      if (existingPref) {
+        const matchedStaff = allStaff.find(
+          (s) =>
+            s.id === existingPref.staffId &&
+            s.role !== "DEV" &&
+            (!ownerSuffix || s.suffix !== ownerSuffix)
+        );
+        if (matchedStaff) {
+          chosen = matchedStaff;
+          mode = "NAMED";
+          whyAuto = `${existingPref.reason}, keeping existing client with preferred/previous staff`;
+        }
+      }
     }
-    chosen = pick.staff;
-    whyAuto = pick.why;
+    if (!chosen) {
+      mode = "AUTO_SALES";
+      const pick = await pickGenericStaff(allStaff, windows, ownerSuffix);
+      if (!pick) {
+        return {
+          handled: true,
+          reply:
+            `Could not find any active staff member with assignments turned on and a WhatsApp number saved, ${callerTag}. Please check Team Approvals in the hub.`,
+        };
+      }
+      chosen = pick.staff;
+      whyAuto = pick.why;
+    }
   }
 
   const win = windowFor(windows, chosen);
   const hints = extractCustomerHints(
-    items.map((i) => i.text).filter(Boolean).join("\n"),
+    rawCombinedHintText,
     [ownerSuffix, chosen.suffix]
   );
   const nowIso = new Date().toISOString();

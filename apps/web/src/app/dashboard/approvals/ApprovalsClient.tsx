@@ -139,6 +139,36 @@ export function ApprovalsClient({
     }
   }
 
+  async function handleToggleChatFilter(acc: StaffAccountItem) {
+    const nextEnabled = !acc.chatFilterEnabled;
+    setBusyId(acc.id);
+    setBanner("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_chat_filter",
+          targetUserId: acc.id,
+          chatFilterEnabled: nextEnabled,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setBanner(
+          data.message ||
+            `${nextEnabled ? "Showed" : "Hid"} chat filter options for ${acc.name}.`
+        );
+        await loadAccounts();
+      } else {
+        setErrorMsg(data.error || "Could not update chat filter setting.");
+      }
+    } finally {
+      setBusyId("");
+    }
+  }
+
   const [pendingDeleteAcc, setPendingDeleteAcc] =
     useState<StaffAccountItem | null>(null);
 
@@ -356,6 +386,7 @@ export function ApprovalsClient({
         onRetry={() => void loadAccounts()}
         onDecision={(id, decision) => void handleDecision(id, decision)}
         onToggleAssignments={(acc) => void handleToggleAssignments(acc)}
+        onToggleChatFilter={(acc) => void handleToggleChatFilter(acc)}
         onDeleteMember={(acc) => handleDeleteMember(acc)}
       />
 

@@ -28,10 +28,18 @@ async function ensureCallbackRequestsTable(): Promise<void> {
     preferred_slot TEXT NOT NULL,
     topic TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'PENDING',
+    assigned_staff_id TEXT,
+    assigned_staff_name TEXT,
     handled_by TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  await conv
+    .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_id TEXT`)
+    .catch(() => {});
+  await conv
+    .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_name TEXT`)
+    .catch(() => {});
 }
 
 export async function listCallbackRequests(status?: string): Promise<Record<string, unknown>[]> {
@@ -45,6 +53,121 @@ export async function listCallbackRequests(status?: string): Promise<Record<stri
       })
     : await conv.execute(`SELECT * FROM callback_requests ORDER BY created_at DESC LIMIT 200`);
   return res.rows.map((r) => ({ ...(r as Record<string, unknown>) }));
+}
+
+export async function registerCustomerCallbackRequest(params: {
+  conversationId: string;
+  customerPhone: string;
+  customerName?: string;
+  slotLabel?: string;
+  topic?: string;
+}): Promise<{
+  requestId: string;
+  assignedStaffId: string | null;
+  assignedStaffName: string | null;
+}> {
+  await ensureDatabasesBootstrapped();
+  await ensureCallbackRequestsTable();
+  const conv = getRawLibSqlClient("conversations");
+  const nowIso = new Date().toISOString();
+  const slotLabel = params.slotLabel?.trim() || "As soon as possible";
+  const resolvedName =
+    params.customerName?.trim() ||
+    String(
+      (
+        await conv.execute({
+          sql: `SELECT customer_name FROM conversations WHERE id = ? LIMIT 1`,
+          args: [params.conversationId],
+        })
+      ).rows[0]?.customer_name || params.customerPhone
+    );
+
+  const aiState = await loadConversationAiState(params.conversationId).catch(() => null);
+  const topic =
+    params.topic?.trim() ||
+    aiState?.focusProductSlug?.replace(/-/g, " ") ||
+    aiState?.primaryProductQuery ||
+    "General enquiry";
+
+  const existing = await conv.execute({
+    sql: `SELECT id FROM callback_requests WHERE conversation_id = ? AND status = 'PENDING' ORDER BY created_at DESC LIMIT 1`,
+    args: [params.conversationId],
+  });
+  let requestId = existing.rows[0] ? String(existing.rows[0].id) : "";
+  if (requestId) {
+    await conv.execute({
+      sql: `UPDATE callback_requests SET preferred_slot = ?, topic = ?, updated_at = ? WHERE id = ?`,
+      args: [slotLabel, topic, nowIso, requestId],
+    });
+  } else {
+    requestId = `cb_${crypto.randomUUID().slice(0, 8)}`;
+    await conv.execute({
+      sql: `INSERT INTO callback_requests (id, conversation_id, customer_phone, customer_name, preferred_slot, topic, status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+      args: [
+        requestId,
+        params.conversationId,
+        params.customerPhone,
+        resolvedName,
+        slotLabel,
+        topic,
+        nowIso,
+        nowIso,
+      ],
+    });
+  }
+
+  const pingBody = `CALLBACK REQUEST: ${resolvedName} (${params.customerPhone}) wants a call (${slotLabel}). Interested in: ${topic}. Request ID ${requestId}.`;
+  await conv
+    .execute({
+      sql: `INSERT INTO messages (
+        id, conversation_id, direction, sender_type, sender_name, message_type,
+        billing_category, body, delivery_status, created_at
+      ) VALUES (?, ?, 'INTERNAL', 'SYSTEM', 'ACRIO • Callback Request', 'INTERNAL_NOTE', 'FREE', ?, 'DELIVERED', ?)`,
+      args: [`msg_cb_${crypto.randomUUID().slice(0, 8)}`, params.conversationId, pingBody, nowIso],
+    })
+    .catch(() => {});
+  await conv
+    .execute({
+      sql: `UPDATE conversations
+            SET priority = 'HIGH',
+                assigned_team_id = NULL,
+                assigned_team_name = 'System (ACRIO) • Callback requested',
+                unread_count = unread_count + 1
+            WHERE id = ?`,
+      args: [params.conversationId],
+    })
+    .catch(() => {});
+
+  const notifyRes = await notifyCallbackRequest({
+    conversationId: params.conversationId,
+    customerName: resolvedName,
+    customerPhone: params.customerPhone,
+    slot: slotLabel,
+    topic,
+    requestId,
+    onlyAssignIfUnset: Boolean(existing.rows[0]),
+  }).catch(() => null);
+
+  socketHub.emit("message:new", {
+    conversationId: params.conversationId,
+    senderName: "ACRIO • Callback Request",
+    text: pingBody,
+  });
+  socketHub.emit("callback:new", {
+    conversationId: params.conversationId,
+    customerName: resolvedName,
+    customerPhone: params.customerPhone,
+    slot: slotLabel,
+    assignedStaffId: notifyRes?.assignedStaffId || undefined,
+    assignedStaffName: notifyRes?.assignedStaffName || undefined,
+  });
+
+  return {
+    requestId,
+    assignedStaffId: notifyRes?.assignedStaffId || null,
+    assignedStaffName: notifyRes?.assignedStaffName || null,
+  };
 }
 
 /**
@@ -133,83 +256,18 @@ export async function handleAcrioInteractiveReply(params: {
   if (payload.startsWith("acrio:cb:")) {
     const slotKey = payload.replace("acrio:cb:", "");
     const slotLabel = CALLBACK_SLOT_LABELS[slotKey] || slotKey;
-    await ensureCallbackRequestsTable();
-    const nowIso = new Date().toISOString();
-
-    // What was the customer looking at? Use the saved chat memory for a helpful note to the team.
-    const aiState = await loadConversationAiState(params.conversationId).catch(() => null);
-    const topic =
-      aiState?.focusProductSlug?.replace(/-/g, " ") ||
-      aiState?.primaryProductQuery ||
-      "General enquiry";
-
-    // One open request per chat: update it instead of creating duplicates.
-    const existing = await conv.execute({
-      sql: `SELECT id FROM callback_requests WHERE conversation_id = ? AND status = 'PENDING' ORDER BY created_at DESC LIMIT 1`,
-      args: [params.conversationId],
-    });
-    let requestId = existing.rows[0] ? String(existing.rows[0].id) : "";
-    if (requestId) {
-      await conv.execute({
-        sql: `UPDATE callback_requests SET preferred_slot = ?, topic = ?, updated_at = ? WHERE id = ?`,
-        args: [slotLabel, topic, nowIso, requestId],
-      });
-    } else {
-      requestId = `cb_${crypto.randomUUID().slice(0, 8)}`;
-      await conv.execute({
-        sql: `INSERT INTO callback_requests (id, conversation_id, customer_phone, customer_name, preferred_slot, topic, status, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
-        args: [requestId, params.conversationId, params.customerPhone, customerName, slotLabel, topic, nowIso, nowIso],
-      });
-    }
-
-    // Ping the internal team without moving the chat away from ACRIO.
-    const pingBody = `CALLBACK REQUEST: ${customerName} (${params.customerPhone}) wants a call in the ${slotLabel}. Interested in: ${topic}. Request ID ${requestId}.`;
-    await conv
-      .execute({
-        sql: `INSERT INTO messages (
-          id, conversation_id, direction, sender_type, sender_name, message_type,
-          billing_category, body, delivery_status, created_at
-        ) VALUES (?, ?, 'INTERNAL', 'SYSTEM', 'ACRIO • Callback Request', 'INTERNAL_NOTE', 'FREE', ?, 'DELIVERED', ?)`,
-        args: [`msg_cb_${crypto.randomUUID().slice(0, 8)}`, params.conversationId, pingBody, nowIso],
-      })
-      .catch(() => {});
-    await conv
-      .execute({
-        sql: `UPDATE conversations
-              SET priority = 'HIGH',
-                  assigned_team_id = NULL,
-                  assigned_team_name = 'System (ACRIO) • Callback requested',
-                  unread_count = unread_count + 1
-              WHERE id = ?`,
-        args: [params.conversationId],
-      })
-      .catch(() => {});
-    socketHub.emit("message:new", {
+    const reg = await registerCustomerCallbackRequest({
       conversationId: params.conversationId,
-      senderName: "ACRIO • Callback Request",
-      text: pingBody,
-    });
-    socketHub.emit("callback:new", {
-      conversationId: params.conversationId,
-      customerName,
       customerPhone: params.customerPhone,
-      slot: slotLabel,
+      customerName,
+      slotLabel,
     });
-    if (!existing.rows[0]) {
-      // Brand new request: tell the sales team (bell, email, optional WhatsApp).
-      void notifyCallbackRequest({
-        conversationId: params.conversationId,
-        customerName,
-        customerPhone: params.customerPhone,
-        slot: slotLabel,
-        topic,
-        requestId,
-      });
-    }
+    const assignedLine = reg.assignedStaffName
+      ? ` *${reg.assignedStaffName}* will call you on ${params.customerPhone}.`
+      : ` Our team will call you on ${params.customerPhone}.`;
 
     await say(
-      `Done! Your callback is booked for *${slotLabel}*.\n\nOur team will call you on ${params.customerPhone}. Until then, I am right here if you want to look at anything else.`
+      `Done! Your callback is booked for *${slotLabel}*.${assignedLine} Until then, I am right here if you want to look at anything else.`
     );
     return true;
   }

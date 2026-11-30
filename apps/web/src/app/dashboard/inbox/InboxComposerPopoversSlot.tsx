@@ -39,6 +39,7 @@ export function InboxComposerPopoversSlot({
   replyText,
   setReplyText,
   setStagedAttachment,
+  addStagedAttachments,
   setComposerMode,
   composerInputRef,
   executeComposerSend,
@@ -78,10 +79,12 @@ export function InboxComposerPopoversSlot({
   replyText: string;
   setReplyText: (next: string | ((prev: string) => string)) => void;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
+  addStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
   setComposerMode: (m: "REPLY" | "TEMPLATE" | "NOTE") => void;
   composerInputRef: React.RefObject<HTMLTextAreaElement | null>;
   executeComposerSend: (opts?: {
     overrideAttachment?: StagedComposerAttachment | null;
+    overrideAttachments?: StagedComposerAttachment[];
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
   }) => Promise<void>;
@@ -143,10 +146,31 @@ export function InboxComposerPopoversSlot({
             setComposerMode("REPLY");
             setTimeout(() => composerInputRef.current?.focus(), 20);
           }}
+          onStageAttachments={(atts) => {
+            if (atts.length === 0) return;
+            if (addStagedAttachments) {
+              addStagedAttachments(atts);
+            } else {
+              setStagedAttachment(atts[0]);
+            }
+            const firstCap = atts.find((a) => a.suggestedCaption)?.suggestedCaption;
+            if (firstCap && !replyText.trim()) {
+              setReplyText(firstCap);
+            }
+            setComposerMode("REPLY");
+            setTimeout(() => composerInputRef.current?.focus(), 20);
+          }}
           onSendUploadedAttachment={(att) =>
             executeComposerSend({
               overrideAttachment: att,
               overrideCaption: replyText.trim() || att.suggestedCaption || "",
+              modeOverride: "REPLY",
+            })
+          }
+          onSendUploadedAttachments={(atts) =>
+            executeComposerSend({
+              overrideAttachments: atts,
+              overrideCaption: replyText.trim() || atts[0]?.suggestedCaption || "",
               modeOverride: "REPLY",
             })
           }

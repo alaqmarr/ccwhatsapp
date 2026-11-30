@@ -288,7 +288,7 @@ export async function runAcrioStaffQuestion(params: {
 
 CAPABILITIES (STAFF COPILOT ACTIONS):
 You can both answer questions AND perform actions by returning structured "actions" in JSON:
-- "assign_staff": transfer chat ownership to a teammate (or "ACRIO" to hand back to AI). Set "staffQuery".
+- "assign_staff": transfer chat ownership to a teammate (or "ACRIO" to hand back to AI). Set "staffQuery". If teammate asks to auto-assign without naming someone (e.g. "assign", "assign to preferred staff"), set "staffQuery": "AUTO_PREFERRED".
 - "add_collaborator": give dual access to a teammate without removing current owner. Set "staffQuery".
 - "set_priority": set priority to "URGENT", "HIGH", or "NORMAL".
 - "set_category": set smart category ("Podiums & Stage", "Awards & Trophies", "Hotel & Banquet", "Acrylic Machines (CE53)", "Custom Fabrication", "Order & Delivery", "General Enquiry").

@@ -249,20 +249,34 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
   customerPhone: string;
   inboundText?: string;
   conversationId?: string;
+  allowAnyActivePreferred?: boolean;
 }): Promise<{
   staffId: string;
   staffName: string;
   matchType: "REQUESTED_BY_CUSTOMER" | "PREFERRED_STAFF" | "PAST_HANDLER";
   reason: string;
 } | null> {
-  const staffList = (await listActiveNonClientStaff()).filter(
-    (s) => s.assignmentsEnabled
+  const allActiveNonClient = (await listActiveNonClientStaff()).filter(
+    (s) => s.role !== "DEV"
   );
-  if (staffList.length === 0) return null;
-  const activeById = new Map(staffList.map((s) => [s.id, s]));
+  if (allActiveNonClient.length === 0) return null;
+  const assignableStaff = allActiveNonClient.filter((s) => s.assignmentsEnabled);
+  const staffPoolForPref = params.allowAnyActivePreferred
+    ? allActiveNonClient
+    : allActiveNonClient;
+  const staffPoolForPast = params.allowAnyActivePreferred
+    ? allActiveNonClient
+    : assignableStaff.length > 0
+    ? assignableStaff
+    : allActiveNonClient;
+  const prefById = new Map(staffPoolForPref.map((s) => [s.id, s]));
+  const pastById = new Map(staffPoolForPast.map((s) => [s.id, s]));
 
   if (params.inboundText) {
-    const requested = detectRequestedStaffInInboundMessage(params.inboundText, staffList);
+    const requested = detectRequestedStaffInInboundMessage(
+      params.inboundText,
+      allActiveNonClient
+    );
     if (requested) {
       return {
         staffId: requested.id,
@@ -273,22 +287,40 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
     }
   }
 
+  const normalizedPhone = normalizeWhatsAppPhone(params.customerPhone) || params.customerPhone;
+  const tail10 = phoneDigitsSuffix(normalizedPhone);
   const contacts = getRawLibSqlClient("contacts");
   const crm = getRawLibSqlClient("crm_orders");
   const conv = getRawLibSqlClient("conversations");
+
+  const phoneFilter =
+    tail10.length >= 10
+      ? `(phone = ? OR phone = ? OR REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', '') LIKE '%' || ?)`
+      : `(phone = ? OR phone = ?)`;
+  const phoneArgs =
+    tail10.length >= 10
+      ? [normalizedPhone, params.customerPhone, tail10]
+      : [normalizedPhone, params.customerPhone];
 
   const [cntRes, crmRes] = await Promise.all([
     contacts
       .execute({
         sql: `SELECT preferred_staff_id, preferred_staff_name, assigned_owner_id, assigned_owner_name
-              FROM contacts WHERE phone = ? LIMIT 1`,
-        args: [params.customerPhone],
+              FROM contacts
+              WHERE ${phoneFilter}
+              ORDER BY CASE WHEN phone = ? THEN 0 ELSE 1 END, updated_at DESC
+              LIMIT 1`,
+        args: [...phoneArgs, normalizedPhone],
       })
       .catch(() => ({ rows: [] as any[] })),
     crm
       .execute({
-        sql: `SELECT preferred_staff_id, preferred_staff_name FROM customers WHERE phone = ? LIMIT 1`,
-        args: [params.customerPhone],
+        sql: `SELECT preferred_staff_id, preferred_staff_name
+              FROM customers
+              WHERE ${phoneFilter}
+              ORDER BY CASE WHEN phone = ? THEN 0 ELSE 1 END, updated_at DESC
+              LIMIT 1`,
+        args: [...phoneArgs, normalizedPhone],
       })
       .catch(() => ({ rows: [] as any[] })),
   ]);
@@ -303,8 +335,8 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
     crmRow?.preferred_staff_name || cntRow?.preferred_staff_name || cntRow?.assigned_owner_name || ""
   ).trim();
 
-  if (prefId && prefId !== "ACRIO" && activeById.has(prefId)) {
-    const st = activeById.get(prefId)!;
+  if (prefId && prefId !== "ACRIO" && prefById.has(prefId)) {
+    const st = prefById.get(prefId)!;
     return {
       staffId: st.id,
       staffName: st.name,
@@ -313,7 +345,7 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
     };
   }
   if (prefName && prefName !== "ACRIO" && !/system/i.test(prefName)) {
-    const resolvedByName = resolveStaffMemberByQuery(prefName, staffList);
+    const resolvedByName = resolveStaffMemberByQuery(prefName, staffPoolForPref);
     if (resolvedByName) {
       return {
         staffId: resolvedByName.id,
@@ -324,49 +356,54 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
     }
   }
 
+  const custPhoneFilter =
+    tail10.length >= 10
+      ? `(customer_phone = ? OR customer_phone = ? OR REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', '') LIKE '%' || ?)`
+      : `(customer_phone = ? OR customer_phone = ?)`;
+
   const [pastConvRes, pastAssignRes, pastRelRes] = await Promise.all([
     conv
       .execute({
         sql: `SELECT assigned_staff_id, assigned_staff_name, resolved_by_id, resolved_by_name
               FROM conversations
-              WHERE customer_phone = ?
+              WHERE ${custPhoneFilter}
                 AND (
                   (resolved_by_id IS NOT NULL AND resolved_by_id != '' AND resolved_by_id != 'ACRIO')
                   OR (assigned_staff_id IS NOT NULL AND assigned_staff_id != '' AND assigned_staff_id != 'ACRIO')
                 )
               ORDER BY last_message_at DESC LIMIT 3`,
-        args: [params.customerPhone],
+        args: phoneArgs,
       })
       .catch(() => ({ rows: [] as any[] })),
     conv
       .execute({
         sql: `SELECT to_staff_id, to_staff_name
               FROM conversation_assignments
-              WHERE customer_phone = ?
+              WHERE ${custPhoneFilter}
                 AND to_staff_id IS NOT NULL
                 AND to_staff_id != ''
                 AND to_staff_id != 'ACRIO'
               ORDER BY assigned_at DESC LIMIT 6`,
-        args: [params.customerPhone],
+        args: phoneArgs,
       })
       .catch(() => ({ rows: [] as any[] })),
     crm
       .execute({
-        sql: `SELECT handled_by FROM customer_relations WHERE customer_phone = ? ORDER BY occurred_at DESC LIMIT 3`,
-        args: [params.customerPhone],
+        sql: `SELECT handled_by FROM customer_relations WHERE ${custPhoneFilter} ORDER BY occurred_at DESC LIMIT 3`,
+        args: phoneArgs,
       })
       .catch(() => ({ rows: [] as any[] })),
   ]);
 
   const tryPick = (id?: string | null, name?: string | null) => {
     const cleanId = String(id || "").trim();
-    if (cleanId && cleanId !== "ACRIO" && activeById.has(cleanId)) {
-      const st = activeById.get(cleanId)!;
+    if (cleanId && cleanId !== "ACRIO" && pastById.has(cleanId)) {
+      const st = pastById.get(cleanId)!;
       if (st.role !== "DEV") return st;
     }
     const cleanName = String(name || "").trim();
     if (cleanName && cleanName !== "ACRIO") {
-      const st = resolveStaffMemberByQuery(cleanName, staffList);
+      const st = resolveStaffMemberByQuery(cleanName, staffPoolForPast);
       if (st && st.role !== "DEV") return st;
     }
     return null;
@@ -512,4 +549,67 @@ export async function resolveInternalStaffCallerByPhone(
         ? "HUB_USER"
         : "CC_OFFICIAL_TEAM",
   };
+}
+
+/**
+ * Resolves Susheela / Sushila Madam for Classic Edge 53 machine website enquiries.
+ * Matches active non-client accounts by name or email, or matches via classicconcepts.in/api/brand-info directory.
+ */
+export async function resolveSushilaMadamStaffMember(): Promise<{
+  id: string;
+  name: string;
+  email: string;
+  whatsappNumber: string;
+} | null> {
+  const auth = getRawLibSqlClient("core_auth");
+  const [usersRes, brandInfo] = await Promise.all([
+    auth
+      .execute(
+        `SELECT id, name, email, whatsapp_number, role, department
+         FROM users
+         WHERE status = 'ACTIVE' AND role != 'CLIENT'
+         ORDER BY created_at ASC`
+      )
+      .catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    getVerifiedLiveBrandAndTeamInfo().catch(() => null),
+  ]);
+
+  const candidates = usersRes.rows.filter((r) => String(r.role) !== "DEV");
+  const directMatch = candidates.find((r) => {
+    const nm = String(r.name || "");
+    const em = String(r.email || "");
+    return /\bsush(?:i|ee?)la\b/i.test(nm) || /sush(?:i|ee?)la/i.test(em);
+  });
+
+  if (directMatch) {
+    return {
+      id: String(directMatch.id),
+      name: String(directMatch.name || "Susheela").trim(),
+      email: String(directMatch.email || ""),
+      whatsappNumber: String(directMatch.whatsapp_number || ""),
+    };
+  }
+
+  const brandMatch = (brandInfo?.teamMembers || []).find((m) =>
+    /\bsush(?:i|ee?)la\b/i.test(m.name)
+  );
+  if (brandMatch) {
+    const bEmail = String(brandMatch.email || "").toLowerCase();
+    const bSuffix = phoneDigitsSuffix(brandMatch.whatsapp || brandMatch.phone);
+    const matchedUser = candidates.find((u) => {
+      const uEmail = String(u.email || "").toLowerCase();
+      const uSuffix = phoneDigitsSuffix(String(u.whatsapp_number || ""));
+      return (bEmail && uEmail === bEmail) || (bSuffix.length >= 10 && uSuffix === bSuffix);
+    });
+    if (matchedUser) {
+      return {
+        id: String(matchedUser.id),
+        name: String(matchedUser.name || brandMatch.name).trim(),
+        email: String(matchedUser.email || brandMatch.email || ""),
+        whatsappNumber: String(matchedUser.whatsapp_number || brandMatch.whatsapp || ""),
+      };
+    }
+  }
+
+  return null;
 }

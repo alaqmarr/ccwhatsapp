@@ -20,7 +20,10 @@ export {
   resetClaimedWaMessageIdsForTest,
 } from "./core/webhook-idempotency";
 
-export { listCallbackRequests } from "./core/callback-requests";
+export {
+  listCallbackRequests,
+  registerCustomerCallbackRequest,
+} from "./core/callback-requests";
 
 export { processInboundAutomations } from "./core/inbound-ai-orchestrator";
 

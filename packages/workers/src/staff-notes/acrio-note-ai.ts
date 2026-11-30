@@ -4,6 +4,7 @@ import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
   listActiveNonClientStaff,
+  resolveRequestedOrPreferredStaffForInbound,
   resolveStaffMemberByQuery,
   upsertSyncedContact,
 } from "@cc/database";
@@ -14,6 +15,7 @@ import {
 import { claimPendingJobs, completeJob, failJob } from "@cc/queue";
 import { socketHub } from "@cc/sockets";
 import { logConversationAssignment } from "../core/assignment-tracking";
+import { smartAssignConversation } from "../core/routing-and-escalation";
 import { assignLeadFromOwner } from "../owner-desk/lead-assign";
 import { createNotification } from "./notifications";
 import {
@@ -37,10 +39,18 @@ async function ensureCallbackRequestsTableInline(): Promise<void> {
     preferred_slot TEXT NOT NULL,
     topic TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'PENDING',
+    assigned_staff_id TEXT,
+    assigned_staff_name TEXT,
     handled_by TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  await conv
+    .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_id TEXT`)
+    .catch(() => {});
+  await conv
+    .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_name TEXT`)
+    .catch(() => {});
 }
 
 async function answerAcrioNote(params: {
@@ -165,7 +175,31 @@ async function answerAcrioNote(params: {
           executedSummaries.push("Assigned chat back to System (ACRIO)");
           socketHub.emit("conversation:assigned", { conversationId: params.conversationId, staffName: "ACRIO" });
         } else {
-          const target = resolveStaffMemberByQuery(act.staffQuery, availableStaff);
+          let target =
+            /^AUTO_PREFERRED$/i.test(act.staffQuery.trim())
+              ? null
+              : resolveStaffMemberByQuery(act.staffQuery, availableStaff);
+          let assignReasonSuffix = "";
+          if (!target && /^AUTO_PREFERRED$/i.test(act.staffQuery.trim()) && params.customerPhone) {
+            const prefMatch = await resolveRequestedOrPreferredStaffForInbound({
+              customerPhone: params.customerPhone,
+              inboundText: params.question,
+              conversationId: params.conversationId,
+              allowAnyActivePreferred: true,
+            }).catch(() => null);
+            if (prefMatch) {
+              target =
+                availableStaff.find((s) => s.id === prefMatch.staffId) || {
+                  id: prefMatch.staffId,
+                  name: prefMatch.staffName,
+                  email: "",
+                  role: "STAFF",
+                  department: "Sales Team",
+                  assignmentsEnabled: true,
+                };
+              assignReasonSuffix = ` (${prefMatch.reason})`;
+            }
+          }
           if (target && isInternalDeskThread) {
             const hubBase =
               process.env.NEXT_PUBLIC_APP_URL || "https://chat.ccapl.cc";
@@ -198,7 +232,7 @@ async function answerAcrioNote(params: {
               sql: `UPDATE conversations SET status = 'ASSIGNED', assigned_staff_id = ?, assigned_staff_name = ?, assigned_team_id = COALESCE(assigned_team_id, 'team_sales'), assigned_team_name = COALESCE(NULLIF(assigned_team_name, 'System (ACRIO)'), 'Sales Team') WHERE id = ?`,
               args: [target.id, target.name, params.conversationId],
             });
-            executedSummaries.push(`Assigned chat to ${target.name}`);
+            executedSummaries.push(`Assigned chat to ${target.name}${assignReasonSuffix}`);
             socketHub.emit("conversation:assigned", { conversationId: params.conversationId, staffName: target.name });
             if (target.id !== params.author.id) {
               void sendStaffAssignmentEmailNotification({
@@ -209,10 +243,51 @@ async function answerAcrioNote(params: {
                 smartCategory: cRow?.smart_category ? String(cRow.smart_category) : "General Enquiry",
                 priority: cRow?.priority ? String(cRow.priority) : "NORMAL",
                 teamName: "Sales Team",
-                reason: `Assigned by @ACRIO (requested by ${params.author.name})`,
+                reason: `Assigned by @ACRIO (requested by ${params.author.name})${assignReasonSuffix}`,
                 latestMessage: params.question,
                 conversationId: params.conversationId,
               }).catch(() => {});
+            }
+          } else if (/^AUTO_PREFERRED$/i.test(act.staffQuery.trim())) {
+            if (isInternalDeskThread) {
+              const hubBase =
+                process.env.NEXT_PUBLIC_APP_URL || "https://chat.ccapl.cc";
+              const fwd = await assignLeadFromOwner(
+                {
+                  found: true,
+                  targetQuery: "",
+                  generic: true,
+                  verb: "assign",
+                  leadText: "",
+                },
+                {
+                  conversationId: params.conversationId,
+                  ownerPhone: params.customerPhone,
+                  ownerName: params.author.name,
+                  text: params.question,
+                  hubBase,
+                  logAssignment: logConversationAssignment,
+                  isStaffForwarder: true,
+                }
+              );
+              executedSummaries.push(
+                fwd.assignedStaffName
+                  ? `Forwarded lead from ${params.author.name} to ${fwd.assignedStaffName}`
+                  : fwd.reply
+              );
+            } else {
+              const autoRes = await smartAssignConversation({
+                conversationId: params.conversationId,
+                inboundText: params.question,
+                preferredTeamId: "team_sales",
+                onlyIfUnassigned: false,
+                startWaitingTimer: true,
+                triggeredByName: params.author.name,
+                handoffReasonFromAcrio: `Assigned via @ACRIO note by ${params.author.name}`,
+              });
+              if (autoRes.assignedStaffName) {
+                executedSummaries.push(`Assigned chat to ${autoRes.assignedStaffName}`);
+              }
             }
           }
         }
@@ -288,9 +363,17 @@ async function answerAcrioNote(params: {
       } else if (act.type === "create_callback" && params.customerPhone) {
         await ensureCallbackRequestsTableInline();
         const cbId = `cb_${crypto.randomUUID().slice(0, 8)}`;
+        const assigneeId =
+          cRow?.assigned_staff_id && String(cRow.assigned_staff_id) !== "ACRIO"
+            ? String(cRow.assigned_staff_id)
+            : params.author.id;
+        const assigneeName =
+          cRow?.assigned_staff_id && String(cRow.assigned_staff_id) !== "ACRIO"
+            ? String(cRow.assigned_staff_name || params.author.name)
+            : params.author.name;
         await conv.execute({
-          sql: `INSERT INTO callback_requests (id, conversation_id, customer_phone, customer_name, preferred_slot, topic, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+          sql: `INSERT INTO callback_requests (id, conversation_id, customer_phone, customer_name, preferred_slot, topic, status, assigned_staff_id, assigned_staff_name, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)`,
           args: [
             cbId,
             params.conversationId,
@@ -298,12 +381,21 @@ async function answerAcrioNote(params: {
             params.customerName,
             act.callbackSlot || "Morning (10 AM to 1 PM)",
             act.callbackTopic || "Customer enquiry",
+            assigneeId,
+            assigneeName,
             nowActionIso,
             nowActionIso,
           ],
         });
-        executedSummaries.push(`Created callback request (${act.callbackSlot || "Morning"})`);
-        socketHub.emit("callback:new", { conversationId: params.conversationId });
+        executedSummaries.push(
+          `Created callback request (${act.callbackSlot || "Morning"}, assigned to ${assigneeName})`
+        );
+        socketHub.emit("callback:new", {
+          conversationId: params.conversationId,
+          requestId: cbId,
+          assignedStaffId: assigneeId,
+          assignedStaffName: assigneeName,
+        });
       } else if (act.type === "send_customer_reply" && (act.messageText || act.mediaUrl) && params.customerPhone) {
         const attachmentPayload: NoteAttachmentPayload | null = act.mediaUrl
           ? {

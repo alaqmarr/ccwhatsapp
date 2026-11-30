@@ -36,6 +36,13 @@ export function PreSendFileConfirmModal({
 }) {
   if (!target || typeof document === "undefined") return null;
 
+  const fileCount =
+    target.files && target.files.length > 0
+      ? target.files.length
+      : target.stagedList && target.stagedList.length > 0
+      ? target.stagedList.length
+      : 1;
+  const isMulti = fileCount > 1;
   const badge = getFileExtensionBadge(target.fileName, target.mimeType);
   const sizeLabel =
     formatFileSize(target.sizeBytes) || "Catalog / External file";
@@ -66,7 +73,11 @@ export function PreSendFileConfirmModal({
                 className="text-sm font-semibold text-neutral-900 truncate"
               >
                 {target.mode === "UPLOAD"
-                  ? "Confirm File Before Uploading"
+                  ? isMulti
+                    ? `Confirm ${fileCount} Files Before Uploading`
+                    : "Confirm File Before Uploading"
+                  : isMulti
+                  ? `Confirm ${fileCount} Files Before Sending`
                   : "Confirm File Before Sending"}
               </h3>
               <p className="text-[11px] text-neutral-500 truncate">
@@ -86,44 +97,79 @@ export function PreSendFileConfirmModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs">
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
-            {target.mediaType === "IMAGE" && target.previewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={target.previewUrl}
-                alt={target.fileName}
-                className="w-14 h-14 rounded-lg object-cover border border-neutral-200 bg-white shrink-0"
-              />
-            ) : target.mediaType === "VIDEO" ? (
-              <div className="w-14 h-14 rounded-lg bg-neutral-900 text-white flex items-center justify-center shrink-0">
-                <Film className="w-6 h-6 text-emerald-400" />
-              </div>
-            ) : (
-              <div
-                className={`w-14 h-14 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[10px] ${
-                  badge === "PDF"
-                    ? "bg-red-50 text-red-700 border border-red-200"
-                    : "bg-emerald-50 text-[#008069] border border-emerald-200"
-                }`}
-              >
-                {badge === "XLS" || badge === "CSV" ? (
-                  <FileSpreadsheet className="w-5 h-5 mb-0.5" />
-                ) : (
-                  <FileText className="w-5 h-5 mb-0.5" />
-                )}
-                <span>{badge}</span>
-              </div>
-            )}
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#008069]">
-                {target.fileTypeLabel}
-              </div>
-              <div className="text-xs font-bold text-slate-900 break-all [overflow-wrap:anywhere]">
-                {target.fileName}
-              </div>
-              <div className="text-[11px] text-slate-500">{sizeLabel}</div>
+          {isMulti && target.files && target.files.length > 1 ? (
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+              {target.files.slice(0, 12).map((f, idx) => {
+                const thumb = target.previewUrls?.[idx] || null;
+                return (
+                  <div
+                    key={`${f.name}_${idx}`}
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 space-y-1 text-center"
+                  >
+                    {thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={thumb}
+                        alt={f.name}
+                        className="w-full h-16 rounded object-cover border border-neutral-200 bg-white"
+                      />
+                    ) : (
+                      <div className="w-full h-16 rounded bg-emerald-50 border border-emerald-200 text-[#008069] flex items-center justify-center font-bold text-[10px]">
+                        {getFileExtensionBadge(f.name, f.type)}
+                      </div>
+                    )}
+                    <div className="text-[10px] font-medium text-slate-800 truncate" title={f.name}>
+                      {f.name}
+                    </div>
+                  </div>
+                );
+              })}
+              {target.files.length > 12 && (
+                <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[11px] font-semibold text-slate-600 p-2">
+                  +{target.files.length - 12} more
+                </div>
+              )}
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              {target.mediaType === "IMAGE" && target.previewUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={target.previewUrl}
+                  alt={target.fileName}
+                  className="w-14 h-14 rounded-lg object-cover border border-neutral-200 bg-white shrink-0"
+                />
+              ) : target.mediaType === "VIDEO" ? (
+                <div className="w-14 h-14 rounded-lg bg-neutral-900 text-white flex items-center justify-center shrink-0">
+                  <Film className="w-6 h-6 text-emerald-400" />
+                </div>
+              ) : (
+                <div
+                  className={`w-14 h-14 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[10px] ${
+                    badge === "PDF"
+                      ? "bg-red-50 text-red-700 border border-red-200"
+                      : "bg-emerald-50 text-[#008069] border border-emerald-200"
+                  }`}
+                >
+                  {badge === "XLS" || badge === "CSV" ? (
+                    <FileSpreadsheet className="w-5 h-5 mb-0.5" />
+                  ) : (
+                    <FileText className="w-5 h-5 mb-0.5" />
+                  )}
+                  <span>{badge}</span>
+                </div>
+              )}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#008069]">
+                  {target.fileTypeLabel}
+                </div>
+                <div className="text-xs font-bold text-slate-900 break-all [overflow-wrap:anywhere]">
+                  {target.fileName}
+                </div>
+                <div className="text-[11px] text-slate-500">{sizeLabel}</div>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-neutral-200 divide-y divide-neutral-100 bg-white">
             <div className="px-3 py-2 flex items-start justify-between gap-3">
@@ -198,7 +244,9 @@ export function PreSendFileConfirmModal({
                   className="w-full sm:w-auto cc-pill justify-center border border-[#00a884] bg-white hover:bg-[#e7fce3] text-[#008069] text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Upload & Attach</span>
+                  <span>
+                    {isMulti ? `Upload & Attach (${fileCount})` : "Upload & Attach"}
+                  </span>
                 </button>
               )}
               {onConfirmUploadAndSend && (
@@ -209,7 +257,11 @@ export function PreSendFileConfirmModal({
                   className="w-full sm:w-auto cc-pill justify-center bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Upload & Send to Customer</span>
+                  <span>
+                    {isMulti
+                      ? `Upload & Send ${fileCount} to Customer`
+                      : "Upload & Send to Customer"}
+                  </span>
                 </button>
               )}
             </>

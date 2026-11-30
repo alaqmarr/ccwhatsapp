@@ -280,7 +280,7 @@ export async function handleOwnerReadCommand(p: {
     const [cb, q] = await Promise.all([
       conv
         .execute(
-          `SELECT customer_name, customer_phone, preferred_slot, topic FROM callback_requests
+          `SELECT customer_name, customer_phone, preferred_slot, topic, assigned_staff_name FROM callback_requests
            WHERE status = 'PENDING' ORDER BY created_at DESC LIMIT 6`
         )
         .catch(() => empty),
@@ -292,7 +292,7 @@ export async function handleOwnerReadCommand(p: {
         .catch(() => empty),
     ]);
     const a = cb.rows.map(
-      (r, i) => `${i + 1}. *${String(r.customer_name || r.customer_phone)}* | ${String(r.preferred_slot || "ASAP")} | ${String(r.topic || "General")}`
+      (r, i) => `${i + 1}. *${String(r.customer_name || r.customer_phone)}* | ${String(r.preferred_slot || "ASAP")} | ${String(r.topic || "General")}${r.assigned_staff_name ? ` | Assigned: *${String(r.assigned_staff_name)}*` : ""}`
     );
     const b = q.rows.map(
       (r, i) => `${i + 1}. *${String(r.customer_name || r.customer_phone)}* | ${String(r.assigned_staff_name || "Open pool")} | ${String(r.status)}`

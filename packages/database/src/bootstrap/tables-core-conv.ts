@@ -23,6 +23,7 @@ export async function createCoreAuthTables(): Promise<void> {
         rejection_reason TEXT,
         last_active_at TEXT,
         assignments_enabled INTEGER NOT NULL DEFAULT 1,
+        chat_filter_enabled INTEGER,
         created_at TEXT NOT NULL
       )`,
       `CREATE TABLE IF NOT EXISTS email_verifications (
@@ -66,6 +67,14 @@ export async function createCoreAuthTables(): Promise<void> {
   try {
     await auth.execute(
       `ALTER TABLE users ADD COLUMN assignments_enabled INTEGER NOT NULL DEFAULT 1`
+    );
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await auth.execute(
+      `ALTER TABLE users ADD COLUMN chat_filter_enabled INTEGER`
     );
   } catch {
     // Column already exists

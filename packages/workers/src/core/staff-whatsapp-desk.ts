@@ -422,7 +422,7 @@ export async function handleInternalStaffInbound(params: {
   if (/^(?:callbacks?|pending\s*callbacks?|calls?)\W*$/i.test(lower)) {
     const cbRows = await conv
       .execute(
-        `SELECT conversation_id, customer_name, customer_phone, preferred_slot, topic
+        `SELECT conversation_id, customer_name, customer_phone, preferred_slot, topic, assigned_staff_name
          FROM callback_requests WHERE status = 'PENDING' ORDER BY created_at DESC LIMIT 6`
       )
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
@@ -434,7 +434,7 @@ export async function handleInternalStaffInbound(params: {
       const list = cbRows.rows
         .map(
           (r, i) =>
-            `${i + 1}. *${String(r.customer_name || r.customer_phone)}* (${String(r.customer_phone)})\n   Slot: ${String(r.preferred_slot || "ASAP")} | ${String(r.topic || "General")}\n   ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(String(r.conversation_id))}`
+            `${i + 1}. *${String(r.customer_name || r.customer_phone)}* (${String(r.customer_phone)})\n   Slot: ${String(r.preferred_slot || "ASAP")} | ${String(r.topic || "General")}${r.assigned_staff_name ? ` | Assigned to: *${String(r.assigned_staff_name)}*` : ""}\n   ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(String(r.conversation_id))}`
         )
         .join("\n\n");
       await sendStaffReply(

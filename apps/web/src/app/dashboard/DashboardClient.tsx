@@ -2,7 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Mail, MessageSquare, RefreshCw } from "lucide-react";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { ClipboardList, Mail, MessageSquare, RefreshCw } from "lucide-react";
 import { DashboardKpiStrip } from "./components/DashboardKpiStrip";
 import { DashboardLeadsAndCallbacks } from "./components/DashboardLeadsAndCallbacks";
 import { DashboardEnquiriesAndTeam } from "./components/DashboardEnquiriesAndTeam";
@@ -87,8 +89,32 @@ export function DashboardClient({
 
   if (!data) {
     return (
-      <div className="p-6 text-sm text-slate-500">
-        {error ? <span className="text-rose-600">{error}</span> : "Loading your dashboard..."}
+      <div className="w-full px-4 sm:px-5 py-5 space-y-4">
+        {error ? (
+          <Banner
+            status="error"
+            title="Could not load dashboard overview"
+            description={error}
+          />
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <Skeleton width={240} height={28} />
+              <Skeleton width={180} height={32} />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <Skeleton key={idx} index={idx} height={88} />
+              ))}
+            </div>
+            <div className="grid lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2">
+                <Skeleton height={280} />
+              </div>
+              <Skeleton height={280} />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -128,6 +154,12 @@ export function DashboardClient({
                 {snapshot.websiteEnquiriesNew}
               </span>
             )}
+          </Link>
+          <Link
+            href="/dashboard/orders"
+            className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-[#008069]" /> Orders
           </Link>
           <Link
             href="/dashboard/inbox"

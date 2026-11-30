@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { Loader2, Search } from "lucide-react";
+import React, { useState } from "react";
+import { Check, Loader2, Search } from "lucide-react";
 import { PdfLibraryTab } from "@/components/media-tools/PdfLibraryTab";
 import type {
   CatalogMediaProduct,
@@ -16,6 +16,7 @@ export function CataloguePickerTab({
   products,
   resources,
   onStageAndClose,
+  onStageManyAndClose,
 }: {
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -23,18 +24,62 @@ export function CataloguePickerTab({
   products: CatalogMediaProduct[];
   resources: CatalogMediaResource[];
   onStageAndClose: (att: StagedComposerAttachment) => void;
+  onStageManyAndClose?: (atts: StagedComposerAttachment[]) => void;
 }) {
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedMap, setSelectedMap] = useState<
+    Record<string, StagedComposerAttachment>
+  >({});
+
+  const selectedItems = Object.values(selectedMap);
+
+  function toggleItem(key: string, att: StagedComposerAttachment) {
+    setSelectedMap((prev) => {
+      if (prev[key]) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: att };
+    });
+  }
+
+  function handlePickOrToggle(key: string, att: StagedComposerAttachment) {
+    if (multiSelectMode) {
+      toggleItem(key, att);
+    } else {
+      onStageAndClose(att);
+    }
+  }
   return (
     <div className="space-y-2.5">
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 text-[#667781] absolute left-2.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search product (e.g. CCP054, CCP111, Chair), variant colour, or PDF catalogue..."
-          className="w-full rounded-lg border border-[#d1d7db] pl-8 pr-3 py-1.5 text-xs text-[#111b21] focus:outline-none focus:border-[#00a884]"
-        />
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="w-3.5 h-3.5 text-[#667781] absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search product (e.g. CCP054, CCP111, Chair), variant colour, or PDF catalogue..."
+            className="w-full rounded-lg border border-[#d1d7db] pl-8 pr-3 py-1.5 text-xs text-[#111b21] focus:outline-none focus:border-[#00a884]"
+          />
+        </div>
+        {onStageManyAndClose && (
+          <button
+            type="button"
+            onClick={() => {
+              setMultiSelectMode((v) => !v);
+              if (multiSelectMode) setSelectedMap({});
+            }}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 transition-colors ${
+              multiSelectMode
+                ? "bg-[#e7fce3] text-[#008069] border-[#00a884]"
+                : "bg-white text-[#54656f] border-[#d1d7db] hover:bg-neutral-50"
+            }`}
+          >
+            {multiSelectMode ? "Done Picking" : "Select Multiple"}
+          </button>
+        )}
       </div>
 
       <div className="max-h-72 overflow-y-auto space-y-3 pr-1">
@@ -81,24 +126,39 @@ export function CataloguePickerTab({
                         {prod.categoryName}
                       </span>
                     </div>
-                    {prod.mainImage && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onStageAndClose({
-                            mediaType: "IMAGE",
-                            url: prod.mainImage!,
-                            fileName: `${prod.slug}.jpg`,
-                            mimeType: "image/jpeg",
-                            productName: prod.name,
-                            suggestedCaption: `*${prod.name}*${priceLabel ? ` (${priceLabel})` : ""}\n${prod.shortUrl}`,
-                          })
-                        }
-                        className="px-2.5 py-1 rounded bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer shrink-0"
-                      >
-                        Attach Main Photo
-                      </button>
-                    )}
+                    {prod.mainImage && (() => {
+                      const key = `main:${prod.id}:${prod.mainImage}`;
+                      const checked = Boolean(selectedMap[key]);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePickOrToggle(key, {
+                              mediaType: "IMAGE",
+                              url: prod.mainImage!,
+                              fileName: `${prod.slug}.jpg`,
+                              mimeType: "image/jpeg",
+                              productName: prod.name,
+                              suggestedCaption: `*${prod.name}*${priceLabel ? ` (${priceLabel})` : ""}\n${prod.shortUrl}`,
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer shrink-0 ${
+                            checked
+                              ? "bg-[#006e56] text-white ring-2 ring-[#00a884]/40"
+                              : "bg-[#00a884] hover:bg-[#008f6f] text-white"
+                          }`}
+                        >
+                          {multiSelectMode && checked && <Check className="w-3 h-3" />}
+                          <span>
+                            {multiSelectMode
+                              ? checked
+                                ? "Selected"
+                                : "Select Main"
+                              : "Attach Main Photo"}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -107,13 +167,15 @@ export function CataloguePickerTab({
                         typeof v.price === "number" && v.price > 0
                           ? `₹${v.price.toLocaleString("en-IN")}`
                           : priceLabel;
+                      const vKey = `var:${prod.id}:${v.id}`;
+                      const vChecked = Boolean(selectedMap[vKey]);
                       return (
                         <button
                           key={v.id}
                           type="button"
                           onClick={() => {
                             if (!v.imageUrl) return;
-                            onStageAndClose({
+                            handlePickOrToggle(vKey, {
                               mediaType: "IMAGE",
                               url: v.imageUrl,
                               fileName: `${prod.slug}-${v.name
@@ -125,7 +187,11 @@ export function CataloguePickerTab({
                               suggestedCaption: `*${prod.name}* - *${v.name}* variant${vPrice ? ` (${vPrice})` : ""}\n${prod.shortUrl}`,
                             });
                           }}
-                          className="inline-flex items-center gap-1.5 p-1 pr-2.5 rounded-md bg-white border border-[#d1d7db] hover:border-[#00a884] text-left cursor-pointer transition"
+                          className={`inline-flex items-center gap-1.5 p-1 pr-2.5 rounded-md border text-left cursor-pointer transition ${
+                            vChecked
+                              ? "bg-[#e7fce3] border-[#00a884]"
+                              : "bg-white border-[#d1d7db] hover:border-[#00a884]"
+                          }`}
                           title={`Attach ${v.name} variant photo`}
                         >
                           {v.imageUrl && (
@@ -150,31 +216,39 @@ export function CataloguePickerTab({
                       );
                     })}
 
-                    {prod.images.slice(1, 5).map((imgUrl, idx) => (
-                      <button
-                        key={imgUrl}
-                        type="button"
-                        onClick={() =>
-                          onStageAndClose({
-                            mediaType: "IMAGE",
-                            url: imgUrl,
-                            fileName: `${prod.slug}-photo-${idx + 2}.jpg`,
-                            mimeType: "image/jpeg",
-                            productName: prod.name,
-                            suggestedCaption: `*${prod.name}* (Photo ${idx + 2})\n${prod.shortUrl}`,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-md bg-white border border-[#d1d7db] hover:border-[#00a884] text-[11px] text-[#54656f] cursor-pointer"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={imgUrl}
-                          alt={`Photo ${idx + 2}`}
-                          className="w-8 h-8 rounded object-cover border border-neutral-200 bg-white"
-                        />
-                        <span>Photo {idx + 2}</span>
-                      </button>
-                    ))}
+                    {prod.images.slice(1, 5).map((imgUrl, idx) => {
+                      const pKey = `extra:${prod.id}:${imgUrl}`;
+                      const pChecked = Boolean(selectedMap[pKey]);
+                      return (
+                        <button
+                          key={imgUrl}
+                          type="button"
+                          onClick={() =>
+                            handlePickOrToggle(pKey, {
+                              mediaType: "IMAGE",
+                              url: imgUrl,
+                              fileName: `${prod.slug}-photo-${idx + 2}.jpg`,
+                              mimeType: "image/jpeg",
+                              productName: prod.name,
+                              suggestedCaption: `*${prod.name}* (Photo ${idx + 2})\n${prod.shortUrl}`,
+                            })
+                          }
+                          className={`inline-flex items-center gap-1.5 p-1 pr-2 rounded-md border text-[11px] cursor-pointer ${
+                            pChecked
+                              ? "bg-[#e7fce3] border-[#00a884] text-[#008069] font-semibold"
+                              : "bg-white border-[#d1d7db] hover:border-[#00a884] text-[#54656f]"
+                          }`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={imgUrl}
+                            alt={`Photo ${idx + 2}`}
+                            className="w-8 h-8 rounded object-cover border border-neutral-200 bg-white"
+                          />
+                          <span>Photo {idx + 2}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -182,6 +256,25 @@ export function CataloguePickerTab({
           </div>
         )}
       </div>
+
+      {multiSelectMode && selectedItems.length > 0 && onStageManyAndClose && (
+        <div className="pt-2 border-t border-[#e9edef] flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#008069]">
+            {selectedItems.length} item{selectedItems.length === 1 ? "" : "s"} selected
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onStageManyAndClose(selectedItems);
+              setSelectedMap({});
+              setMultiSelectMode(false);
+            }}
+            className="px-3.5 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+          >
+            Attach Selected ({selectedItems.length})
+          </button>
+        </div>
+      )}
     </div>
   );
 }

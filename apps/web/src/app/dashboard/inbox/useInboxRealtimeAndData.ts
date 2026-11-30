@@ -192,6 +192,8 @@ export function useInboxRealtimeAndData({
           slot: String(row.preferred_slot || ""),
           topic: String(row.topic || ""),
           phone: String(row.customer_phone || ""),
+          assignedStaffId: row.assigned_staff_id ? String(row.assigned_staff_id) : "",
+          assignedStaffName: row.assigned_staff_name ? String(row.assigned_staff_name) : "",
           createdAt: String(row.created_at || ""),
         }
       : null;
