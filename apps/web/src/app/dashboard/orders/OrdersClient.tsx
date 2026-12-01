@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Check,
@@ -836,31 +837,37 @@ export function OrdersClient({
         />
       )}
 
-      {showAddOrder && (
-        <div
-          onClick={() => !savingOrder && setShowAddOrder(false)}
-          className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleCreateManualOrder}
-            className="w-full sm:max-w-xl max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-5 space-y-4 shadow-2xl cc-modal-in text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Truck className="w-4 h-4 text-[#008069]" />
-                <span>Add Order (Matching Third-Party Schema)</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddOrder(false)}
-                className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+      {showAddOrder &&
+        (() => {
+          const addModal = (
+            <div
+              onClick={() => !savingOrder && setShowAddOrder(false)}
+              className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+              role="dialog"
+              aria-modal="true"
+            >
+              <form
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={handleCreateManualOrder}
+                className="w-full sm:max-w-xl max-h-[92dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl overflow-hidden my-auto cc-modal-in text-xs"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+                <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between shrink-0">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-[#008069]" />
+                    <span>Add Order (Matching Third-Party Schema)</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddOrder(false)}
+                    className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-slate-500 hover:text-slate-900 cursor-pointer"
+                    aria-label="Close add order modal"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
                   Order Number (orderno) *
@@ -1003,38 +1010,43 @@ export function OrdersClient({
                   className="w-full rounded-lg border border-neutral-300 px-3 py-2"
                 />
               </div>
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">
-                  AWB Number (awbNo)
-                </label>
-                <input
-                  type="text"
-                  value={addForm.awbNo}
-                  onChange={(e) => setAddForm({ ...addForm, awbNo: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
-                />
-              </div>
-            </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      AWB Number (awbNo)
+                    </label>
+                    <input
+                      type="text"
+                      value={addForm.awbNo}
+                      onChange={(e) => setAddForm({ ...addForm, awbNo: e.target.value })}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                    />
+                  </div>
+                </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAddOrder(false)}
-                className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 font-semibold text-slate-700 cursor-pointer"
-              >
-                <span>Cancel</span>
-              </button>
-              <button
-                type="submit"
-                disabled={savingOrder}
-                className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
-              >
-                <span>{savingOrder ? "Saving..." : "Save Order"}</span>
-              </button>
+                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddOrder(false)}
+                    className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <span>Cancel</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingOrder}
+                    className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <span>{savingOrder ? "Saving..." : "Save Order"}</span>
+                  </button>
+                </div>
+                </div>
+              </form>
             </div>
-          </form>
-        </div>
-      )}
+          );
+          return typeof document === "undefined"
+            ? addModal
+            : createPortal(addModal, document.body);
+        })()}
     </div>
   );
 }

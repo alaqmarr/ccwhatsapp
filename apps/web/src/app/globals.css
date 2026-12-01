@@ -261,25 +261,25 @@
   .cc-popover-in {
     transform-origin: var(--transform-origin, top right);
     box-shadow: var(--shadow-popover);
-    animation: ccPopoverIn 260ms var(--spring-snappy) both;
+    animation: ccPopoverIn 260ms var(--spring-snappy) backwards;
   }
 
   .cc-modal-in {
     transform-origin: center;
-    animation: ccModalIn 300ms var(--spring-fluid) both;
+    animation: ccModalIn 300ms var(--spring-fluid) backwards;
   }
 
   .cc-sheet-up {
-    animation: ccSheetUp 320ms var(--ease-drawer) both;
+    animation: ccSheetUp 320ms var(--ease-drawer) backwards;
   }
 
   .cc-drawer-left {
-    animation: ccDrawerLeft 300ms var(--ease-drawer) both;
+    animation: ccDrawerLeft 300ms var(--ease-drawer) backwards;
   }
 
   .cc-toast-in {
     box-shadow: var(--shadow-float);
-    animation: ccToastIn 280ms var(--spring-fluid) both;
+    animation: ccToastIn 280ms var(--spring-fluid) backwards;
   }
 
   .cc-bubble-surface {
@@ -368,15 +368,15 @@
   }
 
   .cc-page-in {
-    animation: ccPageIn 260ms var(--spring-fluid) both;
+    animation: ccFadeIn 200ms var(--ease-out);
   }
 
   .cc-backdrop-in {
-    animation: ccFadeIn 180ms var(--ease-out) both;
+    animation: ccFadeIn 180ms var(--ease-out);
   }
 
   .cc-msg-in {
-    animation: ccMessageIn 200ms var(--ease-out) both;
+    animation: ccMessageIn 200ms var(--ease-out) backwards;
   }
 }
 

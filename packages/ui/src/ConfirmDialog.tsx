@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -74,18 +75,18 @@ export function ConfirmDialog({
     setHolding(false);
   };
 
-  return (
+  const dialogTree = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="cc-confirm-title"
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[950] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
     >
       <div
         className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in"
         onClick={() => !busy && onCancel()}
       />
-      <div className="relative z-10 w-full sm:max-w-md bg-white border border-neutral-200/80 rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl space-y-4 cc-modal-in pb-safe">
+      <div className="relative z-10 w-full sm:max-w-md bg-white border border-neutral-200/80 rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl space-y-4 my-auto cc-modal-in pb-safe">
         <div className="space-y-1.5">
           <h3
             id="cc-confirm-title"
@@ -156,4 +157,7 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return dialogTree;
+  return createPortal(dialogTree, document.body);
 }

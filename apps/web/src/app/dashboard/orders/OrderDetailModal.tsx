@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Check, Loader2, MessageSquare, Send, Truck, X } from "lucide-react";
 import { formatDateTimeShortIst } from "@cc/ui";
@@ -53,6 +54,17 @@ export function OrderDetailModal({
     setDueamt(order.dueamt || "0");
   }, [order]);
 
+  useEffect(() => {
+    if (!order) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [order, saving, onClose]);
+
   if (!order) return null;
 
   const activeStageKey = normalizeStageKey(orderstatus);
@@ -76,20 +88,20 @@ export function OrderDetailModal({
     });
   }
 
-  return (
+  const modalTree = (
     <div
       onClick={() => {
         if (!saving) onClose();
       }}
-      className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in"
+        className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden my-auto cc-modal-in"
       >
-        <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold text-slate-900 font-mono">
@@ -130,7 +142,7 @@ export function OrderDetailModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 text-xs">
           {/* 6-Stage Order Workflow Bar */}
           <div className="rounded-xl border border-neutral-200/80 bg-slate-50/70 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -324,6 +336,9 @@ export function OrderDetailModal({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return modalTree;
+  return createPortal(modalTree, document.body);
 }
 
 function DetailRow({

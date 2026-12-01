@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, FileText, Loader2, Search, Send, Sparkles, X } from "lucide-react";
 import type { ApprovedTemplateOption } from "@/lib/inbox-server-data";
 import {
@@ -223,9 +224,9 @@ export function TemplateSendDialog({
     </div>
   );
 
-  return (
-    <div className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4" role="dialog" aria-modal="true">
-      <div className="w-full sm:max-w-3xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in">
+  const dialogTree = (
+    <div className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4 overflow-y-auto" role="dialog" aria-modal="true">
+      <div className="w-full sm:max-w-3xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white border border-neutral-200/80 shadow-2xl overflow-hidden my-auto cc-modal-in">
         {/* Header */}
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -558,6 +559,9 @@ export function TemplateSendDialog({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return dialogTree;
+  return createPortal(dialogTree, document.body);
 }
 
 function Row({ label, value, sub }: { label: string; value: string; sub?: string }) {
