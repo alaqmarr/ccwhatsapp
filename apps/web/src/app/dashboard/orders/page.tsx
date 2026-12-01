@@ -1,8 +1,8 @@
 import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
-import { TableRowsSkeleton } from "@cc/ui";
 import { getCurrentUser } from "@/lib/session";
+import OrdersLoading from "./loading";
 import { OrdersDataBoundary } from "./OrdersDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -17,13 +17,7 @@ export default async function OrdersDashboardPage() {
   }
 
   return (
-    <Suspense
-      fallback={
-        <div className="w-full px-4 sm:px-6 py-5">
-          <TableRowsSkeleton rows={8} />
-        </div>
-      }
-    >
+    <Suspense fallback={<OrdersLoading />}>
       <OrdersDataBoundary userRole={user.role} />
     </Suspense>
   );

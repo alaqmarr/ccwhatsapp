@@ -358,13 +358,95 @@
 
   .cc-skeleton {
     background: linear-gradient(
-      90deg,
-      rgba(226, 232, 240, 0.65) 0%,
-      rgba(241, 245, 249, 0.95) 50%,
-      rgba(226, 232, 240, 0.65) 100%
+      95deg,
+      #edf2f7 0%,
+      #f8fafc 42%,
+      #eef2f6 82%
     );
-    background-size: 200% 100%;
-    animation: ccShimmer 1.35s ease-in-out infinite;
+    background-size: 220% 100%;
+    animation: ccShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  /* Concentric segmented control (R_outer = R_inner + track padding) */
+  .cc-segmented {
+    --seg-pad: 4px;
+    --seg-r-inner: var(--radius-chip);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: var(--seg-pad);
+    border-radius: calc(var(--seg-r-inner) + var(--seg-pad));
+    background: #f1f5f9;
+    border: 1px solid rgba(203, 213, 225, 0.72);
+  }
+
+  .cc-segmented-item {
+    border-radius: var(--seg-r-inner);
+    transition: transform 220ms var(--spring-snappy),
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      box-shadow 180ms var(--ease-out);
+  }
+
+  .cc-segmented-item:active:not(:disabled) {
+    transform: scale(0.968);
+    transition-duration: 85ms;
+  }
+
+  /* Live exponential sonar status indicator */
+  .cc-live-dot {
+    position: relative;
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: #00a884;
+    flex-shrink: 0;
+  }
+
+  .cc-live-dot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: rgba(0, 168, 132, 0.45);
+    animation: ccLivePulse 2.2s var(--ease-out) infinite;
+    pointer-events: none;
+  }
+
+  /* Precision process progress rails & sliding state indicators */
+  .cc-progress-rail {
+    height: 4px;
+    width: 100%;
+    border-radius: 9999px;
+    background: rgba(15, 23, 42, 0.08);
+    overflow: hidden;
+  }
+
+  .cc-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #00a884 0%, #059669 100%);
+    transition: width 380ms var(--spring-fluid), background-color 180ms ease;
+  }
+
+  .cc-progress-indeterminate {
+    position: relative;
+    height: 2px;
+    width: 100%;
+    overflow: hidden;
+    background: rgba(0, 168, 132, 0.14);
+  }
+
+  .cc-progress-indeterminate::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 40%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, transparent, #00a884 40%, #25d366 70%, transparent);
+    animation: ccProgressSlide 1.15s var(--ease-in-out) infinite;
   }
 
   .cc-page-in {
@@ -475,6 +557,27 @@
   }
 }
 
+@keyframes ccLivePulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  75%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes ccProgressSlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(270%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cc-popover-in,
   .cc-modal-in,
@@ -487,7 +590,9 @@
     animation-duration: 120ms;
   }
 
-  .cc-skeleton {
+  .cc-skeleton,
+  .cc-live-dot::after,
+  .cc-progress-indeterminate::after {
     animation: none;
   }
 

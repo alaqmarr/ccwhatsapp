@@ -2,8 +2,8 @@
 
 import React, { useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CheckCircle2, Clock, Loader2, Mail } from "lucide-react";
-import { formatDateTimeIst } from "@cc/ui";
+import { CheckCircle2, Clock, Mail } from "lucide-react";
+import { CardListSkeleton, formatDateTimeIst } from "@cc/ui";
 import type { EcosystemEnquiry } from "./enquiries-types";
 
 export function EnquiriesListPane({
@@ -37,9 +37,8 @@ export function EnquiriesListPane({
       </div>
 
       {loading ? (
-        <div className="p-10 text-center text-slate-500 text-xs flex flex-col items-center gap-2">
-          <Loader2 className="w-6 h-6 animate-spin text-[#008069]" />
-          Loading enquiries across Classic Concepts &amp; Classic Edge 53...
+        <div className="p-3">
+          <CardListSkeleton items={5} compact />
         </div>
       ) : filteredEnquiries.length === 0 ? (
         <div className="p-10 text-center text-slate-500 space-y-2">

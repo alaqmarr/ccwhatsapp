@@ -145,13 +145,24 @@ export function OrderDetailModal({
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 text-xs">
           {/* 6-Stage Order Workflow Bar */}
           <div className="rounded-xl border border-neutral-200/80 bg-slate-50/70 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-800">
-                Order Progress Stage
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-800 inline-flex items-center gap-2">
+                <span>Order Progress Stage</span>
+                <span className="text-[10.5px] font-mono font-bold text-[#008069] bg-[#e7fce3] px-2 py-0.5 rounded-full tabular-nums">
+                  {activeStepIdx + 1} / {ORDER_PROCESS_STEPS.length} ({Math.round(((activeStepIdx + 1) / ORDER_PROCESS_STEPS.length) * 100)}%)
+                </span>
               </span>
               <span className="text-[11px] text-slate-500">
                 Click any stage below to move the order
               </span>
+            </div>
+            <div className="cc-progress-rail">
+              <div
+                className="cc-progress-fill"
+                style={{
+                  width: `${Math.round(((activeStepIdx + 1) / ORDER_PROCESS_STEPS.length) * 100)}%`,
+                }}
+              />
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
               {ORDER_PROCESS_STEPS.map((st, idx) => {
@@ -163,15 +174,15 @@ export function OrderDetailModal({
                     type="button"
                     onClick={() => setOrderstatus(st.key)}
                     title={st.hint}
-                    className={`rounded-lg px-2 py-2 text-left border cursor-pointer transition-colors ${
+                    className={`cc-press rounded-[10px] px-2.5 py-2 text-left border cursor-pointer transition-colors ${
                       isSelected
-                        ? "bg-[#00a884] text-white border-[#00a884] font-semibold"
+                        ? "bg-[#00a884] text-white border-[#00a884] font-semibold ring-2 ring-[#00a884]/25 shadow-xs"
                         : isCompleted
                         ? "bg-[#e7fce3] text-[#008069] border-[#00a884]/35 font-medium"
                         : "bg-white text-slate-600 border-neutral-200 hover:bg-slate-100"
                     }`}
                   >
-                    <div className="text-[10px] opacity-80 flex items-center justify-between">
+                    <div className="text-[10px] opacity-85 flex items-center justify-between tabular-nums">
                       <span>Step {idx + 1}</span>
                       {(isSelected || isCompleted) && <Check className="w-3 h-3" />}
                     </div>

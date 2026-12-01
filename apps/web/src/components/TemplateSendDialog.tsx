@@ -271,10 +271,18 @@ export function TemplateSendDialog({
                 </span>
               ))}
             </div>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer" aria-label="Close">
+            <button type="button" onClick={onClose} className="cc-press p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer" aria-label="Close">
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+        <div className="cc-progress-rail h-[3px] rounded-none shrink-0">
+          <div
+            className="cc-progress-fill rounded-none"
+            style={{
+              width: step === "PICK" ? "33.33%" : step === "FILL" ? "66.66%" : "100%",
+            }}
+          />
         </div>
 
         {/* Body */}

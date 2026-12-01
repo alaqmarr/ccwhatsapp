@@ -359,6 +359,12 @@ export function OrdersClient({
 
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5 cc-page-in">
+      {(refreshing || savingOrder) && (
+        <div
+          aria-hidden="true"
+          className="cc-progress-indeterminate rounded-full -mt-2"
+        />
+      )}
       {toast && (
         <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 cc-toast-in">
           <Check className="w-4 h-4 text-[#00a884] shrink-0" />
@@ -385,7 +391,7 @@ export function OrdersClient({
           <button
             type="button"
             onClick={() => setShowApiPanel((v) => !v)}
-            className={`cc-pill border text-xs font-semibold cursor-pointer ${
+            className={`cc-press cc-pill border text-xs font-semibold cursor-pointer ${
               showApiPanel
                 ? "border-[#00a884] bg-[#e7fce3] text-[#008069]"
                 : "border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700"
@@ -398,7 +404,7 @@ export function OrdersClient({
           <button
             type="button"
             onClick={() => setShowAddOrder(true)}
-            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Order</span>
@@ -408,10 +414,10 @@ export function OrdersClient({
             type="button"
             onClick={() => void refreshData()}
             disabled={refreshing}
-            className="cc-pill bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cc-press cc-pill bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
+            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
           </button>
         </div>
       </div>
@@ -428,11 +434,11 @@ export function OrdersClient({
 
       {/* Primary View Tabs: Orders vs Quotations */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-slate-100 border border-neutral-200/80 p-1 gap-1">
+        <div className="cc-segmented">
           <button
             type="button"
             onClick={() => setActiveTab("ORDERS")}
-            className={`cc-pill cc-pill-sm text-xs font-semibold cursor-pointer ${
+            className={`cc-segmented-item inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer ${
               activeTab === "ORDERS"
                 ? "bg-white text-slate-900 shadow-2xs"
                 : "text-slate-600 hover:text-slate-900"
@@ -444,7 +450,7 @@ export function OrdersClient({
           <button
             type="button"
             onClick={() => setActiveTab("QUOTATIONS")}
-            className={`cc-pill cc-pill-sm text-xs font-semibold cursor-pointer ${
+            className={`cc-segmented-item inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer ${
               activeTab === "QUOTATIONS"
                 ? "bg-white text-slate-900 shadow-2xs"
                 : "text-slate-600 hover:text-slate-900"
@@ -477,9 +483,9 @@ export function OrdersClient({
           <button
             type="button"
             onClick={() => setStatusFilter("ALL")}
-            className={`cc-pill cc-pill-sm text-xs font-semibold cursor-pointer ${
+            className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
               statusFilter === "ALL"
-                ? "bg-slate-900 text-white"
+                ? "bg-slate-900 text-white shadow-2xs"
                 : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
             }`}
           >
@@ -491,9 +497,9 @@ export function OrdersClient({
               type="button"
               onClick={() => setStatusFilter(st.key)}
               title={st.hint}
-              className={`cc-pill cc-pill-sm text-xs font-semibold cursor-pointer ${
+              className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
                 statusFilter === st.key
-                  ? "bg-[#00a884] text-white"
+                  ? "bg-[#00a884] text-white shadow-2xs"
                   : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
               }`}
             >

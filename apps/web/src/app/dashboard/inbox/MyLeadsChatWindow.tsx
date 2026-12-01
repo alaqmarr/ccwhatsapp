@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
+  CardListSkeleton,
   formatDateTimeShortIst,
 } from "@cc/ui";
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
@@ -211,8 +212,8 @@ export function MyLeadsChatWindow({
         )}
 
         {loading && leads.length === 0 ? (
-          <div className="max-w-md mx-auto bg-white/95 border border-[#d1d7db] rounded-xl p-5 text-center text-xs text-[#54656f]">
-            Loading your assigned leads...
+          <div className="w-full max-w-2xl mx-auto">
+            <CardListSkeleton items={4} />
           </div>
         ) : leads.length === 0 ? (
           <div className="max-w-md mx-auto bg-white/95 border border-[#d1d7db] rounded-xl p-6 text-center space-y-2 shadow-xs">

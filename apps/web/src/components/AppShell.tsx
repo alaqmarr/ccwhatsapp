@@ -562,10 +562,8 @@ export function AppShell({
       {navigatingTo && (
         <div
           aria-hidden="true"
-          className="fixed top-0 left-0 right-0 h-0.5 z-50 bg-[#00a884]/20 overflow-hidden pointer-events-none"
-        >
-          <div className="h-full w-1/2 bg-[#00a884] animate-pulse rounded-r-full" />
-        </div>
+          className="fixed top-0 left-0 right-0 z-50 cc-progress-indeterminate pointer-events-none"
+        />
       )}
       {/* Compact Sticky Mobile Top Bar (< lg) */}
       <header className="lg:hidden h-11 px-2.5 bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">

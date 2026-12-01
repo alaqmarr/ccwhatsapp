@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { TableRowsSkeleton } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
   formatBytes,
@@ -258,8 +259,8 @@ export function AiLogsClient({
       />
 
       {loading ? (
-        <div className="bg-white rounded-xl border border-neutral-200 p-10 text-center text-sm text-slate-500">
-          Loading ecosystem ai.logs...
+        <div className="bg-white rounded-2xl border border-neutral-200/80 p-5 cc-bubble-surface">
+          <TableRowsSkeleton rows={7} cols={6} />
         </div>
       ) : viewMode === "raw" ? (
         <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 overflow-hidden">

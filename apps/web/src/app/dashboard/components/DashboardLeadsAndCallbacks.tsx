@@ -85,7 +85,7 @@ export function DashboardLeadsAndCallbacks({
         title="Customer chats & open leads"
         icon={<Flame className="w-4 h-4 text-rose-600" />}
         right={
-          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+          <div className="cc-segmented text-[11px]">
             {(
               [
                 ["MINE", `Mine (${tabCounts.MINE})`],
@@ -98,13 +98,13 @@ export function DashboardLeadsAndCallbacks({
                 key={key}
                 type="button"
                 onClick={() => onChangeLeadTab(key)}
-                className={`cc-press cc-pill cc-pill-sm font-semibold cursor-pointer transition-colors ${
+                className={`cc-segmented-item px-2.5 py-1 font-semibold tabular-nums cursor-pointer ${
                   leadTab === key
-                    ? "bg-[#00a884] text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <span>{label}</span>
+                {label}
               </button>
             ))}
           </div>

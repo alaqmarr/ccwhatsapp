@@ -49,17 +49,20 @@ export function DashboardRightRail({
               <Link
                 key={n.id}
                 href={`/dashboard/inbox?chat=${encodeURIComponent(n.conversationId)}`}
-                className={`block px-4 py-2.5 hover:bg-slate-50 ${n.isRead ? "" : "bg-emerald-50/50"}`}
+                className={`block px-4 py-2.5 transition-colors hover:bg-slate-50 ${n.isRead ? "" : "bg-emerald-50/45"}`}
               >
-                <span className="flex items-center justify-between text-[11.5px]">
-                  <span className="font-semibold text-slate-900">
-                    {n.type === "ACRIO_REPLY"
-                      ? "ACRIO answered you"
-                      : n.type === "CALLBACK"
-                      ? "New callback request"
-                      : `${n.fromName} mentioned you`}
+                <span className="flex items-center justify-between gap-2 text-[11.5px]">
+                  <span className="font-semibold text-slate-900 inline-flex items-center gap-1.5 min-w-0">
+                    {!n.isRead && <span className="cc-live-dot" aria-label="Unread" />}
+                    <span className="truncate">
+                      {n.type === "ACRIO_REPLY"
+                        ? "ACRIO answered you"
+                        : n.type === "CALLBACK"
+                        ? "New callback request"
+                        : `${n.fromName} mentioned you`}
+                    </span>
                   </span>
-                  <span className="text-slate-400">{ago(n.createdAt)}</span>
+                  <span className="text-slate-400 tabular-nums shrink-0">{ago(n.createdAt)}</span>
                 </span>
                 <span className="block text-[11px] text-slate-500">Chat with {n.customerName}</span>
                 <span className="block text-xs text-slate-700 line-clamp-2">{n.text}</span>
@@ -70,35 +73,53 @@ export function DashboardRightRail({
       </Panel>
 
       <Panel title="Customer messages, last 7 days" icon={<MessageSquare className="w-4 h-4 text-sky-600" />}>
-        <div className="p-4 flex items-end gap-2 h-32">
-          {inboundLast7Days.map((d) => (
-            <div key={d.day} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
-              <span className="text-[10px] font-semibold text-slate-600 tabular-nums">{d.count}</span>
+        <div className="p-4 flex items-end gap-2 h-36">
+          {inboundLast7Days.map((d, idx) => {
+            const isToday = idx === inboundLast7Days.length - 1;
+            const pct = Math.max(6, (d.count / maxInbound) * 100);
+            return (
               <div
-                className="w-full rounded-t bg-[#00a884]/80"
-                style={{ height: `${Math.max(4, (d.count / maxInbound) * 100)}%` }}
-              />
-              <span className="text-[10px] text-slate-500">{dayLabel(d.day)}</span>
-            </div>
-          ))}
+                key={d.day}
+                title={`${dayLabel(d.day)}: ${d.count} incoming messages`}
+                className="group/bar flex-1 flex flex-col items-center justify-end gap-1.5 h-full"
+              >
+                <span className="text-[10px] font-semibold text-slate-500 group-hover/bar:text-slate-900 transition-colors tabular-nums">
+                  {d.count}
+                </span>
+                <div className="w-full flex-1 flex items-end">
+                  <div
+                    className={`w-full rounded-t-md transition-[height,background-color] duration-500 ease-[var(--ease-out)] ${
+                      isToday
+                        ? "bg-[#00a884] group-hover/bar:bg-[#008069]"
+                        : "bg-[#00a884]/65 group-hover/bar:bg-[#00a884]"
+                    }`}
+                    style={{ height: `${pct}%` }}
+                  />
+                </div>
+                <span className={`text-[10px] tabular-nums ${isToday ? "font-bold text-slate-900" : "text-slate-500"}`}>
+                  {dayLabel(d.day)}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </Panel>
 
       <Panel title="Leads & enquiries by topic" icon={<Flame className="w-4 h-4 text-rose-600" />}>
-        <div className="p-4 space-y-2">
+        <div className="p-4 space-y-2.5">
           {leadsByCategory.length === 0 ? (
             <p className="text-xs text-slate-500 text-center">No recent topic activity.</p>
           ) : (
             leadsByCategory.slice(0, 7).map((c) => (
               <div key={c.category}>
-                <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
-                  <span className="truncate">{c.category}</span>
-                  <span className="font-semibold tabular-nums">{c.count}</span>
+                <div className="flex justify-between text-[11px] text-slate-600 mb-1">
+                  <span className="truncate font-medium">{c.category}</span>
+                  <span className="font-semibold tabular-nums text-slate-900">{c.count}</span>
                 </div>
-                <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                <div className="cc-progress-rail h-1.5">
                   <div
-                    className="h-1.5 rounded-full bg-[#00a884]"
-                    style={{ width: `${(c.count / maxCat) * 100}%` }}
+                    className="cc-progress-fill"
+                    style={{ width: `${Math.max(4, (c.count / maxCat) * 100)}%` }}
                   />
                 </div>
               </div>

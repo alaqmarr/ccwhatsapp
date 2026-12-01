@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Headphones, Plus, RefreshCw, Search } from "lucide-react";
+import { CardListSkeleton } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import type {
   AssignmentMode,
@@ -356,8 +357,14 @@ export function CallQueueClient({
       )}
 
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 rounded-xl p-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 rounded-2xl p-3 relative overflow-hidden">
+        {refreshing && (
+          <div
+            aria-hidden="true"
+            className="cc-progress-indeterminate absolute top-0 left-0 right-0"
+          />
+        )}
+        <div className="cc-segmented flex-wrap">
           {(
             [
               { key: "ALL", label: `All (${counts.total})` },
@@ -371,10 +378,10 @@ export function CallQueueClient({
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+              className={`cc-segmented-item px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer ${
                 tab === t.key
-                  ? "bg-neutral-900 text-white"
-                  : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               {t.label}
@@ -396,8 +403,9 @@ export function CallQueueClient({
 
       {/* Queue Items */}
       {loading ? (
-        <div className="p-12 text-center text-xs text-neutral-500">
-          Loading call queue...
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <CardListSkeleton items={3} />
+          <CardListSkeleton items={3} />
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-10 text-center space-y-2">

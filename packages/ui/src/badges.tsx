@@ -83,10 +83,17 @@ export function MetricStatCard({
 // ELEMENT-WISE LOADING FALLBACKS & ERROR RETRY STATES
 // ============================================================================
 
-export function SkeletonBlock({ className = "" }: { className?: string }) {
+export function SkeletonBlock({
+  className = "",
+  delayMs = 0,
+}: {
+  className?: string;
+  delayMs?: number;
+}) {
   return (
     <div
       aria-hidden="true"
+      style={delayMs > 0 ? { animationDelay: `${delayMs}ms` } : undefined}
       className={`cc-skeleton rounded-md ${className}`}
     />
   );
@@ -104,11 +111,11 @@ export function StatCardsSkeleton({
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="bg-white rounded-lg border border-neutral-200 p-4 space-y-2.5"
+          className="bg-white rounded-xl border border-neutral-200/85 p-4 space-y-2.5 shadow-2xs"
         >
-          <SkeletonBlock className="h-3 w-24" />
-          <SkeletonBlock className="h-7 w-16" />
-          <SkeletonBlock className="h-3 w-36" />
+          <SkeletonBlock className="h-3 w-24" delayMs={idx * 45} />
+          <SkeletonBlock className="h-7 w-16" delayMs={idx * 45 + 30} />
+          <SkeletonBlock className="h-3 w-36" delayMs={idx * 45 + 60} />
         </div>
       ))}
     </div>
@@ -130,16 +137,16 @@ export function CardListSkeleton({
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className={`rounded-lg border border-neutral-200 bg-white ${
+          className={`rounded-xl border border-neutral-200/85 bg-white shadow-2xs ${
             compact ? "p-3 space-y-2" : "p-4 space-y-2.5"
           }`}
         >
           <div className="flex items-center justify-between gap-3">
-            <SkeletonBlock className="h-3.5 w-40" />
-            <SkeletonBlock className="h-5 w-16 rounded-full" />
+            <SkeletonBlock className="h-3.5 w-40" delayMs={idx * 50} />
+            <SkeletonBlock className="h-5 w-16 rounded-full" delayMs={idx * 50 + 25} />
           </div>
-          <SkeletonBlock className="h-3 w-3/4" />
-          {!compact && <SkeletonBlock className="h-3 w-1/2" />}
+          <SkeletonBlock className="h-3 w-3/4" delayMs={idx * 50 + 40} />
+          {!compact && <SkeletonBlock className="h-3 w-1/2" delayMs={idx * 50 + 70} />}
         </div>
       ))}
     </div>
@@ -166,6 +173,7 @@ export function TableRowsSkeleton({
           {Array.from({ length: colCount }).map((__, cIdx) => (
             <SkeletonBlock
               key={cIdx}
+              delayMs={rIdx * 40 + cIdx * 20}
               className={`h-3.5 ${
                 cIdx === 0
                   ? "w-40"
