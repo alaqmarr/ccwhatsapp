@@ -11,9 +11,17 @@ export const dynamic = "force-dynamic";
 function toPublicTrackingPayload(t: OrderTrackingRecord) {
   return {
     orderId: t.orderId,
+    orderno: t.orderno,
     brand: t.brand,
     brandLabel: t.brandLabel,
     itemsSummary: t.itemsSummary,
+    itemname: t.itemname,
+    qty: t.qty,
+    orderstatus: t.orderstatus,
+    dispatchdate: t.dispatchdate,
+    salesperson: t.salesperson,
+    courierName: t.courierName,
+    awbNo: t.awbNo,
     providerCode: t.providerCode,
     providerName: t.providerName,
     awbNumber: t.awbNumber,

@@ -480,26 +480,28 @@ async function syncCustomerAndAggregates(params: {
 }
 
 async function syncOrderTrackingIfPresent(order: OrderRecord): Promise<void> {
-  if (!order.awbNo.trim() && !order.courierName.trim()) {
-    // Update existing tracking row status if one already exists
-    const crm = getRawLibSqlClient("crm_orders");
-    const existingTrk = await crm
-      .execute({
-        sql: `SELECT id FROM order_trackings WHERE LOWER(order_id) = ? LIMIT 1`,
-        args: [order.orderNumber.toLowerCase()],
-      })
-      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
-    if (!existingTrk.rows[0]) return;
-  }
+  const hasCourierOrAwb = Boolean(order.awbNo.trim() || order.courierName.trim());
+  const provider = hasCourierOrAwb
+    ? matchShippingProviderCode(order.courierName)
+    : { providerCode: "WORKSHOP", providerName: "Workshop Fulfillment" };
 
-  const provider = matchShippingProviderCode(order.courierName);
   await upsertOrderTracking({
     orderId: order.orderno || order.orderNumber,
+    externalOrderId: order.externalOrderId,
     brand: inferOrderBrand(order.orderno || order.orderNumber, null, order.itemname),
     customerName: order.custname,
-    customerPhone: order.customerPhone,
+    customerPhone: order.custmobile || order.customerPhone,
     conversationId: order.conversationId,
     itemsSummary: order.itemname || order.itemsSummary,
+    qty: order.qty,
+    ordamt: order.ordamt,
+    paidamt: order.paidamt,
+    dueamt: order.dueamt,
+    salesperson: order.salesperson,
+    dispatchdate: order.dispatchdate,
+    orderstatus: order.orderstatus,
+    msgstatus: order.msgstatus,
+    courierName: order.courierName,
     providerCode: provider.providerCode,
     providerName: provider.providerName,
     awbNumber: order.awbNo,

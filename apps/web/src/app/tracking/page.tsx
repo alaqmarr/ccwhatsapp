@@ -32,9 +32,17 @@ export default async function PublicOrderTrackingPage({
     if (found) {
       initialTracking = {
         orderId: found.orderId,
+        orderno: found.orderno,
         brand: found.brand,
         brandLabel: found.brandLabel,
         itemsSummary: found.itemsSummary,
+        itemname: found.itemname,
+        qty: found.qty,
+        orderstatus: found.orderstatus,
+        dispatchdate: found.dispatchdate,
+        salesperson: found.salesperson,
+        courierName: found.courierName,
+        awbNo: found.awbNo,
         providerCode: found.providerCode,
         providerName: found.providerName,
         awbNumber: found.awbNumber,

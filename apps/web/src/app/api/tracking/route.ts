@@ -38,22 +38,59 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
 
   const res = await upsertOrderTracking({
-    orderId: String(body.orderId || ""),
+    orderId: String(body.orderno || body.orderId || ""),
+    externalOrderId:
+      body.externalOrderId !== undefined && body.externalOrderId !== null
+        ? Number(body.externalOrderId)
+        : undefined,
     brand: body.brand ? String(body.brand) : undefined,
-    customerName: body.customerName !== undefined ? String(body.customerName) : undefined,
-    customerPhone: body.customerPhone !== undefined ? String(body.customerPhone) : undefined,
+    customerName:
+      body.custname !== undefined
+        ? String(body.custname)
+        : body.customerName !== undefined
+        ? String(body.customerName)
+        : undefined,
+    customerPhone:
+      body.custmobile !== undefined
+        ? String(body.custmobile)
+        : body.customerPhone !== undefined
+        ? String(body.customerPhone)
+        : undefined,
     conversationId: body.conversationId ? String(body.conversationId) : undefined,
-    itemsSummary: body.itemsSummary !== undefined ? String(body.itemsSummary) : undefined,
+    itemsSummary:
+      body.itemname !== undefined
+        ? String(body.itemname)
+        : body.itemsSummary !== undefined
+        ? String(body.itemsSummary)
+        : undefined,
+    qty: body.qty !== undefined ? String(body.qty) : undefined,
+    ordamt: body.ordamt !== undefined ? String(body.ordamt) : undefined,
+    paidamt: body.paidamt !== undefined ? String(body.paidamt) : undefined,
+    dueamt: body.dueamt !== undefined ? String(body.dueamt) : undefined,
+    salesperson: body.salesperson !== undefined ? String(body.salesperson) : undefined,
+    dispatchdate: body.dispatchdate !== undefined ? String(body.dispatchdate) : undefined,
+    orderstatus: body.orderstatus !== undefined ? String(body.orderstatus) : undefined,
+    msgstatus: body.msgstatus !== undefined ? String(body.msgstatus) : undefined,
+    courierName: body.courierName !== undefined ? String(body.courierName) : undefined,
     providerCode: body.providerCode ? String(body.providerCode) : undefined,
     providerName: body.providerName ? String(body.providerName) : undefined,
-    awbNumber: body.awbNumber !== undefined ? String(body.awbNumber) : undefined,
+    awbNumber:
+      body.awbNo !== undefined
+        ? String(body.awbNo)
+        : body.awbNumber !== undefined
+        ? String(body.awbNumber)
+        : undefined,
     providerTrackingUrl:
       body.providerTrackingUrl !== undefined ? String(body.providerTrackingUrl) : undefined,
     shipmentStatus: body.shipmentStatus
       ? (String(body.shipmentStatus) as ShipmentStatus)
       : undefined,
     estimatedDelivery:
-      body.estimatedDelivery !== undefined ? String(body.estimatedDelivery) : undefined,
+      body.estimatedDelivery !== undefined
+        ? String(body.estimatedDelivery)
+        : body.dispatchdate !== undefined
+        ? String(body.dispatchdate)
+        : undefined,
     notes: body.notes !== undefined ? String(body.notes) : undefined,
     createdByName: user.name,
   });

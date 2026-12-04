@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, ExternalLink, RefreshCw, Truck } from "lucide-react";
+import { Check, Copy, ExternalLink, RefreshCw, Truck } from "lucide-react";
 import {
   ConfirmDialog,
   MetricStatCard,
@@ -12,7 +12,13 @@ import {
   TRACKING_SECONDARY_DOMAIN,
   buildClientProviderTrackingUrl,
 } from "@cc/ui";
-import type { OrderTrackingRow } from "./tracking-types";
+import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import {
+  ORDER_TRACKING_STAGES,
+  normalizeTrackingStageKey,
+  trackingStageToShipmentStatus,
+  type OrderTrackingRow,
+} from "./tracking-types";
 import { TrackingFormCard } from "./TrackingFormCard";
 import { TrackingTableCard } from "./TrackingTableCard";
 
@@ -39,6 +45,7 @@ export function TrackingClient({
   const [brandFilter, setBrandFilter] = useState<
     "ALL" | "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
   >("ALL");
+  const [stageFilter, setStageFilter] = useState<string>("ALL");
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [orderIdInput, setOrderIdInput] = useState<string>("");
@@ -46,13 +53,21 @@ export function TrackingClient({
     "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
   >("CLASSIC_CONCEPTS");
   const [providerKeyInput, setProviderKeyInput] =
-    useState<string>("DELHIVERY");
+    useState<string>("WORKSHOP");
+  const [courierNameInput, setCourierNameInput] = useState<string>("");
   const [awbInput, setAwbInput] = useState<string>("");
   const [providerUrlInput, setProviderUrlInput] = useState<string>("");
-  const [statusInput, setStatusInput] = useState<string>("DISPATCHED");
+  const [orderStatusInput, setOrderStatusInput] = useState<string>("pending");
+  const [msgStatusInput, setMsgStatusInput] = useState<string>("pending");
   const [customerNameInput, setCustomerNameInput] = useState<string>("");
   const [customerPhoneInput, setCustomerPhoneInput] = useState<string>("");
   const [itemsInput, setItemsInput] = useState<string>("");
+  const [qtyInput, setQtyInput] = useState<string>("1");
+  const [ordAmtInput, setOrdAmtInput] = useState<string>("0");
+  const [paidAmtInput, setPaidAmtInput] = useState<string>("0");
+  const [dueAmtInput, setDueAmtInput] = useState<string>("0");
+  const [salespersonInput, setSalespersonInput] = useState<string>("");
+  const [dispatchDateInput, setDispatchDateInput] = useState<string>("");
   const [saving, setSaving] = useState<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
@@ -84,32 +99,54 @@ export function TrackingClient({
     if (!initialData) {
       void fetchTrackings(false);
     }
+    const unsubOrders = subscribeRealtimeEvent("orders:changed", () => {
+      void fetchTrackings(false);
+    });
+    return () => {
+      unsubOrders();
+    };
   }, [initialData, fetchTrackings]);
 
   function resetForm() {
     setEditingOrderId(null);
     setOrderIdInput("");
     setBrandInput("CLASSIC_CONCEPTS");
-    setProviderKeyInput("DELHIVERY");
+    setProviderKeyInput("WORKSHOP");
+    setCourierNameInput("");
     setAwbInput("");
     setProviderUrlInput("");
-    setStatusInput("DISPATCHED");
+    setOrderStatusInput("pending");
+    setMsgStatusInput("pending");
     setCustomerNameInput("");
     setCustomerPhoneInput("");
     setItemsInput("");
+    setQtyInput("1");
+    setOrdAmtInput("0");
+    setPaidAmtInput("0");
+    setDueAmtInput("0");
+    setSalespersonInput("");
+    setDispatchDateInput("");
   }
 
   function startEdit(row: OrderTrackingRow) {
-    setEditingOrderId(row.orderId);
-    setOrderIdInput(row.orderId);
+    setEditingOrderId(row.orderno || row.orderId);
+    setOrderIdInput(row.orderno || row.orderId);
     setBrandInput(row.brand);
-    setProviderKeyInput(row.providerCode || "CUSTOM");
-    setAwbInput(row.awbNumber || "");
+    setProviderKeyInput(row.providerCode || (row.awbNo || row.awbNumber ? "DELHIVERY" : "WORKSHOP"));
+    setCourierNameInput(row.courierName || row.providerName || "");
+    setAwbInput(row.awbNo || row.awbNumber || "");
     setProviderUrlInput(row.providerTrackingUrl || "");
-    setStatusInput(row.shipmentStatus || "DISPATCHED");
-    setCustomerNameInput(row.customerName || "");
-    setCustomerPhoneInput(row.customerPhone || "");
-    setItemsInput(row.itemsSummary || "");
+    setOrderStatusInput(normalizeTrackingStageKey(row.orderstatus || row.shipmentStatus));
+    setMsgStatusInput(row.msgstatus || "pending");
+    setCustomerNameInput(row.custname || row.customerName || "");
+    setCustomerPhoneInput(row.custmobile || row.customerPhone || "");
+    setItemsInput(row.itemname || row.itemsSummary || "");
+    setQtyInput(row.qty || "1");
+    setOrdAmtInput(row.ordamt || "0");
+    setPaidAmtInput(row.paidamt || "0");
+    setDueAmtInput(row.dueamt || "0");
+    setSalespersonInput(row.salesperson || "");
+    setDispatchDateInput(row.dispatchdate || "");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -118,12 +155,12 @@ export function TrackingClient({
     const cleanId = orderIdInput.trim();
     if (!cleanId) return;
 
+    const awbClean = awbInput.trim();
     const finalUrl =
       providerUrlInput.trim() ||
-      buildClientProviderTrackingUrl(
-        providerKeyInput,
-        awbInput.trim() || cleanId
-      );
+      (providerKeyInput !== "WORKSHOP" && awbClean
+        ? buildClientProviderTrackingUrl(providerKeyInput, awbClean)
+        : "");
 
     setSaving(true);
     try {
@@ -132,14 +169,28 @@ export function TrackingClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderId: cleanId,
+          orderno: cleanId,
           brand: brandInput,
+          custname: customerNameInput.trim(),
           customerName: customerNameInput.trim(),
+          custmobile: customerPhoneInput.trim(),
           customerPhone: customerPhoneInput.trim(),
-          providerCode: providerKeyInput,
-          awbNumber: awbInput.trim(),
-          providerTrackingUrl: finalUrl,
-          shipmentStatus: statusInput,
+          itemname: itemsInput.trim(),
           itemsSummary: itemsInput.trim(),
+          qty: qtyInput.trim() || "1",
+          ordamt: ordAmtInput.trim() || "0",
+          paidamt: paidAmtInput.trim() || "0",
+          dueamt: dueAmtInput.trim() || "0",
+          salesperson: salespersonInput.trim(),
+          dispatchdate: dispatchDateInput.trim(),
+          orderstatus: orderStatusInput,
+          msgstatus: msgStatusInput,
+          courierName: courierNameInput.trim(),
+          awbNo: awbClean,
+          providerCode: providerKeyInput,
+          awbNumber: awbClean,
+          providerTrackingUrl: finalUrl,
+          shipmentStatus: trackingStageToShipmentStatus(orderStatusInput),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -173,7 +224,7 @@ export function TrackingClient({
         showToast(data.error || "Could not delete tracking record.");
         return;
       }
-      showToast(`Deleted tracking record for ${row.orderId}.`);
+      showToast(`Deleted tracking record for ${row.orderno || row.orderId}.`);
       await fetchTrackings(false);
     } catch {
       showToast("Network error while deleting tracking record.");
@@ -182,27 +233,71 @@ export function TrackingClient({
     }
   }
 
+  const stageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const st of ORDER_TRACKING_STAGES) counts[st.key] = 0;
+    for (const r of rows) {
+      if (brandFilter !== "ALL" && r.brand !== brandFilter) continue;
+      const k = normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus);
+      counts[k] = (counts[k] || 0) + 1;
+    }
+    return counts;
+  }, [rows, brandFilter]);
+
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
       if (brandFilter !== "ALL" && r.brand !== brandFilter) return false;
+      if (
+        stageFilter !== "ALL" &&
+        normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus) !== stageFilter
+      ) {
+        return false;
+      }
       const q = query.trim().toLowerCase();
       if (!q) return true;
-      return `${r.orderId} ${r.customerName || ""} ${r.customerPhone || ""} ${r.providerName} ${r.awbNumber || ""} ${r.itemsSummary || ""}`
+      return [
+        r.orderno,
+        r.orderId,
+        r.custname,
+        r.customerName,
+        r.custmobile,
+        r.customerPhone,
+        r.salesperson,
+        r.courierName,
+        r.providerName,
+        r.awbNo,
+        r.awbNumber,
+        r.itemname,
+        r.itemsSummary,
+      ]
+        .join(" ")
         .toLowerCase()
         .includes(q);
     });
-  }, [rows, brandFilter, query]);
+  }, [rows, brandFilter, stageFilter, query]);
 
   const stats = useMemo(() => {
     const total = rows.length;
-    const ccCount = rows.filter((r) => r.brand === "CLASSIC_CONCEPTS").length;
-    const ceCount = rows.filter((r) => r.brand === "CLASSIC_EDGE_53").length;
+    const shippedOrDelivered = rows.filter((r) => {
+      const st = normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus);
+      return st === "shipped" || st === "delivered";
+    }).length;
+    const readyOrInWork = rows.filter((r) => {
+      const st = normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus);
+      return st === "under cutting" || st === "ready to ship";
+    }).length;
     const lookups = rows.reduce((sum, r) => sum + (r.lookupsCount || 0), 0);
-    return { total, ccCount, ceCount, lookups };
+    return { total, shippedOrDelivered, readyOrInWork, lookups };
   }, [rows]);
 
   return (
-    <div className="w-full px-4 sm:px-6 py-5 space-y-6">
+    <div className="w-full px-4 sm:px-6 py-5 space-y-5">
+      {(refreshing || saving) && (
+        <div
+          aria-hidden="true"
+          className="cc-progress-indeterminate rounded-full -mt-2"
+        />
+      )}
       {toast && (
         <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere] cc-toast-in">
           <Check className="w-4 h-4 text-[#00a884] shrink-0" />
@@ -220,43 +315,76 @@ export function TrackingClient({
             </span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
-            Dynamic Order Tracking Links
+            Order Trackings
           </h1>
           <p className="text-sm text-neutral-600 mt-1">
-            Create{" "}
-            <span className="font-mono text-neutral-800">
-              {TRACKING_PUBLIC_DOMAIN}/{"{order-id}"}
-            </span>{" "}
-            links for Classic Concepts and Classic Edge 53 orders. Customers who
-            tap the WhatsApp Track Order button or enter their Order ID on{" "}
-            <span className="font-mono text-neutral-800">
-              {TRACKING_SECONDARY_DOMAIN}
-            </span>{" "}
-            are automatically redirected to the courier tracking page.
+            Live dynamic tracking links synced with every order across{" "}
+            <strong>Pending to Delivered</strong>, complete with courier redirect and 6-stage status page.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/tracking"
             target="_blank"
-            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800"
+            className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#008069]" />
-            <span>Open Public /tracking Portal</span>
+            <span>Open Public Portal</span>
           </Link>
           <button
             type="button"
             onClick={() => void fetchTrackings(true)}
             disabled={refreshing}
-            className="cc-pill bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cc-press cc-pill bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
             />
-            <span>Refresh</span>
+            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
           </button>
         </div>
+      </div>
+
+      {/* Dynamic Link Quick Reference */}
+      <div className="rounded-2xl border border-emerald-200/85 bg-emerald-50/55 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="space-y-0.5 min-w-0">
+          <div className="font-bold text-emerald-950">
+            Dynamic Tracking Link Pattern
+          </div>
+          <div className="text-emerald-900 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              By Order No:{" "}
+              <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
+                {trackingOrigin}/&#123;orderno&#125;
+              </code>
+            </span>
+            <span>
+              By AWB:{" "}
+              <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
+                {trackingOrigin}/&#123;awbNo&#125;
+              </code>
+            </span>
+            <span>
+              Status Card Only:{" "}
+              <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
+                {trackingOrigin}/&#123;orderno&#125;?status=1
+              </code>
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const tplUrl = `${trackingOrigin}/{{1}}`;
+            void navigator.clipboard?.writeText(tplUrl);
+            showToast(`Copied WhatsApp template URL: ${tplUrl}`);
+          }}
+          className="cc-press cc-pill cc-pill-sm bg-white border border-emerald-300 text-[#008069] font-semibold cursor-pointer shrink-0"
+        >
+          <Copy className="w-3.5 h-3.5" />
+          <span>Copy WhatsApp Template URL</span>
+        </button>
       </div>
 
       {/* Stat Cards */}
@@ -265,19 +393,19 @@ export function TrackingClient({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <MetricStatCard
-            label="Active Tracking Links"
+            label="Tracked Orders"
             value={String(stats.total)}
-            subtext={`${TRACKING_PUBLIC_DOMAIN}/{id}`}
+            subtext={`${TRACKING_PUBLIC_DOMAIN}/{orderno}`}
           />
           <MetricStatCard
-            label="Classic Concepts Orders"
-            value={String(stats.ccCount)}
-            subtext="Acrylic displays & podiums"
+            label="Under Cutting & Ready"
+            value={String(stats.readyOrInWork)}
+            subtext="Active in production pipeline"
           />
           <MetricStatCard
-            label="Classic Edge 53 Orders"
-            value={String(stats.ceCount)}
-            subtext="Machines, blades & tools"
+            label="Shipped & Delivered"
+            value={String(stats.shippedOrDelivered)}
+            subtext="With courier or delivered"
           />
           <MetricStatCard
             label="Customer Track Clicks"
@@ -296,18 +424,34 @@ export function TrackingClient({
         setBrandInput={setBrandInput}
         providerKeyInput={providerKeyInput}
         setProviderKeyInput={setProviderKeyInput}
+        courierNameInput={courierNameInput}
+        setCourierNameInput={setCourierNameInput}
         awbInput={awbInput}
         setAwbInput={setAwbInput}
         providerUrlInput={providerUrlInput}
         setProviderUrlInput={setProviderUrlInput}
-        statusInput={statusInput}
-        setStatusInput={setStatusInput}
+        orderStatusInput={orderStatusInput}
+        setOrderStatusInput={setOrderStatusInput}
+        msgStatusInput={msgStatusInput}
+        setMsgStatusInput={setMsgStatusInput}
         customerNameInput={customerNameInput}
         setCustomerNameInput={setCustomerNameInput}
         customerPhoneInput={customerPhoneInput}
         setCustomerPhoneInput={setCustomerPhoneInput}
         itemsInput={itemsInput}
         setItemsInput={setItemsInput}
+        qtyInput={qtyInput}
+        setQtyInput={setQtyInput}
+        ordAmtInput={ordAmtInput}
+        setOrdAmtInput={setOrdAmtInput}
+        paidAmtInput={paidAmtInput}
+        setPaidAmtInput={setPaidAmtInput}
+        dueAmtInput={dueAmtInput}
+        setDueAmtInput={setDueAmtInput}
+        salespersonInput={salespersonInput}
+        setSalespersonInput={setSalespersonInput}
+        dispatchDateInput={dispatchDateInput}
+        setDispatchDateInput={setDispatchDateInput}
         trackingOrigin={trackingOrigin}
         saving={saving}
         onSubmit={handleSave}
@@ -316,6 +460,10 @@ export function TrackingClient({
       <TrackingTableCard
         brandFilter={brandFilter}
         setBrandFilter={setBrandFilter}
+        stageFilter={stageFilter}
+        setStageFilter={setStageFilter}
+        stageCounts={stageCounts}
+        totalCount={rows.filter((r) => brandFilter === "ALL" || r.brand === brandFilter).length}
         query={query}
         setQuery={setQuery}
         error={error}
@@ -337,7 +485,7 @@ export function TrackingClient({
         title="Delete tracking link?"
         description={
           pendingDeleteRow
-            ? `Remove the tracking link for Order ${pendingDeleteRow.orderId}?`
+            ? `Remove the tracking link for Order ${pendingDeleteRow.orderno || pendingDeleteRow.orderId}?`
             : ""
         }
         confirmLabel="Delete"

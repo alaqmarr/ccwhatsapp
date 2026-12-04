@@ -1,12 +1,15 @@
 "use client";
 
 import React from "react";
-import { Plus, Truck, X } from "lucide-react";
+import { Check, Plus, Truck, X } from "lucide-react";
 import {
   SHIPPING_PROVIDER_OPTIONS,
   buildClientProviderTrackingUrl,
 } from "@cc/ui";
-import { STATUS_OPTIONS } from "./tracking-types";
+import {
+  ORDER_TRACKING_STAGES,
+  normalizeTrackingStageKey,
+} from "./tracking-types";
 
 export function TrackingFormCard({
   editingOrderId,
@@ -17,18 +20,34 @@ export function TrackingFormCard({
   setBrandInput,
   providerKeyInput,
   setProviderKeyInput,
+  courierNameInput,
+  setCourierNameInput,
   awbInput,
   setAwbInput,
   providerUrlInput,
   setProviderUrlInput,
-  statusInput,
-  setStatusInput,
+  orderStatusInput,
+  setOrderStatusInput,
+  msgStatusInput,
+  setMsgStatusInput,
   customerNameInput,
   setCustomerNameInput,
   customerPhoneInput,
   setCustomerPhoneInput,
   itemsInput,
   setItemsInput,
+  qtyInput,
+  setQtyInput,
+  ordAmtInput,
+  setOrdAmtInput,
+  paidAmtInput,
+  setPaidAmtInput,
+  dueAmtInput,
+  setDueAmtInput,
+  salespersonInput,
+  setSalespersonInput,
+  dispatchDateInput,
+  setDispatchDateInput,
   trackingOrigin,
   saving,
   onSubmit,
@@ -41,41 +60,66 @@ export function TrackingFormCard({
   setBrandInput: (v: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53") => void;
   providerKeyInput: string;
   setProviderKeyInput: (v: string) => void;
+  courierNameInput: string;
+  setCourierNameInput: (v: string) => void;
   awbInput: string;
   setAwbInput: (v: string) => void;
   providerUrlInput: string;
   setProviderUrlInput: (v: string) => void;
-  statusInput: string;
-  setStatusInput: (v: string) => void;
+  orderStatusInput: string;
+  setOrderStatusInput: (v: string) => void;
+  msgStatusInput: string;
+  setMsgStatusInput: (v: string) => void;
   customerNameInput: string;
   setCustomerNameInput: (v: string) => void;
   customerPhoneInput: string;
   setCustomerPhoneInput: (v: string) => void;
   itemsInput: string;
   setItemsInput: (v: string) => void;
+  qtyInput: string;
+  setQtyInput: (v: string) => void;
+  ordAmtInput: string;
+  setOrdAmtInput: (v: string) => void;
+  paidAmtInput: string;
+  setPaidAmtInput: (v: string) => void;
+  dueAmtInput: string;
+  setDueAmtInput: (v: string) => void;
+  salespersonInput: string;
+  setSalespersonInput: (v: string) => void;
+  dispatchDateInput: string;
+  setDispatchDateInput: (v: string) => void;
   trackingOrigin: string;
   saving: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }) {
+  const activeStageKey = normalizeTrackingStageKey(orderStatusInput);
+  const activeStepIdx = Math.max(
+    0,
+    ORDER_TRACKING_STAGES.findIndex((s) => s.key === activeStageKey)
+  );
+  const progressPct = Math.round(
+    ((activeStepIdx + 1) / ORDER_TRACKING_STAGES.length) * 100
+  );
+
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-xl border border-neutral-200 bg-white p-5 shadow-2xs space-y-4"
+      className="rounded-2xl border border-neutral-200/85 bg-white p-5 cc-bubble-surface space-y-4"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Plus className="w-4 h-4 text-[#00a884]" />
           <h2 className="text-sm font-bold text-neutral-900">
             {editingOrderId
               ? `Update Order Tracking: ${editingOrderId}`
-              : "Create or Update Dynamic Order Tracking Link"}
+              : "Create or Update Order Tracking (Aligned with Order Schema)"}
           </h2>
         </div>
         {editingOrderId && (
           <button
             type="button"
             onClick={resetForm}
-            className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
+            className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             <span>Cancel Edit</span>
@@ -83,10 +127,58 @@ export function TrackingFormCard({
         )}
       </div>
 
+      {/* 6-Stage Order Status Selector with Progress Bar */}
+      <div className="rounded-xl border border-neutral-200/80 bg-slate-50/75 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-slate-800 inline-flex items-center gap-2">
+            <span>Order Status (orderstatus)</span>
+            <span className="text-[10.5px] font-mono font-bold text-[#008069] bg-[#e7fce3] px-2 py-0.5 rounded-full tabular-nums">
+              Step {activeStepIdx + 1} / {ORDER_TRACKING_STAGES.length} ({progressPct}%)
+            </span>
+          </span>
+          <span className="text-[11px] text-slate-500">
+            Syncs both public link and Orders Desk status
+          </span>
+        </div>
+        <div className="cc-progress-rail">
+          <div className="cc-progress-fill" style={{ width: `${progressPct}%` }} />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+          {ORDER_TRACKING_STAGES.map((st, idx) => {
+            const isSelected = activeStageKey === st.key;
+            const isCompleted = idx < activeStepIdx;
+            return (
+              <button
+                key={st.key}
+                type="button"
+                onClick={() => setOrderStatusInput(st.key)}
+                title={st.hint}
+                className={`cc-press rounded-[10px] px-2.5 py-2 text-left border cursor-pointer transition-colors ${
+                  isSelected
+                    ? "bg-[#00a884] text-white border-[#00a884] font-semibold ring-2 ring-[#00a884]/25 shadow-2xs"
+                    : isCompleted
+                    ? "bg-[#e7fce3] text-[#008069] border-[#00a884]/35 font-medium"
+                    : "bg-white text-slate-600 border-neutral-200 hover:bg-slate-100"
+                }`}
+              >
+                <div className="text-[10px] opacity-85 flex items-center justify-between tabular-nums">
+                  <span>Step {idx + 1}</span>
+                  {(isSelected || isCompleted) && <Check className="w-3 h-3" />}
+                </div>
+                <div className="text-[11.5px] font-semibold truncate mt-0.5">
+                  {st.label}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Row 1: Core Order & Customer Identity */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Order ID *
+            Order No. (orderno) *
           </label>
           <input
             type="text"
@@ -98,13 +190,43 @@ export function TrackingFormCard({
               if (val.trim().toUpperCase().startsWith("CE")) {
                 setBrandInput("CLASSIC_EDGE_53");
               }
-              if (providerKeyInput !== "CUSTOM" && !awbInput.trim()) {
+              if (
+                providerKeyInput !== "CUSTOM" &&
+                providerKeyInput !== "WORKSHOP" &&
+                !awbInput.trim()
+              ) {
                 setProviderUrlInput(
                   buildClientProviderTrackingUrl(providerKeyInput, val.trim())
                 );
               }
             }}
-            placeholder="CC-2609 or CE53-1042"
+            placeholder="0001 or CC-2026-1089"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Customer Name (custname)
+          </label>
+          <input
+            type="text"
+            value={customerNameInput}
+            onChange={(e) => setCustomerNameInput(e.target.value)}
+            placeholder="Customer or company"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Customer Mobile (custmobile)
+          </label>
+          <input
+            type="text"
+            value={customerPhoneInput}
+            onChange={(e) => setCustomerPhoneInput(e.target.value)}
+            placeholder="919848000000"
             className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
           />
         </div>
@@ -126,27 +248,143 @@ export function TrackingFormCard({
             <option value="CLASSIC_EDGE_53">Classic Edge 53</option>
           </select>
         </div>
+      </div>
+
+      {/* Row 2: Item, Quantity & Amounts */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="lg:col-span-2">
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Item Name (itemname)
+          </label>
+          <input
+            type="text"
+            value={itemsInput}
+            onChange={(e) => setItemsInput(e.target.value)}
+            placeholder="Clear Acrylic Podium CCP-053"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+          />
+        </div>
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Shipping Provider
+            Quantity (qty)
+          </label>
+          <input
+            type="text"
+            value={qtyInput}
+            onChange={(e) => setQtyInput(e.target.value)}
+            placeholder="1"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Order / Paid (₹)
+          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <input
+              type="text"
+              value={ordAmtInput}
+              onChange={(e) => setOrdAmtInput(e.target.value)}
+              placeholder="Order"
+              aria-label="Order amount"
+              className="w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs font-mono"
+            />
+            <input
+              type="text"
+              value={paidAmtInput}
+              onChange={(e) => setPaidAmtInput(e.target.value)}
+              placeholder="Paid"
+              aria-label="Paid amount"
+              className="w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs font-mono"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Due Amount (dueamt ₹)
+          </label>
+          <input
+            type="text"
+            value={dueAmtInput}
+            onChange={(e) => setDueAmtInput(e.target.value)}
+            placeholder="0"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
+          />
+        </div>
+      </div>
+
+      {/* Row 3: Salesperson, Dispatch Date, Msg Status, Courier & AWB */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Salesperson (salesperson)
+          </label>
+          <input
+            type="text"
+            value={salespersonInput}
+            onChange={(e) => setSalespersonInput(e.target.value)}
+            placeholder="HUSSAIN"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Dispatch Date (dispatchdate)
+          </label>
+          <input
+            type="text"
+            value={dispatchDateInput}
+            onChange={(e) => setDispatchDateInput(e.target.value)}
+            placeholder="YYYY-MM-DD"
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Msg Status (msgstatus)
+          </label>
+          <select
+            value={msgStatusInput}
+            onChange={(e) => setMsgStatusInput(e.target.value)}
+            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
+          >
+            <option value="pending">pending</option>
+            <option value="sent">sent</option>
+            <option value="failed">failed</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Courier (courierName)
           </label>
           <select
             value={providerKeyInput}
             onChange={(e) => {
               const prov = e.target.value;
               setProviderKeyInput(prov);
-              if (prov !== "CUSTOM") {
+              const matched = SHIPPING_PROVIDER_OPTIONS.find((p) => p.code === prov);
+              if (matched) {
+                setCourierNameInput(prov === "CUSTOM" ? courierNameInput : matched.name);
+              } else if (prov === "WORKSHOP") {
+                setCourierNameInput("Workshop Fulfillment");
+                setProviderUrlInput("");
+                return;
+              }
+              if (prov !== "CUSTOM" && awbInput.trim()) {
                 setProviderUrlInput(
-                  buildClientProviderTrackingUrl(
-                    prov,
-                    awbInput.trim() || orderIdInput.trim()
-                  )
+                  buildClientProviderTrackingUrl(prov, awbInput.trim())
                 );
               }
             }}
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
           >
+            <option value="WORKSHOP">Workshop / Pending Courier</option>
             {SHIPPING_PROVIDER_OPTIONS.map((p) => (
               <option key={p.code} value={p.code}>
                 {p.name}
@@ -157,7 +395,7 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            AWB / LR Number
+            AWB / LR Number (awbNo)
           </label>
           <input
             type="text"
@@ -165,12 +403,11 @@ export function TrackingFormCard({
             onChange={(e) => {
               const awb = e.target.value;
               setAwbInput(awb);
-              if (providerKeyInput !== "CUSTOM") {
+              if (providerKeyInput !== "CUSTOM" && providerKeyInput !== "WORKSHOP") {
                 setProviderUrlInput(
-                  buildClientProviderTrackingUrl(
-                    providerKeyInput,
-                    awb.trim() || orderIdInput.trim()
-                  )
+                  awb.trim()
+                    ? buildClientProviderTrackingUrl(providerKeyInput, awb.trim())
+                    : ""
                 );
               }
             }}
@@ -180,10 +417,23 @@ export function TrackingFormCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Row 4: Courier Name Override + Direct Redirect URL */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-neutral-700 mb-1">
+            Courier Label (optional custom name)
+          </label>
+          <input
+            type="text"
+            value={courierNameInput}
+            onChange={(e) => setCourierNameInput(e.target.value)}
+            placeholder="Delhivery, Blue Dart, DTDC..."
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+          />
+        </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Courier Tracking Redirect URL (customer is sent here)
+            Courier Redirect URL (leave blank before courier handover to show live 6-stage status page)
           </label>
           <input
             type="url"
@@ -193,78 +443,20 @@ export function TrackingFormCard({
             className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
           />
         </div>
-
-        <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Shipment Status
-          </label>
-          <select
-            value={statusInput}
-            onChange={(e) => setStatusInput(e.target.value)}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
-          >
-            {STATUS_OPTIONS.map((st) => (
-              <option key={st} value={st}>
-                {st.replace(/_/g, " ")}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Customer Name (optional)
-          </label>
-          <input
-            type="text"
-            value={customerNameInput}
-            onChange={(e) => setCustomerNameInput(e.target.value)}
-            placeholder="Customer or company"
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Customer WhatsApp Phone (optional)
-          </label>
-          <input
-            type="text"
-            value={customerPhoneInput}
-            onChange={(e) => setCustomerPhoneInput(e.target.value)}
-            placeholder="+91 98480 00000"
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
-          />
-        </div>
-
-        <div className="sm:col-span-2">
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Items Summary (optional, shown if courier AWB is not yet assigned)
-          </label>
-          <input
-            type="text"
-            value={itemsInput}
-            onChange={(e) => setItemsInput(e.target.value)}
-            placeholder="Clear Acrylic Podiums x4 or YN-JW1200 Flame Polisher"
-            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
-          />
-        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-100">
         <div className="text-xs text-neutral-600">
-          Short link preview:{" "}
+          Live dynamic link:{" "}
           <span className="font-mono font-semibold text-[#008069]">
             {trackingOrigin}/
-            {encodeURIComponent(orderIdInput.trim() || "{order-id}")}
+            {encodeURIComponent(orderIdInput.trim() || "{orderno}")}
           </span>
         </div>
         <button
           type="submit"
           disabled={saving || !orderIdInput.trim()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
         >
           <Truck className="w-3.5 h-3.5" />
           <span>

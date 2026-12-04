@@ -287,15 +287,33 @@ export async function lookupOrderTracking(params: {
 
     const upserted = await upsertOrderTracking({
       orderId: orderNum,
+      externalOrderId:
+        matchedCrmOrder.external_order_id !== null &&
+        matchedCrmOrder.external_order_id !== undefined
+          ? Number(matchedCrmOrder.external_order_id)
+          : null,
       brand,
-      customerName: String(matchedCrmOrder.customer_name || ""),
-      customerPhone: String(matchedCrmOrder.customer_phone || ""),
-      itemsSummary: items,
-      providerCode: "WORKSHOP",
-      providerName: isExternalProviderUrl ? "Courier Partner" : "Workshop Fulfillment",
+      customerName: String(matchedCrmOrder.custname || matchedCrmOrder.customer_name || ""),
+      customerPhone: String(matchedCrmOrder.custmobile || matchedCrmOrder.customer_phone || ""),
+      itemsSummary: String(matchedCrmOrder.itemname || items || ""),
+      qty: String(matchedCrmOrder.qty || matchedCrmOrder.quantity || "1"),
+      ordamt: String(matchedCrmOrder.ordamt || matchedCrmOrder.total_amount_inr || "0"),
+      paidamt: String(matchedCrmOrder.paidamt || "0"),
+      dueamt: String(matchedCrmOrder.dueamt || "0"),
+      salesperson: String(matchedCrmOrder.salesperson || ""),
+      dispatchdate: String(matchedCrmOrder.dispatchdate || ""),
+      orderstatus: String(matchedCrmOrder.orderstatus || ""),
+      msgstatus: String(matchedCrmOrder.msgstatus || "pending"),
+      courierName: String(matchedCrmOrder.courier_name || ""),
+      awbNumber: String(matchedCrmOrder.awb_no || ""),
+      providerCode: matchedCrmOrder.courier_name ? "CUSTOM" : "WORKSHOP",
+      providerName: String(
+        matchedCrmOrder.courier_name ||
+          (isExternalProviderUrl ? "Courier Partner" : "Workshop Fulfillment")
+      ),
       providerTrackingUrl: isExternalProviderUrl ? maybeUrl : "",
       shipmentStatus,
-      createdByName: "CRM Sync",
+      createdByName: String(matchedCrmOrder.salesperson || "CRM Sync"),
     });
     if (upserted.ok && upserted.tracking) {
       return upserted.tracking;

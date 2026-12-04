@@ -62,6 +62,8 @@ export {
   deleteOrderTracking,
   inferOrderBrand,
   listOrderTrackings,
+  mapOrderStageToShipmentStatus,
+  mapShipmentToOrderStage,
   normalizeOrderLookupKey,
   sanitizeOrderDisplayId,
   upsertOrderTracking,

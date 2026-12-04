@@ -19,9 +19,17 @@ import {
 
 interface PublicTrackingData {
   orderId: string;
+  orderno?: string;
   brand: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53";
   brandLabel: string;
   itemsSummary: string;
+  itemname?: string;
+  qty?: string;
+  orderstatus?: string;
+  dispatchdate?: string;
+  salesperson?: string;
+  courierName?: string;
+  awbNo?: string;
   providerCode: string;
   providerName: string;
   awbNumber: string;
@@ -33,46 +41,34 @@ interface PublicTrackingData {
 }
 
 const STATUS_STEPS = [
-  { key: "ORDER_CONFIRMED", label: "Order Confirmed" },
-  { key: "IN_PRODUCTION", label: "In Workshop" },
-  { key: "DISPATCHED", label: "Dispatched" },
-  { key: "DELIVERED", label: "Delivered" },
+  { key: "pending", label: "Pending" },
+  { key: "new", label: "New" },
+  { key: "under cutting", label: "Under Cutting" },
+  { key: "ready to ship", label: "Ready to Ship" },
+  { key: "shipped", label: "Shipped" },
+  { key: "delivered", label: "Delivered" },
 ] as const;
 
-function getStepIndex(status: string): number {
-  if (status === "DELIVERED") return 3;
+function getStepIndex(status: string, orderstatus?: string): number {
+  const stage = String(orderstatus || "").trim().toLowerCase().replace(/[_-]+/g, " ");
+  if (stage === "delivered" || status === "DELIVERED") return 5;
   if (
+    stage === "shipped" ||
     status === "DISPATCHED" ||
     status === "IN_TRANSIT" ||
     status === "OUT_FOR_DELIVERY"
   ) {
-    return 2;
+    return 4;
   }
-  if (status === "IN_PRODUCTION" || status === "READY_FOR_DISPATCH") {
-    return 1;
-  }
+  if (stage === "ready to ship" || status === "READY_FOR_DISPATCH") return 3;
+  if (stage === "under cutting" || status === "IN_PRODUCTION") return 2;
+  if (stage === "new" || status === "ORDER_CONFIRMED") return 1;
   return 0;
 }
 
-function formatStatusLabel(status: string): string {
-  switch (status) {
-    case "ORDER_CONFIRMED":
-      return "Order Confirmed";
-    case "IN_PRODUCTION":
-      return "In Workshop Production";
-    case "READY_FOR_DISPATCH":
-      return "Packed & Ready for Dispatch";
-    case "DISPATCHED":
-      return "Dispatched with Courier";
-    case "IN_TRANSIT":
-      return "In Transit";
-    case "OUT_FOR_DELIVERY":
-      return "Out for Delivery";
-    case "DELIVERED":
-      return "Delivered";
-    default:
-      return status;
-  }
+function formatStatusLabel(status: string, orderstatus?: string): string {
+  const idx = getStepIndex(status, orderstatus);
+  return STATUS_STEPS[idx]?.label || status;
 }
 
 export function TrackingPortalClient({
@@ -160,7 +156,9 @@ export function TrackingPortalClient({
     }
   }
 
-  const activeStep = tracking ? getStepIndex(tracking.shipmentStatus) : 0;
+  const activeStep = tracking
+    ? getStepIndex(tracking.shipmentStatus, tracking.orderstatus)
+    : 0;
   const waSupportUrl = `https://wa.me/917337220568?text=${encodeURIComponent(
     orderInput.trim()
       ? `Hello Classic Concepts team, please share the tracking status for my order ${orderInput.trim()}.`
@@ -316,37 +314,52 @@ export function TrackingPortalClient({
                     </span>
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-semibold">
-                    {formatStatusLabel(tracking.shipmentStatus)}
+                    {formatStatusLabel(tracking.shipmentStatus, tracking.orderstatus)}
                   </span>
                 </div>
 
                 {/* Progress Steps */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                  {STATUS_STEPS.map((st, idx) => {
-                    const done = idx <= activeStep;
-                    return (
-                      <div key={st.key} className="space-y-1.5">
-                        <div
-                          className={`h-1.5 rounded-full ${
-                            done ? "bg-[#00a884]" : "bg-slate-200"
-                          }`}
-                        />
-                        <div
-                          className={`text-[11px] font-medium leading-tight ${
-                            done ? "text-slate-900 font-semibold" : "text-slate-400"
-                          }`}
-                        >
-                          {st.label}
+                <div className="space-y-2.5 pt-1">
+                  <div className="cc-progress-rail">
+                    <div
+                      className="cc-progress-fill"
+                      style={{
+                        width: `${Math.round(((activeStep + 1) / STATUS_STEPS.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    {STATUS_STEPS.map((st, idx) => {
+                      const done = idx <= activeStep;
+                      return (
+                        <div key={st.key} className="space-y-1">
+                          <div
+                            className={`text-[11px] font-medium leading-tight ${
+                              done ? "text-slate-900 font-semibold" : "text-slate-400"
+                            }`}
+                          >
+                            {idx + 1}. {st.label}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {tracking.itemsSummary && (
-                  <div className="flex items-start gap-2 text-xs text-slate-700 bg-white p-3 rounded-lg border border-slate-200/80 min-w-0">
-                    <Package className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{tracking.itemsSummary}</span>
+                {(tracking.itemname || tracking.itemsSummary) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white p-3 rounded-lg border border-slate-200/80 min-w-0">
+                    <span className="inline-flex items-start gap-2 min-w-0">
+                      <Package className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                      <span className="min-w-0 [overflow-wrap:anywhere] font-medium">
+                        {tracking.itemname || tracking.itemsSummary}
+                        {tracking.qty ? ` (Qty: ${tracking.qty})` : ""}
+                      </span>
+                    </span>
+                    {tracking.dispatchdate && (
+                      <span className="font-mono text-[11px] text-slate-500">
+                        Dispatch: {tracking.dispatchdate}
+                      </span>
+                    )}
                   </div>
                 )}
 
