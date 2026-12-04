@@ -71,6 +71,49 @@ export function ClassicConceptsWordmark({
   );
 }
 
+/**
+ * Official Classic Edge 53 square geometric emblem PNG.
+ */
+export function ClassicEdgeMark({
+  size = 24,
+  className = "",
+}: {
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <img
+      src="/classic-edge-icon.png"
+      width={size}
+      height={size}
+      alt="Classic Edge 53"
+      className={`object-contain select-none shrink-0 ${className}`}
+      draggable={false}
+    />
+  );
+}
+
+/**
+ * Official Classic Edge 53 full logo wordmark (Precision In Acrylic Innovation).
+ */
+export function ClassicEdgeWordmark({
+  height = 34,
+  className = "",
+}: {
+  height?: number;
+  className?: string;
+}) {
+  return (
+    <img
+      src="/classic-edge-logo.png"
+      style={{ height, width: "auto" }}
+      alt="Classic Edge 53 - Precision In Acrylic Innovation"
+      className={`object-contain select-none shrink-0 ${className}`}
+      draggable={false}
+    />
+  );
+}
+
 export const CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE: React.CSSProperties = {
   backgroundColor: "#efeae2",
   backgroundImage: 'url("/classic-concepts-chat-tile.png")',

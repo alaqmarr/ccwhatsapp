@@ -21,6 +21,7 @@ import {
   AccountStatusBadge,
   ClassicConceptsMark,
   ClassicConceptsWordmark,
+  ClassicEdgeMark,
   RoleBadge,
   WhatsAppLogoIcon,
 } from "@cc/ui";
@@ -251,11 +252,16 @@ export function AppShell({
             }`}
           >
             {compactRail ? (
-              <div className="mx-auto">
-                <ClassicConceptsMark size={26} />
+              <div className="mx-auto flex flex-col items-center gap-1">
+                <ClassicConceptsMark size={24} />
+                <ClassicEdgeMark size={18} />
               </div>
             ) : (
-              <ClassicConceptsWordmark height={34} variant="light" />
+              <div className="flex items-center gap-1.5 min-w-0">
+                <ClassicConceptsWordmark height={26} variant="light" />
+                <span className="h-4 w-px bg-neutral-200 shrink-0" />
+                <ClassicEdgeMark size={18} />
+              </div>
             )}
             <div className="flex items-center gap-0.5 shrink-0">
               <button

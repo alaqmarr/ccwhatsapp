@@ -2,7 +2,12 @@
 
 import React from "react";
 import { Copy, Edit3, ExternalLink, Search, Trash2, Truck } from "lucide-react";
-import { ElementErrorState, TableRowsSkeleton } from "@cc/ui";
+import {
+  ClassicConceptsMark,
+  ClassicEdgeMark,
+  ElementErrorState,
+  TableRowsSkeleton,
+} from "@cc/ui";
 import {
   ORDER_TRACKING_STAGES,
   normalizeTrackingStageKey,
@@ -63,13 +68,15 @@ export function TrackingTableCard({
                 key={tb.key}
                 type="button"
                 onClick={() => setBrandFilter(tb.key)}
-                className={`cc-segmented-item px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                className={`cc-segmented-item inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                   brandFilter === tb.key
                     ? "bg-white text-slate-900 shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                {tb.label}
+                {tb.key === "CLASSIC_CONCEPTS" && <ClassicConceptsMark size={13} />}
+                {tb.key === "CLASSIC_EDGE_53" && <ClassicEdgeMark size={13} />}
+                <span>{tb.label}</span>
               </button>
             ))}
           </div>
@@ -176,8 +183,13 @@ export function TrackingTableCard({
                 return (
                   <tr key={row.id} className="hover:bg-slate-50/75 transition-colors align-top">
                     <td className="px-4 py-3">
-                      <div className="font-mono font-bold text-slate-900">
-                        {displayOrderNo}
+                      <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                        {row.brand === "CLASSIC_EDGE_53" ? (
+                          <ClassicEdgeMark size={13} />
+                        ) : (
+                          <ClassicConceptsMark size={13} />
+                        )}
+                        <span>{displayOrderNo}</span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="font-mono text-[11px] text-[#008069] truncate max-w-[200px]">

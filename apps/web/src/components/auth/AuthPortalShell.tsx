@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
-import { ClassicConceptsWordmark, WhatsAppLogoIcon } from "@cc/ui";
+import { ClassicConceptsWordmark, ClassicEdgeWordmark, WhatsAppLogoIcon } from "@cc/ui";
 
 const PORTAL_HIGHLIGHTS = [
   {
@@ -52,9 +52,13 @@ export function AuthPortalShell({
     <div className="min-h-dvh w-full bg-neutral-50 text-slate-900 flex flex-col">
       <header className="w-full bg-white border-b border-neutral-200 px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <ClassicConceptsWordmark height={34} variant="light" />
-          <div className="hidden sm:block h-6 w-px bg-neutral-200" />
-          <div className="hidden sm:flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <ClassicConceptsWordmark height={32} variant="light" />
+            <span className="hidden sm:block h-5 w-px bg-neutral-200" />
+            <ClassicEdgeWordmark height={26} className="hidden sm:block" />
+          </div>
+          <div className="hidden md:block h-6 w-px bg-neutral-200" />
+          <div className="hidden md:flex items-center gap-2 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-[#e8f5f0] border border-emerald-200 text-[#008069] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>

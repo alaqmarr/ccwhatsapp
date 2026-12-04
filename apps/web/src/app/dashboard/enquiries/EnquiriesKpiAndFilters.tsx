@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Search, X } from "lucide-react";
+import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
 import type { EnquiriesStats } from "./enquiries-types";
 
 export function EnquiriesKpiAndFilters({
@@ -85,8 +86,10 @@ export function EnquiriesKpiAndFilters({
                 : "bg-white text-slate-800 hover:bg-neutral-50/70"
             }`}
           >
-            <div className="text-xs font-medium text-slate-500 truncate">
-              {c.label}
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 truncate">
+              {c.id === "CC" && <ClassicConceptsMark size={14} />}
+              {c.id === "CE53" && <ClassicEdgeMark size={14} />}
+              <span className="truncate">{c.label}</span>
             </div>
             <div className="metric-value text-2xl font-bold mt-1 tabular-nums">
               {c.value}

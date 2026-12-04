@@ -11,7 +11,12 @@ import {
   TrendingUp,
   UserCheck,
 } from "lucide-react";
-import { WhatsAppLogoIcon, WhatsAppMessageTicks } from "@cc/ui";
+import {
+  ClassicConceptsMark,
+  ClassicEdgeMark,
+  WhatsAppLogoIcon,
+  WhatsAppMessageTicks,
+} from "@cc/ui";
 import { formatDuration, type AnalyticsResponse } from "./analytics-types";
 
 export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
@@ -254,8 +259,9 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
             </div>
 
             <div className="p-3 rounded-lg bg-emerald-50/50 border border-emerald-200">
-              <div className="text-emerald-800 font-semibold uppercase text-[10.5px]">
-                WhatsApp Hub (ACRIO)
+              <div className="text-emerald-800 font-semibold text-xs flex items-center gap-1.5">
+                <WhatsAppLogoIcon size={13} />
+                <span>WhatsApp Hub (ACRIO)</span>
               </div>
               <div className="text-xs font-bold text-emerald-950 mt-1.5 font-mono tabular-nums">
                 In:{" "}
@@ -268,8 +274,9 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
             </div>
 
             <div className="p-3 rounded-lg bg-blue-50/50 border border-blue-200">
-              <div className="text-blue-800 font-semibold uppercase text-[10.5px]">
-                classicconcepts.in
+              <div className="text-blue-800 font-semibold text-xs flex items-center gap-1.5">
+                <ClassicConceptsMark size={14} />
+                <span>classicconcepts.in</span>
               </div>
               <div className="text-xs font-bold text-blue-950 mt-1.5 font-mono tabular-nums">
                 In:{" "}
@@ -282,8 +289,9 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
             </div>
 
             <div className="p-3 rounded-lg bg-amber-50/50 border border-amber-200">
-              <div className="text-amber-800 font-semibold uppercase text-[10.5px]">
-                classicedge53.com
+              <div className="text-amber-800 font-semibold text-xs flex items-center gap-1.5">
+                <ClassicEdgeMark size={14} />
+                <span>classicedge53.com</span>
               </div>
               <div className="text-xs font-bold text-amber-950 mt-1.5 font-mono tabular-nums">
                 In:{" "}

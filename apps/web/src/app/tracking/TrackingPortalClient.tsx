@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  CheckCircle2,
   Clock,
   ExternalLink,
   Package,
@@ -13,7 +13,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 import {
+  ClassicConceptsMark,
   ClassicConceptsWordmark,
+  ClassicEdgeMark,
+  ClassicEdgeWordmark,
   WhatsAppLogoIcon,
 } from "@cc/ui";
 
@@ -75,11 +78,14 @@ export function TrackingPortalClient({
   initialOrderId = "",
   initialNotFound = false,
   initialTracking = null,
+  isTrackingHost = false,
 }: {
   initialOrderId?: string;
   initialNotFound?: boolean;
   initialTracking?: PublicTrackingData | null;
+  isTrackingHost?: boolean;
 }) {
+  const router = useRouter();
   const [orderInput, setOrderInput] = useState(initialOrderId);
   const [brandFilter, setBrandFilter] = useState<
     "AUTO" | "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
@@ -92,20 +98,6 @@ export function TrackingPortalClient({
   const [tracking, setTracking] = useState<PublicTrackingData | null>(
     initialTracking
   );
-  const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (
-      initialTracking?.providerTrackingUrl &&
-      /^https?:\/\//i.test(initialTracking.providerTrackingUrl)
-    ) {
-      setRedirectingTo(initialTracking.providerTrackingUrl);
-      const timer = setTimeout(() => {
-        window.location.assign(initialTracking.providerTrackingUrl!);
-      }, 600);
-      return () => clearTimeout(timer);
-    }
-  }, [initialTracking]);
 
   async function handleLookup(e: React.FormEvent) {
     e.preventDefault();
@@ -118,7 +110,6 @@ export function TrackingPortalClient({
     setLoading(true);
     setErrorMsg(null);
     setNotFoundId(null);
-    setRedirectingTo(null);
 
     try {
       const res = await fetch("/api/tracking/lookup", {
@@ -142,13 +133,14 @@ export function TrackingPortalClient({
         return;
       }
 
+      const resolvedOrderKey = String(
+        data.tracking.orderno || data.tracking.orderId || trimmed
+      ).trim();
       setTracking(data.tracking);
-      if (data.action === "REDIRECT" && data.redirectUrl) {
-        setRedirectingTo(data.redirectUrl);
-        setTimeout(() => {
-          window.location.assign(data.redirectUrl);
-        }, 450);
-      }
+      const detailHref = isTrackingHost
+        ? `/${encodeURIComponent(resolvedOrderKey)}`
+        : `/tracking/${encodeURIComponent(resolvedOrderKey)}`;
+      router.push(detailHref);
     } catch {
       setErrorMsg("Network error while checking order status. Please try again.");
     } finally {
@@ -170,12 +162,10 @@ export function TrackingPortalClient({
       {/* Top Brand Header */}
       <header className="cc-chrome-glass border-b border-slate-200/80">
         <div className="w-full px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <ClassicConceptsWordmark height={40} variant="light" />
             <span className="hidden sm:inline-block h-5 w-px bg-slate-200" />
-            <span className="cc-pill cc-pill-sm text-xs font-semibold bg-slate-900 text-white tracking-tight">
-              <span>+ Classic Edge 53</span>
-            </span>
+            <ClassicEdgeWordmark height={32} />
           </div>
           <a
             href={waSupportUrl}
@@ -212,22 +202,32 @@ export function TrackingPortalClient({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-semibold">
                 {(
                   [
-                    { key: "AUTO", label: "All Orders" },
-                    { key: "CLASSIC_CONCEPTS", label: "Classic Concepts" },
-                    { key: "CLASSIC_EDGE_53", label: "Classic Edge 53" },
+                    { key: "AUTO", label: "All Orders", brand: null },
+                    {
+                      key: "CLASSIC_CONCEPTS",
+                      label: "Classic Concepts",
+                      brand: "CC" as const,
+                    },
+                    {
+                      key: "CLASSIC_EDGE_53",
+                      label: "Classic Edge 53",
+                      brand: "CE53" as const,
+                    },
                   ] as const
                 ).map((b) => (
                   <button
                     key={b.key}
                     type="button"
                     onClick={() => setBrandFilter(b.key)}
-                    className={`py-2 px-2 rounded-lg transition-colors cursor-pointer truncate ${
+                    className={`py-2 px-2 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 min-w-0 ${
                       brandFilter === b.key
                         ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    {b.label}
+                    {b.brand === "CC" && <ClassicConceptsMark size={15} />}
+                    {b.brand === "CE53" && <ClassicEdgeMark size={15} />}
+                    <span className="truncate">{b.label}</span>
                   </button>
                 ))}
               </div>
@@ -271,38 +271,8 @@ export function TrackingPortalClient({
               </button>
             </form>
 
-            {/* Redirecting Banner */}
-            {redirectingTo && tracking && (
-              <div className="rounded-xl bg-[#e8f5f0] border border-emerald-200 p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-semibold text-[#008069]">
-                      Shipment Found • {tracking.providerName}
-                    </div>
-                    <p className="text-sm font-medium text-emerald-950">
-                      Opening live tracking for Order{" "}
-                      <span className="font-mono font-bold">{tracking.orderId}</span>...
-                    </p>
-                    {tracking.awbNumber && (
-                      <p className="text-xs text-emerald-800 font-mono">
-                        Tracking / AWB: {tracking.awbNumber}
-                      </p>
-                    )}
-                  </div>
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                </div>
-                <a
-                  href={redirectingTo}
-                  className="w-full py-2.5 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <span>Continue to {tracking.providerName}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            )}
-
-            {/* Workshop / Live Status Card (when order exists in CRM/Website before courier link) */}
-            {tracking && !redirectingTo && (
+            {/* Workshop / Live Status Card */}
+            {tracking && (
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

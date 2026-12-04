@@ -3,7 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import { Activity, CheckCircle2, Mail, Send, ShieldCheck } from "lucide-react";
-import { formatDateTimeShortIst } from "@cc/ui";
+import {
+  ClassicConceptsMark,
+  ClassicEdgeMark,
+  formatDateTimeShortIst,
+} from "@cc/ui";
 import type {
   EcosystemHealth,
   EmailDispatchLog,
@@ -305,7 +309,7 @@ export function EcosystemBridgesPanel({
       <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-[#008069]" />
+            <ClassicConceptsMark size={18} />
             <span>Classic Concepts</span>
           </span>
           <span
@@ -335,7 +339,7 @@ export function EcosystemBridgesPanel({
       <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-sky-600" />
+            <ClassicEdgeMark size={18} />
             <span>Classic Edge 53</span>
           </span>
           <span

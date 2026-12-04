@@ -70,10 +70,15 @@ const NOT_CONFIGURED_HTML = `<!doctype html>
   </head>
   <body>
     <main class="card">
-      <div class="badge">Classic Concepts Acrylic</div>
+      <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+        <img src="/classic-concepts-logo-light.png" alt="Classic Concepts" style="height:30px;width:auto;object-fit:contain;" />
+        <span style="width:1px;height:20px;background:#e2e8f0;display:inline-block;"></span>
+        <img src="/classic-edge-logo.png" alt="Classic Edge 53" style="height:24px;width:auto;object-fit:contain;" />
+      </div>
+      <div class="badge">Classic Concepts &amp; Classic Edge 53</div>
       <h1>Customer rating link is being updated</h1>
       <p>
-        We are setting up our customer review destination link right now. Thank you for choosing Classic Concepts.
+        We are setting up our customer review destination link right now. Thank you for choosing Classic Concepts and Classic Edge 53.
       </p>
       <a class="btn" href="https://www.classicconcepts.in">Visit classicconcepts.in</a>
     </main>

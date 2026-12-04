@@ -1241,7 +1241,7 @@ export function OrdersClient({
 
                 </div>
 
-                <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0 pb-safe">
+                <div className="px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setShowAddOrder(false)}

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Trash2, UserPlus } from "lucide-react";
+import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
 import type {
   StaffOption,
   TeamItem,
@@ -117,12 +118,20 @@ export function TeamRosterPanel({
                       Default Handoff Team
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 border border-neutral-200 text-[11px] font-medium">
-                    {team.brandScope === "CLASSIC_EDGE_53"
-                      ? "Classic Edge 53"
-                      : team.brandScope === "CLASSIC_CONCEPTS"
-                      ? "Classic Concepts"
-                      : "Both Websites & WhatsApp"}
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 border border-neutral-200 text-[11px] font-medium">
+                    {team.brandScope === "CLASSIC_EDGE_53" && (
+                      <ClassicEdgeMark size={13} />
+                    )}
+                    {team.brandScope === "CLASSIC_CONCEPTS" && (
+                      <ClassicConceptsMark size={13} />
+                    )}
+                    <span>
+                      {team.brandScope === "CLASSIC_EDGE_53"
+                        ? "Classic Edge 53"
+                        : team.brandScope === "CLASSIC_CONCEPTS"
+                        ? "Classic Concepts"
+                        : "Both Websites & WhatsApp"}
+                    </span>
                   </span>
                   {team.waitingChatsCount > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-900 text-[11px] font-semibold">

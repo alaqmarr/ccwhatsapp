@@ -3,7 +3,12 @@
 import React, { useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CheckCircle2, Clock, Mail } from "lucide-react";
-import { CardListSkeleton, formatDateTimeIst } from "@cc/ui";
+import {
+  CardListSkeleton,
+  ClassicConceptsMark,
+  ClassicEdgeMark,
+  formatDateTimeIst,
+} from "@cc/ui";
 import type { EcosystemEnquiry } from "./enquiries-types";
 
 export function EnquiriesListPane({
@@ -90,12 +95,17 @@ export function EnquiriesListPane({
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`cc-pill cc-pill-sm text-[10px] font-bold uppercase tracking-wide ${
+                          className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
                             isEdge
                               ? "bg-slate-900 text-white"
                               : "bg-sky-50 text-sky-800 border border-sky-200"
                           }`}
                         >
+                          {isEdge ? (
+                            <ClassicEdgeMark size={13} />
+                          ) : (
+                            <ClassicConceptsMark size={13} />
+                          )}
                           <span>{isEdge ? "Classic Edge 53" : "Classic Concepts"}</span>
                         </span>
                         <span

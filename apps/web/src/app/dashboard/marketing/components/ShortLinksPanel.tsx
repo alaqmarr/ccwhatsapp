@@ -4,6 +4,8 @@ import React, { useCallback, useMemo, useState } from "react";
 import { Check, Copy, ExternalLink, Plus, RefreshCw, Search } from "lucide-react";
 import {
   CardListSkeleton,
+  ClassicConceptsMark,
+  ClassicEdgeMark,
   ElementErrorState,
   SHORTLINK_PUBLIC_DOMAIN,
   formatShortLinkUrl,
@@ -271,7 +273,7 @@ export function ShortLinksPanel({
                   </div>
                   <div className="flex items-center gap-1.5 mt-1">
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                         kind === "CLASSIC_EDGE_53"
                           ? "bg-sky-50 text-sky-800 border border-sky-200"
                           : kind === "CLASSIC_CONCEPTS"
@@ -279,11 +281,17 @@ export function ShortLinksPanel({
                           : "bg-neutral-200/70 text-neutral-700"
                       }`}
                     >
-                      {kind === "CLASSIC_EDGE_53"
-                        ? "Classic Edge 53"
-                        : kind === "CLASSIC_CONCEPTS"
-                        ? "Classic Concepts"
-                        : "Custom"}
+                      {kind === "CLASSIC_EDGE_53" && <ClassicEdgeMark size={12} />}
+                      {kind === "CLASSIC_CONCEPTS" && (
+                        <ClassicConceptsMark size={12} />
+                      )}
+                      <span>
+                        {kind === "CLASSIC_EDGE_53"
+                          ? "Classic Edge 53"
+                          : kind === "CLASSIC_CONCEPTS"
+                          ? "Classic Concepts"
+                          : "Custom"}
+                      </span>
                     </span>
                     <span className="font-mono text-xs text-blue-800 truncate">
                       {SHORTLINK_PUBLIC_DOMAIN}/{lnk.code}

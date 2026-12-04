@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
 import type { EcosystemIssuesAuditReport } from "./issues-types";
 
 export function IssuesSiteHealthCards({
@@ -64,8 +65,12 @@ export function IssuesSiteHealthCards({
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] font-bold text-[#008069]">
-              {s.publicDomain}
+            <span className="font-mono text-[11px] font-bold text-[#008069] inline-flex items-center gap-1.5 min-w-0 truncate">
+              {s.site === "CLASSIC_EDGE_53" && <ClassicEdgeMark size={14} />}
+              {s.site === "CLASSIC_CONCEPTS" && (
+                <ClassicConceptsMark size={14} />
+              )}
+              <span className="truncate">{s.publicDomain}</span>
             </span>
             <span
               className={`w-2 h-2 rounded-full ${

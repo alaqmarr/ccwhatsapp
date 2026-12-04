@@ -29,6 +29,8 @@ export {
   WhatsAppLogoIcon,
   ClassicConceptsMark,
   ClassicConceptsWordmark,
+  ClassicEdgeMark,
+  ClassicEdgeWordmark,
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
 } from "./brand";
 

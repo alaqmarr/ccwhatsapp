@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import {
   ensureDatabasesBootstrapped,
   lookupOrderTracking,
@@ -55,11 +56,23 @@ export default async function PublicOrderTrackingPage({
     }
   }
 
+  const h = await headers();
+  const rawHost = (h.get("x-forwarded-host") || h.get("host") || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, "");
+  const isTrackingHost =
+    rawHost === "track.ccapl.cc" ||
+    rawHost === "track.ccapl.in" ||
+    rawHost.startsWith("track.");
+
   return (
     <TrackingPortalClient
       initialOrderId={rawOrder}
       initialNotFound={notFoundFlag || (Boolean(rawOrder) && !initialTracking)}
       initialTracking={initialTracking}
+      isTrackingHost={isTrackingHost}
     />
   );
 }

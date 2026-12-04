@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   CardListSkeleton,
   ClassicConceptsWordmark,
+  ClassicEdgeWordmark,
   ElementErrorState,
   WHATSAPP_PUBLIC_DOMAIN,
   WHATSAPP_PUBLIC_ORIGIN,
@@ -207,8 +208,10 @@ export function SetupClient({
   if (loading) {
     return (
       <div className="min-h-dvh w-full bg-neutral-50 p-3.5 sm:p-6 space-y-6">
-        <div className="bg-white rounded-lg border border-neutral-200 p-4 flex items-center gap-3">
-          <ClassicConceptsWordmark height={38} variant="light" />
+        <div className="bg-white rounded-lg border border-neutral-200 p-4 flex flex-wrap items-center gap-3">
+          <ClassicConceptsWordmark height={36} variant="light" />
+          <span className="h-5 w-px bg-neutral-200" />
+          <ClassicEdgeWordmark height={28} />
         </div>
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           <div className="xl:col-span-5">
@@ -225,8 +228,10 @@ export function SetupClient({
   if (loadError && !state) {
     return (
       <div className="min-h-dvh w-full bg-neutral-50 p-3.5 sm:p-6 space-y-6">
-        <div className="bg-white rounded-lg border border-neutral-200 p-4 flex items-center gap-3">
-          <ClassicConceptsWordmark height={38} variant="light" />
+        <div className="bg-white rounded-lg border border-neutral-200 p-4 flex flex-wrap items-center gap-3">
+          <ClassicConceptsWordmark height={36} variant="light" />
+          <span className="h-5 w-px bg-neutral-200" />
+          <ClassicEdgeWordmark height={28} />
         </div>
         <ElementErrorState
           title="Could not load Facebook WhatsApp setup"
@@ -242,7 +247,11 @@ export function SetupClient({
     <div className="min-h-dvh w-full bg-neutral-50 text-neutral-900">
       <header className="w-full bg-white border-b border-neutral-200 px-3.5 sm:px-6 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 min-w-0">
-          <ClassicConceptsWordmark height={36} variant="light" />
+          <div className="flex items-center gap-2.5 shrink-0">
+            <ClassicConceptsWordmark height={34} variant="light" />
+            <span className="hidden sm:block h-6 w-px bg-neutral-200" />
+            <ClassicEdgeWordmark height={28} className="hidden sm:block" />
+          </div>
           <div className="hidden sm:block h-7 w-px bg-neutral-200" />
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-full bg-[#25d366] flex items-center justify-center text-white shrink-0">

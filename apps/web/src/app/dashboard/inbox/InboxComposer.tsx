@@ -385,7 +385,7 @@ export function InboxComposer({
       ) : (
         <form
           onSubmit={onSubmit}
-          className={`px-3 sm:px-4 py-2.5 pb-safe border-t border-[#d1d7db] space-y-2 shrink-0 transition-colors duration-150 ${
+          className={`px-3 sm:px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] border-t border-[#d1d7db] space-y-2 shrink-0 transition-colors duration-150 ${
             isAtNote ? "bg-[#fef9e7]" : "bg-[#f0f2f5]"
           }`}
         >
@@ -431,7 +431,7 @@ export function InboxComposer({
               <button
                 type="button"
                 onClick={onOpenTemplateDialog}
-                className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer shrink-0"
+                className="cc-press cc-btn cc-btn-sm cc-btn-primary cursor-pointer shrink-0"
               >
                 <FileText className="w-4 h-4" />
                 <span>Send Template</span>

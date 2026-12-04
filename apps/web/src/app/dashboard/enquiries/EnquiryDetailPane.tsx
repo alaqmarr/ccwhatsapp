@@ -17,7 +17,12 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { WhatsAppLogoIcon, formatDateTimeIst } from "@cc/ui";
+import {
+  ClassicConceptsMark,
+  ClassicEdgeMark,
+  WhatsAppLogoIcon,
+  formatDateTimeIst,
+} from "@cc/ui";
 import {
   buildDirectWaMeLink,
   type EcosystemEnquiry,
@@ -71,6 +76,11 @@ export default function EnquiryDetailPane({
                       : "bg-sky-50 text-sky-800 border border-sky-200"
                   }`}
                 >
+                  {selectedEnquiry.brand === "CLASSIC_EDGE_53" ? (
+                    <ClassicEdgeMark size={14} />
+                  ) : (
+                    <ClassicConceptsMark size={14} />
+                  )}
                   <span>{selectedEnquiry.brandLabel}</span>
                 </span>
                 <span

@@ -46,7 +46,7 @@ export function AssignTeamModal({
       <form
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] p-4 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-4 shadow-2xl cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
@@ -183,7 +183,7 @@ export function ResolveChatModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] p-4 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-4 shadow-2xl cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
