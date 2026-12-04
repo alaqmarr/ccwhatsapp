@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AiThinkingOrb, UploadCard } from "@cc/ui";
+import { AiThinkingOrb, UploadCard, VoiceGlowFrame } from "@cc/ui";
 import { MentionTextarea } from "@/components/MentionTextarea";
 import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
 import type {
@@ -151,6 +151,8 @@ export function InboxComposer({
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
+  const [recordStream, setRecordStream] = useState<MediaStream | null>(null);
+  const [uploadingVoice, setUploadingVoice] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -283,9 +285,11 @@ export function InboxComposer({
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
+        setRecordStream(null);
       };
       recorderRef.current = recorder;
       recorder.start();
+      setRecordStream(stream);
       setRecording(true);
       setRecordSecs(0);
       stopRecordingTimer();
@@ -308,6 +312,7 @@ export function InboxComposer({
     }
     recorderRef.current = null;
     recordChunksRef.current = [];
+    setRecordStream(null);
     setRecording(false);
     setRecordSecs(0);
   };
@@ -316,6 +321,7 @@ export function InboxComposer({
     stopRecordingTimer();
     const rec = recorderRef.current;
     if (!rec || rec.state === "inactive") {
+      setRecordStream(null);
       setRecording(false);
       return;
     }
@@ -329,11 +335,15 @@ export function InboxComposer({
         const file = new File([blob], `voice-note-${Date.now()}.${ext}`, {
           type: mime,
         });
-        void handleUploadAndStageFile(file);
+        setUploadingVoice(true);
+        void handleUploadAndStageFile(file).finally(() => {
+          setUploadingVoice(false);
+        });
       }
     };
     rec.stop();
     recorderRef.current = null;
+    setRecordStream(null);
     setRecording(false);
     setRecordSecs(0);
   };
@@ -431,7 +441,7 @@ export function InboxComposer({
             matchingQuickReplies={matchingQuickReplies}
           />
 
-          {uploadingFileName && (
+          {uploadingFileName && !uploadingVoice && (
             <UploadCard
               fileName={uploadingFileName}
               subtitle="Uploading file to attach..."
@@ -514,35 +524,56 @@ export function InboxComposer({
               </div>
             )}
 
-          {recording ? (
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-rose-200 px-3.5 py-2 cc-page-in shadow-2xs">
-              <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
-                <span>Recording voice note</span>
-                <span className="font-mono tabular-nums text-slate-600">
-                  {fmtRecTime(recordSecs)}
-                </span>
+          {recording || uploadingVoice ? (
+            <VoiceGlowFrame
+              active={recording || uploadingVoice}
+              stream={recording ? recordStream : null}
+              processing={uploadingVoice && !recording}
+              theme="light"
+              scale={0.85}
+            >
+              <div className="rounded-2xl bg-white border border-[#008069]/35 px-3.5 py-2.5 cc-page-in shadow-2xs">
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#111b21]">
+                    {recording ? (
+                      <>
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
+                        <span className="text-rose-700">Recording voice note</span>
+                        <span className="font-mono tabular-nums text-slate-600">
+                          {fmtRecTime(recordSecs)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="cc-live-dot" aria-hidden="true" />
+                        <span className="text-[#008069]">Attaching voice note...</span>
+                      </>
+                    )}
+                  </div>
+                  {recording && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={cancelVoiceRecording}
+                        title="Discard voice note"
+                        className="cc-press p-2 rounded-full text-slate-500 hover:bg-neutral-100 hover:text-rose-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={finishVoiceRecording}
+                        title="Attach voice note"
+                        className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>Done</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={cancelVoiceRecording}
-                  title="Discard voice note"
-                  className="cc-press p-2 rounded-full text-slate-500 hover:bg-neutral-100 hover:text-rose-700 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={finishVoiceRecording}
-                  title="Attach voice note"
-                  className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Square className="w-3 h-3 fill-current" />
-                  <span>Done</span>
-                </button>
-              </div>
-            </div>
+            </VoiceGlowFrame>
           ) : (
             <div className="flex items-end gap-1.5 sm:gap-2 relative">
               <div className="flex items-center gap-0.5 shrink-0 relative">

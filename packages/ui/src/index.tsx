@@ -44,6 +44,13 @@ export {
 } from "./ai-orb";
 
 export {
+  VoiceGlowFrame,
+  VoiceNotePlayer,
+  type VoiceGlowFrameProps,
+  type VoiceNotePlayerProps,
+} from "./voice-glow";
+
+export {
   StreamText,
   type StreamTextProps,
 } from "./motion-ui/StreamText";
