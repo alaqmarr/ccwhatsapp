@@ -30,6 +30,7 @@ export { processInboundAutomations } from "./core/inbound-ai-orchestrator";
 export { smartAssignConversation } from "./core/routing-and-escalation";
 
 export { checkAndEscalateWaitingChats } from "./core/wait-time-escalation";
+export { checkAndSendDueTaskReminders } from "./core/task-reminders";
 
 export {
   getBroadcastQueueSettings,

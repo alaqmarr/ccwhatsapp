@@ -499,6 +499,7 @@ export function InboxClient({
         bulkMode={bulkMode}
         selectedThreadIds={selectedThreadIds}
         callbackConvIds={rt.callbackConvIds}
+        taskConvIds={rt.taskConvIds}
         unreadMentionConvIds={rt.unreadMentionConvIds}
         nowMs={rt.nowMs}
         serverNowMs={initialData.serverNowMs}
@@ -644,6 +645,9 @@ export function InboxClient({
         setShowNoteForNonOwner={setShowNoteForNonOwner}
         pendingCallback={rt.pendingCallback}
         markPendingCallbackDone={rt.markPendingCallbackDone}
+        pendingTasks={rt.activeConvTasks}
+        onMarkTaskDone={rt.markTaskDone}
+        onSnoozeTask={rt.snoozeTask}
         setTemplateDialogOpen={setTemplateDialogOpen}
         setShowQuickRepliesModal={setShowQuickRepliesModal}
         moveDraftToNote={helpers.moveDraftToNote}

@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  CheckSquare,
   ClipboardList,
   Contact2,
   Cpu,
@@ -84,6 +85,12 @@ export function buildNavSections(
           href: "/dashboard/call-queue",
           label: "Call Queue",
           icon: PhoneCall,
+          visible: isInternalStaff,
+        },
+        {
+          href: "/dashboard/tasks",
+          label: "Tasks",
+          icon: CheckSquare,
           visible: isInternalStaff,
         },
         {

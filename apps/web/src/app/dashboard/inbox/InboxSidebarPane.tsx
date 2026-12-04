@@ -39,6 +39,7 @@ export function InboxSidebarPane({
   bulkMode,
   selectedThreadIds,
   callbackConvIds,
+  taskConvIds = [],
   unreadMentionConvIds,
   nowMs,
   serverNowMs,
@@ -78,6 +79,7 @@ export function InboxSidebarPane({
   bulkMode: boolean;
   selectedThreadIds: string[];
   callbackConvIds: string[];
+  taskConvIds?: string[];
   unreadMentionConvIds: string[];
   nowMs: number;
   serverNowMs: number;
@@ -184,6 +186,7 @@ export function InboxSidebarPane({
         bulkMode={bulkMode}
         selectedThreadIds={selectedThreadIds}
         callbackConvIds={callbackConvIds}
+        taskConvIds={taskConvIds}
         unreadMentionConvIds={unreadMentionConvIds}
         nowMs={nowMs}
         serverNowMs={serverNowMs}

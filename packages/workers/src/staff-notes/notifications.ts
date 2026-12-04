@@ -118,7 +118,7 @@ export async function createNotification(params: {
 /** Emails (and optionally WhatsApps) a teammate. Never throws and never blocks the caller. */
 export async function alertStaffOutsideApp(params: {
   staff: MentionableStaff;
-  type: "STAFF_MENTION" | "STAFF_CALLBACK";
+  type: "STAFF_MENTION" | "STAFF_CALLBACK" | "STAFF_TASK";
   subject: string;
   headline: string;
   detail: string;
@@ -134,8 +134,13 @@ export async function alertStaffOutsideApp(params: {
         headline: params.headline,
         detail: params.detail,
         conversationId: params.conversationId,
-        ctaLabel: params.type === "STAFF_CALLBACK" ? "Open the chat" : "Open chat",
-        dispatchType: params.type,
+        ctaLabel:
+          params.type === "STAFF_CALLBACK"
+            ? "Open the chat"
+            : params.type === "STAFF_TASK"
+            ? "Open task chat"
+            : "Open chat",
+        dispatchType: params.type === "STAFF_TASK" ? "STAFF_CALLBACK" : params.type,
       });
     }
     if (params.staff.whatsappNumber) {

@@ -4,6 +4,7 @@ export type RealtimeEventType =
   | "note:new"
   | "staff:mention"
   | "callback:new"
+  | "task:updated"
   | "message:status"
   | "conversation:updated"
   | "conversation:assigned"

@@ -301,6 +301,30 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         lead_context TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS staff_tasks (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT,
+        customer_phone TEXT NOT NULL DEFAULT '',
+        customer_name TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        task_type TEXT NOT NULL DEFAULT 'FOLLOW_UP',
+        priority TEXT NOT NULL DEFAULT 'NORMAL',
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        due_at TEXT,
+        due_label TEXT NOT NULL DEFAULT '',
+        assigned_staff_id TEXT,
+        assigned_staff_name TEXT NOT NULL DEFAULT '',
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL DEFAULT 'ACRIO',
+        source TEXT NOT NULL DEFAULT 'ACRIO_NOTE',
+        source_note_id TEXT,
+        reminder_sent_at TEXT,
+        completed_at TEXT,
+        completed_by_name TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
     ],
     "write"
   );

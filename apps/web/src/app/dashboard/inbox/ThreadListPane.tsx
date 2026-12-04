@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AtSign,
   Check,
+  CheckSquare,
   PhoneCall,
   Pin,
   UserCheck,
@@ -27,6 +28,7 @@ interface ThreadRowProps {
   bulkMode: boolean;
   isBulkChecked: boolean;
   hasThreadCallback: boolean;
+  hasThreadTask: boolean;
   hasUnreadMention: boolean;
   nowMs: number;
   serverNowMs: number;
@@ -58,6 +60,7 @@ const ThreadRow = React.memo(function ThreadRow({
   bulkMode,
   isBulkChecked,
   hasThreadCallback,
+  hasThreadTask,
   hasUnreadMention,
   nowMs,
   serverNowMs,
@@ -209,6 +212,7 @@ const ThreadRow = React.memo(function ThreadRow({
         </div>
 
         {(hasThreadCallback ||
+          hasThreadTask ||
           hasUnreadMention ||
           t.status === "RESOLVED" ||
           isAcrio ||
@@ -218,6 +222,12 @@ const ThreadRow = React.memo(function ThreadRow({
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium inline-flex items-center gap-0.5 shrink-0">
                 <PhoneCall className="w-2.5 h-2.5" />
                 <span>Callback</span>
+              </span>
+            )}
+            {hasThreadTask && (
+              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] border border-emerald-200 font-medium inline-flex items-center gap-0.5 shrink-0">
+                <CheckSquare className="w-2.5 h-2.5" />
+                <span>Task</span>
               </span>
             )}
             {hasUnreadMention && (
@@ -254,6 +264,7 @@ export function ThreadListPane({
   bulkMode,
   selectedThreadIds,
   callbackConvIds,
+  taskConvIds = [],
   unreadMentionConvIds,
   nowMs,
   serverNowMs,
@@ -277,6 +288,7 @@ export function ThreadListPane({
   bulkMode: boolean;
   selectedThreadIds: string[];
   callbackConvIds: string[];
+  taskConvIds?: string[];
   unreadMentionConvIds: string[];
   nowMs: number;
   serverNowMs: number;
@@ -302,6 +314,10 @@ export function ThreadListPane({
   const callbackSet = React.useMemo(
     () => new Set(callbackConvIds),
     [callbackConvIds]
+  );
+  const taskSet = React.useMemo(
+    () => new Set(taskConvIds),
+    [taskConvIds]
   );
   const mentionSet = React.useMemo(
     () => new Set(unreadMentionConvIds),
@@ -422,6 +438,7 @@ export function ThreadListPane({
                   bulkMode={bulkMode}
                   isBulkChecked={selectedThreadIdSet.has(t.id)}
                   hasThreadCallback={callbackSet.has(t.id)}
+                  hasThreadTask={taskSet.has(t.id)}
                   hasUnreadMention={mentionSet.has(t.id)}
                   nowMs={nowMs}
                   serverNowMs={serverNowMs}

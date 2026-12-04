@@ -9,6 +9,8 @@ import {
   Bell,
   Bot,
   CheckCheck,
+  CheckSquare,
+  Clock,
   PhoneCall,
   Volume2,
   VolumeX,
@@ -34,7 +36,7 @@ import {
 
 interface Notif {
   id: string;
-  type: "MENTION" | "ACRIO_REPLY" | "CALLBACK";
+  type: "MENTION" | "ACRIO_REPLY" | "CALLBACK" | "TASK_REMINDER" | "TASK_ASSIGNED";
   conversationId: string;
   fromName: string;
   customerName: string;
@@ -508,9 +510,13 @@ export function NotificationBell({
                 items.map((n) => (
                   <Link
                     key={n.id}
-                    href={`/dashboard/inbox?chat=${encodeURIComponent(
+                    href={
                       n.conversationId
-                    )}`}
+                        ? `/dashboard/inbox?chat=${encodeURIComponent(
+                            n.conversationId
+                          )}`
+                        : "/dashboard/tasks"
+                    }
                     onClick={() => openItem(n)}
                     className={`flex gap-2.5 px-3.5 py-2.5 hover:bg-neutral-50 ${
                       n.isRead ? "" : "bg-[#e8f5f0]/60"
@@ -522,6 +528,10 @@ export function NotificationBell({
                           ? "bg-[#e8f5f0] text-[#008069]"
                           : n.type === "CALLBACK"
                           ? "bg-rose-100 text-rose-700"
+                          : n.type === "TASK_REMINDER"
+                          ? "bg-amber-100 text-amber-800"
+                          : n.type === "TASK_ASSIGNED"
+                          ? "bg-emerald-100 text-[#008069]"
                           : "bg-amber-100 text-amber-800"
                       }`}
                     >
@@ -529,6 +539,10 @@ export function NotificationBell({
                         <Bot className="w-3.5 h-3.5" />
                       ) : n.type === "CALLBACK" ? (
                         <PhoneCall className="w-3.5 h-3.5" />
+                      ) : n.type === "TASK_REMINDER" ? (
+                        <Clock className="w-3.5 h-3.5" />
+                      ) : n.type === "TASK_ASSIGNED" ? (
+                        <CheckSquare className="w-3.5 h-3.5" />
                       ) : (
                         <AtSign className="w-3.5 h-3.5" />
                       )}
@@ -540,6 +554,10 @@ export function NotificationBell({
                             ? "ACRIO answered you"
                             : n.type === "CALLBACK"
                             ? "New callback request"
+                            : n.type === "TASK_REMINDER"
+                            ? "Task due now"
+                            : n.type === "TASK_ASSIGNED"
+                            ? "New task assigned"
                             : `${n.fromName} mentioned you`}
                         </span>
                         <span className="text-[11px] text-[#667781] tabular-nums shrink-0">

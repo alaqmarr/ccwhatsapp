@@ -1,3 +1,4 @@
+import { formatInTimeZone } from "date-fns-tz";
 import {
   buildCompactEcosystemDirectory,
   buildEcosystemDeepProductContextAndAnswer,
@@ -189,6 +190,55 @@ function buildDeterministicShareFallback(params: {
   return null;
 }
 
+const TASK_INTENT_REGEX =
+  /\b(follow[\s-]?up|followup|remind\s+(?:me|us|team|staff|@\w+)|create\s+(?:a\s+)?task|add\s+(?:a\s+)?task|set\s+(?:a\s+)?(?:task|reminder)|schedule\s+(?:a\s+)?(?:follow[\s-]?up|task|reminder|call)|check\s+(?:back\s+)?with\s+(?:the\s+)?(?:customer|client))\b/i;
+
+function buildDeterministicTaskAction(
+  question: string,
+  customerName: string
+): { action: AcrioStaffAction; answer: string } | null {
+  if (!TASK_INTENT_REGEX.test(question)) return null;
+  const cleanQ = question.replace(/@acrio\b/gi, "").replace(/\s+/g, " ").trim();
+  if (!cleanQ) return null;
+
+  const isCall = /\b(call|phone|ring)\b/i.test(cleanQ);
+  const isQuote = /\b(quote|quotation|estimate|price)\b/i.test(cleanQ);
+  const taskType: AcrioStaffAction["taskType"] = isCall
+    ? "CALL"
+    : isQuote
+    ? "QUOTE"
+    : "FOLLOW_UP";
+  const priority: AcrioStaffAction["taskPriority"] = /\b(urgent|asap|immediately)\b/i.test(cleanQ)
+    ? "URGENT"
+    : /\b(high|important|priority)\b/i.test(cleanQ)
+    ? "HIGH"
+    : "NORMAL";
+
+  const verbPrefix =
+    taskType === "CALL"
+      ? `Call ${customerName}`
+      : taskType === "QUOTE"
+      ? `Follow up on quote with ${customerName}`
+      : `Follow up with ${customerName}`;
+
+  const timeSnippet =
+    /\b((?:by|at|on|before)\s+(?:today|tomorrow|tmrw|\d{1,2}(?::\d{2})?\s*(?:am|pm)?|(?:mon|tue|wed|thu|fri|sat|sun)\w*|in\s+\d+\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours|day|days))[^.\n]{0,30})/i.exec(
+      cleanQ
+    )?.[1] || cleanQ;
+
+  return {
+    action: {
+      type: "create_task",
+      taskTitle: verbPrefix,
+      taskDescription: cleanQ.slice(0, 600),
+      taskDueText: timeSnippet,
+      taskType,
+      taskPriority: priority,
+    },
+    answer: `Created task: *${verbPrefix}*. I will remind the team when it is due.`,
+  };
+}
+
 /**
  * ACRIO answers a teammate who asked a question or requested an action with "@ACRIO" inside an internal chat note.
  * Can execute internal CRM actions or queue customer-facing shares/replies for confirmation in internal notes.
@@ -272,6 +322,11 @@ export async function runAcrioStaffQuestion(params: {
     .join(", ");
 
   const { apiKey } = await resolveSharedAnthropicApiKey("admin");
+  const currentIstText = formatInTimeZone(
+    new Date(),
+    "Asia/Kolkata",
+    "EEEE, dd MMM yyyy, h:mm a 'IST' (yyyy-MM-dd'T'HH:mm:ssXXX)"
+  );
   let answer = "";
   let suggestedReply: string | null = null;
   let actions: AcrioStaffAction[] = [];
@@ -298,6 +353,13 @@ You can both answer questions AND perform actions by returning structured "actio
 - "reopen_chat": reopen a resolved chat.
 - "update_customer": update "city", "companyName", "notes", or "preferredStaffQuery" on customer profile.
 - "create_callback": log a pending callback with "callbackSlot" and "callbackTopic".
+- "create_task": Use this WHENEVER a teammate asks to follow up later, set a reminder, create/add a task, or check back with a customer (e.g. "please follow-up with the customer by 4pm today", "remind me tomorrow at 11am", "create task to share quote on Monday").
+  - Set "taskTitle" (short action naming the customer and item, e.g. "Follow up with Sunita Jain on Teak wood podium").
+  - Set "taskDescription" (useful context from the note, e.g. "Teacher looking for Teak wood podium; forwarded images and details to Principal and will update us").
+  - Set "taskDueAt" (exact ISO timestamp in +05:30 IST calculated from CURRENT IST DATE & TIME, e.g. "2026-12-04T16:00:00+05:30") AND "taskDueText" (plain readable time like "Today, 4:00 PM IST").
+  - Set "taskType" ("FOLLOW_UP" | "CALL" | "QUOTE" | "SEND_DETAILS" | "GENERAL") and "taskPriority" ("URGENT" | "HIGH" | "NORMAL").
+  - Optionally set "taskAssigneeQuery" ONLY if the teammate asked to assign the task to a specific colleague; leave it empty otherwise so it assigns to the chat owner or requesting teammate.
+  - Pair with "update_customer" if the note shares new organization/school/company/city details, and leave "suggestedReply": "" EMPTY unless the teammate asked you to draft a customer reply.
 - "send_customer_reply": Use this WHENEVER the teammate asks you to share or send anything directly with the customer/client!
   There are TWO modes based on what the teammate asked to share:
   MODE A (Sharing a DOCUMENT, Certificate, Licence, or Catalogue PDF from [VERIFIED COMPANY DOCUMENTS LIBRARY] or [FILE ATTACHED BY TEAMMATE IN THIS NOTE]):
@@ -326,13 +388,14 @@ Return ONLY valid JSON:
   "answer": "Clear private reply addressed to the requesting teammate",
   "suggestedReply": "",
   "actions": [
-    { "type": "assign_staff | add_collaborator | set_priority | set_category | resolve_chat | reopen_chat | update_customer | create_callback | send_customer_reply | request_company_document_upload", ...fields }
+    { "type": "assign_staff | add_collaborator | set_priority | set_category | resolve_chat | reopen_chat | update_customer | create_callback | create_task | send_customer_reply | request_company_document_upload", ...fields }
   ]
 }`,
       messages: [
         {
           role: "user",
           content: `Requesting Teammate: ${params.staffName}
+CURRENT IST DATE & TIME: ${currentIstText}
 ACTIVE TEAM ROSTER: ${staffRosterLine || "Sales & Support Team"}
 CURRENT CHAT OWNER: ${params.currentOwnerName || "System (ACRIO)"} | STATUS: ${params.conversationStatus || "OPEN"}
 Customer: ${params.customerName}${params.customerPhone ? ` (${params.customerPhone})` : ""}
@@ -476,6 +539,17 @@ ${question}`,
       answer = fb.answer;
       suggestedReply = null;
       error = undefined;
+    }
+  }
+
+  if (!actions.some((a) => a.type === "create_task")) {
+    const taskFb = buildDeterministicTaskAction(question, params.customerName);
+    if (taskFb) {
+      actions = [...actions, taskFb.action];
+      if (!answer) {
+        answer = taskFb.answer;
+        error = undefined;
+      }
     }
   }
 

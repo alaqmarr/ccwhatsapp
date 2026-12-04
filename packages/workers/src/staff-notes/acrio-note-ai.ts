@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import {
   addConversationCollaborators,
+  createStaffTask,
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
   listActiveNonClientStaff,
   resolveRequestedOrPreferredStaffForInbound,
   resolveStaffMemberByQuery,
+  resolveTaskDueAtIst,
   upsertSyncedContact,
 } from "@cc/database";
 import {
@@ -397,6 +399,91 @@ async function answerAcrioNote(params: {
           assignedStaffId: assigneeId,
           assignedStaffName: assigneeName,
         });
+      } else if (act.type === "create_task") {
+        const namedAssignee = act.taskAssigneeQuery
+          ? resolveStaffMemberByQuery(act.taskAssigneeQuery, availableStaff)
+          : null;
+        const assigneeId = namedAssignee
+          ? namedAssignee.id
+          : cRow?.assigned_staff_id && String(cRow.assigned_staff_id) !== "ACRIO"
+          ? String(cRow.assigned_staff_id)
+          : params.author.id;
+        const assigneeName = namedAssignee
+          ? namedAssignee.name
+          : cRow?.assigned_staff_id && String(cRow.assigned_staff_id) !== "ACRIO"
+          ? String(cRow.assigned_staff_name || params.author.name)
+          : params.author.name;
+
+        const parsedDue = resolveTaskDueAtIst({
+          dueAtIso: act.taskDueAt || null,
+          dueText: act.taskDueText || params.question,
+        });
+        const cleanTitle =
+          String(act.taskTitle || "").trim() ||
+          `Follow up with ${params.customerName}`;
+        const cleanDesc =
+          String(act.taskDescription || "").trim() ||
+          params.question.replace(/@acrio\b/gi, "").trim();
+        const taskType = (
+          ["FOLLOW_UP", "CALL", "QUOTE", "SEND_DETAILS", "GENERAL"].includes(
+            String(act.taskType || "").toUpperCase()
+          )
+            ? String(act.taskType).toUpperCase()
+            : "FOLLOW_UP"
+        ) as "FOLLOW_UP" | "CALL" | "QUOTE" | "SEND_DETAILS" | "GENERAL";
+        const taskPriority = (
+          ["URGENT", "HIGH", "NORMAL"].includes(
+            String(act.taskPriority || "").toUpperCase()
+          )
+            ? String(act.taskPriority).toUpperCase()
+            : "NORMAL"
+        ) as "URGENT" | "HIGH" | "NORMAL";
+
+        const createdTask = await createStaffTask({
+          conversationId: params.conversationId,
+          customerPhone: params.customerPhone,
+          customerName: params.customerName,
+          title: cleanTitle,
+          description: cleanDesc,
+          taskType,
+          priority: taskPriority,
+          dueAt: parsedDue.dueAtIso,
+          dueLabel: parsedDue.dueLabel,
+          assignedStaffId: assigneeId,
+          assignedStaffName: assigneeName,
+          createdById: params.author.id,
+          createdByName: params.author.name,
+          source: "ACRIO_NOTE",
+          sourceNoteId: params.noteId,
+        });
+
+        executedSummaries.push(
+          `Created task "${createdTask.title}"${
+            createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
+          }, assigned to ${assigneeName}`
+        );
+
+        socketHub.emit("task:updated", {
+          conversationId: params.conversationId,
+          taskId: createdTask.id,
+          assignedStaffId: assigneeId,
+          assignedStaffName: assigneeName,
+          status: "PENDING",
+        });
+
+        if (assigneeId && assigneeId !== params.author.id) {
+          await createNotification({
+            staffId: assigneeId,
+            type: "TASK_ASSIGNED",
+            conversationId: params.conversationId,
+            messageId: params.noteId,
+            fromName: params.author.name,
+            customerName: params.customerName,
+            text: `${createdTask.title}${
+              createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
+            }`,
+          }).catch(() => {});
+        }
       } else if (act.type === "send_customer_reply" && (act.messageText || act.mediaUrl) && params.customerPhone) {
         const attachmentPayload: NoteAttachmentPayload | null = act.mediaUrl
           ? {

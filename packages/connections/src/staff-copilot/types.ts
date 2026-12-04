@@ -8,6 +8,7 @@ export interface AcrioStaffAction {
     | "reopen_chat"
     | "update_customer"
     | "create_callback"
+    | "create_task"
     | "send_customer_reply"
     | "request_company_document_upload";
   staffQuery?: string;
@@ -20,6 +21,13 @@ export interface AcrioStaffAction {
   preferredStaffQuery?: string;
   callbackSlot?: string;
   callbackTopic?: string;
+  taskTitle?: string;
+  taskDescription?: string;
+  taskDueAt?: string;
+  taskDueText?: string;
+  taskType?: "FOLLOW_UP" | "CALL" | "QUOTE" | "SEND_DETAILS" | "GENERAL";
+  taskAssigneeQuery?: string;
+  taskPriority?: "URGENT" | "HIGH" | "NORMAL";
   messageText?: string;
   companyDocId?: string;
   companyDocTitle?: string;

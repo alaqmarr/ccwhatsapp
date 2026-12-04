@@ -61,7 +61,7 @@ export interface CallReq {
 
 export interface Notif {
   id: string;
-  type: "MENTION" | "ACRIO_REPLY" | "CALLBACK";
+  type: "MENTION" | "ACRIO_REPLY" | "CALLBACK" | "TASK_REMINDER" | "TASK_ASSIGNED";
   conversationId: string;
   fromName: string;
   customerName: string;

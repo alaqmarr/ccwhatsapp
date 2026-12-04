@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import {
+  CheckSquare,
+  Clock,
   FileText,
   Languages,
   Link2,
@@ -83,6 +85,9 @@ export function InboxComposer({
   takingOver,
   pendingCallback,
   onMarkPendingCallbackDone,
+  pendingTasks = [],
+  onMarkTaskDone,
+  onSnoozeTask,
   onTakeOverChat,
   onToggleAttachmentPicker,
   onToggleTrackPopover,
@@ -131,6 +136,18 @@ export function InboxComposer({
     createdAt?: string;
   } | null;
   onMarkPendingCallbackDone: () => void;
+  pendingTasks?: Array<{
+    id: string;
+    title: string;
+    description: string;
+    priority: string;
+    dueAt: string | null;
+    dueLabel: string;
+    assignedStaffName: string;
+    source: string;
+  }>;
+  onMarkTaskDone?: (taskId: string) => void;
+  onSnoozeTask?: (taskId: string, minutes: number) => void;
   onTakeOverChat: () => void;
   onToggleAttachmentPicker: () => void;
   onToggleTrackPopover: () => void;
@@ -360,6 +377,73 @@ export function InboxComposer({
 
   return (
     <>
+      {pendingTasks.length > 0 && (
+        <div className="px-4 py-2 bg-[#f4fbf8] border-t border-[#008069]/25 space-y-1.5 text-xs shrink-0">
+          {pendingTasks.map((tsk) => {
+            const isOverdue =
+              Boolean(tsk.dueAt) &&
+              !Number.isNaN(Date.parse(tsk.dueAt!)) &&
+              Date.parse(tsk.dueAt!) < Date.now();
+            return (
+              <div
+                key={tsk.id}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#008069] shrink-0">
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>Task</span>
+                  </span>
+                  <span className="font-semibold text-[#111b21] truncate max-w-full">
+                    {tsk.title}
+                  </span>
+                  {tsk.dueLabel && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
+                        isOverdue
+                          ? "bg-rose-100 text-rose-800 border border-rose-200"
+                          : "bg-amber-100 text-amber-900 border border-amber-200"
+                      }`}
+                    >
+                      <Clock className="w-3 h-3" />
+                      <span>
+                        {isOverdue ? `Overdue • ${tsk.dueLabel}` : tsk.dueLabel}
+                      </span>
+                    </span>
+                  )}
+                  {tsk.assignedStaffName && (
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-neutral-200 text-[#54656f] text-[10.5px] font-medium shrink-0">
+                      {tsk.assignedStaffName.split(" ")[0]}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onSnoozeTask && (
+                    <button
+                      type="button"
+                      onClick={() => onSnoozeTask(tsk.id, 60)}
+                      title="Move reminder ahead by 1 hour"
+                      className="cc-press px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:bg-neutral-50 text-[#111b21] text-[11px] font-semibold cursor-pointer"
+                    >
+                      +1h
+                    </button>
+                  )}
+                  {onMarkTaskDone && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkTaskDone(tsk.id)}
+                      className="cc-press px-3 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Mark Done
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {pendingCallback && (
         <div className="px-4 py-2 bg-rose-50 border-t border-rose-200 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-rose-950 shrink-0">
           <span className="font-semibold">Callback requested</span>

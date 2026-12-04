@@ -69,6 +69,23 @@ export function useInboxRealtimeAndData({
   const [callbackReqs, setCallbackReqs] = useState<Record<string, unknown>[]>(
     []
   );
+  const [pendingTasksList, setPendingTasksList] = useState<
+    Array<{
+      id: string;
+      conversationId: string | null;
+      customerName: string;
+      customerPhone: string;
+      title: string;
+      description: string;
+      priority: string;
+      status: string;
+      dueAt: string | null;
+      dueLabel: string;
+      assignedStaffId: string | null;
+      assignedStaffName: string;
+      source: string;
+    }>
+  >([]);
   const [unreadMentionConvIds, setUnreadMentionConvIds] = useState<string[]>(
     []
   );
@@ -186,6 +203,26 @@ export function useInboxRealtimeAndData({
     [callbackReqs]
   );
 
+  const taskConvIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          pendingTasksList
+            .map((t) => t.conversationId)
+            .filter((cid): cid is string => Boolean(cid))
+        )
+      ),
+    [pendingTasksList]
+  );
+
+  const activeConvTasks = useMemo(
+    () =>
+      selectedId
+        ? pendingTasksList.filter((t) => t.conversationId === selectedId)
+        : [],
+    [pendingTasksList, selectedId]
+  );
+
   const pendingCallback = useMemo(() => {
     const row = selectedId
       ? callbackReqs.find((r) => String(r.conversation_id) === selectedId)
@@ -207,21 +244,26 @@ export function useInboxRealtimeAndData({
     let cancelled = false;
     const loadSignals = async () => {
       try {
-        const [cbRes, ntfRes] = await Promise.all([
+        const [cbRes, ntfRes, taskRes] = await Promise.all([
           fetch("/api/callback-requests?status=PENDING", {
             cache: "no-store",
           }),
           fetch("/api/notifications", { cache: "no-store" }),
+          fetch("/api/tasks?status=PENDING", { cache: "no-store" }),
         ]);
-        const [cbData, ntfData] = await Promise.all([
+        const [cbData, ntfData, taskData] = await Promise.all([
           cbRes.json().catch(() => ({})),
           ntfRes.json().catch(() => ({})),
+          taskRes.json().catch(() => ({})),
         ]);
         if (cancelled) return;
         if (cbData?.ok) {
           setCallbackReqs(
             (cbData.requests || []) as Record<string, unknown>[]
           );
+        }
+        if (taskData?.ok && Array.isArray(taskData.tasks)) {
+          setPendingTasksList(taskData.tasks);
         }
         if (ntfData?.ok) {
           const unreadIds = (
@@ -238,6 +280,7 @@ export function useInboxRealtimeAndData({
     void loadSignals();
     const unsubCb = subscribeRealtimeEvent("callback:new", loadSignals);
     const unsubMention = subscribeRealtimeEvent("staff:mention", loadSignals);
+    const unsubTask = subscribeRealtimeEvent("task:updated", loadSignals);
     const reloadMyLeads = () => {
       void queryClient.invalidateQueries({ queryKey: ["inbox", "my-leads"] });
     };
@@ -257,6 +300,7 @@ export function useInboxRealtimeAndData({
       cancelled = true;
       unsubCb();
       unsubMention();
+      unsubTask();
       unsubAssign();
       unsubCq();
       window.removeEventListener("focus", onFocus);
@@ -308,6 +352,35 @@ export function useInboxRealtimeAndData({
       body: JSON.stringify({ id: targetId, status: "DONE" }),
     });
     showToast("Marked as called.");
+  }
+
+  async function markTaskDone(taskId: string) {
+    setPendingTasksList((prev) => prev.filter((t) => t.id !== taskId));
+    await fetch("/api/tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: taskId, status: "DONE" }),
+    });
+    showToast("Task marked done.");
+  }
+
+  async function snoozeTask(taskId: string, snoozeMinutes: number) {
+    const res = await fetch("/api/tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: taskId, snoozeMinutes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok && data.task) {
+      setPendingTasksList((prev) =>
+        prev.map((t) => (t.id === taskId ? data.task : t))
+      );
+      showToast(
+        data.task.dueLabel
+          ? `Task moved to ${data.task.dueLabel}`
+          : "Task reminder snoozed."
+      );
+    }
   }
 
   const appendOptimisticMessage = useCallback(
@@ -631,9 +704,13 @@ export function useInboxRealtimeAndData({
     loadingOlderMessages,
     nowMs,
     callbackConvIds,
+    taskConvIds,
+    activeConvTasks,
     unreadMentionConvIds,
     pendingCallback,
     markPendingCallbackDone,
+    markTaskDone,
+    snoozeTask,
     waitingThreadsCount,
     acrioThreadsCount,
     leadAssignedThreadsCount,

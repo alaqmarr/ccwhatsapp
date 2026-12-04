@@ -17,6 +17,7 @@ import {
   processMarketingBroadcastQueue,
 } from "./broadcast-processor";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
+import { checkAndSendDueTaskReminders } from "./task-reminders";
 import { getCurrentIstDateAndTime } from "./time-ist";
 
 const ACTIVE_BROADCAST_POLL_MS = 2000;
@@ -196,6 +197,13 @@ export function ensureBackgroundWorkersRunning(): void {
     void checkAndEscalateWaitingChats().catch(() => {});
   }, 15000);
   escalationTimer.unref();
+
+  // Due-time staff follow-up task reminder check (every 30 seconds)
+  void checkAndSendDueTaskReminders().catch(() => {});
+  const taskReminderTimer = setInterval(() => {
+    void checkAndSendDueTaskReminders().catch(() => {});
+  }, 30000);
+  taskReminderTimer.unref();
 
   // Midnight IST Google Drive Backup scheduler loop
   const backupTimer = setInterval(async () => {

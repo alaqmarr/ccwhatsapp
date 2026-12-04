@@ -137,6 +137,9 @@ export function InboxConversationPane({
   setShowNoteForNonOwner,
   pendingCallback,
   markPendingCallbackDone,
+  pendingTasks = [],
+  onMarkTaskDone,
+  onSnoozeTask,
   setTemplateDialogOpen,
   setShowQuickRepliesModal,
   moveDraftToNote,
@@ -283,6 +286,18 @@ export function InboxConversationPane({
     createdAt?: string;
   } | null;
   markPendingCallbackDone: () => Promise<void>;
+  pendingTasks?: Array<{
+    id: string;
+    title: string;
+    description: string;
+    priority: string;
+    dueAt: string | null;
+    dueLabel: string;
+    assignedStaffName: string;
+    source: string;
+  }>;
+  onMarkTaskDone?: (taskId: string) => Promise<void>;
+  onSnoozeTask?: (taskId: string, minutes: number) => Promise<void>;
   setTemplateDialogOpen: (v: boolean) => void;
   setShowQuickRepliesModal: (v: boolean) => void;
   moveDraftToNote: (text: string) => void;
@@ -1254,6 +1269,13 @@ export function InboxConversationPane({
             takingOver={takingOver}
             pendingCallback={pendingCallback}
             onMarkPendingCallbackDone={() => void markPendingCallbackDone()}
+            pendingTasks={pendingTasks}
+            onMarkTaskDone={
+              onMarkTaskDone ? (id) => void onMarkTaskDone(id) : undefined
+            }
+            onSnoozeTask={
+              onSnoozeTask ? (id, mins) => void onSnoozeTask(id, mins) : undefined
+            }
             onTakeOverChat={() => void handleTakeOverChat()}
             onToggleAttachmentPicker={() => {
               setShowTrackPopover(false);

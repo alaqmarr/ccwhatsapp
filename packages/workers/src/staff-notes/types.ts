@@ -8,7 +8,7 @@ export interface MentionableStaff {
 export interface StaffNotification {
   id: string;
   staffId: string;
-  type: "MENTION" | "ACRIO_REPLY" | "CALLBACK";
+  type: "MENTION" | "ACRIO_REPLY" | "CALLBACK" | "TASK_REMINDER" | "TASK_ASSIGNED";
   conversationId: string;
   messageId: string;
   fromName: string;
