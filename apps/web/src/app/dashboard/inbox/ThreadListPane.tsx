@@ -10,6 +10,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import {
+  AiThinkingOrb,
   ElementErrorState,
   WhatsAppLogoIcon,
   WhatsAppMessageTicks,
@@ -66,6 +67,7 @@ const ThreadRow = React.memo(function ThreadRow({
   onTogglePin,
 }: ThreadRowProps) {
   const isAcrio = t.assignedStaffId === "ACRIO";
+  const isActiveAcrio = isAcrio && t.status !== "RESOLVED";
   const isPinned = Boolean(t.pinnedAt);
   const assigneeShort = t.assignedStaffName
     ? t.assignedStaffName.split(" ")[0]
@@ -113,12 +115,21 @@ const ThreadRow = React.memo(function ThreadRow({
         className={`relative z-10 pointer-events-none w-11 h-11 rounded-full shrink-0 flex items-center justify-center text-xs font-semibold ${
           t.status === "RESOLVED"
             ? "bg-neutral-200/80 text-neutral-600"
-            : isAcrio
-            ? "bg-[#e8f5f0] text-[#008069]"
+            : isActiveAcrio
+            ? "bg-[#e8f5f0] border border-[#008069]/20 text-[#008069]"
             : getSoftAvatarTone(t.customerName || t.id)
         }`}
       >
-        {getInitials(t.customerName)}
+        {isActiveAcrio ? (
+          <AiThinkingOrb
+            state="breathing"
+            size={32}
+            theme="light"
+            label="Handled by ACRIO AI"
+          />
+        ) : (
+          getInitials(t.customerName)
+        )}
         {t.unreadCount > 0 && (
           <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#25d366] ring-2 ring-white" />
         )}

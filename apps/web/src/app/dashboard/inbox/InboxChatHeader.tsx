@@ -129,9 +129,20 @@ export function InboxChatHeader({
           className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
           title="View contact info"
         >
-          <div className="w-10 h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-xs font-semibold shrink-0">
-            {getInitials(activeConv.customerName)}
-          </div>
+          {isAcrioHandling && activeConv.status !== "RESOLVED" ? (
+            <div className="w-10 h-10 rounded-full bg-[#e8f5f0] border border-[#008069]/25 flex items-center justify-center shrink-0">
+              <AiThinkingOrb
+                state="breathing"
+                size={32}
+                theme="light"
+                label="Handled by ACRIO AI"
+              />
+            </div>
+          ) : (
+            <div className="w-10 h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-xs font-semibold shrink-0">
+              {getInitials(activeConv.customerName)}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <h2 className="font-display text-[15px] sm:text-[16px] font-semibold tracking-tight text-[#111b21] truncate group-hover:text-[#008069] transition-colors">
