@@ -19,6 +19,8 @@ type EcosystemDocumentRecord = Awaited<
 import {
   LOCKED_CLAUDE_MODEL,
   parseClaudeJson,
+  extractHumanTextFromRawAiOutput,
+  looksLikeLeakedAiJsonEnvelope,
   callClaudeHaikuMessagesDetailed,
   recordAndBroadcastAiLog,
   mapProductToLogItem,
@@ -279,7 +281,7 @@ export async function runAcrioStaffQuestion(params: {
   if (apiKey) {
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 750,
+      maxTokens: 1600,
       effort: "low",
       disableThinking: true,
       timeoutMs: 24000,
@@ -367,7 +369,14 @@ ${question}`,
           suggestedReply = formatWhatsAppOutboundText(parsed.suggestedReply).trim();
         }
       } else {
-        answer = formatWhatsAppOutboundText(aiCall.text).trim();
+        const unwrapped = extractHumanTextFromRawAiOutput(aiCall.text, [
+          "answer",
+          "reply",
+          "message",
+        ]);
+        const formatted = formatWhatsAppOutboundText(unwrapped).trim();
+        answer =
+          formatted && !looksLikeLeakedAiJsonEnvelope(formatted) ? formatted : "";
       }
       addStep("Claude processed staff note/command", `HTTP ${aiCall.statusCode} in ${aiCall.durationMs}ms, actions=${actions.length}`);
     } else {
@@ -411,7 +420,13 @@ ${question}`,
     suggestedReply = null;
   }
 
-  if (asksToShareWithClient && actions.length === 0) {
+  const claimsStagedConfirmation =
+    matchedEcoDocs.length > 0 &&
+    /\b(staged|waiting for your confirmation|reply\s+["']?confirm["']?|confirm\s+(?:below\s+)?to\s+send)\b/i.test(
+      answer
+    );
+
+  if ((asksToShareWithClient || claimsStagedConfirmation) && actions.length === 0) {
     const fb = buildDeterministicShareFallback({
       question,
       customerName: params.customerName,
@@ -419,7 +434,7 @@ ${question}`,
       matchedEcoDocs,
       matches,
       deterministicDeepAnswer: deep.deterministicDeepAnswer,
-      asksSpecificallyForDocument,
+      asksSpecificallyForDocument: asksSpecificallyForDocument || claimsStagedConfirmation,
     });
     if (fb) {
       actions = fb.actions;

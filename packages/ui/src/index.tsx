@@ -51,6 +51,7 @@ export {
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 
 export {
+  sanitizeLeakedAiJsonText,
   stripWhatsAppFormatting,
   WhatsAppFormattedText,
 } from "./formatting";

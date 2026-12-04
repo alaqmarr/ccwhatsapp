@@ -5,6 +5,7 @@ import { Lock } from "lucide-react";
 import {
   WhatsAppFormattedText,
   formatTimeIst,
+  sanitizeLeakedAiJsonText,
   stripWhatsAppFormatting,
 } from "@cc/ui";
 import {
@@ -120,7 +121,10 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
         )}
 
         <WhatsAppFormattedText
-          text={emphasizeMentions(m.body, staffList)}
+          text={emphasizeMentions(
+            isAcrioNote ? sanitizeLeakedAiJsonText(m.body) : m.body,
+            staffList
+          )}
           className="text-[13px] leading-relaxed"
           onPhoneClick={onOpenNewChatWithPhone}
         />

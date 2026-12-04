@@ -268,7 +268,7 @@ export async function evaluateWebsiteEnquiryWithAi(params: {
     try {
       const aiCall = await callClaudeHaikuMessagesDetailed({
         apiKey,
-        maxTokens: 600,
+        maxTokens: 1000,
         effort: "low",
         disableThinking: true,
         timeoutMs: 24000,

@@ -270,7 +270,7 @@ ${rawText}`;
     const turnEffort: "low" | "medium" = isComplexReasoningTurn ? "medium" : "low";
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: isComplexReasoningTurn ? 1200 : 650,
+      maxTokens: isComplexReasoningTurn ? 1600 : 1000,
       effort: turnEffort,
       disableThinking: !isComplexReasoningTurn,
       timeoutMs: 26000,
@@ -288,7 +288,9 @@ ${rawText}`;
       );
       const parsed =
         parseClaudeJson<any>(aiCall.text) ??
-        (!/[{}]/.test(String(aiCall.text)) && String(aiCall.text).trim().length > 5
+        (!/[{}]/.test(String(aiCall.text)) &&
+        !String(aiCall.text).includes("```") &&
+        String(aiCall.text).trim().length > 5
           ? { customerReply: String(aiCall.text).trim() }
           : null);
       if (parsed && typeof parsed.customerReply === "string" && parsed.customerReply.trim()) {

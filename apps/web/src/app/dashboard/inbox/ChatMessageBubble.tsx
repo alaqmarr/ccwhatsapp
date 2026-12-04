@@ -13,6 +13,7 @@ import {
   WhatsAppMessageTicks,
   explainMetaWhatsAppError,
   formatTimeIst,
+  sanitizeLeakedAiJsonText,
   stripWhatsAppFormatting,
 } from "@cc/ui";
 import {
@@ -244,7 +245,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           </div>
         ) : (
           <WhatsAppFormattedText
-            text={m.body}
+            text={isOutbound ? sanitizeLeakedAiJsonText(m.body) : m.body}
             className="text-[14px] leading-[1.52] tracking-[-0.006em]"
             onPhoneClick={onOpenNewChatWithPhone}
           />

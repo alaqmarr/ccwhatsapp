@@ -3,9 +3,118 @@ import { normalizeInlinePhoneCandidate } from "./helpers";
 
 const h = React.createElement;
 
+const LEAKED_JSON_KEYS = [
+  "answer",
+  "customerReply",
+  "polished",
+  "smartReplyText",
+  "whatsappSummaryText",
+  "reply",
+  "message",
+  "summary",
+  "bodyText",
+] as const;
+
+/**
+ * Pure, client-safe sanitizer that unwraps already-stored leaked AI JSON envelopes
+ * (including truncated ```json blocks preceded by @Staff mentions) so historical messages
+ * always render cleanly in inbox bubbles and thread previews.
+ */
+export function sanitizeLeakedAiJsonText(raw: string): string {
+  const input = String(raw || "");
+  if (!input || (!input.includes("{") && !input.includes("```"))) {
+    return input;
+  }
+
+  const trimmed = input.trim();
+  const looksLikeJson =
+    /(?:^|\s)```(?:json)?\s*\{/i.test(trimmed) ||
+    /\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i.test(
+      trimmed
+    );
+  if (!looksLikeJson) {
+    return input;
+  }
+
+  let prefix = "";
+  let jsonRegion = trimmed;
+
+  const mentionMatch = trimmed.match(
+    /^(@[^\n{`]{1,60}?)\s+(```(?:json)?\s*\{|\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)")/i
+  );
+  if (mentionMatch && mentionMatch.index === 0) {
+    prefix = `${mentionMatch[1].trim()} `;
+    jsonRegion = trimmed.slice(mentionMatch[1].length).trim();
+  }
+
+  const closedFence = jsonRegion.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (closedFence && closedFence[1] && closedFence[1].includes("{")) {
+    jsonRegion = closedFence[1].trim();
+  } else {
+    jsonRegion = jsonRegion
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+  }
+
+  let extracted = "";
+  for (const key of LEAKED_JSON_KEYS) {
+    const rx = new RegExp(`"${key}"\\s*:\\s*"`);
+    const m = rx.exec(jsonRegion);
+    if (!m || m.index === undefined) continue;
+
+    const start = m.index + m[0].length;
+    let end = jsonRegion.length;
+    let escaped = false;
+    for (let i = start; i < jsonRegion.length; i++) {
+      const ch = jsonRegion[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        const after = jsonRegion.slice(i + 1).trimStart();
+        if (
+          after.length === 0 ||
+          after.startsWith("}") ||
+          after.startsWith("]") ||
+          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+")/.test(after)
+        ) {
+          end = i;
+          break;
+        }
+      }
+    }
+
+    const candidate = jsonRegion
+      .slice(start, end)
+      .replace(/"?\s*\}?\s*`{0,3}\s*$/, "")
+      .replace(/\\n/g, "\n")
+      .replace(/\\r/g, "")
+      .replace(/\\t/g, " ")
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, "\\")
+      .trim();
+    if (candidate) {
+      extracted = candidate;
+      break;
+    }
+  }
+
+  if (!extracted) return input;
+  const normalized = extracted.replace(/\*\*([^*\n]+)\*\*/g, "*$1*");
+  return prefix && !normalized.startsWith(prefix.trim())
+    ? `${prefix}${normalized}`
+    : normalized;
+}
+
 export function stripWhatsAppFormatting(text: string): string {
   if (!text) return "";
-  return String(text)
+  return sanitizeLeakedAiJsonText(String(text))
     .replace(/\r\n/g, "\n")
     .replace(/\\n/g, " ")
     .replace(/```([\s\S]*?)```/g, "$1")

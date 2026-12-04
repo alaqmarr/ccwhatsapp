@@ -2,7 +2,9 @@ import { resolveSharedAnthropicApiKey } from "@cc/database";
 import {
   LOCKED_CLAUDE_MODEL,
   callClaudeHaikuMessagesDetailed,
+  extractHumanTextFromRawAiOutput,
   formatWhatsAppOutboundText,
+  looksLikeLeakedAiJsonEnvelope,
   parseClaudeJson,
   sanitizePlainEnglish,
 } from "@cc/connections/initialise.acrio.ai";
@@ -246,12 +248,18 @@ export async function polishStaffOutboundMessage(params: {
 
     if (aiRes.ok && aiRes.text) {
       const parsed = parseClaudeJson<{ polished?: string }>(aiRes.text);
-      const rawCandidate = String(parsed?.polished || aiRes.text || "").trim();
+      const rawCandidate = String(
+        parsed?.polished ||
+          extractHumanTextFromRawAiOutput(aiRes.text, ["polished", "text", "reply"]) ||
+          ""
+      ).trim();
       const cleanedCandidate = formatWhatsAppOutboundText(
         sanitizePlainEnglish(rawCandidate)
       );
       if (
         cleanedCandidate &&
+        !looksLikeLeakedAiJsonEnvelope(cleanedCandidate) &&
+        !cleanedCandidate.includes("```") &&
         cleanedCandidate.length <= Math.max(400, originalText.length * 3) &&
         preserveNumbersAndUrls(originalText, cleanedCandidate)
       ) {

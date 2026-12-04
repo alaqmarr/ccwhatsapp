@@ -9,6 +9,7 @@ import {
   upsertSyncedContact,
 } from "@cc/database";
 import {
+  formatWhatsAppOutboundText,
   runAcrioStaffQuestion,
   sendStaffAssignmentEmailNotification,
 } from "@cc/connections";
@@ -492,7 +493,8 @@ async function answerAcrioNote(params: {
   const suggestedFooter = effectiveSuggestedReply
     ? `\n\n*Suggested reply:*\n${effectiveSuggestedReply}`
     : "";
-  const body = `@${params.author.name} ${result.answer}${actionFooter}${suggestedFooter}`;
+  const cleanAnswer = formatWhatsAppOutboundText(result.answer || "").trim();
+  const body = `@${params.author.name} ${cleanAnswer}${actionFooter}${suggestedFooter}`;
   await conv.execute({
     sql: `INSERT INTO messages (
       id, conversation_id, direction, sender_type, sender_name, message_type,

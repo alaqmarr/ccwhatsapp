@@ -217,24 +217,176 @@ export function buildClaudeMessagesRequestBody(params: {
   return bodyObj;
 }
 
-export function parseClaudeJson<T = any>(raw: string | null | undefined): T | null {
-  if (!raw) return null;
-  const unfenced = raw
-    .trim()
+const DEFAULT_HUMAN_TEXT_KEYS = [
+  "answer",
+  "customerReply",
+  "polished",
+  "smartReplyText",
+  "whatsappSummaryText",
+  "reply",
+  "message",
+  "summary",
+  "bodyText",
+];
+
+function stripOuterJsonFences(raw: string): string {
+  const trimmed = String(raw || "").trim();
+  const closedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (closedMatch && closedMatch[1] && closedMatch[1].includes("{")) {
+    return closedMatch[1].trim();
+  }
+  const openIdx = trimmed.search(/```(?:json)?\s*\{/i);
+  if (openIdx !== -1) {
+    return trimmed
+      .slice(openIdx)
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+  }
+  return trimmed
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
+}
+
+function unescapeJsonFragment(raw: string): string {
+  return raw
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "")
+    .replace(/\\t/g, " ")
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, "\\")
+    .trim();
+}
+
+function extractJsonStringFieldValue(
+  source: string,
+  keys: readonly string[]
+): string | null {
+  for (const key of keys) {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rx = new RegExp(`"${escapedKey}"\\s*:\\s*"`);
+    const m = rx.exec(source);
+    if (!m || m.index === undefined) continue;
+
+    const start = m.index + m[0].length;
+    let end = source.length;
+    let escaped = false;
+
+    for (let i = start; i < source.length; i++) {
+      const ch = source[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        const after = source.slice(i + 1).trimStart();
+        if (
+          after.length === 0 ||
+          after.startsWith("}") ||
+          after.startsWith("]") ||
+          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+")/.test(after)
+        ) {
+          end = i;
+          break;
+        }
+      }
+    }
+
+    const extracted = unescapeJsonFragment(
+      source
+        .slice(start, end)
+        .replace(/"?\s*\}?\s*`{0,3}\s*$/, "")
+    );
+    if (extracted) return extracted;
+  }
+  return null;
+}
+
+function salvageCompleteObjectsFromArrayKey<A = any>(
+  source: string,
+  arrayKey: string
+): A[] {
+  const escapedKey = arrayKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`"${escapedKey}"\\s*:\\s*\\[`).exec(source);
+  if (!m || m.index === undefined) return [];
+
+  const items: A[] = [];
+  let idx = m.index + m[0].length;
+  let inStr = false;
+  let escaped = false;
+  let depth = 0;
+  let objStart = -1;
+
+  for (; idx < source.length; idx++) {
+    const ch = source[idx];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inStr) {
+      if (ch === "\\") escaped = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) objStart = idx;
+      depth += 1;
+    } else if (ch === "}") {
+      if (depth > 0) depth -= 1;
+      if (depth === 0 && objStart !== -1) {
+        const candidate = source.slice(objStart, idx + 1);
+        try {
+          items.push(JSON.parse(candidate) as A);
+        } catch {
+          // Ignore malformed element
+        }
+        objStart = -1;
+      }
+    } else if (ch === "]" && depth === 0) {
+      break;
+    }
+  }
+  return items;
+}
+
+export function looksLikeLeakedAiJsonEnvelope(raw: string | null | undefined): boolean {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  if (/(?:^|\s)```(?:json)?\s*\{/i.test(s)) return true;
+  if (
+    /\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function parseClaudeJson<T = any>(raw: string | null | undefined): T | null {
+  if (!raw) return null;
+  const unfenced = stripOuterJsonFences(raw);
 
   const tryParse = (candidate: string): T | null => {
+    const noTrailingCommas = candidate.replace(/,\s*([}\]])/g, "$1");
     try {
-      return JSON.parse(candidate) as T;
+      return JSON.parse(noTrailingCommas) as T;
     } catch {
       // Repair literal unescaped newlines/tabs inside JSON string literals
       let repaired = "";
       let inStr = false;
       let escaped = false;
-      for (let i = 0; i < candidate.length; i++) {
-        const ch = candidate[i];
+      for (let i = 0; i < noTrailingCommas.length; i++) {
+        const ch = noTrailingCommas[i];
         if (escaped) {
           repaired += ch;
           escaped = false;
@@ -281,37 +433,126 @@ export function parseClaudeJson<T = any>(raw: string | null | undefined): T | nu
     if (sliced !== null) return sliced;
   }
 
-  // Salvage: Claude often leaves inch marks (22" x 16") unescaped inside "customerReply", which breaks JSON.parse.
-  // Pull the fields out manually so we NEVER fall back to the bulky deterministic dump for a valid answer.
-  const replyKey = unfenced.match(/"customerReply"\s*:\s*"/);
-  if (replyKey && replyKey.index !== undefined) {
-    const start = replyKey.index + replyKey[0].length;
-    const tail = unfenced.slice(start);
-    const endMatch = tail.match(/"\s*\n?\s*\}\s*$/);
-    const rawReply = endMatch && endMatch.index !== undefined ? tail.slice(0, endMatch.index) : tail.replace(/"?\s*\}?\s*$/, "");
-    const customerReply = rawReply
-      .replace(/\\n/g, "\n")
-      .replace(/\\t/g, " ")
-      .replace(/\\"/g, '"')
-      .replace(/\\\\/g, "\\")
-      .trim();
+  // Salvage truncated or quote-broken JSON responses across all ACRIO flows
+  const boolOf = (key: string, scope: string) =>
+    new RegExp(`"${key}"\\s*:\\s*true`, "i").test(scope);
+  const strOf = (key: string, scope: string) =>
+    extractJsonStringFieldValue(scope, [key]) || "";
+
+  if (/"customerReply"\s*:\s*"/.test(unfenced)) {
+    const customerReply = strOf("customerReply", unfenced);
     if (customerReply) {
-      const boolOf = (key: string) =>
-        new RegExp(`"${key}"\\s*:\\s*true`, "i").test(unfenced.slice(0, replyKey.index));
-      const strOf = (key: string) =>
-        unfenced.slice(0, replyKey.index).match(new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`))?.[1] || "";
       return {
-        needsHumanHandoff: boolOf("needsHumanHandoff"),
-        handoffReason: strOf("handoffReason"),
-        needsSalesTeamPing: boolOf("needsSalesTeamPing"),
-        salesTeamPingNote: strOf("salesTeamPingNote"),
-        smartCategory: strOf("smartCategory"),
-        priority: strOf("priority"),
+        needsHumanHandoff: boolOf("needsHumanHandoff", unfenced),
+        handoffReason: strOf("handoffReason", unfenced),
+        needsSalesTeamPing: boolOf("needsSalesTeamPing", unfenced),
+        salesTeamPingNote: strOf("salesTeamPingNote", unfenced),
+        smartCategory: strOf("smartCategory", unfenced),
+        priority: strOf("priority", unfenced),
         customerReply,
       } as unknown as T;
     }
   }
+
+  if (/"answer"\s*:\s*"/.test(unfenced)) {
+    const answer = strOf("answer", unfenced);
+    if (answer) {
+      const suggestedReply = strOf("suggestedReply", unfenced);
+      const actions = salvageCompleteObjectsFromArrayKey(unfenced, "actions");
+      return {
+        answer,
+        suggestedReply,
+        actions,
+      } as unknown as T;
+    }
+  }
+
+  if (/"polished"\s*:\s*"/.test(unfenced)) {
+    const polished = strOf("polished", unfenced);
+    if (polished) {
+      return { polished } as unknown as T;
+    }
+  }
+
+  if (/"smartReplyText"\s*:\s*"/.test(unfenced) || /"whatsappSummaryText"\s*:\s*"/.test(unfenced)) {
+    const smartReplyText = strOf("smartReplyText", unfenced);
+    const whatsappSummaryText = strOf("whatsappSummaryText", unfenced) || smartReplyText;
+    if (smartReplyText || whatsappSummaryText) {
+      return {
+        smartCategory: strOf("smartCategory", unfenced) || "General Enquiry",
+        priority: strOf("priority", unfenced) || "NORMAL",
+        smartReplyText: smartReplyText || whatsappSummaryText,
+        whatsappSummaryText,
+      } as unknown as T;
+    }
+  }
+
+  if (/"bodyText"\s*:\s*"/.test(unfenced)) {
+    const bodyText = strOf("bodyText", unfenced);
+    if (bodyText) {
+      return {
+        name: strOf("name", unfenced),
+        category: strOf("category", unfenced) || "MARKETING",
+        headerText: strOf("headerText", unfenced),
+        bodyText,
+        footerText: strOf("footerText", unfenced),
+      } as unknown as T;
+    }
+  }
+
   return null;
+}
+
+export function extractHumanTextFromRawAiOutput(
+  raw: string | null | undefined,
+  preferredKeys: readonly string[] = DEFAULT_HUMAN_TEXT_KEYS,
+  depth = 0
+): string {
+  const input = String(raw || "").trim();
+  if (!input) return "";
+  if (depth > 3) return stripOuterJsonFences(input);
+
+  // Preserve leading @Staff Name prefix when stored notes have "@Name ```json { \"answer\": ... }"
+  const mentionPrefixMatch = input.match(
+    /^(@[^\n{`]{1,60}?)\s+(```(?:json)?\s*\{|\{\s*"(?:answer|customerReply|polished|reply|message)")/i
+  );
+  if (mentionPrefixMatch && mentionPrefixMatch.index === 0) {
+    const prefix = mentionPrefixMatch[1].trim();
+    const rest = input.slice(prefix.length).trim();
+    const unwrapped = extractHumanTextFromRawAiOutput(rest, preferredKeys, depth + 1);
+    if (unwrapped) {
+      return unwrapped.startsWith(prefix) ? unwrapped : `${prefix} ${unwrapped}`;
+    }
+  }
+
+  if (looksLikeLeakedAiJsonEnvelope(input)) {
+    const parsed = parseClaudeJson<Record<string, unknown>>(input);
+    if (parsed && typeof parsed === "object") {
+      for (const k of preferredKeys) {
+        const val = parsed[k];
+        if (typeof val === "string" && val.trim()) {
+          const cleanVal = looksLikeLeakedAiJsonEnvelope(val)
+            ? extractHumanTextFromRawAiOutput(val, preferredKeys, depth + 1)
+            : unescapeJsonFragment(val);
+          if (cleanVal) return cleanVal;
+        }
+      }
+    }
+
+    const unfenced = stripOuterJsonFences(input);
+    const extracted = extractJsonStringFieldValue(unfenced, preferredKeys);
+    if (extracted) {
+      return looksLikeLeakedAiJsonEnvelope(extracted)
+        ? extractHumanTextFromRawAiOutput(extracted, preferredKeys, depth + 1)
+        : extracted;
+    }
+  }
+
+  if (/^```(?:json)?/i.test(input)) {
+    return stripOuterJsonFences(input);
+  }
+
+  return input;
 }
 
 export interface ClaudeMessagesCallParams {
@@ -349,7 +590,8 @@ export async function callClaudeHaikuMessagesDetailed(
 
   const sendPayload = async (
     includeLegacyTemp: boolean,
-    overrideDisableThinking = false
+    overrideDisableThinking = false,
+    overrideMaxTokens?: number
   ) => {
     const bodyObj = buildClaudeMessagesRequestBody({
       system: params.system,
@@ -359,7 +601,7 @@ export async function callClaudeHaikuMessagesDetailed(
       automaticCaching: params.automaticCaching,
       cacheLastCompletedTurn: params.cacheLastCompletedTurn,
       messages: params.messages,
-      maxTokens: params.maxTokens,
+      maxTokens: overrideMaxTokens ?? params.maxTokens,
       temperature: params.temperature,
       effort: params.effort,
       disableThinking: params.disableThinking,
@@ -408,7 +650,25 @@ export async function callClaudeHaikuMessagesDetailed(
     };
 
     let extracted = res.ok ? extractTextFromJson(json) : "";
-    if (
+    const currentLimit = params.maxTokens ?? 1024;
+    const isTruncatedJson =
+      json?.stop_reason === "max_tokens" &&
+      extracted.includes("{") &&
+      !extracted.trim().endsWith("}");
+
+    if (isTruncatedJson && currentLimit < 1800) {
+      const bumpedMax = Math.min(2048, Math.max(currentLimit * 2, 1500));
+      const retryRes = await sendPayload(false, true, bumpedMax).catch(() => null);
+      if (retryRes && retryRes.ok) {
+        const retryJson = await retryRes.json().catch(() => null);
+        const retryText = extractTextFromJson(retryJson);
+        if (retryText && retryText.length >= extracted.length) {
+          res = retryRes;
+          json = retryJson;
+          extracted = retryText;
+        }
+      }
+    } else if (
       !params.disableThinking &&
       (!res.ok ||
         !extracted ||
@@ -515,7 +775,11 @@ export function mapProductToLogItem(item: MainWebsiteProduct): AiLookedUpProduct
 }
 
 export function formatWhatsAppOutboundText(text: string): string {
-  return String(text || "")
+  const initialRaw = String(text || "");
+  const unwrapped = looksLikeLeakedAiJsonEnvelope(initialRaw)
+    ? extractHumanTextFromRawAiOutput(initialRaw)
+    : initialRaw;
+  return String(unwrapped || "")
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .replace(/\\n/g, "\n")
