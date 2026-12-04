@@ -103,6 +103,7 @@ export function AppShell({
               dueTasks: Number(d.dueTasks || 0),
               pendingCalls: Number(d.pendingCalls || 0),
               newEnquiries: Number(d.newEnquiries || 0),
+              newJustdialLeads: Number(d.newJustdialLeads || 0),
             });
           }
         })
@@ -123,6 +124,7 @@ export function AppShell({
       "task:updated",
       "call_queue:updated",
       "enquiry:updated",
+      "justdial:updated",
     ] as const;
     const unsubs = events.map((ev) => subscribeRealtimeEvent(ev, scheduleReload));
 

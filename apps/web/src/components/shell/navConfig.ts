@@ -15,6 +15,7 @@ import {
   Mail,
   Megaphone,
   PhoneCall,
+  PhoneIncoming,
   Settings,
   ShieldAlert,
   TrendingUp,
@@ -52,6 +53,7 @@ export interface LiveSidebarBadges {
   dueTasks?: number;
   pendingCalls?: number;
   newEnquiries?: number;
+  newJustdialLeads?: number;
 }
 
 export function buildPinnedInboxNavItem(
@@ -121,6 +123,16 @@ export function buildNavSections(
           badge:
             (liveBadges.newEnquiries ?? 0) > 0
               ? String(liveBadges.newEnquiries)
+              : undefined,
+        },
+        {
+          href: "/dashboard/justdial",
+          label: "Justdial Leads",
+          icon: PhoneIncoming,
+          visible: isInternalStaff,
+          badge:
+            (liveBadges.newJustdialLeads ?? 0) > 0
+              ? String(liveBadges.newJustdialLeads)
               : undefined,
         },
         {

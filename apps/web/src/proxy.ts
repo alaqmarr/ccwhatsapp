@@ -96,11 +96,12 @@ export function proxy(request: NextRequest) {
     return NextResponse.json(
       {
         ok: true,
-        service: "Classic Concepts Orders & Quotations API",
+        service: "Classic Concepts External API v1",
         endpoints: [
           "POST /v1/orders/insert",
           "POST /v1/orders/update/{id}",
           "POST /v1/quotations/insert",
+          "GET/POST /v1/justdial/leads",
         ],
       },
       { status: 200 }

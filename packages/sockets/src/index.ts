@@ -20,6 +20,7 @@ export type RealtimeEventType =
   | "queue:updated"
   | "call_queue:updated"
   | "enquiry:updated"
+  | "justdial:updated"
   | "order:updated"
   | "quotation:updated"
   | "settings:updated"

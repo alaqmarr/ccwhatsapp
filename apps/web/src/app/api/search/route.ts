@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   ensureDatabasesBootstrapped,
   ensureEcosystemEnquiriesTable,
+  ensureJustdialLeadsTable,
   ensureStaffTasksTable,
   getRawLibSqlClient,
   listOrdersAndQuotations,
@@ -44,6 +45,7 @@ export async function GET(req: Request) {
   await Promise.all([
     ensureStaffTasksTable().catch(() => {}),
     ensureEcosystemEnquiriesTable().catch(() => {}),
+    ensureJustdialLeadsTable().catch(() => {}),
   ]);
 
   const like = `%${rawQ}%`;
@@ -51,7 +53,7 @@ export async function GET(req: Request) {
   const contactsDb = getRawLibSqlClient("contacts");
   const crm = getRawLibSqlClient("crm_orders");
 
-  const [chatsRes, contactsRes, ordersRes, enquiriesRes, tasksRes] =
+  const [chatsRes, contactsRes, ordersRes, enquiriesRes, justdialRes, tasksRes] =
     await Promise.all([
       conv
         .execute({
@@ -84,6 +86,16 @@ export async function GET(req: Request) {
                 ORDER BY created_at DESC
                 LIMIT 5`,
           args: [like, like, like, like],
+        })
+        .catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      crm
+        .execute({
+          sql: `SELECT id, leadid, name, mobile, company, category, status
+                FROM justdial_leads
+                WHERE name LIKE ? OR mobile LIKE ? OR phone LIKE ? OR company LIKE ? OR category LIKE ? OR leadid LIKE ?
+                ORDER BY received_at DESC
+                LIMIT 5`,
+          args: [like, like, like, like, like, like],
         })
         .catch(() => ({ rows: [] as Record<string, unknown>[] })),
       conv
@@ -140,22 +152,38 @@ export async function GET(req: Request) {
       badge: o.orderstatus || o.fulfillmentStatus || "Order",
     }));
 
-  const enquiries: GlobalSearchHit[] = enquiriesRes.rows.map((r) => ({
-    id: String(r.id),
-    kind: "enquiry",
-    title: String(r.customer_name || r.customer_phone || "Enquiry"),
-    subtitle: [
-      String(r.customer_phone || ""),
-      String(r.product_name || ""),
-      String(r.brand || "") === "CLASSIC_EDGE_53"
-        ? "Classic Edge 53"
-        : "Classic Concepts",
-    ]
-      .filter(Boolean)
-      .join(" • "),
-    href: "/dashboard/enquiries",
-    badge: String(r.status || "New"),
-  }));
+  const enquiries: GlobalSearchHit[] = [
+    ...justdialRes.rows.map((r) => ({
+      id: String(r.id),
+      kind: "enquiry" as const,
+      title: String(r.name || r.company || r.mobile || r.leadid || "Justdial Lead"),
+      subtitle: [
+        String(r.mobile || ""),
+        String(r.category || ""),
+        String(r.company || ""),
+      ]
+        .filter(Boolean)
+        .join(" • "),
+      href: `/dashboard/justdial?lead=${encodeURIComponent(String(r.id))}`,
+      badge: `Justdial • ${String(r.status || "New")}`,
+    })),
+    ...enquiriesRes.rows.map((r) => ({
+      id: String(r.id),
+      kind: "enquiry" as const,
+      title: String(r.customer_name || r.customer_phone || "Enquiry"),
+      subtitle: [
+        String(r.customer_phone || ""),
+        String(r.product_name || ""),
+        String(r.brand || "") === "CLASSIC_EDGE_53"
+          ? "Classic Edge 53"
+          : "Classic Concepts",
+      ]
+        .filter(Boolean)
+        .join(" • "),
+      href: "/dashboard/enquiries",
+      badge: String(r.status || "New"),
+    })),
+  ].slice(0, 6);
 
   const tasks: GlobalSearchHit[] = tasksRes.rows.map((r) => {
     const convId = r.conversation_id ? String(r.conversation_id) : "";

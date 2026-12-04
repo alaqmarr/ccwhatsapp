@@ -25,6 +25,7 @@ export * from "./clients/whatsapp-chat-import";
 export * from "./clients/utm-analytics";
 export * from "./clients/translation-cache";
 export * from "./clients/staff-tasks";
+export * from "./clients/justdial-leads";
 
 export {
   authDb,
