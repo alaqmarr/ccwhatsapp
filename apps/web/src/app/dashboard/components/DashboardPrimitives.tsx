@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 
 const kpiTones: Record<string, string> = {
-  slate: "bg-slate-100 text-slate-700",
+  slate: "bg-neutral-100 text-neutral-700",
   emerald: "bg-[#e8f5f0] text-[#008069]",
   amber: "bg-amber-100 text-amber-800",
   rose: "bg-rose-100 text-rose-700",
@@ -62,7 +62,7 @@ export function Panel({
   return (
     <section className="rounded-2xl bg-white cc-bubble-surface overflow-hidden">
       <header className="px-4 py-3 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+        <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
           {icon}
           {title}
         </h2>

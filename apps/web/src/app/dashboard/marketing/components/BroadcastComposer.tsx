@@ -12,6 +12,7 @@ import {
 import {
   estimateSafeQueueDuration,
   formatDurationLabel,
+  formatTemplateCategory,
   type MarketingListItem,
   type PacingMode,
   type TemplateItem,
@@ -77,7 +78,7 @@ export function BroadcastComposer({
     <div className="xl:col-span-5 bg-white rounded-2xl border border-neutral-200/80 cc-bubble-surface p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
-          <span className="w-5 h-5 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0">
+          <span className="w-5 h-5 rounded-full bg-[#008069] text-white inline-flex items-center justify-center shrink-0">
             <WhatsAppLogoIcon size={11} />
           </span>
           <span>Queue Safe WhatsApp Broadcast</span>
@@ -100,10 +101,11 @@ export function BroadcastComposer({
       ) : (
         <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="bc-name" className="block font-medium text-neutral-700 mb-1">
               Campaign Name
             </label>
             <input
+              id="bc-name"
               type="text"
               value={bcName}
               onChange={(e) => setBcName(e.target.value)}
@@ -114,10 +116,11 @@ export function BroadcastComposer({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
+              <label htmlFor="bc-list" className="block font-medium text-neutral-700 mb-1">
                 Customer List
               </label>
               <select
+                id="bc-list"
                 value={bcListId}
                 onChange={(e) => setBcListId(e.target.value)}
                 className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white"
@@ -132,7 +135,7 @@ export function BroadcastComposer({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="font-medium text-neutral-700">
+                <label htmlFor="bc-template" className="font-medium text-neutral-700">
                   Approved Template
                 </label>
                 {canManageTemplates && (
@@ -145,13 +148,14 @@ export function BroadcastComposer({
                 )}
               </div>
               <select
+                id="bc-template"
                 value={bcTemplateId}
                 onChange={(e) => setBcTemplateId(e.target.value)}
                 className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white"
               >
                 {approvedTemplates.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.category})
+                    {t.name} ({formatTemplateCategory(t.category)})
                   </option>
                 ))}
               </select>
@@ -159,10 +163,11 @@ export function BroadcastComposer({
           </div>
 
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="bc-pacing" className="block font-medium text-neutral-700 mb-1">
               Send Speed (Anti-Spam Queue Pacing)
             </label>
             <select
+              id="bc-pacing"
               value={bcPacingMode}
               onChange={(e) => setBcPacingMode(e.target.value as PacingMode)}
               className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white font-medium"
@@ -181,10 +186,11 @@ export function BroadcastComposer({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
+              <label htmlFor="bc-skip-hours" className="block font-medium text-neutral-700 mb-1">
                 Skip Contacts Messaged Within
               </label>
               <select
+                id="bc-skip-hours"
                 value={bcSkipRecentHours}
                 onChange={(e) => setBcSkipRecentHours(Number(e.target.value))}
                 className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white"
@@ -198,10 +204,11 @@ export function BroadcastComposer({
             </div>
 
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
+              <label htmlFor="bc-scheduled-for" className="block font-medium text-neutral-700 mb-1">
                 Start Time (Optional Schedule)
               </label>
               <input
+                id="bc-scheduled-for"
                 type="datetime-local"
                 value={bcScheduledFor}
                 onChange={(e) => setBcScheduledFor(e.target.value)}
@@ -215,7 +222,7 @@ export function BroadcastComposer({
               <div className="flex items-center justify-between text-[11px] text-neutral-500">
                 <span className="font-medium">Template Preview</span>
                 <span>
-                  {selectedTpl.category} • {selectedTpl.language}
+                  {formatTemplateCategory(selectedTpl.category)} • {selectedTpl.language}
                 </span>
               </div>
               {selectedTpl.headerText && (

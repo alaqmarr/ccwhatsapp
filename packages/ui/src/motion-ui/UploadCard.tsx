@@ -121,16 +121,16 @@ export function UploadCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {isUploading ? (
-                <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold">
+                <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold">
                   <span className="cc-live-dot" aria-hidden="true" />
                   <span>Uploading</span>
                 </span>
               ) : isError ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10.5px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[11px] font-semibold">
                   Upload failed
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold">
                   <svg
                     viewBox="0 0 16 16"
                     fill="none"
@@ -145,7 +145,7 @@ export function UploadCard({
                 </span>
               )}
               {sizeLabel && (
-                <span className="text-[10.5px] font-medium text-[#54656f] tabular-nums">
+                <span className="text-[11px] font-medium text-[#54656f] tabular-nums">
                   {sizeLabel}
                 </span>
               )}
@@ -172,7 +172,7 @@ export function UploadCard({
             onClick={onRemove}
             title={removeLabel}
             aria-label={removeLabel}
-            className="p-1.5 rounded-lg text-[#667781] hover:text-[#111b21] hover:bg-neutral-100 cursor-pointer shrink-0 transition-colors"
+            className="inline-flex items-center justify-center min-w-11 min-h-11 sm:min-w-7 sm:min-h-7 p-2 sm:p-1.5 rounded-lg text-[#667781] hover:text-[#111b21] hover:bg-neutral-100 cursor-pointer shrink-0 transition-colors"
           >
             <svg
               viewBox="0 0 16 16"

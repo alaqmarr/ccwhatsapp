@@ -161,7 +161,7 @@ export function InboxChatHeader({
           type="button"
           onClick={() => setMobilePane("LIST")}
           aria-label="Back to chats list"
-          className="cc-press lg:hidden p-2 -ml-1 rounded-full text-[#54656f] hover:bg-[#e9edef] cursor-pointer shrink-0"
+          className="cc-press lg:hidden min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 -ml-1 rounded-full text-[#54656f] hover:bg-[#e9edef] inline-flex items-center justify-center cursor-pointer shrink-0"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
@@ -175,20 +175,21 @@ export function InboxChatHeader({
               setShowRightDrawer((p) => !p);
             }
           }}
-          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+          className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
           title="View contact info"
         >
           {isAcrioHandling && activeConv.status !== "RESOLVED" ? (
-            <div className="w-10 h-10 rounded-full bg-[#e8f5f0] border border-[#008069]/25 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#e8f5f0] border border-[#008069]/25 flex items-center justify-center shrink-0">
               <AiThinkingOrb
                 state="breathing"
                 size={32}
                 theme="light"
+                paused
                 label="Handled by ACRIO AI"
               />
             </div>
           ) : (
-            <div className="w-10 h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-xs font-semibold shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-xs font-semibold shrink-0">
               {getInitials(activeConv.customerName)}
             </div>
           )}
@@ -198,7 +199,7 @@ export function InboxChatHeader({
                 {activeConv.customerName}
               </h2>
               {syncingThread && (
-                <span className="text-[10.5px] text-[#667781] shrink-0">Syncing...</span>
+                <span className="text-[11px] text-[#667781] shrink-0">Syncing...</span>
               )}
               {otherViewers.length > 0 && (() => {
                 const typingUser = otherViewers.find((v) => v.state === "TYPING");
@@ -212,7 +213,7 @@ export function InboxChatHeader({
                   : `${firstName} is viewing`;
                 return (
                   <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
                       typingUser
                         ? "bg-amber-100 text-amber-900 border border-amber-200"
                         : "bg-sky-50 text-sky-800 border border-sky-200"
@@ -239,7 +240,7 @@ export function InboxChatHeader({
                 <span
                   suppressHydrationWarning
                   title={windowStatus.label}
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
                     windowStatus.remainingMinutes <= 45
                       ? "bg-rose-100 text-rose-800 border border-rose-200"
                       : "bg-amber-100 text-amber-800 border border-amber-200"
@@ -286,13 +287,13 @@ export function InboxChatHeader({
         </button>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0 relative">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 relative">
         {activeConv.status !== "RESOLVED" && isAcrioHandling && (
           <button
             type="button"
             onClick={onTakeOverChat}
             disabled={takingOver}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-0 cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <UserCheck className="w-4 h-4" />
             <span>{takingOver ? "Joining..." : "Take Over"}</span>
@@ -303,7 +304,7 @@ export function InboxChatHeader({
           <button
             type="button"
             onClick={onReopen}
-            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Reopen</span>
@@ -314,7 +315,8 @@ export function InboxChatHeader({
               type="button"
               onClick={onOpenResolveModal}
               title="Mark chat as done"
-              className="cc-btn cc-btn-sm bg-white border border-[#d1d7db] hover:border-[#008069] hover:text-[#008069] text-[#111b21] cursor-pointer"
+              aria-label="Mark chat as done"
+              className="cc-btn cc-btn-sm min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 bg-white border border-[#d1d7db] hover:border-[#008069] hover:text-[#008069] text-[#111b21] cursor-pointer"
             >
               <Check className="w-4 h-4 text-[#008069]" />
               <span className="hidden sm:inline">Done</span>
@@ -323,7 +325,7 @@ export function InboxChatHeader({
         )}
 
         {activeConv.status !== "RESOLVED" && (
-          <div className="relative">
+          <div className="relative hidden sm:block">
             <button
               type="button"
               onClick={() => {
@@ -332,7 +334,8 @@ export function InboxChatHeader({
               }}
               title="Snooze chat and set follow-up reminder"
               aria-label="Snooze chat reminder"
-              className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+              aria-expanded={showSnoozeMenu}
+              className={`cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
                 showSnoozeMenu
                   ? "bg-[#e8f5f0] text-[#008069]"
                   : "text-[#54656f] hover:bg-[#e9edef]"
@@ -344,12 +347,16 @@ export function InboxChatHeader({
             {showSnoozeMenu && (
               <>
                 <div
+                  aria-hidden="true"
                   className="fixed inset-0 z-30"
                   onClick={() => setShowSnoozeMenu(false)}
                 />
                 <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Snooze chat reminder"
                   style={{ ["--transform-origin" as string]: "top right" }}
-                  className="cc-popover-in absolute right-0 top-full mt-1.5 w-60 rounded-2xl bg-white border border-[#d1d7db] shadow-xl p-2.5 z-40 space-y-1.5 text-xs"
+                  className="cc-popover-in absolute right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-white border border-[#d1d7db] shadow-xl p-2.5 z-40 space-y-1.5 text-xs"
                 >
                   <div className="px-1.5 py-0.5 text-[11px] font-semibold text-[#54656f]">
                     Remind me about this chat
@@ -405,9 +412,10 @@ export function InboxChatHeader({
                   <div className="pt-1.5 border-t border-neutral-100 space-y-1.5">
                     <input
                       type="datetime-local"
+                      aria-label="Custom reminder date and time"
                       value={snoozeCustomDt}
                       onChange={(e) => setSnoozeCustomDt(e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-neutral-200 bg-neutral-50 text-[11px] text-slate-800"
+                      className="w-full px-2 py-1 rounded-lg border border-neutral-200 bg-neutral-50 text-[11px] text-neutral-800"
                     />
                     <button
                       type="button"
@@ -421,7 +429,7 @@ export function InboxChatHeader({
                           );
                         }
                       }}
-                      className="w-full py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] disabled:opacity-45 text-white text-[11px] font-semibold cursor-pointer"
+                      className="w-full py-1.5 rounded-lg bg-[#008069] hover:bg-[#006b57] disabled:opacity-45 text-white text-[11px] font-semibold cursor-pointer"
                     >
                       Set Custom Reminder
                     </button>
@@ -438,7 +446,7 @@ export function InboxChatHeader({
             onClick={() => onTogglePinChat(!Boolean(activeConv.pinnedAt))}
             title={activeConv.pinnedAt ? "Unpin chat" : "Pin chat to top"}
             aria-label={activeConv.pinnedAt ? "Unpin chat" : "Pin chat"}
-            className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+            className={`cc-press hidden sm:inline-flex w-11 h-11 sm:w-9 sm:h-9 rounded-full items-center justify-center cursor-pointer transition-colors ${
               activeConv.pinnedAt
                 ? "bg-[#e8f5f0] text-[#008069]"
                 : "text-[#54656f] hover:bg-[#e9edef]"
@@ -458,7 +466,7 @@ export function InboxChatHeader({
             onClick={onToggleSearch}
             title="Search messages in this chat (Ctrl+F)"
             aria-label="Search messages in this chat"
-            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] cursor-pointer transition-colors"
+            className="cc-press hidden sm:inline-flex w-11 h-11 sm:w-9 sm:h-9 rounded-full items-center justify-center text-[#54656f] hover:bg-[#e9edef] cursor-pointer transition-colors"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -469,7 +477,7 @@ export function InboxChatHeader({
           onClick={() => setMobilePane("INFO")}
           title="Contact info"
           aria-label="Contact info"
-          className="cc-press lg:hidden w-9 h-9 rounded-full inline-flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] cursor-pointer"
+          className="cc-press lg:hidden w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center text-[#54656f] hover:bg-[#e9edef] cursor-pointer"
         >
           <Info className="w-4 h-4" />
         </button>
@@ -502,7 +510,8 @@ export function InboxChatHeader({
             onClick={() => setShowHeaderMenu((v) => !v)}
             title="Chat options"
             aria-label="Chat options"
-            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
+            aria-expanded={showHeaderMenu}
+            className="cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
@@ -510,13 +519,48 @@ export function InboxChatHeader({
           {showHeaderMenu && (
             <>
               <div
+                aria-hidden="true"
                 className="fixed inset-0 z-30"
                 onClick={() => setShowHeaderMenu(false)}
               />
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Chat options"
                 style={{ ["--transform-origin" as string]: "top right" }}
-                className="cc-popover-in absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white border border-neutral-200 shadow-xl py-1 z-40 text-xs"
+                className="cc-popover-in absolute right-0 top-full mt-1.5 w-56 max-w-[calc(100vw-1rem)] rounded-xl bg-white border border-neutral-200 shadow-xl py-1 z-40 text-xs"
               >
+                {onToggleSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      onToggleSearch();
+                    }}
+                    className="sm:hidden w-full text-left px-3 py-2.5 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  >
+                    <Search className="w-3.5 h-3.5 text-[#54656f]" />
+                    <span>Search messages</span>
+                  </button>
+                )}
+
+                {activeConv.status !== "RESOLVED" && (
+                  <button
+                    type="button"
+                    disabled={snoozeBusy}
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      void scheduleChatSnooze(
+                        new Date(Date.now() + 3600000).toISOString(),
+                        "1 hour"
+                      );
+                    }}
+                    className="sm:hidden w-full text-left px-3 py-2.5 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  >
+                    <AlarmClock className="w-3.5 h-3.5 text-[#54656f]" />
+                    <span>Snooze reminder (1 hour)</span>
+                  </button>
+                )}
                 {activeConv.status !== "RESOLVED" && (
                   <button
                     type="button"
@@ -693,7 +737,7 @@ export function InboxChatHeader({
                       showLabel={false}
                       size={13}
                     />
-                    <span>Mark customer Read (test)</span>
+                    <span>Mark messages as read</span>
                   </button>
                 )}
               </div>

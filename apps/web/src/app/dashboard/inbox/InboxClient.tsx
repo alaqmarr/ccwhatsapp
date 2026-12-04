@@ -43,6 +43,7 @@ export function InboxClient({
   const mobilePane = useInboxStore((s) => s.mobilePane);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
   const showRightDrawer = useInboxStore((s) => s.showRightDrawer);
+  const initShowRightDrawer = useInboxStore((s) => s.initShowRightDrawer);
   const setShowRightDrawer = useInboxStore((s) => s.setShowRightDrawer);
   const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
   const setAudienceTab = useInboxStore((s) => s.setAudienceTab);
@@ -122,10 +123,21 @@ export function InboxClient({
   const lastAppliedNavKeyRef = useRef<string | null>(null);
   const timelineScrollRef = useRef<((msgId: string) => void) | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3200);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast("");
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const syncProfileFields = useCallback((bundle: ConversationDetailBundle) => {
@@ -155,16 +167,16 @@ export function InboxClient({
     try {
       const savedDrawer = window.localStorage.getItem("cc_inbox_right_drawer");
       if (savedDrawer === "0") {
-        setShowRightDrawer(false);
+        initShowRightDrawer(false);
       } else if (savedDrawer === "1") {
-        setShowRightDrawer(true);
-      } else if (window.innerWidth >= 1024 && window.innerWidth < 1280) {
-        setShowRightDrawer(false);
+        initShowRightDrawer(true);
+      } else if (window.innerWidth >= 1024 && window.innerWidth < 1440) {
+        initShowRightDrawer(false);
       }
     } catch {
       // ignore storage errors
     }
-  }, [setShowRightDrawer]);
+  }, [initShowRightDrawer]);
 
   useEffect(() => {
     const navKey = `${initialData.requestedChatId || ""}|${initialData.initialFilter || ""}|${initialData.initialAudienceTab || ""}`;
@@ -336,28 +348,37 @@ export function InboxClient({
     showToast(status === "RESOLVED" ? "Lead marked as done." : "Lead picked up.");
   }
 
-  async function handleForwardLead(lead: MyLeadItem, targetStaffId: string) {
-    const res = await fetch("/api/leads/forward", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        leadId: lead.id,
-        targetStaffId,
-        conversationId: lead.conversationId || "",
-        customerName: lead.customerName,
-        customerPhone: lead.customerPhone,
-        title: lead.title,
-        body: lead.body,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.ok) {
-      showToast(data?.error || "Could not forward lead.");
-      return;
+  async function handleForwardLead(
+    lead: MyLeadItem,
+    targetStaffId: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetch("/api/leads/forward", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: lead.id,
+          targetStaffId,
+          conversationId: lead.conversationId || "",
+          customerName: lead.customerName,
+          customerPhone: lead.customerPhone,
+          title: lead.title,
+          body: lead.body,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        showToast(data?.error || "Could not forward lead.");
+        return false;
+      }
+      rt.refreshMyLeads();
+      void rt.refreshThreadsSilently();
+      showToast(data.message || `Lead forwarded to ${data.assignedStaffName}.`);
+      return true;
+    } catch {
+      showToast("Network error while forwarding lead.");
+      return false;
     }
-    rt.refreshMyLeads();
-    void rt.refreshThreadsSilently();
-    showToast(data.message || `Lead forwarded to ${data.assignedStaffName}.`);
   }
 
   const isMyLeadsSelected = selectedId === MY_LEADS_THREAD_ID;
@@ -427,6 +448,7 @@ export function InboxClient({
     optimisticSeqRef: rt.optimisticSeqRef,
     appendOptimisticMessage: rt.appendOptimisticMessage,
     patchOptimisticMessage: rt.patchOptimisticMessage,
+    removeOptimisticMessage: rt.removeOptimisticMessage,
     fetchAndCacheDetail: rt.fetchAndCacheDetail,
     refreshThreadsSilently: rt.refreshThreadsSilently,
     scheduleThreadsRefresh: rt.scheduleThreadsRefresh,
@@ -466,7 +488,7 @@ export function InboxClient({
         <div
           role="status"
           aria-live="polite"
-          className="cc-toast-in fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] sm:w-auto sm:max-w-md z-[60] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl text-center [overflow-wrap:anywhere]"
+          className="cc-toast-in fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] sm:w-auto sm:max-w-md z-[60] px-4 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-medium shadow-xl text-center [overflow-wrap:anywhere]"
         >
           {toast}
         </div>
@@ -524,7 +546,7 @@ export function InboxClient({
         }
         bulkBusy={wfActions.bulkBusy}
         onBulkAssignToMe={() => void wfActions.handleBulkAssignToMe()}
-        onBulkResolveSelected={() => void wfActions.handleBulkResolveSelected()}
+        onBulkResolveSelected={wfActions.handleBulkResolveSelected}
       />
 
       <InboxConversationPane
@@ -754,6 +776,7 @@ export function InboxClient({
         onSendPolishedChoice={msgActions.handleSendPolishedChoice}
         onCancelPolish={msgActions.handleCancelPolish}
         executeComposerSend={msgActions.executeComposerSend}
+        sendingComposer={msgActions.sendingComposer}
         showAssignModal={showAssignModal}
         setShowAssignModal={setShowAssignModal}
         teams={teams}

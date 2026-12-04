@@ -431,7 +431,8 @@ export function VoiceNotePlayer({
                   type="button"
                   onClick={cycleSpeed}
                   title="Toggle voice note speed (1x, 1.5x, 2x)"
-                  className="cc-press px-1.5 py-0.5 rounded bg-[#f0f2f5] hover:bg-[#e2e6ea] text-[10px] font-mono font-bold text-[#111b21] cursor-pointer"
+                  aria-label={`Playback speed ${playbackRate}x`}
+                  className="cc-press min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded bg-[#f0f2f5] hover:bg-[#e2e6ea] text-[11px] font-mono font-bold text-[#111b21] cursor-pointer"
                 >
                   {playbackRate}x
                 </button>
@@ -442,7 +443,7 @@ export function VoiceNotePlayer({
                     target="_blank"
                     rel="noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    className="p-1 rounded hover:bg-neutral-100 text-[#008069]"
+                    className="inline-flex items-center justify-center min-w-11 min-h-11 sm:min-w-7 sm:min-h-7 p-2 sm:p-1 rounded hover:bg-neutral-100 text-[#008069]"
                     title="Download audio"
                     aria-label="Download audio"
                   >
@@ -470,7 +471,7 @@ export function VoiceNotePlayer({
                 type="button"
                 onClick={(e) => void handleTogglePlay(e)}
                 aria-label={isPlaying ? "Pause voice note" : "Play voice note"}
-                className="cc-press w-9 h-9 rounded-full bg-[#008069] hover:bg-[#006b57] text-white flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
+                className="cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full bg-[#008069] hover:bg-[#006b57] text-white flex items-center justify-center shrink-0 cursor-pointer shadow-2xs"
               >
                 {isPlaying ? (
                   <svg
@@ -495,8 +496,8 @@ export function VoiceNotePlayer({
               </button>
 
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="relative flex items-center h-5 w-full select-none">
-                  <div className="relative w-full h-1.5 rounded-full bg-[#e2e8f0] overflow-hidden">
+                <div className="relative flex items-center h-9 sm:h-5 w-full select-none">
+                  <div className="relative w-full h-1.5 rounded-full bg-neutral-200 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-[#008069]"
                       style={{ width: `${progressPct}%` }}
@@ -542,7 +543,7 @@ export function VoiceNotePlayer({
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default m-0"
                   />
                 </div>
-                <div className="flex items-center justify-between text-[10.5px] text-[#54656f] tabular-nums">
+                <div className="flex items-center justify-between text-[11px] text-[#54656f] tabular-nums">
                   <span>
                     {formatAudioSeconds(clampedCurrent)}
                     {hasDuration ? ` / ${formatAudioSeconds(duration)}` : ""}

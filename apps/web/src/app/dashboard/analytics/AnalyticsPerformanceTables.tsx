@@ -4,7 +4,11 @@ import React from "react";
 import Link from "next/link";
 import { Bot, Users } from "lucide-react";
 import { WhatsAppMessageTicks } from "@cc/ui";
-import { formatDuration, type AnalyticsResponse } from "./analytics-types";
+import {
+  formatCategoryLabel,
+  formatDuration,
+  type AnalyticsResponse,
+} from "./analytics-types";
 
 export default function AnalyticsPerformanceTables({
   data,
@@ -28,7 +32,7 @@ export default function AnalyticsPerformanceTables({
             className="text-xs font-medium text-[#008069] hover:underline inline-flex items-center gap-1"
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Configure P0 / P1 / P2 Tiers</span>
+            <span>Configure Team Routing Tiers</span>
           </Link>
         </div>
 
@@ -59,7 +63,7 @@ export default function AnalyticsPerformanceTables({
                           <Bot className="w-3.5 h-3.5" />
                         </span>
                       ) : (
-                        <span className="w-6 h-6 rounded-full bg-[#e7fce3] text-[#008069] inline-flex items-center justify-center text-[10px] font-bold shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-[#e7fce3] text-[#008069] inline-flex items-center justify-center text-[11px] font-bold shrink-0">
                           {ag.staffName.slice(0, 2).toUpperCase()}
                         </span>
                       )}
@@ -76,7 +80,7 @@ export default function AnalyticsPerformanceTables({
                     <span
                       className={
                         ag.avgFirstResponseSeconds === null
-                          ? "text-neutral-400 font-normal"
+                          ? "text-neutral-500 font-normal"
                           : ag.avgFirstResponseSeconds <= 180
                           ? "text-emerald-700"
                           : ag.avgFirstResponseSeconds <= 420
@@ -108,7 +112,7 @@ export default function AnalyticsPerformanceTables({
                         {ag.under5MinPct}%
                       </span>
                     ) : (
-                      <span className="text-neutral-400">None</span>
+                      <span className="text-neutral-500">None</span>
                     )}
                   </td>
                   <td className="py-3 px-3 text-right">
@@ -117,7 +121,7 @@ export default function AnalyticsPerformanceTables({
                         {ag.escalatedCount}
                       </span>
                     ) : (
-                      <span className="text-neutral-400">0</span>
+                      <span className="text-neutral-500">0</span>
                     )}
                   </td>
                   <td className="py-3 px-3 text-right font-medium text-neutral-800">
@@ -177,7 +181,7 @@ export default function AnalyticsPerformanceTables({
         <section className="xl:col-span-5 bg-white rounded-lg border border-neutral-200 p-5 space-y-5">
           <div>
             <h2 className="text-sm font-semibold text-neutral-900">
-              Outbound WhatsApp Delivery & Read Funnel
+              Outbound WhatsApp Delivery &amp; Read Funnel
             </h2>
             <p className="text-xs text-neutral-500">
               Live receipt status across {data.tickFunnel.totalOutbound} outbound messages.
@@ -228,8 +232,8 @@ export default function AnalyticsPerformanceTables({
                         {cat === "FREE_CHAT"
                           ? "Staff Chat Replies (24h Window)"
                           : cat === "ACRIO"
-                          ? "System (ACRIO) Auto-Replies"
-                          : `${cat} Templates`}
+                          ? "ACRIO Auto-Replies"
+                          : `${formatCategoryLabel(cat)} Templates`}
                       </span>
                       <div className="flex items-center gap-3">
                         <span className="text-neutral-500">{row.count} msgs</span>
@@ -249,7 +253,7 @@ export default function AnalyticsPerformanceTables({
                 <div className="space-y-1.5 text-xs">
                   {[
                     { label: "Staff Chat Replies", count: data.kpis.freeStaffRepliesCount },
-                    { label: "System (ACRIO) Auto-Replies", count: data.kpis.acrioRepliesCount },
+                    { label: "ACRIO Auto-Replies", count: data.kpis.acrioRepliesCount },
                     { label: "Template Messages Sent", count: data.kpis.templateMessagesCount },
                     { label: "Private Team Notes", count: data.kpis.internalNotesCount },
                   ].map((row) => (

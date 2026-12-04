@@ -48,87 +48,189 @@ interface Notif {
   createdAt: string;
 }
 
-function timeAgo(iso: string): string {
-  const s = Math.max(
-    0,
-    Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
-  );
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
-
-/**
- * Bell with unread @mentions / ACRIO replies plus Chrome desktop notifications
- * and sound alerts matching web.whatsapp.com across all dashboard tabs.
- */
-export function NotificationBell({
-  userId,
-  userName,
-}: {
+interface NotifStoreState {
   userId: string;
   userName?: string;
-}) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
+  items: Notif[];
+  unread: number;
+  archivedCount: number;
+  viewTab: "ACTIVE" | "ARCHIVED";
+  loadingTab: boolean;
+  busyAction: boolean;
+  errorMsg: string | null;
+  bgUnreadMessages: number;
+  chromePrefs: BrowserNotifPreferences;
+}
 
-  const [open, setOpen] = useState(false);
-  const [viewTab, setViewTab] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
-  const viewTabRef = useRef<"ACTIVE" | "ARCHIVED">("ACTIVE");
-  viewTabRef.current = viewTab;
+const DEFAULT_STORE_STATE: NotifStoreState = {
+  userId: "",
+  userName: undefined,
+  items: [],
+  unread: 0,
+  archivedCount: 0,
+  viewTab: "ACTIVE",
+  loadingTab: false,
+  busyAction: false,
+  errorMsg: null,
+  bgUnreadMessages: 0,
+  chromePrefs: {
+    supported: false,
+    permission: "unsupported",
+    enabled: false,
+    soundEnabled: true,
+    bannerDismissed: false,
+  },
+};
 
-  const [items, setItems] = useState<Notif[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [archivedCount, setArchivedCount] = useState(0);
-  const [busyAction, setBusyAction] = useState(false);
-  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
-  const [bgUnreadMessages, setBgUnreadMessages] = useState(0);
-  const [chromePrefs, setChromePrefs] = useState<BrowserNotifPreferences>(() =>
-    getBrowserNotificationPreferences()
+interface NavigatorEntry {
+  pathname: string;
+  navigate: (conversationId: string, targetUrl: string) => void;
+}
+
+let storeState: NotifStoreState = { ...DEFAULT_STORE_STATE };
+const storeListeners = new Set<() => void>();
+let coordinatorMounts = 0;
+let coordinatorTeardown: (() => void) | null = null;
+const activeNavigators = new Map<symbol, NavigatorEntry>();
+let baseDocumentTitle = "";
+let lastWrittenTitle: string | null = null;
+
+function getActivePathname(): string {
+  let active = "";
+  for (const entry of activeNavigators.values()) {
+    if (entry.pathname) {
+      active = entry.pathname;
+    }
+  }
+  if (active) return active;
+  if (typeof window !== "undefined" && window.location?.pathname) {
+    return window.location.pathname;
+  }
+  return "";
+}
+
+function invokeActiveNavigate(conversationId: string, targetUrl: string) {
+  let latestEntry: NavigatorEntry | null = null;
+  for (const entry of activeNavigators.values()) {
+    latestEntry = entry;
+  }
+  if (latestEntry) {
+    latestEntry.navigate(conversationId, targetUrl);
+    return;
+  }
+  if (typeof window !== "undefined") {
+    if (window.location?.pathname === "/dashboard/inbox" && conversationId) {
+      window.dispatchEvent(
+        new CustomEvent("cc:open-chat", { detail: { conversationId } })
+      );
+    } else {
+      window.location.assign(targetUrl);
+    }
+  }
+}
+
+function emitStoreChange() {
+  for (const listener of storeListeners) {
+    listener();
+  }
+}
+
+function updateStore(
+  updater:
+    | Partial<NotifStoreState>
+    | ((prev: NotifStoreState) => NotifStoreState)
+) {
+  storeState =
+    typeof updater === "function" ? updater(storeState) : { ...storeState, ...updater };
+  emitStoreChange();
+}
+
+function syncDocumentTitle() {
+  if (typeof document === "undefined") return;
+  const currentTitle = document.title;
+  if (
+    !baseDocumentTitle ||
+    lastWrittenTitle === null ||
+    currentTitle !== lastWrittenTitle
+  ) {
+    const stripped = currentTitle.replace(/^\(\d+\)\s+/, "");
+    if (stripped || !baseDocumentTitle) {
+      baseDocumentTitle = stripped;
+    }
+  }
+  const nextTitle = formatTabTitleWithUnread(
+    storeState.bgUnreadMessages,
+    baseDocumentTitle
   );
+  lastWrittenTitle = nextTitle;
+  document.title = nextTitle;
+}
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const dropRef = useRef<HTMLDivElement | null>(null);
-  const btnRef = useRef<HTMLButtonElement | null>(null);
-  const baseTitleRef = useRef<string>("");
-  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({
-    top: 80,
-    left: 12,
-    width: 384,
-  });
+function syncChromePrefs() {
+  updateStore({ chromePrefs: getBrowserNotificationPreferences() });
+}
 
-  const navigateToChat = useCallback(
-    (conversationId: string, targetUrl: string) => {
-      if (pathnameRef.current === "/dashboard/inbox" && conversationId) {
-        window.dispatchEvent(
-          new CustomEvent("cc:open-chat", { detail: { conversationId } })
-        );
-      } else {
-        router.push(targetUrl);
-      }
-    },
-    [router]
-  );
+async function loadSharedNotifications(
+  tabOverride?: "ACTIVE" | "ARCHIVED",
+  showTabLoader = false
+) {
+  const activeTab = tabOverride || storeState.viewTab;
+  if (showTabLoader) {
+    updateStore({ loadingTab: true, errorMsg: null });
+  }
+  try {
+    const qs = activeTab === "ARCHIVED" ? "?archived=1" : "";
+    const res = await fetch(`/api/notifications${qs}`, { cache: "no-store" });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      throw new Error(
+        data?.error || "Could not load notifications. Please try again."
+      );
+    }
+    updateStore({
+      items: data.notifications || [],
+      unread: data.unreadCount || 0,
+      archivedCount: data.archivedCount || 0,
+      loadingTab: false,
+      errorMsg: null,
+    });
+  } catch (err) {
+    updateStore({
+      loadingTab: false,
+      errorMsg:
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not load notifications. Check your connection and try again.",
+    });
+  }
+}
 
-  const syncPrefs = useCallback(() => {
-    setChromePrefs(getBrowserNotificationPreferences());
-  }, []);
+function acquireNotificationCoordinator(
+  navKey: symbol,
+  userId: string,
+  userName: string | undefined,
+  pathname: string,
+  navigateFn: (conversationId: string, targetUrl: string) => void
+) {
+  activeNavigators.set(navKey, { pathname, navigate: navigateFn });
+  coordinatorMounts += 1;
 
-  // Keep Service Worker active if permission is granted, and listen for notification clicks.
-  useEffect(() => {
-    syncPrefs();
+  if (!coordinatorTeardown || storeState.userId !== userId) {
+    coordinatorTeardown?.();
+    coordinatorTeardown = null;
+
+    storeState = {
+      ...DEFAULT_STORE_STATE,
+      userId,
+      userName,
+      chromePrefs: getBrowserNotificationPreferences(),
+    };
+    emitStoreChange();
+
     if (getBrowserNotificationPreferences().permission === "granted") {
       void registerNotificationServiceWorker();
     }
-    if (
-      typeof navigator === "undefined" ||
-      !("serviceWorker" in navigator)
-    ) {
-      return;
-    }
+
     const onSwMessage = (ev: MessageEvent) => {
       const data = ev.data as
         | { type?: string; conversationId?: string; url?: string }
@@ -141,75 +243,27 @@ export function NotificationBell({
               ? `/dashboard/inbox?chat=${encodeURIComponent(cid)}`
               : "/dashboard/inbox")
         );
-        navigateToChat(cid, url);
+        invokeActiveNavigate(cid, url);
       }
     };
-    navigator.serviceWorker.addEventListener("message", onSwMessage);
-    return () => {
-      navigator.serviceWorker.removeEventListener("message", onSwMessage);
-    };
-  }, [navigateToChat, syncPrefs]);
 
-  // Clear background incoming badge and update Chrome tab title when user focuses the tab.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (!baseTitleRef.current) {
-      baseTitleRef.current = document.title.replace(/^\(\d+\)\s+/, "");
+    const hasSw =
+      typeof navigator !== "undefined" && "serviceWorker" in navigator;
+    if (hasSw) {
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
     }
-    document.title = formatTabTitleWithUnread(
-      bgUnreadMessages,
-      baseTitleRef.current
-    );
-  }, [bgUnreadMessages, pathname]);
 
-  useEffect(() => {
     const onFocusOrVisible = () => {
       if (document.visibilityState === "visible" && document.hasFocus()) {
-        setBgUnreadMessages(0);
+        if (storeState.bgUnreadMessages !== 0) {
+          updateStore({ bgUnreadMessages: 0 });
+          syncDocumentTitle();
+        }
       }
-      syncPrefs();
+      syncChromePrefs();
     };
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
-    return () => {
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [syncPrefs]);
-
-  // The sidebar is its own stacking layer, so the dropdown renders on body.
-  useEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const r = btnRef.current?.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const width = Math.min(384, vw - 16);
-      const left = r ? Math.min(Math.max(8, r.left), vw - width - 8) : 12;
-      setPos({ top: (r ? r.bottom : 72) + 8, left, width });
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [open]);
-
-  const load = useCallback(async (tabOverride?: "ACTIVE" | "ARCHIVED") => {
-    const activeTab = tabOverride || viewTabRef.current;
-    try {
-      const qs = activeTab === "ARCHIVED" ? "?archived=1" : "";
-      const res = await fetch(`/api/notifications${qs}`, { cache: "no-store" });
-      const data = await res.json();
-      if (data?.ok) {
-        setItems(data.notifications || []);
-        setUnread(data.unreadCount || 0);
-        setArchivedCount(data.archivedCount || 0);
-      }
-    } catch {
-      // ignore transient network errors
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
 
     const checkTabFocused = () =>
       typeof document !== "undefined" &&
@@ -228,15 +282,21 @@ export function NotificationBell({
       const shouldPop = shouldShowChromeNotification({
         conversationId: alert.conversationId,
         activeConversationId: activeId,
-        pathname: pathnameRef.current,
+        pathname: getActivePathname(),
         isTabVisibleAndFocused: isFocused,
       });
       if (!shouldPop) return;
 
       if (!isFocused) {
-        setBgUnreadMessages((c) => c + 1);
+        updateStore((prev) => ({
+          ...prev,
+          bgUnreadMessages: prev.bgUnreadMessages + 1,
+        }));
+        syncDocumentTitle();
       }
-      void dispatchChromeNotification(alert, navigateToChat);
+      void dispatchChromeNotification(alert, (cid, url) =>
+        invokeActiveNavigate(cid, url)
+      );
     };
 
     const unsubMention = subscribeRealtimeEvent(
@@ -244,7 +304,7 @@ export function NotificationBell({
       (evt: MessageEvent) => {
         const payload = parseRealtimeEventPayload(evt);
         if (payload.staffId !== userId) return;
-        void load();
+        void loadSharedNotifications();
         if (payload.silent) return;
 
         const nType = String(payload.type || "MENTION");
@@ -293,10 +353,11 @@ export function NotificationBell({
           : payload.assignedStaffName
           ? String(payload.assignedStaffName)
           : "";
+        const currentName = storeState.userName;
         const isForMe =
           (targetStaffId && targetStaffId === userId) ||
-          (Boolean(userName) &&
-            targetStaffName.toLowerCase() === userName?.toLowerCase());
+          (Boolean(currentName) &&
+            targetStaffName.toLowerCase() === currentName?.toLowerCase());
         if (!isForMe) return;
 
         const convId = payload.conversationId
@@ -312,12 +373,141 @@ export function NotificationBell({
       }
     );
 
-    return () => {
+    coordinatorTeardown = () => {
+      if (hasSw) {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      }
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
       unsubMention();
       unsubInbound();
       unsubAssigned();
+      baseDocumentTitle = "";
+      lastWrittenTitle = null;
     };
-  }, [load, navigateToChat, userId, userName]);
+
+    void loadSharedNotifications();
+    syncDocumentTitle();
+  } else if (storeState.userName !== userName) {
+    updateStore({ userName });
+  }
+
+  return () => {
+    activeNavigators.delete(navKey);
+    coordinatorMounts = Math.max(0, coordinatorMounts - 1);
+    if (coordinatorMounts === 0) {
+      coordinatorTeardown?.();
+      coordinatorTeardown = null;
+    }
+  };
+}
+
+function timeAgo(iso: string): string {
+  const s = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  );
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+/**
+ * Bell with unread @mentions / ACRIO replies plus Chrome desktop notifications
+ * and sound alerts matching web.whatsapp.com across all dashboard tabs.
+ */
+export function NotificationBell({
+  userId,
+  userName,
+}: {
+  userId: string;
+  userName?: string;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+  const navKeyRef = useRef<symbol | null>(null);
+  if (!navKeyRef.current) {
+    navKeyRef.current = Symbol("NotificationBell");
+  }
+
+  const [open, setOpen] = useState(false);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [store, setStore] = useState<NotifStoreState>(() => ({
+    ...storeState,
+    chromePrefs: getBrowserNotificationPreferences(),
+  }));
+
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const dropRef = useRef<HTMLDivElement | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({
+    top: 80,
+    left: 12,
+    width: 384,
+  });
+
+  const navigateToChat = useCallback(
+    (conversationId: string, targetUrl: string) => {
+      const currentPath =
+        pathnameRef.current ||
+        (typeof window !== "undefined" ? window.location?.pathname : "");
+      if (currentPath === "/dashboard/inbox" && conversationId) {
+        window.dispatchEvent(
+          new CustomEvent("cc:open-chat", { detail: { conversationId } })
+        );
+      } else {
+        router.push(targetUrl);
+      }
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    const sync = () => setStore(storeState);
+    storeListeners.add(sync);
+    const navKey = navKeyRef.current as symbol;
+    const release = acquireNotificationCoordinator(
+      navKey,
+      userId,
+      userName,
+      pathnameRef.current,
+      navigateToChat
+    );
+    sync();
+    return () => {
+      storeListeners.delete(sync);
+      release();
+    };
+  }, [navigateToChat, userId, userName]);
+
+  useEffect(() => {
+    const navKey = navKeyRef.current;
+    if (navKey) {
+      const entry = activeNavigators.get(navKey);
+      if (entry) {
+        entry.pathname = pathname;
+      }
+    }
+    syncDocumentTitle();
+  }, [pathname]);
+
+  // The sidebar is its own stacking layer, so the dropdown renders on body.
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const width = Math.min(384, vw - 16);
+      const left = r ? Math.min(Math.max(8, r.left), vw - width - 8) : 12;
+      setPos({ top: (r ? r.bottom : 72) + 8, left, width });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -346,25 +536,36 @@ export function NotificationBell({
   }, [open]);
 
   async function markAllRead() {
-    if (busyAction) return;
-    setBusyAction(true);
+    if (storeState.busyAction) return;
+    updateStore({ busyAction: true, errorMsg: null });
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
-      await load();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) {
+        throw new Error(data?.error || "Could not mark notifications as read.");
+      }
+      await loadSharedNotifications();
+    } catch (err) {
+      updateStore({
+        errorMsg:
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not mark notifications as read.",
+      });
     } finally {
-      setBusyAction(false);
+      updateStore({ busyAction: false });
     }
   }
 
   async function archiveItems(ids?: string[], restore = false) {
-    if (busyAction) return;
-    setBusyAction(true);
+    if (storeState.busyAction) return;
+    updateStore({ busyAction: true, errorMsg: null });
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -372,9 +573,25 @@ export function NotificationBell({
           ...(ids ? { ids } : {}),
         }),
       });
-      await load();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) {
+        throw new Error(
+          data?.error ||
+            (restore
+              ? "Could not restore notifications."
+              : "Could not archive notifications.")
+        );
+      }
+      await loadSharedNotifications();
+    } catch (err) {
+      updateStore({
+        errorMsg:
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not update notifications. Please try again.",
+      });
     } finally {
-      setBusyAction(false);
+      updateStore({ busyAction: false });
     }
   }
 
@@ -382,45 +599,73 @@ export function NotificationBell({
     ids?: string[];
     scope?: "ACTIVE" | "ARCHIVED" | "ALL";
   }) {
-    if (busyAction) return;
-    setBusyAction(true);
+    if (storeState.busyAction) return;
+    updateStore({ busyAction: true, errorMsg: null });
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(opts),
       });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) {
+        throw new Error(data?.error || "Could not delete notifications.");
+      }
       setConfirmDeleteAll(false);
-      await load();
+      await loadSharedNotifications();
+    } catch (err) {
+      updateStore({
+        errorMsg:
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not delete notifications. Please try again.",
+      });
     } finally {
-      setBusyAction(false);
+      updateStore({ busyAction: false });
     }
   }
 
   function switchTab(nextTab: "ACTIVE" | "ARCHIVED") {
-    if (nextTab === viewTab) return;
+    if (nextTab === storeState.viewTab) return;
     setConfirmDeleteAll(false);
-    setViewTab(nextTab);
-    viewTabRef.current = nextTab;
-    void load(nextTab);
+    updateStore({
+      viewTab: nextTab,
+      loadingTab: true,
+      items: [],
+      errorMsg: null,
+    });
+    void loadSharedNotifications(nextTab, true);
   }
 
   async function openItem(n: Notif) {
     setOpen(false);
     setConfirmDeleteAll(false);
     if (!n.isRead) {
-      await fetch("/api/notifications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: [n.id] }),
-      });
-      void load();
+      try {
+        const res = await fetch("/api/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [n.id] }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data?.ok === false) {
+          throw new Error(data?.error || "Could not mark notification as read.");
+        }
+        void loadSharedNotifications();
+      } catch (err) {
+        updateStore({
+          errorMsg:
+            err instanceof Error && err.message
+              ? err.message
+              : "Could not mark notification as read.",
+        });
+      }
     }
   }
 
   async function handleEnableChromeAlerts() {
     const res = await requestChromeNotificationPermission();
-    syncPrefs();
+    syncChromePrefs();
     if (res === "granted") {
       await dispatchChromeNotification(
         {
@@ -435,15 +680,15 @@ export function NotificationBell({
   }
 
   async function handleSendTestAlert() {
-    if (chromePrefs.permission !== "granted") {
+    if (store.chromePrefs.permission !== "granted") {
       await handleEnableChromeAlerts();
       return;
     }
-    if (!chromePrefs.enabled) {
+    if (!store.chromePrefs.enabled) {
       setChromeNotificationsEnabled(true);
-      syncPrefs();
+      syncChromePrefs();
     }
-    if (chromePrefs.soundEnabled) {
+    if (store.chromePrefs.soundEnabled) {
       playNotificationChime();
     }
     await dispatchChromeNotification(
@@ -457,6 +702,9 @@ export function NotificationBell({
     );
   }
 
+  const { items, unread, archivedCount, viewTab, loadingTab, busyAction, errorMsg, chromePrefs } =
+    store;
+
   return (
     <div className="relative" ref={panelRef}>
       <button
@@ -466,12 +714,14 @@ export function NotificationBell({
           setConfirmDeleteAll(false);
           setOpen((v) => !v);
         }}
-        className="relative p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+        className="relative min-w-11 min-h-11 lg:min-w-9 lg:min-h-9 inline-flex items-center justify-center p-2 lg:p-1.5 rounded-lg text-neutral-600 hover:bg-neutral-100 cursor-pointer"
         aria-label="Notifications"
+        aria-expanded={open}
+        aria-haspopup="dialog"
       >
         <Bell className="w-4.5 h-4.5" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-600 text-white text-[10.5px] font-semibold flex items-center justify-center tabular-nums">
+          <span className="absolute top-0.5 right-0.5 lg:-top-0.5 lg:-right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-600 text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -482,6 +732,8 @@ export function NotificationBell({
         createPortal(
           <div
             ref={dropRef}
+            role="dialog"
+            aria-label="Notifications"
             style={{ top: pos.top, left: pos.left, width: pos.width }}
             className="fixed z-[1000] rounded-2xl bg-white border border-[#d1d7db] shadow-2xl overflow-hidden cc-popover-in"
           >
@@ -490,11 +742,17 @@ export function NotificationBell({
                 <span className="text-sm font-semibold text-[#111b21]">
                   Notifications
                 </span>
-                <div className="inline-flex items-center rounded-lg bg-neutral-200/75 p-0.5 text-[11px] font-semibold">
+                <div
+                  role="tablist"
+                  aria-label="Notification filter"
+                  className="inline-flex items-center rounded-lg bg-neutral-200/75 p-0.5 text-[11px] font-semibold"
+                >
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={viewTab === "ACTIVE"}
                     onClick={() => switchTab("ACTIVE")}
-                    className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                    className={`px-2 py-1 lg:py-0.5 rounded-md cursor-pointer transition-colors ${
                       viewTab === "ACTIVE"
                         ? "bg-white text-[#111b21] shadow-2xs"
                         : "text-[#54656f] hover:text-[#111b21]"
@@ -504,8 +762,10 @@ export function NotificationBell({
                   </button>
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={viewTab === "ARCHIVED"}
                     onClick={() => switchTab("ARCHIVED")}
-                    className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                    className={`px-2 py-1 lg:py-0.5 rounded-md cursor-pointer transition-colors inline-flex items-center gap-1 ${
                       viewTab === "ARCHIVED"
                         ? "bg-white text-[#111b21] shadow-2xs"
                         : "text-[#54656f] hover:text-[#111b21]"
@@ -513,13 +773,29 @@ export function NotificationBell({
                   >
                     <span>Archived</span>
                     {archivedCount > 0 && (
-                      <span className="px-1 rounded bg-neutral-200 text-[#111b21] text-[10px] tabular-nums">
+                      <span className="px-1 rounded bg-neutral-200 text-[#111b21] text-[11px] tabular-nums">
                         {archivedCount}
                       </span>
                     )}
                   </button>
                 </div>
               </div>
+
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] text-rose-800"
+                >
+                  <span className="min-w-0 flex-1">{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadSharedNotifications(undefined, true)}
+                    className="px-2 py-0.5 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 font-semibold cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
 
               {items.length > 0 &&
                 (confirmDeleteAll ? (
@@ -625,7 +901,7 @@ export function NotificationBell({
                         type="button"
                         onClick={() => {
                           setChromeNotificationsEnabled(!chromePrefs.enabled);
-                          syncPrefs();
+                          syncChromePrefs();
                         }}
                         className={`px-2 py-1 rounded-md border font-medium cursor-pointer ${
                           chromePrefs.enabled
@@ -641,19 +917,25 @@ export function NotificationBell({
                           setChromeNotificationSoundEnabled(
                             !chromePrefs.soundEnabled
                           );
-                          syncPrefs();
+                          syncChromePrefs();
                         }}
                         title={
                           chromePrefs.soundEnabled
                             ? "Mute notification chime"
                             : "Unmute notification chime"
                         }
-                        className="p-1 rounded-md border border-neutral-300 bg-white text-[#54656f] hover:bg-neutral-100 cursor-pointer"
+                        aria-label={
+                          chromePrefs.soundEnabled
+                            ? "Mute notification chime"
+                            : "Unmute notification chime"
+                        }
+                        aria-pressed={!chromePrefs.soundEnabled}
+                        className="min-w-11 min-h-11 lg:min-w-7 lg:min-h-7 inline-flex items-center justify-center p-2 lg:p-1 rounded-md border border-neutral-300 bg-white text-[#54656f] hover:bg-neutral-100 cursor-pointer"
                       >
                         {chromePrefs.soundEnabled ? (
                           <Volume2 className="w-3.5 h-3.5 text-[#008069]" />
                         ) : (
-                          <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                          <VolumeX className="w-3.5 h-3.5 text-neutral-500" />
                         )}
                       </button>
                       <button
@@ -670,7 +952,11 @@ export function NotificationBell({
             )}
 
             <div className="max-h-[65dvh] overflow-y-auto scroll-contain divide-y divide-neutral-100">
-              {items.length === 0 ? (
+              {loadingTab ? (
+                <p className="p-5 text-center text-xs text-neutral-600">
+                  Loading notifications...
+                </p>
+              ) : items.length === 0 ? (
                 <p className="p-5 text-center text-xs text-[#667781]">
                   {viewTab === "ARCHIVED"
                     ? "No archived notifications yet."
@@ -769,7 +1055,7 @@ export function NotificationBell({
                               ? "Restore notification"
                               : "Archive notification"
                           }
-                          className="p-1 rounded text-[#667781] hover:text-[#008069] hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
+                          className="min-w-11 min-h-11 lg:min-w-7 lg:min-h-7 inline-flex items-center justify-center p-2 lg:p-1 rounded text-[#667781] hover:text-[#008069] hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
                         >
                           {viewTab === "ARCHIVED" ? (
                             <ArchiveRestore className="w-3.5 h-3.5" />
@@ -783,7 +1069,7 @@ export function NotificationBell({
                           onClick={() => void deleteItems({ ids: [n.id] })}
                           title="Delete notification"
                           aria-label="Delete notification"
-                          className="p-1 rounded text-[#667781] hover:text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                          className="min-w-11 min-h-11 lg:min-w-7 lg:min-h-7 inline-flex items-center justify-center p-2 lg:p-1 rounded text-[#667781] hover:text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

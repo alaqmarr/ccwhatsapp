@@ -4,12 +4,12 @@ import { normalizeWhatsAppDeliveryStatus } from "./helpers";
 
 export function RoleBadge({ role }: { role: UserRole }) {
   const styles: Record<UserRole, string> = {
-    DEV: "bg-slate-900 text-white border-slate-900",
+    DEV: "bg-neutral-900 text-white border-neutral-900",
     SUPERADMIN: "bg-amber-50 text-amber-900 border-amber-200/90",
     MANAGER: "bg-teal-50 text-teal-900 border-teal-200/90",
     ADMIN: "bg-sky-50 text-sky-800 border-sky-200/90",
     STAFF: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
-    CLIENT: "bg-slate-100 text-slate-700 border-slate-300",
+    CLIENT: "bg-neutral-100 text-neutral-700 border-neutral-300",
   };
   const label: Record<UserRole, string> = {
     DEV: "Dev · Superadmin",
@@ -34,7 +34,7 @@ export function AccountStatusBadge({ status }: { status: AccountStatus }) {
   const styles: Record<AccountStatus, string> = {
     ACTIVE: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
     PENDING_APPROVAL: "bg-amber-50 text-amber-800 border-amber-200/90",
-    UNVERIFIED_EMAIL: "bg-slate-100 text-slate-700 border-slate-300",
+    UNVERIFIED_EMAIL: "bg-neutral-100 text-neutral-700 border-neutral-300",
     REJECTED: "bg-red-50 text-red-700 border-red-200/90",
     SUSPENDED: "bg-red-50 text-red-800 border-red-200/90",
   };

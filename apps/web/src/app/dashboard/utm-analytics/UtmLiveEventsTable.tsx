@@ -66,12 +66,23 @@ export function UtmLiveEventsTable({ events }: { events: UtmEventItem[] }) {
                       onClick={() => setExpandedId(isOpen ? "" : ev.id)}
                       className="hover:bg-neutral-50 cursor-pointer transition-colors"
                     >
-                      <td className="py-2.5 px-3 text-neutral-400">
-                        {isOpen ? (
-                          <ChevronDown className="w-4 h-4" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
+                      <td className="py-2.5 px-3 text-neutral-500">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-label={isOpen ? "Collapse event details" : "Expand event details"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedId(isOpen ? "" : ev.id);
+                          }}
+                          className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded hover:bg-neutral-100 text-neutral-500 cursor-pointer"
+                        >
+                          {isOpen ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </button>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap text-neutral-700 tabular-nums">
                         {formatDateTimeIst(ev.occurredAt)}

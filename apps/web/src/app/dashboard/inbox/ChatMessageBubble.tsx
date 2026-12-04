@@ -140,7 +140,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               onStartReplyToMessage(m);
             }}
             title="Quote & reply to customer"
-            className="cc-press cc-pill cc-pill-sm text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
+            className="cc-press cc-btn h-6 px-2 rounded-md text-[11px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
           >
             <CornerUpLeft className="w-3 h-3" />
             <span>Reply</span>
@@ -152,7 +152,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               onStartNoteReplyToMessage(m);
             }}
             title="Quote this message in a private team note (@mention or @ACRIO)"
-            className="cc-press cc-pill cc-pill-sm text-[10.5px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
+            className="cc-press cc-btn h-6 px-2 rounded-md text-[11px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
           >
             <StickyNote className="w-3 h-3" />
             <span>Note</span>
@@ -165,7 +165,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 onTranslateMessage?.(m.id);
               }}
               title={hasTranslation ? "Refresh English translation" : "Translate message to English"}
-              className="cc-press cc-pill cc-pill-sm text-[10.5px] font-medium text-[#008069] hover:bg-emerald-50 cursor-pointer"
+              className="cc-press cc-btn h-6 px-2 rounded-md text-[11px] font-medium text-[#008069] hover:bg-emerald-50 cursor-pointer"
             >
               <Languages className="w-3 h-3" />
               <span>Translate</span>
@@ -179,7 +179,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               onCopyToast("Message text copied.");
             }}
             title="Copy message text"
-            className="cc-press p-1 rounded-full text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer shrink-0"
+            aria-label="Copy message text"
+            className="cc-press p-1 rounded-md text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer shrink-0"
           >
             <Copy className="w-3 h-3" />
           </button>
@@ -192,12 +193,12 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           {(isAcrioBubble || isTemplateBubble) && (
             <div className="flex items-center gap-1 shrink-0">
               {isAcrioBubble && (
-                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#008069] text-[10px] font-medium leading-none">
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#008069] text-[11px] font-medium leading-none">
                   Auto
                 </span>
               )}
               {isTemplateBubble && (
-                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#54656f] text-[10px] font-medium leading-none">
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#54656f] text-[11px] font-medium leading-none">
                   Template
                 </span>
               )}
@@ -279,7 +280,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                           ev.stopPropagation();
                           setShowRawVoiceText((v) => !v);
                         }}
-                        className="text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                        className="text-[11px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
                       >
                         {showRawVoiceText ? "Hide text" : "Original text"}
                       </button>
@@ -370,7 +371,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       </div>
                     )}
                     {specs.missingDetails && specs.missingDetails.length > 0 && (
-                      <div className="text-[10.5px] text-amber-800 pt-0.5">
+                      <div className="text-[11px] text-amber-800 pt-0.5">
                         Ask customer: {specs.missingDetails.join(", ")}
                       </div>
                     )}
@@ -440,6 +441,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   onCopyToast("Copied Google Maps link.");
                 }}
                 title={`Copy ${locationPin.mapsUrl}`}
+                aria-label="Copy Google Maps link"
                 className="p-1.5 rounded-md bg-white hover:bg-neutral-50 border border-black/10 text-[#54656f] hover:text-[#111b21] cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
@@ -508,7 +510,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   ev.stopPropagation();
                   setHideTranslation((v) => !v);
                 }}
-                className="text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                className="text-[11px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
               >
                 {hideTranslation ? "Show" : "Hide"}
               </button>
@@ -559,18 +561,19 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   onCopyToast(`Copied ${ctaButton.url}`);
                 }}
                 title={`Copy ${ctaButton.url}`}
+                aria-label="Copy tracking link"
                 className="p-1.5 rounded-md bg-white/90 hover:bg-white border border-black/10 text-[#54656f] hover:text-[#111b21] cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="text-[10.5px] font-mono text-[#54656f] truncate">
+            <div className="text-[11px] font-mono text-[#54656f] truncate">
               {ctaButton.url}
             </div>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-1.5 mt-1 text-[10.5px] tabular-nums text-[#667781]">
+        <div className="flex items-center justify-end gap-1.5 mt-1 text-[11px] tabular-nums text-[#667781]">
           <span>{formatTimeIst(m.createdAt)}</span>
           {isOutbound && (
             <WhatsAppMessageTicks
@@ -669,7 +672,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     ) : null}
                   </div>
                   {explained.suggestion && (
-                    <div className="text-[10.5px] text-red-800 mt-0.5">
+                    <div className="text-[11px] text-red-800 mt-0.5">
                       Next step: {explained.suggestion}
                     </div>
                   )}
@@ -680,7 +683,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       <button
                         type="button"
                         onClick={onOpenTemplateDialog}
-                        className="px-2 py-1 rounded bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold cursor-pointer"
+                        className="px-2 py-1 rounded bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
                       >
                         Send Template Instead
                       </button>
@@ -689,7 +692,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         <button
                           type="button"
                           onClick={() => onRetryFailedMessage(m.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white text-[10.5px] font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold cursor-pointer"
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>Retry Send</span>
@@ -702,7 +705,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         onClick={() =>
                           onRetryFailedMessage(m.id, { asDocument: true })
                         }
-                        className="px-2 py-1 rounded bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-[10.5px] font-semibold cursor-pointer"
+                        className="px-2 py-1 rounded bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-semibold cursor-pointer"
                       >
                         Resend as Document
                       </button>

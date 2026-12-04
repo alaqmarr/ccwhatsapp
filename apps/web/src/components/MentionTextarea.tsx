@@ -9,6 +9,20 @@ export interface MentionPerson {
   role?: string;
 }
 
+function formatMentionRole(role: string, isAcrio?: boolean): string {
+  if (isAcrio) return role;
+  const trimmed = role.trim();
+  if (!trimmed) return "";
+  if (trimmed.includes("_") || trimmed === trimmed.toUpperCase()) {
+    return trimmed
+      .split("_")
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(" ");
+  }
+  return trimmed;
+}
+
 /**
  * Textarea that opens a small list when you type "@": pick a teammate to ping them,
  * or "ACRIO" to ask ACRIO a question that it answers in a private note.
@@ -50,6 +64,7 @@ export function MentionTextarea({
   const [active, setActive] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const innerRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const optionRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
   const ref = textareaRef || innerRef;
 
   useEffect(() => {
@@ -88,6 +103,11 @@ export function MentionTextarea({
 
   const open = Boolean(trigger) && options.length > 0;
 
+  useEffect(() => {
+    if (!open) return;
+    optionRefs.current[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, open]);
+
   function pick(person: MentionPerson) {
     if (!trigger) return;
     const before = value.slice(0, trigger.start);
@@ -119,32 +139,44 @@ export function MentionTextarea({
           <div className="px-3 py-1.5 text-[11px] font-semibold text-[#54656f] bg-neutral-50 border-b border-neutral-100">
             Mention a teammate or ACRIO
           </div>
-          {options.map((p, i) => (
-            <button
-              key={p.id}
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pick(p);
-              }}
-              onMouseEnter={() => setActive(i)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer transition-colors ${
-                i === active ? "bg-[#e8f5f0]" : "bg-white hover:bg-neutral-50"
-              }`}
-            >
-              <span
-                className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-semibold ${
-                  p.id === "ACRIO" ? "bg-[#e8f5f0] text-[#008069]" : "bg-amber-100 text-amber-800"
+          <div role="listbox" aria-label="Mention suggestions" className="max-h-56 overflow-y-auto">
+            {options.map((p, i) => (
+              <button
+                key={p.id}
+                ref={(el) => {
+                  optionRefs.current[i] = el;
+                }}
+                id={`mention-opt-${p.id}`}
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(p);
+                }}
+                onMouseEnter={() => setActive(i)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer transition-colors ${
+                  i === active ? "bg-[#e8f5f0]" : "bg-white hover:bg-neutral-50"
                 }`}
               >
-                {p.id === "ACRIO" ? <Bot className="w-3.5 h-3.5" /> : p.name.charAt(0).toUpperCase()}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-[#111b21] truncate">{p.name}</span>
-                {p.role && <span className="block text-[11px] text-[#54656f] truncate">{p.role}</span>}
-              </span>
-            </button>
-          ))}
+                <span
+                  className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-semibold ${
+                    p.id === "ACRIO" ? "bg-[#e8f5f0] text-[#008069]" : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {p.id === "ACRIO" ? <Bot className="w-3.5 h-3.5" /> : p.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-[#111b21] truncate">{p.name}</span>
+                  {p.role && (
+                    <span className="block text-[11px] text-[#54656f] truncate">
+                      {formatMentionRole(p.role, p.isAcrio)}
+                    </span>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <textarea
@@ -153,6 +185,9 @@ export function MentionTextarea({
         value={value}
         placeholder={placeholder}
         enterKeyHint="send"
+        aria-activedescendant={
+          open && options[active] ? `mention-opt-${options[active].id}` : undefined
+        }
         className={`block w-full ${className || ""}`}
         onPaste={onPaste}
         onChange={(e) => {
@@ -185,6 +220,7 @@ export function MentionTextarea({
             }
             if (e.key === "Escape") {
               e.preventDefault();
+              e.stopPropagation();
               if (trigger) setDismissedAt(trigger.start);
               return;
             }

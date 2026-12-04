@@ -39,6 +39,25 @@ import {
   vaultItemToPreviewMedia,
 } from "./inbox-helpers";
 
+function humanizeEnum(raw?: string | null): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  return s
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function formatEscalationLevel(raw?: string | null): string {
+  const upper = String(raw || "").trim().toUpperCase();
+  if (upper === "P0") return "First Responder";
+  if (upper === "P1") return "Escalation Backup";
+  if (upper === "P2") return "Lead / Urgent";
+  return humanizeEnum(raw);
+}
+
 export function RightDrawerOrdersTab({
   detail,
   onAddOrder,
@@ -49,7 +68,7 @@ export function RightDrawerOrdersTab({
     itemsSummary: string;
     quantity: number;
     totalAmountInr: number;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
   onOpenTrackPopoverForOrder: (prefill: {
     orderId: string;
     itemsSummary: string;
@@ -58,18 +77,26 @@ export function RightDrawerOrdersTab({
   const [newOrderItems, setNewOrderItems] = useState("");
   const [newOrderQty, setNewOrderQty] = useState(1);
   const [newOrderAmount, setNewOrderAmount] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!newOrderItems.trim()) return;
-    await onAddOrder({
-      itemsSummary: newOrderItems,
-      quantity: newOrderQty,
-      totalAmountInr: Number(newOrderAmount || 0),
-    });
-    setNewOrderItems("");
-    setNewOrderQty(1);
-    setNewOrderAmount("");
+    if (!newOrderItems.trim() || saving) return;
+    setSaving(true);
+    try {
+      const ok = await onAddOrder({
+        itemsSummary: newOrderItems,
+        quantity: newOrderQty,
+        totalAmountInr: Number(newOrderAmount || 0),
+      });
+      if (ok !== false) {
+        setNewOrderItems("");
+        setNewOrderQty(1);
+        setNewOrderAmount("");
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -85,6 +112,7 @@ export function RightDrawerOrdersTab({
         <input
           type="text"
           required
+          aria-label="Items or machine model ordered"
           value={newOrderItems}
           onChange={(e) => setNewOrderItems(e.target.value)}
           placeholder="Items or machine model ordered"
@@ -94,6 +122,7 @@ export function RightDrawerOrdersTab({
           <input
             type="number"
             min={1}
+            aria-label="Order quantity"
             value={newOrderQty}
             onChange={(e) => setNewOrderQty(Number(e.target.value))}
             placeholder="Qty"
@@ -102,6 +131,7 @@ export function RightDrawerOrdersTab({
           <input
             type="number"
             min={0}
+            aria-label="Total amount in rupees"
             value={newOrderAmount}
             onChange={(e) => setNewOrderAmount(e.target.value)}
             placeholder="Total ₹"
@@ -110,9 +140,10 @@ export function RightDrawerOrdersTab({
         </div>
         <button
           type="submit"
-          className="cc-btn cc-btn-sm cc-btn-primary w-full justify-center cursor-pointer"
+          disabled={saving || !newOrderItems.trim()}
+          className="cc-btn cc-btn-sm cc-btn-primary w-full justify-center cursor-pointer disabled:opacity-50"
         >
-          Save Order
+          {saving ? "Saving..." : "Save Order"}
         </button>
       </form>
 
@@ -143,11 +174,11 @@ export function RightDrawerOrdersTab({
                 <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1">
                   <span>Qty: {o.quantity}</span>
                   <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 font-medium">
-                    {linkedTrack?.shipmentStatus || o.fulfillmentStatus}
+                    {humanizeEnum(linkedTrack?.shipmentStatus || o.fulfillmentStatus)}
                   </span>
                 </div>
                 {linkedTrack && (
-                  <div className="text-[10.5px] font-mono text-[#008069] truncate">
+                  <div className="text-[11px] font-mono text-[#008069] truncate">
                     {linkedTrack.providerName}
                     {linkedTrack.awbNumber ? ` • AWB ${linkedTrack.awbNumber}` : ""}
                   </div>
@@ -169,7 +200,7 @@ export function RightDrawerOrdersTab({
                         itemsSummary: o.itemsSummary,
                       })
                     }
-                    className="cc-pill cc-pill-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] text-[11px] font-semibold cursor-pointer shrink-0"
+                    className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d8efe6] border border-emerald-200 text-[#008069] text-[11px] font-semibold cursor-pointer shrink-0"
                   >
                     <Truck className="w-3 h-3" />
                     <span>Track Button</span>
@@ -199,18 +230,26 @@ export function RightDrawerNotesTab({
   staffList: StaffOption[];
   summarizingChat: boolean;
   onGenerateSummary: () => void;
-  onSaveQuickNote: (noteText: string) => Promise<void>;
+  onSaveQuickNote: (noteText: string) => Promise<boolean | void>;
   onOpenPreview?: (media: NormalizedMessageMedia) => void;
   onPhoneClick: (phone: string, rawDisplay: string) => void;
 }) {
   const [quickNoteDraft, setQuickNoteDraft] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const text = quickNoteDraft.trim();
-    if (!text) return;
-    setQuickNoteDraft("");
-    await onSaveQuickNote(text);
+    if (!text || saving) return;
+    setSaving(true);
+    try {
+      const ok = await onSaveQuickNote(text);
+      if (ok !== false) {
+        setQuickNoteDraft("");
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -259,10 +298,10 @@ export function RightDrawerNotesTab({
         />
         <button
           type="submit"
-          disabled={!quickNoteDraft.trim()}
+          disabled={!quickNoteDraft.trim() || saving}
           className="w-full py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
         >
-          Post Internal Note
+          {saving ? "Posting..." : "Post Internal Note"}
         </button>
       </form>
 
@@ -303,7 +342,7 @@ export function RightDrawerNotesTab({
                           href={att.mapsUrl || "#"}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-amber-300 text-[10.5px] font-semibold text-[#008069]"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-amber-300 text-[11px] font-semibold text-[#008069]"
                         >
                           <MapPin className="w-3 h-3" />
                           <span className="truncate max-w-[160px]">{att.title}</span>
@@ -313,7 +352,7 @@ export function RightDrawerNotesTab({
                           key={att.id}
                           type="button"
                           onClick={() => onOpenPreview?.(att.media)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-neutral-50 border border-amber-300 text-[10.5px] font-semibold text-amber-950 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-neutral-50 border border-amber-300 text-[11px] font-semibold text-amber-950 cursor-pointer"
                         >
                           {att.kind === "AUDIO" ? (
                             <FileAudio className="w-3 h-3 text-[#008069]" />
@@ -393,7 +432,7 @@ export function RightDrawerMediaTab({
             Client Shared Media &amp; Uploaded Files ({items.length})
           </h4>
           {customerPhone && (
-            <p className="text-[10.5px] text-neutral-500">
+            <p className="text-[11px] text-neutral-500">
               Saved permanently for {customerPhone} across owner &amp; staff chats.
             </p>
           )}
@@ -405,7 +444,7 @@ export function RightDrawerMediaTab({
               if (selectMode) setSelectedIds([]);
               setSelectMode((v) => !v);
             }}
-            className={`px-2 py-1 rounded-md text-[10.5px] font-semibold border cursor-pointer shrink-0 ${
+            className={`px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer shrink-0 ${
               selectMode
                 ? "bg-[#e7fce3] text-[#008069] border-[#00a884]"
                 : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50"
@@ -465,8 +504,9 @@ export function RightDrawerMediaTab({
               <button
                 key={pill.key}
                 type="button"
+                aria-pressed={filter === pill.key}
                 onClick={() => setFilter(pill.key)}
-                className={`cc-pill cc-pill-sm text-[10.5px] font-medium cursor-pointer transition-colors ${
+                className={`cc-btn cc-btn-sm rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                   filter === pill.key
                     ? "bg-[#e7fce3] text-[#008069] border border-[#00a884]/40"
                     : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200 border border-transparent"
@@ -510,6 +550,7 @@ export function RightDrawerMediaTab({
                     {isSelectable && (
                       <input
                         type="checkbox"
+                        aria-label={`Select ${item.title}`}
                         checked={isChecked}
                         onChange={() => toggleSelectedId(item.id)}
                         onClick={(e) => e.stopPropagation()}
@@ -556,7 +597,7 @@ export function RightDrawerMediaTab({
                       <div className="text-xs font-semibold text-neutral-900 truncate">
                         {item.title}
                       </div>
-                      <div className="text-[10.5px] text-neutral-500 flex flex-wrap items-center gap-1">
+                      <div className="text-[11px] text-neutral-500 flex flex-wrap items-center gap-1">
                         <span className="font-medium text-[#008069]">
                           {item.sourceLabel}
                         </span>
@@ -570,7 +611,7 @@ export function RightDrawerMediaTab({
                       {item.itemKind === "LOCATION" &&
                         item.latitude !== null &&
                         item.longitude !== null && (
-                          <div className="text-[10px] font-mono text-neutral-400">
+                          <div className="text-[11px] font-mono text-neutral-600">
                             {item.latitude.toFixed(5)}, {item.longitude.toFixed(5)}
                           </div>
                         )}
@@ -598,7 +639,8 @@ export function RightDrawerMediaTab({
                             onCopyToast?.("Copied Google Maps link.");
                           }}
                           title="Copy location link"
-                          className="p-1 rounded bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-600 cursor-pointer"
+                          aria-label="Copy location link"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-600 inline-flex items-center justify-center cursor-pointer"
                         >
                           <Copy className="w-3 h-3" />
                         </button>
@@ -622,7 +664,8 @@ export function RightDrawerMediaTab({
                           target="_blank"
                           rel="noreferrer"
                           title="Download file"
-                          className="p-1 rounded bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-600"
+                          aria-label={`Download ${item.title}`}
+                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded bg-white border border-neutral-300 hover:bg-neutral-100 text-neutral-600 inline-flex items-center justify-center"
                         >
                           <Download className="w-3 h-3" />
                         </a>
@@ -683,11 +726,11 @@ export function RightDrawerHistoryTab({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-neutral-900 truncate">
                       {isSys
-                        ? "System (ACRIO)"
-                        : `${asg.toStaffName} (${asg.escalationLevel})`}
+                        ? "Auto-reply (ACRIO)"
+                        : `${asg.toStaffName} (${formatEscalationLevel(asg.escalationLevel)})`}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                         asg.firstResponseAt
                           ? "bg-emerald-100 text-emerald-800"
                           : asg.outcome === "ESCALATED"
@@ -701,7 +744,7 @@ export function RightDrawerHistoryTab({
                         ? `Replied in ${formatResponseSpeed(
                             asg.firstResponseSeconds
                           )}`
-                        : asg.outcome}
+                        : humanizeEnum(asg.outcome)}
                     </span>
                   </div>
                   <div className="text-[11px] text-neutral-600 space-y-0.5">
@@ -721,9 +764,9 @@ export function RightDrawerHistoryTab({
                           {formatResponseSpeed(asg.firstResponseSeconds)})
                         </strong>
                       ) : asg.outcome === "ACTIVE" ? (
-                        <span className="text-slate-500">Not replied yet</span>
+                        <span className="text-neutral-600">Not replied yet</span>
                       ) : (
-                        <span>None before {asg.outcome.toLowerCase()}</span>
+                        <span>None before {humanizeEnum(asg.outcome).toLowerCase()}</span>
                       )}
                     </div>
                   </div>
@@ -749,7 +792,7 @@ export function RightDrawerHistoryTab({
               >
                 <div className="flex items-center justify-between text-[11px] text-neutral-500">
                   <span className="font-medium text-neutral-800">
-                    {r.relationType}
+                    {humanizeEnum(r.relationType)}
                   </span>
                   <span>{formatDateIst(r.occurredAt)}</span>
                 </div>
@@ -763,7 +806,7 @@ export function RightDrawerHistoryTab({
       <div>
         <h4 className="text-xs font-semibold text-neutral-700 mb-2 flex items-center justify-between">
           <span>Website Enquiries (CC &amp; CE53)</span>
-          <ExternalLink className="w-3 h-3 text-neutral-400" />
+          <ExternalLink className="w-3 h-3 text-neutral-500" />
         </h4>
         {detail.websiteEnquiries.length === 0 ? (
           <p className="text-xs text-neutral-500">

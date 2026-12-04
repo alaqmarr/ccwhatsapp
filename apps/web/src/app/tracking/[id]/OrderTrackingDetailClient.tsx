@@ -250,7 +250,7 @@ export function OrderTrackingDetailClient({
                   onChange={(e) => setHeaderQuery(e.target.value)}
                   placeholder="Order ID or AWB..."
                   aria-label="Search another Order ID or AWB"
-                  className="w-48 lg:w-60 rounded-lg border border-neutral-300 bg-white pl-8 pr-2.5 py-1.5 text-xs font-mono text-neutral-900 placeholder:font-sans placeholder:text-neutral-400 focus:outline-none focus:border-[#008069]"
+                  className="w-48 lg:w-60 rounded-lg border border-neutral-300 bg-white pl-8 pr-2.5 py-1.5 text-xs font-mono text-neutral-900 placeholder:font-sans placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
                 />
               </div>
               <button
@@ -486,7 +486,7 @@ export function OrderTrackingDetailClient({
                                 ? "bg-[#e8f5f0] text-[#008069]"
                                 : isDone
                                 ? "bg-neutral-100 text-neutral-700"
-                                : "text-neutral-400"
+                                : "text-neutral-500"
                             }`}
                           >
                             {isDone ? "Done" : isCurrent ? "Current" : "Upcoming"}

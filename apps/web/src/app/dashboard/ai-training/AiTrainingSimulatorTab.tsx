@@ -5,6 +5,44 @@ import { CheckCircle2, FlaskConical, RotateCcw, Send } from "lucide-react";
 import { AiThinkingOrb, StreamText, ThinkingLine } from "@cc/ui";
 import type { SimTurn } from "./ai-training-types";
 
+function formatContextKey(key: string): string {
+  switch (key) {
+    case "status":
+      return "Conversation Status";
+    case "activeProduct":
+      return "Active Product";
+    case "productHistory":
+      return "Products Discussed";
+    case "needsHumanHandoff":
+      return "Team Handoff";
+    case "smartCategory":
+      return "Detected Topic";
+    case "language":
+      return "Language";
+    case "tone":
+      return "Tone";
+    default:
+      return key
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
+
+function formatContextValue(val: unknown): string {
+  if (val === null || val === undefined || val === "") return "None";
+  if (typeof val === "boolean") return val ? "Yes" : "No";
+  if (Array.isArray(val)) {
+    return val.length > 0 ? val.map((v) => String(v)).join(", ") : "None";
+  }
+  if (typeof val === "object") {
+    const entries = Object.entries(val as Record<string, unknown>);
+    if (entries.length === 0) return "None";
+    return entries.map(([k, v]) => `${formatContextKey(k)}: ${formatContextValue(v)}`).join(", ");
+  }
+  return String(val);
+}
+
 export default function AiTrainingSimulatorTab({
   simTurns,
   simInput,
@@ -22,6 +60,12 @@ export default function AiTrainingSimulatorTab({
   onSendTurn: (e: React.FormEvent) => void;
   onReset: () => void;
 }) {
+  const stateEntries = Object.entries(
+    simState && Object.keys(simState).length > 0
+      ? simState
+      : { status: "Fresh conversation" }
+  );
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
       <div className="lg:col-span-2 rounded-2xl border border-neutral-200/80 bg-white flex flex-col h-[460px] sm:h-[580px] overflow-hidden cc-bubble-surface">
@@ -35,7 +79,7 @@ export default function AiTrainingSimulatorTab({
           <button
             type="button"
             onClick={onReset}
-            className="cc-pill cc-pill-sm bg-white border border-neutral-300 text-[11px] font-medium text-neutral-700 cursor-pointer shrink-0"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 text-[11px] font-medium cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Reset Chat</span>
@@ -50,6 +94,7 @@ export default function AiTrainingSimulatorTab({
                   state="shaping"
                   size={64}
                   theme="light"
+                  paused={!simBusy}
                   label="ACRIO Training Simulator ready"
                 />
               </div>
@@ -71,7 +116,7 @@ export default function AiTrainingSimulatorTab({
                     key={sample}
                     type="button"
                     onClick={() => setSimInput(sample)}
-                    className="cc-press cc-pill cc-pill-sm bg-white border border-neutral-300 text-[11px] text-neutral-800 hover:bg-neutral-50 hover:border-[#008069] hover:text-[#008069] transition-colors cursor-pointer"
+                    className="cc-press min-h-11 sm:min-h-8 px-3 py-1.5 rounded-lg bg-white border border-neutral-300 text-[11px] font-medium text-neutral-800 hover:bg-neutral-50 hover:border-[#008069] hover:text-[#008069] transition-colors cursor-pointer"
                   >
                     <span>{sample}</span>
                   </button>
@@ -107,7 +152,7 @@ export default function AiTrainingSimulatorTab({
                     </div>
                   )}
                   {t.meta && (
-                    <div className="pt-1 border-t border-black/10 flex flex-wrap gap-1.5 text-[10px]">
+                    <div className="pt-1 border-t border-black/10 flex flex-wrap gap-1.5 text-[11px]">
                       {t.meta.activeProduct && (
                         <span className="px-1.5 py-0.5 rounded bg-white/80 font-medium text-neutral-800">
                           Active: {t.meta.activeProduct}
@@ -153,6 +198,7 @@ export default function AiTrainingSimulatorTab({
         >
           <input
             type="text"
+            aria-label="Test customer message"
             value={simInput}
             onChange={(e) => setSimInput(e.target.value)}
             placeholder="Type test customer message (e.g., first ask product A, then switch to product B)..."
@@ -161,7 +207,7 @@ export default function AiTrainingSimulatorTab({
           <button
             type="submit"
             disabled={simBusy || !simInput.trim()}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Test</span>
@@ -177,9 +223,18 @@ export default function AiTrainingSimulatorTab({
         <p className="text-[11px] text-neutral-600">
           Shows what ACRIO currently locks onto as active product versus archived past products so products never mix together.
         </p>
-        <div className="rounded-lg bg-neutral-900 text-emerald-300 p-3 font-mono text-[11px] overflow-x-auto max-h-[420px]">
-          <pre>{JSON.stringify(simState || { status: "Fresh conversation" }, null, 2)}</pre>
-        </div>
+        <dl className="rounded-lg bg-neutral-50 border border-neutral-200 divide-y divide-neutral-200 text-xs overflow-hidden">
+          {stateEntries.map(([key, val]) => (
+            <div key={key} className="px-3 py-2 flex items-start justify-between gap-3">
+              <dt className="font-medium text-neutral-600 shrink-0">
+                {formatContextKey(key)}
+              </dt>
+              <dd className="font-semibold text-neutral-900 text-right [overflow-wrap:anywhere]">
+                {formatContextValue(val)}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </div>
   );

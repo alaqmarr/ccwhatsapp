@@ -55,8 +55,12 @@ export default function DevBackupsTab({
           <h2 className="text-sm font-semibold text-neutral-900">
             Google Drive Daily Backup Schedule
           </h2>
-          <label className="inline-flex items-center gap-2 font-medium text-neutral-800 cursor-pointer">
+          <label
+            htmlFor="backup-enabled"
+            className="inline-flex items-center gap-2 font-medium text-neutral-800 cursor-pointer"
+          >
             <input
+              id="backup-enabled"
               type="checkbox"
               checked={backupForm.enabled}
               onChange={(e) => backupForm.setEnabled(e.target.checked)}
@@ -68,54 +72,72 @@ export default function DevBackupsTab({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="backup-hour-ist"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Hour (IST, 0 = 12:00 AM)
             </label>
             <input
+              id="backup-hour-ist"
               type="number"
               min={0}
               max={23}
               value={backupForm.midnightHourIst}
               onChange={(e) => backupForm.setMidnightHourIst(Number(e.target.value))}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">Minute (IST)</label>
+            <label
+              htmlFor="backup-minute-ist"
+              className="block font-medium text-neutral-700 mb-1"
+            >
+              Minute (IST)
+            </label>
             <input
+              id="backup-minute-ist"
               type="number"
               min={0}
               max={59}
               value={backupForm.midnightMinuteIst}
               onChange={(e) => backupForm.setMidnightMinuteIst(Number(e.target.value))}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="backup-retention-days"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Keep Local Copies (Days)
             </label>
             <input
+              id="backup-retention-days"
               type="number"
               min={1}
               max={365}
               value={backupForm.retentionDays}
               onChange={(e) => backupForm.setRetentionDays(Number(e.target.value))}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
         </div>
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="backup-gdrive-folder-id"
+            className="block font-medium text-neutral-700 mb-1"
+          >
             Google Drive Folder ID
           </label>
           <input
+            id="backup-gdrive-folder-id"
             type="text"
             value={backupForm.googleDriveFolderId}
             onChange={(e) => backupForm.setGoogleDriveFolderId(e.target.value)}
             placeholder="Paste the folder ID from your Google Drive URL"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+            className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
 
@@ -124,19 +146,26 @@ export default function DevBackupsTab({
             Option 1: Google Service Account
           </div>
           <div>
-            <label className="block font-medium text-neutral-600 mb-1">
+            <label
+              htmlFor="backup-sa-email"
+              className="block font-medium text-neutral-600 mb-1"
+            >
               Service Account Email
             </label>
             <input
+              id="backup-sa-email"
               type="email"
               value={backupForm.googleServiceAccountEmail}
               onChange={(e) => backupForm.setGoogleServiceAccountEmail(e.target.value)}
               placeholder="backup@your-project.iam.gserviceaccount.com"
-              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-600 mb-1">
+            <label
+              htmlFor="backup-private-key"
+              className="block font-medium text-neutral-600 mb-1"
+            >
               Private Key{" "}
               {backupForm.hasPrivateKey && (
                 <span className="text-emerald-700">
@@ -145,11 +174,12 @@ export default function DevBackupsTab({
               )}
             </label>
             <textarea
+              id="backup-private-key"
               rows={2}
               value={backupForm.googlePrivateKey}
               onChange={(e) => backupForm.setGooglePrivateKey(e.target.value)}
               placeholder="Paste PEM private key (BEGIN PRIVATE KEY)"
-              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
         </div>
@@ -161,21 +191,24 @@ export default function DevBackupsTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <input
               type="text"
+              aria-label="Google Client ID"
               value={backupForm.googleClientId}
               onChange={(e) => backupForm.setGoogleClientId(e.target.value)}
               placeholder="Google Client ID"
-              className="rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono"
+              className="rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
             <input
               type="password"
+              aria-label="Client Secret"
               value={backupForm.googleClientSecret}
               onChange={(e) => backupForm.setGoogleClientSecret(e.target.value)}
               placeholder="Client Secret"
-              className="rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono"
+              className="rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <input
             type="password"
+            aria-label="Google Refresh Token"
             value={backupForm.googleOauthRefreshToken}
             onChange={(e) => backupForm.setGoogleOauthRefreshToken(e.target.value)}
             placeholder={
@@ -183,12 +216,16 @@ export default function DevBackupsTab({
                 ? "Refresh Token saved (leave empty to keep)"
                 : "Google Refresh Token"
             }
-            className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono"
+            className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
 
-        <label className="inline-flex items-center gap-2 font-medium text-neutral-700 cursor-pointer">
+        <label
+          htmlFor="backup-include-main-db"
+          className="inline-flex items-center gap-2 font-medium text-neutral-700 cursor-pointer"
+        >
           <input
+            id="backup-include-main-db"
             type="checkbox"
             checked={backupForm.includeMainWebsiteDb}
             onChange={(e) => backupForm.setIncludeMainWebsiteDb(e.target.checked)}
@@ -200,7 +237,7 @@ export default function DevBackupsTab({
         <button
           type="submit"
           disabled={backupForm.savingBackup}
-          className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white font-medium cursor-pointer"
+          className="cc-btn w-full min-h-11 sm:min-h-9 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white font-medium cursor-pointer disabled:opacity-60"
         >
           <Save className="w-4 h-4" />
           <span>{backupForm.savingBackup ? "Saving..." : "Save Backup Settings"}</span>
@@ -213,7 +250,7 @@ export default function DevBackupsTab({
           {loading ? (
             <CardListSkeleton rows={3} />
           ) : backupLogs.length === 0 ? (
-            <p className="text-neutral-400 py-4 text-center">
+            <p className="text-neutral-500 py-4 text-center">
               No backups run yet. Click &ldquo;Back Up Now&rdquo; at the top right to create one.
             </p>
           ) : (
@@ -240,7 +277,7 @@ export default function DevBackupsTab({
                     </span>
                   </div>
                   <p className="text-neutral-600">{log.detailsMessage}</p>
-                  <div className="flex items-center justify-between text-[11px] text-neutral-400">
+                  <div className="flex items-center justify-between text-[11px] text-neutral-500">
                     <span>{formatDateTimeIst(log.completedAt)}</span>
                     {log.googleDriveLink && (
                       <a

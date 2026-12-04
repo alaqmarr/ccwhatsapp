@@ -8,11 +8,12 @@ import {
   TRACKING_PUBLIC_ORIGIN,
   formatShortLinkUrl,
 } from "@cc/ui";
-import type {
-  ButtonFlowActionType,
-  ShortLinkOption,
-  TemplateButton,
-  TemplateRecord,
+import {
+  formatTemplateCategoryLabel,
+  type ButtonFlowActionType,
+  type ShortLinkOption,
+  type TemplateButton,
+  type TemplateRecord,
 } from "@/app/dashboard/templates/types";
 
 export function TemplateButtonsEditor({
@@ -47,28 +48,28 @@ export function TemplateButtonsEditor({
           <button
             type="button"
             onClick={() => onAddButton("QUICK_REPLY")}
-            className="px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
+            className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
           >
             + Quick Reply
           </button>
           <button
             type="button"
             onClick={() => onAddButton("URL")}
-            className="px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
+            className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
           >
             + Website / Short Link
           </button>
           <button
             type="button"
             onClick={() => onAddButton("PHONE_NUMBER")}
-            className="px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
+            className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
           >
             + Phone Call
           </button>
           <button
             type="button"
             onClick={() => onAddButton("COPY_CODE")}
-            className="px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
+            className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-medium cursor-pointer"
           >
             + Copy Code
           </button>
@@ -102,7 +103,8 @@ export function TemplateButtonsEditor({
                     type="button"
                     onClick={() => onMoveButton(idx, -1)}
                     disabled={idx === 0}
-                    className="p-1 text-neutral-500 hover:text-neutral-900 disabled:opacity-30 cursor-pointer"
+                    aria-label={`Move button ${idx + 1} up`}
+                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded p-1 text-neutral-500 hover:text-neutral-900 disabled:opacity-30 cursor-pointer"
                     title="Move up"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -111,7 +113,8 @@ export function TemplateButtonsEditor({
                     type="button"
                     onClick={() => onMoveButton(idx, 1)}
                     disabled={idx === buttons.length - 1}
-                    className="p-1 text-neutral-500 hover:text-neutral-900 disabled:opacity-30 cursor-pointer"
+                    aria-label={`Move button ${idx + 1} down`}
+                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded p-1 text-neutral-500 hover:text-neutral-900 disabled:opacity-30 cursor-pointer"
                     title="Move down"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
@@ -121,7 +124,8 @@ export function TemplateButtonsEditor({
                     onClick={() =>
                       setButtons((prev) => prev.filter((b) => b.id !== btn.id))
                     }
-                    className="p-1 text-neutral-400 hover:text-red-600 cursor-pointer"
+                    aria-label={`Remove button ${btn.text || idx + 1}`}
+                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded p-1 text-neutral-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                     title="Remove button"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -133,6 +137,7 @@ export function TemplateButtonsEditor({
                 <input
                   type="text"
                   maxLength={25}
+                  aria-label={`Button ${idx + 1} label`}
                   value={btn.text}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -150,6 +155,7 @@ export function TemplateButtonsEditor({
                   <>
                     <input
                       type="url"
+                      aria-label={`Button ${idx + 1} URL`}
                       value={btn.url || ""}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -164,6 +170,7 @@ export function TemplateButtonsEditor({
                     />
                     <div className="sm:col-span-12 flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <select
+                        aria-label={`Button ${idx + 1} link type`}
                         value={btn.urlType || "STATIC"}
                         onChange={(e) => {
                           const nextType = e.target.value as
@@ -199,13 +206,14 @@ export function TemplateButtonsEditor({
                             )
                           );
                         }}
-                        className="rounded border border-[#00a884]/45 bg-[#e7fce3] hover:bg-[#d9fdd3] px-2.5 py-1 text-[11px] font-semibold text-[#008069] cursor-pointer"
+                        className="min-h-11 sm:min-h-7 rounded border border-[#00a884]/45 bg-[#e7fce3] hover:bg-[#d9fdd3] px-2.5 py-1 text-[11px] font-semibold text-[#008069] cursor-pointer"
                       >
                         Use Order Track (track.ccapl.cc/{"{{1}}"})
                       </button>
 
                       {customLinks.length > 0 && (
                         <select
+                          aria-label={`Insert short link for button ${idx + 1}`}
                           value=""
                           onChange={(e) => {
                             const chosen = e.target.value;
@@ -238,6 +246,7 @@ export function TemplateButtonsEditor({
                   <div className="sm:col-span-7 flex items-center gap-2">
                     <Workflow className="w-3.5 h-3.5 text-[#008069] shrink-0" />
                     <select
+                      aria-label={`Action when customer taps button ${idx + 1}`}
                       value={btn.flowAction?.actionType || "AUTO_REPLY"}
                       onChange={(e) => {
                         const nextAction = e.target
@@ -263,7 +272,7 @@ export function TemplateButtonsEditor({
                       className="w-full rounded border border-emerald-300 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-950"
                     >
                       <option value="AUTO_REPLY">
-                        On Tap: Send Instant Auto-Reply (0 AI Credits)
+                        On Tap: Send Instant Auto-Reply (Instant)
                       </option>
                       <option value="ASSIGN_TEAM">
                         On Tap: Route Chat to Team + Email Staff Alert
@@ -278,7 +287,7 @@ export function TemplateButtonsEditor({
                         On Tap: Unsubscribe / Mark DND (STOP)
                       </option>
                       <option value="SMART_AI_WITH_GUARD">
-                        On Tap: Guarded Single-Shot AI Reply
+                        On Tap: Short Smart Reply
                       </option>
                       <option value="NONE">
                         On Tap: No Mapped Flow (Standard Inbox Rules)
@@ -289,7 +298,8 @@ export function TemplateButtonsEditor({
 
                 {btn.type === "PHONE_NUMBER" && (
                   <input
-                    type="text"
+                    type="tel"
+                    aria-label={`Button ${idx + 1} phone number`}
                     value={btn.phoneNumber || ""}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -308,6 +318,7 @@ export function TemplateButtonsEditor({
                   <input
                     type="text"
                     maxLength={15}
+                    aria-label={`Button ${idx + 1} sample code`}
                     value={btn.exampleCode || ""}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -329,10 +340,14 @@ export function TemplateButtonsEditor({
                     {(btn.flowAction?.actionType || "AUTO_REPLY") ===
                       "AUTO_REPLY" && (
                       <div>
-                        <label className="block font-medium text-neutral-700 mb-1">
+                        <label
+                          htmlFor={`btn-auto-reply-${btn.id}`}
+                          className="block font-medium text-neutral-700 mb-1"
+                        >
                           Exact WhatsApp Reply Sent Immediately When Customer Taps &ldquo;{btn.text || "Button"}&rdquo;:
                         </label>
                         <textarea
+                          id={`btn-auto-reply-${btn.id}`}
                           rows={2}
                           value={btn.flowAction?.replyText || ""}
                           onChange={(e) => {
@@ -362,10 +377,14 @@ export function TemplateButtonsEditor({
                     {btn.flowAction?.actionType === "ASSIGN_TEAM" && (
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                         <div className="sm:col-span-5">
-                          <label className="block font-medium text-neutral-700 mb-1">
+                          <label
+                            htmlFor={`btn-assign-team-${btn.id}`}
+                            className="block font-medium text-neutral-700 mb-1"
+                          >
                             Assign to Team (Sends Staff Email Alert)
                           </label>
                           <select
+                            id={`btn-assign-team-${btn.id}`}
                             value={
                               btn.flowAction?.teamId ||
                               teams[0]?.id ||
@@ -399,10 +418,14 @@ export function TemplateButtonsEditor({
                           </select>
                         </div>
                         <div className="sm:col-span-7">
-                          <label className="block font-medium text-neutral-700 mb-1">
+                          <label
+                            htmlFor={`btn-assign-reply-${btn.id}`}
+                            className="block font-medium text-neutral-700 mb-1"
+                          >
                             Instant Confirmation Message to Customer
                           </label>
                           <input
+                            id={`btn-assign-reply-${btn.id}`}
                             type="text"
                             value={btn.flowAction?.replyText || ""}
                             onChange={(e) => {
@@ -433,10 +456,14 @@ export function TemplateButtonsEditor({
                     {btn.flowAction?.actionType ===
                       "SEND_APPROVED_TEMPLATE" && (
                       <div>
-                        <label className="block font-medium text-neutral-700 mb-1">
-                          Select Meta-APPROVED Follow-Up Template
+                        <label
+                          htmlFor={`btn-follow-tpl-${btn.id}`}
+                          className="block font-medium text-neutral-700 mb-1"
+                        >
+                          Select WhatsApp-Approved Follow-Up Template
                         </label>
                         <select
+                          id={`btn-follow-tpl-${btn.id}`}
                           value={btn.flowAction?.templateName || ""}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -463,7 +490,7 @@ export function TemplateButtonsEditor({
                             .filter((tp) => tp.approvalStatus === "APPROVED")
                             .map((tp) => (
                               <option key={tp.id} value={tp.name}>
-                                {tp.name} ({tp.category})
+                                {tp.name} ({formatTemplateCategoryLabel(tp.category)})
                               </option>
                             ))}
                         </select>
@@ -472,10 +499,14 @@ export function TemplateButtonsEditor({
 
                     {btn.flowAction?.actionType === "SMART_AI_WITH_GUARD" && (
                       <div>
-                        <label className="block font-medium text-neutral-700 mb-1">
-                          Strict Guarded AI Instruction (1 Short Reply Only):
+                        <label
+                          htmlFor={`btn-smart-instr-${btn.id}`}
+                          className="block font-medium text-neutral-700 mb-1"
+                        >
+                          Smart Reply Instruction (1 Short Reply Only):
                         </label>
                         <input
+                          id={`btn-smart-instr-${btn.id}`}
                           type="text"
                           value={btn.flowAction?.aiInstruction || ""}
                           onChange={(e) => {
@@ -504,13 +535,13 @@ export function TemplateButtonsEditor({
 
                     {btn.flowAction?.actionType === "SEND_ORDER_TRACKING" && (
                       <p className="text-emerald-800">
-                        Automatically looks up the customer&apos;s latest order across Classic Concepts, Classic Edge 53, and WhatsApp CRM and sends a live <strong>track.ccapl.cc</strong> status card without invoking AI.
+                        Automatically looks up the customer&apos;s latest order across Classic Concepts, Classic Edge 53, and WhatsApp CRM and sends a live <strong>track.ccapl.cc</strong> status card automatically.
                       </p>
                     )}
 
                     {btn.flowAction?.actionType === "OPT_OUT_DND" && (
                       <p className="text-emerald-800">
-                        Marks the customer opted-out of marketing broadcasts immediately and sends a polite confirmation without invoking AI.
+                        Marks the customer opted-out of marketing broadcasts immediately and sends a polite confirmation automatically.
                       </p>
                     )}
                   </div>

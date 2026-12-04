@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { AuthPortalShell } from "@/components/auth/AuthPortalShell";
@@ -74,12 +73,12 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         <div>
           <label
             htmlFor="login-email"
-            className="block text-xs font-semibold text-slate-700 mb-1.5"
+            className="block text-xs font-semibold text-neutral-700 mb-1.5"
           >
             Work Email Address
           </label>
           <div className="relative">
-            <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Mail className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="login-email"
               type="email"
@@ -88,7 +87,7 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@classicconcepts.in"
-              className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069]"
+              className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/30"
             />
           </div>
         </div>
@@ -96,12 +95,12 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         <div>
           <label
             htmlFor="login-password"
-            className="block text-xs font-semibold text-slate-700 mb-1.5"
+            className="block text-xs font-semibold text-neutral-700 mb-1.5"
           >
             Password
           </label>
           <div className="relative">
-            <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Lock className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="login-password"
               type={showPassword ? "text" : "password"}
@@ -110,13 +109,13 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069]"
+              className="w-full pl-9 pr-11 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/30"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="p-1.5 rounded text-slate-400 hover:text-slate-700 absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded text-neutral-500 hover:text-neutral-700 absolute right-0 top-1/2 -translate-y-1/2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
             >
               {showPassword ? (
                 <EyeOff className="w-4 h-4" />
@@ -137,21 +136,11 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         </button>
       </form>
 
-      <div className="rounded-lg bg-neutral-50 border border-neutral-200 px-3.5 py-2.5 text-xs text-slate-600 space-y-1">
-        <div className="font-semibold text-slate-800">Waiting for manager approval?</div>
-        <p className="text-[11.5px] leading-relaxed text-slate-500">
+      <div className="rounded-lg bg-neutral-50 border border-neutral-200 px-3.5 py-2.5 text-xs text-neutral-600 space-y-1">
+        <div className="font-semibold text-neutral-800">Waiting for manager approval?</div>
+        <p className="text-[11.5px] leading-relaxed text-neutral-600">
           You can still sign in here anytime to view your approval status and setup guide.
         </p>
-      </div>
-
-      <div className="pt-3 border-t border-neutral-200 text-xs text-slate-600 flex items-center justify-between gap-2">
-        <span>Need a new staff account?</span>
-        <Link
-          href="/register"
-          className="font-semibold text-[#008069] hover:underline"
-        >
-          Create staff account
-        </Link>
       </div>
     </AuthPortalShell>
   );

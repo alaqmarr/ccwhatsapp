@@ -152,6 +152,48 @@ export function estimateSafeQueueDuration(
   return Math.max(0, count - 1) * spec.delay + pauses * spec.pause;
 }
 
+export function formatBroadcastStatus(status: string): string {
+  switch (String(status || "").toUpperCase()) {
+    case "SENDING":
+      return "Sending";
+    case "QUEUED":
+      return "Queued";
+    case "SCHEDULED":
+      return "Scheduled";
+    case "PAUSED":
+      return "Paused";
+    case "COMPLETED":
+      return "Completed";
+    case "CANCELLED":
+      return "Cancelled";
+    case "SKIPPED":
+      return "Skipped";
+    case "SENT":
+      return "Sent";
+    case "DELIVERED":
+      return "Delivered";
+    case "READ":
+      return "Read";
+    case "FAILED":
+      return "Failed";
+    default:
+      return status || "Unknown";
+  }
+}
+
+export function formatTemplateCategory(category: string): string {
+  switch (String(category || "").toUpperCase()) {
+    case "MARKETING":
+      return "Marketing";
+    case "UTILITY":
+      return "Utility";
+    case "AUTHENTICATION":
+      return "Authentication";
+    default:
+      return category || "General";
+  }
+}
+
 export function getStatusBadgeStyle(status: string): string {
   switch (status) {
     case "SENDING":

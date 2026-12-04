@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -17,11 +17,12 @@ import {
   WhatsAppFormattedText,
   WhatsAppMessageTicks,
 } from "@cc/ui";
-import type {
-  HeaderType,
-  LocationHeader,
-  TemplateButton,
-  TemplateCategory,
+import {
+  formatTemplateCategoryLabel,
+  type HeaderType,
+  type LocationHeader,
+  type TemplateButton,
+  type TemplateCategory,
 } from "@/app/dashboard/templates/types";
 
 export function TemplatePreviewPane({
@@ -49,6 +50,13 @@ export function TemplatePreviewPane({
 }) {
   const [previewTab, setPreviewTab] = useState<"PHONE" | "JSON">("PHONE");
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   return (
     <div className="xl:col-span-5 xl:sticky xl:top-5 space-y-3">
@@ -62,7 +70,7 @@ export function TemplatePreviewPane({
               <button
                 type="button"
                 onClick={() => setPreviewTab("PHONE")}
-                className={`px-2.5 py-0.5 rounded font-medium cursor-pointer ${
+                className={`min-h-11 sm:min-h-7 px-2.5 py-0.5 rounded font-medium cursor-pointer ${
                   previewTab === "PHONE"
                     ? "bg-white text-neutral-900 shadow-2xs"
                     : "text-neutral-600"
@@ -73,7 +81,7 @@ export function TemplatePreviewPane({
               <button
                 type="button"
                 onClick={() => setPreviewTab("JSON")}
-                className={`px-2.5 py-0.5 rounded font-medium cursor-pointer ${
+                className={`min-h-11 sm:min-h-7 px-2.5 py-0.5 rounded font-medium cursor-pointer ${
                   previewTab === "JSON"
                     ? "bg-white text-neutral-900 shadow-2xs"
                     : "text-neutral-600"
@@ -93,14 +101,19 @@ export function TemplatePreviewPane({
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(
-                    JSON.stringify(liveMetaJsonPreview, null, 2)
-                  );
-                  setCopiedJson(true);
-                  setTimeout(() => setCopiedJson(false), 1800);
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      JSON.stringify(liveMetaJsonPreview, null, 2)
+                    );
+                    setCopiedJson(true);
+                    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                    copyTimerRef.current = setTimeout(() => setCopiedJson(false), 1800);
+                  } catch {
+                    // Ignore clipboard errors
+                  }
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[11px] text-white cursor-pointer"
+                className="min-h-11 sm:min-h-7 inline-flex items-center gap-1 px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[11px] text-white cursor-pointer"
               >
                 {copiedJson ? (
                   <>
@@ -129,17 +142,17 @@ export function TemplatePreviewPane({
                 <div>
                   <div className="text-xs font-semibold flex items-center gap-1">
                     <span>Classic Concepts</span>
-                    <span className="w-3.5 h-3.5 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center text-[9px]">
-                      ✓
+                    <span className="w-3.5 h-3.5 rounded-full bg-[#008069] text-white inline-flex items-center justify-center">
+                      <Check className="w-2.5 h-2.5" aria-hidden="true" />
                     </span>
                   </div>
-                  <div className="text-[10px] text-emerald-100">
+                  <div className="text-[11px] text-emerald-100">
                     Official Business Account
                   </div>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded bg-white/15 text-[10px]">
-                {category}
+              <span className="px-2 py-0.5 rounded bg-white/15 text-[11px]">
+                {formatTemplateCategoryLabel(category)}
               </span>
             </div>
 
@@ -157,7 +170,7 @@ export function TemplatePreviewPane({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="flex flex-col items-center text-neutral-400 text-xs gap-1">
+                      <div className="flex flex-col items-center text-neutral-500 text-xs gap-1">
                         <ImageIcon className="w-6 h-6" />
                         <span>Image Header Preview</span>
                       </div>
@@ -217,7 +230,7 @@ export function TemplatePreviewPane({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-end gap-1.5 text-[10px] text-[#667781]">
+                  <div className="flex items-center justify-end gap-1.5 text-[11px] text-[#667781]">
                     <span>10:30 AM</span>
                     <WhatsAppMessageTicks status="READ" showLabel size={13} />
                   </div>

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
+  AlertCircle,
   Check,
   ClipboardList,
   Copy,
@@ -28,6 +29,7 @@ import {
   type TableColumn,
 } from "@astryxdesign/core/Table";
 import {
+  ConfirmDialog,
   ElementErrorState,
   TableRowsSkeleton,
   WhatsAppLogoIcon,
@@ -42,6 +44,10 @@ import { OrderDetailModal } from "./OrderDetailModal";
 import { OrdersApiGuidePanel } from "./OrdersApiGuidePanel";
 import {
   ORDER_PROCESS_STEPS,
+  computeDueAmount,
+  formatMsgStatusLabel,
+  formatOrderSourceLabel,
+  formatOrderStageLabel,
   msgStatusBadgeVariant,
   normalizeStageKey,
   orderStageBadgeVariant,
@@ -65,14 +71,22 @@ export function OrdersClient({
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState("");
+  const [toastVariant, setToastVariant] = useState<"success" | "error">("success");
   const [showApiPanel, setShowApiPanel] = useState(false);
   const [copiedKey, setCopiedKey] = useState("");
   const [rotatingKey, setRotatingKey] = useState(false);
+  const [confirmRotateOpen, setConfirmRotateOpen] = useState(false);
 
   const [selectedOrder, setSelectedOrder] = useState<OrderItemRow | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [detailError, setDetailError] = useState("");
 
   const [showAddOrder, setShowAddOrder] = useState(false);
+  const [addOrderError, setAddOrderError] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addOrderNoRef = useRef<HTMLInputElement | null>(null);
+  const addModalMouseDownOnBackdropRef = useRef(false);
   const [addForm, setAddForm] = useState({
     id: "",
     orderno: "",
@@ -95,10 +109,42 @@ export function OrdersClient({
     | null
   >(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3200);
+  const showToast = useCallback(
+    (msg: string, variant: "success" | "error" = "success") => {
+      setToastVariant(variant);
+      setToast(msg);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setToast("");
+        toastTimerRef.current = null;
+      }, 3200);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!showAddOrder) return;
+    const raf = window.requestAnimationFrame(() => {
+      addOrderNoRef.current?.focus();
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !savingOrder) {
+        setShowAddOrder(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showAddOrder, savingOrder]);
 
   const refreshData = useCallback(async () => {
     setRefreshing(true);
@@ -136,7 +182,11 @@ export function OrdersClient({
   function handleCopy(id: string, value: string) {
     void navigator.clipboard?.writeText(value);
     setCopiedKey(id);
-    setTimeout(() => setCopiedKey(""), 1800);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedKey("");
+      copyTimerRef.current = null;
+    }, 1800);
   }
 
   async function handleRotateKey() {
@@ -149,11 +199,16 @@ export function OrdersClient({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        showToast(json.error || "Could not generate a new key.");
+        setConfirmRotateOpen(false);
+        showToast(json.error || "Could not generate a new key.", "error");
         return;
       }
+      setConfirmRotateOpen(false);
       await refreshData();
       showToast("Generated a new API key.");
+    } catch {
+      setConfirmRotateOpen(false);
+      showToast("Network error while generating a new API key.", "error");
     } finally {
       setRotatingKey(false);
     }
@@ -170,6 +225,7 @@ export function OrdersClient({
     dueamt: string;
   }) {
     setSavingOrder(true);
+    setDetailError("");
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -181,12 +237,19 @@ export function OrdersClient({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        showToast(json.error || "Could not update order.");
+        const msg = json.error || "Could not update order.";
+        setDetailError(msg);
+        showToast(msg, "error");
         return;
       }
       setSelectedOrder(null);
+      setDetailError("");
       await refreshData();
       showToast(`Updated order ${json.order?.orderno || ""}.`);
+    } catch {
+      const msg = "Network error while saving order changes.";
+      setDetailError(msg);
+      showToast(msg, "error");
     } finally {
       setSavingOrder(false);
     }
@@ -195,6 +258,7 @@ export function OrdersClient({
   async function handleCreateManualOrder(e: React.FormEvent) {
     e.preventDefault();
     setSavingOrder(true);
+    setAddOrderError("");
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -208,10 +272,13 @@ export function OrdersClient({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        showToast(json.error || "Could not save order.");
+        const msg = json.error || "Could not save order.";
+        setAddOrderError(msg);
+        showToast(msg, "error");
         return;
       }
       setShowAddOrder(false);
+      setAddOrderError("");
       setAddForm({
         id: "",
         orderno: "",
@@ -229,6 +296,10 @@ export function OrdersClient({
       });
       await refreshData();
       showToast(`Saved order ${json.order?.orderno || ""}.`);
+    } catch {
+      const msg = "Network error while saving order.";
+      setAddOrderError(msg);
+      showToast(msg, "error");
     } finally {
       setSavingOrder(false);
     }
@@ -299,7 +370,7 @@ export function OrdersClient({
       }
 
       if (templateTarget.kind === "ORDER") {
-        await fetch("/api/orders", {
+        const markRes = await fetch("/api/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -308,8 +379,15 @@ export function OrdersClient({
             currentOrderStatus: templateTarget.order.orderstatus,
           }),
         });
+        const markJson = await markRes.json().catch(() => ({}));
+        if (!markRes.ok || !markJson.ok) {
+          return {
+            ok: false,
+            error: markJson.error || "Message sent, but order status did not update.",
+          };
+        }
       } else {
-        await fetch("/api/orders", {
+        const markRes = await fetch("/api/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -318,6 +396,13 @@ export function OrdersClient({
             conversationId: sendJson.conversationId || null,
           }),
         });
+        const markJson = await markRes.json().catch(() => ({}));
+        if (!markRes.ok || !markJson.ok) {
+          return {
+            ok: false,
+            error: markJson.error || "Message sent, but quotation status did not update.",
+          };
+        }
       }
 
       await refreshData();
@@ -373,14 +458,14 @@ export function OrdersClient({
       {
         key: "orderno",
         header: "Order No",
-        width: pixel(145),
+        width: pixel(128),
         renderCell: (o) => (
           <div className="min-w-0 space-y-0.5">
-            <div className="font-mono font-bold text-slate-900 truncate" title={o.orderno}>
+            <div className="font-mono font-bold text-neutral-900 truncate" title={o.orderno}>
               {o.orderno}
             </div>
-            <div className="text-[11px] text-slate-500 font-mono truncate">
-              {o.externalOrderId !== null ? `ID #${o.externalOrderId}` : o.source}
+            <div className="text-[11px] text-neutral-500 font-mono truncate">
+              {o.externalOrderId !== null ? `ID #${o.externalOrderId}` : formatOrderSourceLabel(o.source)}
             </div>
           </div>
         ),
@@ -388,17 +473,17 @@ export function OrdersClient({
       {
         key: "custname",
         header: "Customer",
-        width: proportional(1.25, { minWidth: 165 }),
+        width: proportional(1.2, { minWidth: 145 }),
         renderCell: (o) => (
           <div className="min-w-0 space-y-0.5">
-            <div className="font-semibold text-slate-900 truncate" title={o.custname}>
+            <div className="font-semibold text-neutral-900 truncate" title={o.custname}>
               {o.custname}
             </div>
-            <div className="font-mono text-[11px] text-slate-500 tabular-nums truncate">
+            <div className="font-mono text-[11px] text-neutral-500 tabular-nums truncate">
               {o.custmobile}
             </div>
             {o.salesperson && (
-              <div className="text-[10.5px] text-slate-500 truncate">
+              <div className="text-[11px] text-neutral-500 truncate">
                 By {o.salesperson}
               </div>
             )}
@@ -408,13 +493,13 @@ export function OrdersClient({
       {
         key: "itemname",
         header: "Item & Qty",
-        width: proportional(1.6, { minWidth: 195 }),
+        width: proportional(1.4, { minWidth: 160 }),
         renderCell: (o) => (
           <div className="min-w-0 space-y-0.5">
-            <div className="text-slate-900 font-medium truncate" title={o.itemname}>
+            <div className="text-neutral-900 font-medium truncate" title={o.itemname}>
               {o.itemname}
             </div>
-            <div className="text-[11px] text-slate-500 tabular-nums">
+            <div className="text-[11px] text-neutral-500 tabular-nums">
               Qty: {o.qty}
             </div>
           </div>
@@ -423,12 +508,12 @@ export function OrdersClient({
       {
         key: "ordamt",
         header: "Amounts (₹)",
-        width: pixel(135),
+        width: pixel(118),
         renderCell: (o) => (
           <div className="font-mono text-[11.5px] tabular-nums space-y-0.5">
-            <div className="font-bold text-slate-900">₹{o.ordamt}</div>
+            <div className="font-bold text-neutral-900">₹{o.ordamt}</div>
             <div className="text-emerald-700">Paid: ₹{o.paidamt}</div>
-            <div className={Number(o.dueamt) > 0 ? "text-amber-700 font-semibold" : "text-slate-400"}>
+            <div className={Number(o.dueamt) > 0 ? "text-amber-700 font-semibold" : "text-neutral-500"}>
               Due: ₹{o.dueamt}
             </div>
           </div>
@@ -437,10 +522,10 @@ export function OrdersClient({
       {
         key: "dispatch",
         header: "Dispatch & Courier",
-        width: proportional(1.2, { minWidth: 160 }),
+        width: proportional(1.1, { minWidth: 140 }),
         renderCell: (o) => (
           <div className="min-w-0 space-y-0.5">
-            <div className="text-slate-800 font-medium truncate" title={o.courierName || "Courier not set"}>
+            <div className="text-neutral-800 font-medium truncate" title={o.courierName || "Courier not set"}>
               {o.courierName || "Courier not set"}
             </div>
             {o.awbNo && (
@@ -449,7 +534,7 @@ export function OrdersClient({
               </div>
             )}
             {o.dispatchdate && (
-              <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+              <div className="text-[11px] text-neutral-500 font-mono tabular-nums">
                 {o.dispatchdate}
               </div>
             )}
@@ -459,35 +544,38 @@ export function OrdersClient({
       {
         key: "orderstatus",
         header: "Order Status",
-        width: pixel(128),
+        width: pixel(118),
         renderCell: (o) => (
           <Badge
             variant={orderStageBadgeVariant(o.orderstatus)}
-            label={o.orderstatus}
+            label={formatOrderStageLabel(o.orderstatus)}
           />
         ),
       },
       {
         key: "msgstatus",
         header: "Msg Status",
-        width: pixel(110),
+        width: pixel(96),
         renderCell: (o) => (
           <Badge
             variant={msgStatusBadgeVariant(o.msgstatus)}
-            label={o.msgstatus}
+            label={formatMsgStatusLabel(o.msgstatus)}
           />
         ),
       },
       {
         key: "actions",
         header: "Actions",
-        width: pixel(225),
+        width: pixel(210),
         align: "end",
         renderCell: (o) => (
           <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
             <button
               type="button"
-              onClick={() => setSelectedOrder(o)}
+              onClick={() => {
+                setDetailError("");
+                setSelectedOrder(o);
+              }}
               className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >
               Details
@@ -505,7 +593,7 @@ export function OrdersClient({
                 href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
                 title="Open WhatsApp Chat"
                 aria-label={`Open WhatsApp chat for ${o.custname}`}
-                className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069] shrink-0"
+                className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069] shrink-0"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />
               </Link>
@@ -522,13 +610,13 @@ export function OrdersClient({
       {
         key: "custname",
         header: "Customer",
-        width: proportional(1.2, { minWidth: 165 }),
+        width: proportional(1.15, { minWidth: 145 }),
         renderCell: (qt) => (
           <div className="min-w-0 space-y-0.5">
-            <div className="font-semibold text-slate-900 truncate" title={qt.custname}>
+            <div className="font-semibold text-neutral-900 truncate" title={qt.custname}>
               {qt.custname}
             </div>
-            <div className="font-mono text-[11px] text-slate-500 tabular-nums truncate">
+            <div className="font-mono text-[11px] text-neutral-500 tabular-nums truncate">
               {qt.custmobile}
             </div>
           </div>
@@ -537,7 +625,7 @@ export function OrdersClient({
       {
         key: "quotationLink",
         header: "Quotation Link",
-        width: proportional(1.9, { minWidth: 230 }),
+        width: proportional(1.8, { minWidth: 205 }),
         renderCell: (qt) => (
           <div className="flex items-center gap-1.5 min-w-0">
             <a
@@ -555,7 +643,7 @@ export function OrdersClient({
               onClick={() => handleCopy(qt.id, qt.quotationLink)}
               title="Copy quotation link"
               aria-label="Copy quotation link"
-              className="p-1 rounded hover:bg-neutral-100 text-slate-500 cursor-pointer shrink-0"
+              className="min-w-8 min-h-8 inline-flex items-center justify-center rounded hover:bg-neutral-100 text-neutral-500 hover:text-neutral-900 cursor-pointer shrink-0"
             >
               {copiedKey === qt.id ? (
                 <Check className="w-3 h-3 text-[#008069]" />
@@ -569,21 +657,21 @@ export function OrdersClient({
       {
         key: "info",
         header: "Quotation Info",
-        width: proportional(1.2, { minWidth: 165 }),
+        width: proportional(1.15, { minWidth: 145 }),
         renderCell: (qt) => (
           <div className="min-w-0 space-y-0.5">
             {qt.quotationNo && (
-              <div className="font-mono font-semibold text-slate-800 truncate">
+              <div className="font-mono font-semibold text-neutral-800 truncate">
                 {qt.quotationNo}
               </div>
             )}
             {qt.amount && (
-              <div className="text-[11px] font-mono text-slate-700 tabular-nums">
+              <div className="text-[11px] font-mono text-neutral-700 tabular-nums">
                 ₹{qt.amount}
               </div>
             )}
             {qt.notes && (
-              <div className="text-[11px] text-slate-500 truncate" title={qt.notes}>
+              <div className="text-[11px] text-neutral-500 truncate" title={qt.notes}>
                 {qt.notes}
               </div>
             )}
@@ -593,20 +681,20 @@ export function OrdersClient({
       {
         key: "msgstatus",
         header: "Msg Status",
-        width: pixel(115),
+        width: pixel(105),
         renderCell: (qt) => (
           <Badge
             variant={msgStatusBadgeVariant(qt.msgstatus)}
-            label={qt.msgstatus}
+            label={formatMsgStatusLabel(qt.msgstatus)}
           />
         ),
       },
       {
         key: "createdAt",
         header: "Received",
-        width: pixel(155),
+        width: pixel(145),
         renderCell: (qt) => (
-          <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+          <span className="text-[11px] text-neutral-500 tabular-nums whitespace-nowrap">
             {formatDateTimeShortIst(qt.createdAt)}
           </span>
         ),
@@ -614,7 +702,7 @@ export function OrdersClient({
       {
         key: "actions",
         header: "Actions",
-        width: pixel(190),
+        width: pixel(175),
         align: "end",
         renderCell: (qt) => (
           <div className="flex items-center justify-end gap-1.5">
@@ -631,7 +719,7 @@ export function OrdersClient({
                 href={`/dashboard/inbox?chat=${encodeURIComponent(qt.conversationId)}`}
                 title="Open WhatsApp Chat"
                 aria-label={`Open WhatsApp chat for ${qt.custname}`}
-                className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-[#e7fce3] text-[#008069] shrink-0"
+                className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e7fce3] text-[#008069] shrink-0"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />
               </Link>
@@ -652,8 +740,16 @@ export function OrdersClient({
         />
       )}
       {toast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 cc-toast-in">
-          <Check className="w-4 h-4 text-[#00a884] shrink-0" />
+        <div
+          role={toastVariant === "error" ? "alert" : "status"}
+          aria-live={toastVariant === "error" ? "assertive" : "polite"}
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 cc-toast-in"
+        >
+          {toastVariant === "error" ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          ) : (
+            <Check className="w-4 h-4 text-[#00a884] shrink-0" />
+          )}
           <span>{toast}</span>
         </div>
       )}
@@ -661,10 +757,10 @@ export function OrdersClient({
       {/* Clean Header (Zero Decorative Eyebrow) */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
             Orders &amp; Quotations
           </h1>
-          <p className="text-sm text-slate-600 mt-0.5">
+          <p className="text-sm text-neutral-600 mt-0.5">
             Track order progress from Pending to Delivered, update courier tracking, and send WhatsApp order or quotation templates.
           </p>
         </div>
@@ -675,10 +771,11 @@ export function OrdersClient({
             <button
               type="button"
               onClick={() => setShowApiPanel((v) => !v)}
-              className={`cc-press cc-btn cc-btn-sm border cursor-pointer ${
+              aria-expanded={showApiPanel}
+              className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 border cursor-pointer ${
                 showApiPanel
                   ? "border-[#008069] bg-[#e8f5f0] text-[#008069]"
-                  : "border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700"
+                  : "border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700"
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
@@ -688,8 +785,11 @@ export function OrdersClient({
 
           <button
             type="button"
-            onClick={() => setShowAddOrder(true)}
-            className="cc-press cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+            onClick={() => {
+              setAddOrderError("");
+              setShowAddOrder(true);
+            }}
+            className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Order</span>
@@ -699,7 +799,7 @@ export function OrdersClient({
             type="button"
             onClick={() => void refreshData()}
             disabled={refreshing}
-            className="cc-press cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
@@ -715,7 +815,7 @@ export function OrdersClient({
           copiedKey={copiedKey}
           rotatingKey={rotatingKey}
           onCopy={handleCopy}
-          onRotateKey={() => void handleRotateKey()}
+          onRotateKey={() => setConfirmRotateOpen(true)}
         />
       )}
 
@@ -753,18 +853,29 @@ export function OrdersClient({
             </TabList>
 
             <div className="relative w-full sm:w-80">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label={activeTab === "ORDERS" ? "Search orders" : "Search quotations"}
                 placeholder={
                   activeTab === "ORDERS"
                     ? "Search order #, customer, phone, item, AWB..."
                     : "Search quotation customer, phone, link..."
                 }
-                className="w-full rounded-xl border border-neutral-300 bg-white pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#00a884]"
+                className="w-full rounded-xl border border-neutral-300 bg-white pl-8 pr-10 py-2 sm:py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-7 sm:min-h-7 inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -773,10 +884,10 @@ export function OrdersClient({
               <button
                 type="button"
                 onClick={() => setStatusFilter("ALL")}
-                className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
+                className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 tabular-nums cursor-pointer ${
                   statusFilter === "ALL"
-                    ? "bg-slate-900 text-white shadow-2xs"
-                    : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+                    ? "bg-neutral-900 hover:bg-neutral-800 text-white"
+                    : "cc-btn-secondary text-neutral-700"
                 }`}
               >
                 <span>All ({data.orders.length})</span>
@@ -787,10 +898,10 @@ export function OrdersClient({
                   type="button"
                   onClick={() => setStatusFilter(st.key)}
                   title={st.hint}
-                  className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
+                  className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 tabular-nums cursor-pointer ${
                     statusFilter === st.key
-                      ? "bg-[#008069] text-white shadow-2xs"
-                      : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+                      ? "bg-[#008069] hover:bg-[#006b57] text-white"
+                      : "cc-btn-secondary text-neutral-700"
                   }`}
                 >
                   <span>
@@ -817,25 +928,23 @@ export function OrdersClient({
           </div>
         ) : activeTab === "ORDERS" ? (
           <>
-            {/* Mobile Cards (< md) */}
-            <div className="md:hidden divide-y divide-neutral-200">
+            {/* Mobile & Tablet Cards (< xl) */}
+            <div className="xl:hidden divide-y divide-neutral-200">
               {filteredOrders.length === 0 ? (
                 <div className="p-6">
                   <EmptyState
                     title="No orders match"
-                    description={
-                      data.apiIntegration?.canViewFullKey ||
-                      data.apiIntegration?.canRotateApiKey
-                        ? "Orders sent from your billing software via POST api.ccapl.cc/v1/orders/insert will appear here."
-                        : "Synced orders or orders added by your team will appear here."
-                    }
-                    icon={<ClipboardList className="w-7 h-7 text-slate-400" />}
+                    description="Orders synced from your billing software or added by your team will appear here."
+                    icon={<ClipboardList className="w-7 h-7 text-neutral-500" />}
                     isCompact
                     actions={
                       <button
                         type="button"
-                        onClick={() => setShowAddOrder(true)}
-                        className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                        onClick={() => {
+                          setAddOrderError("");
+                          setShowAddOrder(true);
+                        }}
+                        className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Order</span>
@@ -848,34 +957,43 @@ export function OrdersClient({
                   <div key={o.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-mono font-bold text-slate-900">{o.orderno}</div>
-                        <div className="font-semibold text-slate-800 truncate">{o.custname}</div>
-                        <div className="font-mono text-[11px] text-slate-500">{o.custmobile}</div>
+                        <div className="font-mono font-bold text-neutral-900">{o.orderno}</div>
+                        <div className="font-semibold text-neutral-800 truncate">{o.custname}</div>
+                        <div className="font-mono text-[11px] text-neutral-500">{o.custmobile}</div>
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
-                        <Badge variant={orderStageBadgeVariant(o.orderstatus)} label={o.orderstatus} />
-                        <Badge variant={msgStatusBadgeVariant(o.msgstatus)} label={`Msg: ${o.msgstatus}`} />
+                        <Badge
+                          variant={orderStageBadgeVariant(o.orderstatus)}
+                          label={formatOrderStageLabel(o.orderstatus)}
+                        />
+                        <Badge
+                          variant={msgStatusBadgeVariant(o.msgstatus)}
+                          label={`Message: ${formatMsgStatusLabel(o.msgstatus)}`}
+                        />
                       </div>
                     </div>
-                    <div className="text-slate-700 font-medium [overflow-wrap:anywhere]">
-                      {o.itemname} <span className="text-slate-500 font-normal">(Qty: {o.qty})</span>
+                    <div className="text-neutral-700 font-medium [overflow-wrap:anywhere]">
+                      {o.itemname} <span className="text-neutral-500 font-normal">(Qty: {o.qty})</span>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-neutral-600">
                       <span>Order: ₹{o.ordamt} • Due: ₹{o.dueamt}</span>
                       <span>{o.courierName || "Courier not set"}{o.awbNo ? ` • ${o.awbNo}` : ""}</span>
                     </div>
                     <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setSelectedOrder(o)}
-                        className="flex-1 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                        onClick={() => {
+                          setDetailError("");
+                          setSelectedOrder(o);
+                        }}
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
                       >
                         Details
                       </button>
                       <button
                         type="button"
                         onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                         <span>Template</span>
@@ -884,7 +1002,7 @@ export function OrdersClient({
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
                           aria-label={`Open WhatsApp chat for ${o.custname}`}
-                          className="p-2 rounded-lg border border-neutral-200 bg-white text-[#008069]"
+                          className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069]"
                         >
                           <WhatsAppLogoIcon className="w-4 h-4" />
                         </Link>
@@ -895,9 +1013,9 @@ export function OrdersClient({
               )}
             </div>
 
-            {/* Desktop Astryx Fixed-Column Table (md+) */}
-            <div className="hidden md:block overflow-x-auto">
-              <div className="min-w-[1040px]">
+            {/* Desktop Astryx Fixed-Column Table (xl+) */}
+            <div className="hidden xl:block overflow-x-auto">
+              <div className="min-w-[960px]">
               <Table
                 data={filteredOrders as OrderTableRow[]}
                 columns={orderColumns}
@@ -910,13 +1028,8 @@ export function OrdersClient({
                 emptyState={
                   <EmptyState
                     title="No orders yet"
-                    description={
-                      data.apiIntegration?.canViewFullKey ||
-                      data.apiIntegration?.canRotateApiKey
-                        ? "Orders sent via POST api.ccapl.cc/v1/orders/insert will show up here right away."
-                        : "Synced customer orders and tracking updates will appear here right away."
-                    }
-                    icon={<ClipboardList className="w-8 h-8 text-slate-400" />}
+                    description="Synced customer orders and tracking updates will appear here right away."
+                    icon={<ClipboardList className="w-8 h-8 text-neutral-500" />}
                     actions={
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         {(data.apiIntegration?.canViewFullKey ||
@@ -924,7 +1037,7 @@ export function OrdersClient({
                           <a
                             href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
                             download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                            className="cc-btn cc-btn-sm cc-btn-secondary"
+                            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Download Setup PDF</span>
@@ -932,8 +1045,11 @@ export function OrdersClient({
                         )}
                         <button
                           type="button"
-                          onClick={() => setShowAddOrder(true)}
-                          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                          onClick={() => {
+                            setAddOrderError("");
+                            setShowAddOrder(true);
+                          }}
+                          className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Add Order</span>
@@ -948,19 +1064,14 @@ export function OrdersClient({
           </>
         ) : (
           <>
-            {/* Mobile Quotation Cards (< md) */}
-            <div className="md:hidden divide-y divide-neutral-200">
+            {/* Mobile & Tablet Quotation Cards (< xl) */}
+            <div className="xl:hidden divide-y divide-neutral-200">
               {filteredQuotations.length === 0 ? (
                 <div className="p-6">
                   <EmptyState
                     title="No quotations received yet"
-                    description={
-                      data.apiIntegration?.canViewFullKey ||
-                      data.apiIntegration?.canRotateApiKey
-                        ? "Quotations sent via POST api.ccapl.cc/v1/quotations/insert will appear here ready to send."
-                        : "Quotations synced from your billing desk will appear here ready to send on WhatsApp."
-                    }
-                    icon={<FileSpreadsheet className="w-7 h-7 text-slate-400" />}
+                    description="Quotations synced from your billing desk will appear here ready to send on WhatsApp."
+                    icon={<FileSpreadsheet className="w-7 h-7 text-neutral-500" />}
                     isCompact
                   />
                 </div>
@@ -969,10 +1080,13 @@ export function OrdersClient({
                   <div key={qt.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-900 truncate">{qt.custname}</div>
-                        <div className="font-mono text-[11px] text-slate-500">{qt.custmobile}</div>
+                        <div className="font-semibold text-neutral-900 truncate">{qt.custname}</div>
+                        <div className="font-mono text-[11px] text-neutral-500">{qt.custmobile}</div>
                       </div>
-                      <Badge variant={msgStatusBadgeVariant(qt.msgstatus)} label={qt.msgstatus} />
+                      <Badge
+                        variant={msgStatusBadgeVariant(qt.msgstatus)}
+                        label={formatMsgStatusLabel(qt.msgstatus)}
+                      />
                     </div>
                     <a
                       href={qt.quotationLink}
@@ -987,7 +1101,7 @@ export function OrdersClient({
                       <button
                         type="button"
                         onClick={() => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
-                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                         <span>Send Template</span>
@@ -996,7 +1110,7 @@ export function OrdersClient({
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(qt.conversationId)}`}
                           aria-label={`Open WhatsApp chat for ${qt.custname}`}
-                          className="p-2 rounded-lg border border-neutral-200 bg-white text-[#008069]"
+                          className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069]"
                         >
                           <WhatsAppLogoIcon className="w-4 h-4" />
                         </Link>
@@ -1007,9 +1121,9 @@ export function OrdersClient({
               )}
             </div>
 
-            {/* Desktop Astryx Fixed-Column Quotations Table (md+) */}
-            <div className="hidden md:block overflow-x-auto">
-              <div className="min-w-[980px]">
+            {/* Desktop Astryx Fixed-Column Quotations Table (xl+) */}
+            <div className="hidden xl:block overflow-x-auto">
+              <div className="min-w-[900px]">
               <Table
                 data={filteredQuotations as QuotationTableRow[]}
                 columns={quotationColumns}
@@ -1022,13 +1136,8 @@ export function OrdersClient({
                 emptyState={
                   <EmptyState
                     title="No quotations received yet"
-                    description={
-                      data.apiIntegration?.canViewFullKey ||
-                      data.apiIntegration?.canRotateApiKey
-                        ? "Quotations sent via POST api.ccapl.cc/v1/quotations/insert with link, name, and phone will appear here."
-                        : "Quotations synced from your billing desk will appear here ready to send on WhatsApp."
-                    }
-                    icon={<FileSpreadsheet className="w-8 h-8 text-slate-400" />}
+                    description="Quotations synced from your billing desk will appear here ready to send on WhatsApp."
+                    icon={<FileSpreadsheet className="w-8 h-8 text-neutral-500" />}
                   />
                 }
               />
@@ -1041,12 +1150,31 @@ export function OrdersClient({
       <OrderDetailModal
         order={selectedOrder}
         saving={savingOrder}
-        onClose={() => setSelectedOrder(null)}
+        error={detailError}
+        onClose={() => {
+          setDetailError("");
+          setSelectedOrder(null);
+        }}
         onSaveUpdate={handleSaveOrderUpdate}
         onOpenSendTemplate={(order) => {
+          setDetailError("");
           setSelectedOrder(null);
           setTemplateTarget({ kind: "ORDER", order });
         }}
+      />
+
+      <ConfirmDialog
+        open={confirmRotateOpen}
+        title="Generate a new API key?"
+        description="Your current billing sync key will stop working right away. Any connected billing software will need the new key."
+        confirmLabel="Generate Key"
+        destructive
+        holdToConfirm
+        busy={rotatingKey}
+        onCancel={() => {
+          if (!rotatingKey) setConfirmRotateOpen(false);
+        }}
+        onConfirm={() => void handleRotateKey()}
       />
 
       {templateTarget && (
@@ -1085,25 +1213,42 @@ export function OrdersClient({
         (() => {
           const addModal = (
             <div
-              onClick={() => !savingOrder && setShowAddOrder(false)}
-              className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+              onMouseDown={(e) => {
+                addModalMouseDownOnBackdropRef.current = e.target === e.currentTarget;
+              }}
+              onClick={(e) => {
+                if (
+                  addModalMouseDownOnBackdropRef.current &&
+                  e.target === e.currentTarget &&
+                  !savingOrder
+                ) {
+                  setShowAddOrder(false);
+                }
+                addModalMouseDownOnBackdropRef.current = false;
+              }}
+              className="fixed inset-0 z-[900] bg-neutral-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
               role="dialog"
               aria-modal="true"
+              aria-labelledby="add-order-modal-title"
             >
               <form
                 onClick={(e) => e.stopPropagation()}
                 onSubmit={handleCreateManualOrder}
                 className="w-full sm:max-w-xl max-h-[88dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in text-xs"
               >
-                <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between shrink-0">
-                  <h3 className="font-display text-sm font-semibold text-[#111b21] flex items-center gap-2">
+                <div className="px-5 py-3.5 border-b border-neutral-200 bg-neutral-100 flex items-center justify-between shrink-0">
+                  <h3
+                    id="add-order-modal-title"
+                    className="font-display text-sm font-semibold text-neutral-900 flex items-center gap-2"
+                  >
                     <Truck className="w-4 h-4 text-[#008069]" />
                     <span>Add New Order</span>
                   </h3>
                   <button
                     type="button"
+                    disabled={savingOrder}
                     onClick={() => setShowAddOrder(false)}
-                    className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-slate-500 hover:text-slate-900 cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] sm:min-w-9 sm:min-h-9 inline-flex items-center justify-center rounded-lg hover:bg-neutral-200/70 text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
                     aria-label="Close add order modal"
                   >
                     <X className="w-4 h-4" />
@@ -1111,158 +1256,188 @@ export function OrdersClient({
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto scroll-contain p-5 space-y-4">
+                  {addOrderError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                      <span>{addOrderError}</span>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-orderno" className="block font-medium text-neutral-700 mb-1">
                   Order Number *
                 </label>
                 <input
+                  id="add-order-orderno"
+                  ref={addOrderNoRef}
                   type="text"
                   required
                   value={addForm.orderno}
                   onChange={(e) => setAddForm({ ...addForm, orderno: e.target.value })}
                   placeholder="ORD-2026-101"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
-                  External Reference ID (optional number)
+                <label htmlFor="add-order-ext-id" className="block font-medium text-neutral-700 mb-1">
+                  Billing Software Order ID (optional)
                 </label>
                 <input
+                  id="add-order-ext-id"
                   type="number"
                   value={addForm.id}
                   onChange={(e) => setAddForm({ ...addForm, id: e.target.value })}
                   placeholder="1042"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-custname" className="block font-medium text-neutral-700 mb-1">
                   Customer Name *
                 </label>
                 <input
+                  id="add-order-custname"
                   type="text"
                   required
                   value={addForm.custname}
                   onChange={(e) => setAddForm({ ...addForm, custname: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-custmobile" className="block font-medium text-neutral-700 mb-1">
                   Customer Mobile *
                 </label>
                 <input
-                  type="text"
+                  id="add-order-custmobile"
+                  type="tel"
                   required
                   value={addForm.custmobile}
                   onChange={(e) => setAddForm({ ...addForm, custmobile: e.target.value })}
                   placeholder="9848012345"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-itemname" className="block font-medium text-neutral-700 mb-1">
                   Item Name *
                 </label>
                 <input
+                  id="add-order-itemname"
                   type="text"
                   required
                   value={addForm.itemname}
                   onChange={(e) => setAddForm({ ...addForm, itemname: e.target.value })}
                   placeholder="Clear Acrylic Podium CCP-053"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-qty" className="block font-medium text-neutral-700 mb-1">
                   Quantity
                 </label>
                 <input
+                  id="add-order-qty"
                   type="text"
                   value={addForm.qty}
                   onChange={(e) => setAddForm({ ...addForm, qty: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-ordamt" className="block font-medium text-neutral-700 mb-1">
                   Order Amount (₹)
                 </label>
                 <input
+                  id="add-order-ordamt"
                   type="text"
                   value={addForm.ordamt}
-                  onChange={(e) => setAddForm({ ...addForm, ordamt: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  onChange={(e) => {
+                    const nextOrd = e.target.value;
+                    const nextDue = computeDueAmount(nextOrd, addForm.paidamt, addForm.dueamt);
+                    setAddForm({ ...addForm, ordamt: nextOrd, dueamt: nextDue });
+                  }}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-paidamt" className="block font-medium text-neutral-700 mb-1">
                   Paid Amount (₹)
                 </label>
                 <input
+                  id="add-order-paidamt"
                   type="text"
                   value={addForm.paidamt}
-                  onChange={(e) => setAddForm({ ...addForm, paidamt: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  onChange={(e) => {
+                    const nextPaid = e.target.value;
+                    const nextDue = computeDueAmount(addForm.ordamt, nextPaid, addForm.dueamt);
+                    setAddForm({ ...addForm, paidamt: nextPaid, dueamt: nextDue });
+                  }}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-dueamt" className="block font-medium text-neutral-700 mb-1">
                   Due Amount (₹)
                 </label>
                 <input
+                  id="add-order-dueamt"
                   type="text"
                   value={addForm.dueamt}
                   onChange={(e) => setAddForm({ ...addForm, dueamt: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-salesperson" className="block font-medium text-neutral-700 mb-1">
                   Salesperson
                 </label>
                 <input
+                  id="add-order-salesperson"
                   type="text"
                   value={addForm.salesperson}
                   onChange={(e) => setAddForm({ ...addForm, salesperson: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-dispatchdate" className="block font-medium text-neutral-700 mb-1">
                   Dispatch Date
                 </label>
                 <input
-                  type="text"
+                  id="add-order-dispatchdate"
+                  type="date"
                   value={addForm.dispatchdate}
                   onChange={(e) => setAddForm({ ...addForm, dispatchdate: e.target.value })}
-                  placeholder="2026-12-05"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label htmlFor="add-order-courier" className="block font-medium text-neutral-700 mb-1">
                   Courier Name
                 </label>
                 <input
+                  id="add-order-courier"
                   type="text"
                   value={addForm.courierName}
                   onChange={(e) => setAddForm({ ...addForm, courierName: e.target.value })}
                   placeholder="Delhivery"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                 />
               </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      AWB Number
+                    <label htmlFor="add-order-awb" className="block font-medium text-neutral-700 mb-1">
+                      Courier Tracking Number (AWB / LR)
                     </label>
                     <input
+                      id="add-order-awb"
                       type="text"
                       value={addForm.awbNo}
                       onChange={(e) => setAddForm({ ...addForm, awbNo: e.target.value })}
-                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
                     />
                   </div>
                 </div>
@@ -1272,15 +1447,16 @@ export function OrdersClient({
                 <div className="px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0">
                   <button
                     type="button"
+                    disabled={savingOrder}
                     onClick={() => setShowAddOrder(false)}
-                    className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                    className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={savingOrder}
-                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                    className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
                   >
                     {savingOrder ? "Saving..." : "Save Order"}
                   </button>

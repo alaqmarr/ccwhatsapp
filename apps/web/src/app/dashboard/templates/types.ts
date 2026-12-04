@@ -135,3 +135,52 @@ export function slugifyName(val: string): string {
     .replace(/^_+/g, "")
     .slice(0, 120);
 }
+
+export function formatTemplateCategoryLabel(category: string): string {
+  switch (String(category || "").toUpperCase()) {
+    case "MARKETING":
+      return "Marketing";
+    case "UTILITY":
+      return "Utility";
+    case "AUTHENTICATION":
+      return "Authentication";
+    default:
+      return category || "General";
+  }
+}
+
+export function formatHeaderTypeLabel(headerType: string): string {
+  switch (String(headerType || "").toUpperCase()) {
+    case "NONE":
+      return "None";
+    case "TEXT":
+      return "Text";
+    case "IMAGE":
+      return "Image";
+    case "VIDEO":
+      return "Video";
+    case "DOCUMENT":
+      return "Document";
+    case "LOCATION":
+      return "Location";
+    default:
+      return headerType || "None";
+  }
+}
+
+export function formatApprovalStatusLabel(status: string): string {
+  switch (String(status || "").toUpperCase()) {
+    case "APPROVED":
+      return "Approved";
+    case "PENDING_APPROVAL":
+      return "Pending Meta Review";
+    case "DRAFT":
+      return "Draft";
+    case "PAUSED":
+      return "Paused";
+    case "REJECTED":
+      return "Rejected";
+    default:
+      return status || "Draft";
+  }
+}

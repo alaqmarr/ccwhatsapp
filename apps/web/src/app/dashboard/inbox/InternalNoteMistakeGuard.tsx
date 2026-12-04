@@ -159,7 +159,7 @@ export function InternalNoteMistakeGuard({
             type="button"
             disabled={isBusy}
             onClick={() => onSendNoteInChat(m.id, undefined, true)}
-            className="px-2 py-1 rounded bg-white hover:bg-neutral-100 border border-neutral-200 text-neutral-600 text-[10.5px] font-medium cursor-pointer"
+            className="px-2 py-1 rounded bg-white hover:bg-neutral-100 border border-neutral-200 text-neutral-600 text-[11px] font-medium cursor-pointer"
           >
             Keep as Note
           </button>
@@ -175,7 +175,7 @@ export function InternalNoteMistakeGuard({
           type="button"
           disabled={isBusy}
           onClick={() => onMoveNoteToReplyBox(bodyTrimmed, quotedReply)}
-          className="text-[10.5px] font-medium text-amber-900/80 hover:text-amber-950 underline cursor-pointer"
+          className="text-[11px] font-medium text-amber-900/80 hover:text-amber-950 underline cursor-pointer"
         >
           Edit in Reply Box
         </button>
@@ -183,7 +183,7 @@ export function InternalNoteMistakeGuard({
           type="button"
           disabled={isBusy}
           onClick={() => onSendNoteInChat(m.id, bodyTrimmed)}
-          className="px-2 py-0.5 rounded bg-amber-700/15 hover:bg-amber-700/25 text-amber-950 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          className="px-2 py-0.5 rounded bg-amber-700/15 hover:bg-amber-700/25 text-amber-950 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
         >
           {isBusy ? (
             <Loader2 className="w-2.5 h-2.5 animate-spin" />

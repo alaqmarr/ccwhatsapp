@@ -121,7 +121,7 @@ export default function DevProfitTab({
               type="button"
               disabled={rateForm.savingRates}
               onClick={() => onApplyProfitableMarketingRate(Number(Math.max(1.15, recommendedMktInclGst).toFixed(2)))}
-              className="px-3 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold text-xs shrink-0 cursor-pointer"
+              className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold text-xs shrink-0 cursor-pointer"
             >
               Ensure Profit: Set ₹{Math.max(1.15, recommendedMktInclGst).toFixed(2)}
             </button>
@@ -198,15 +198,15 @@ export default function DevProfitTab({
                 {aiWeb?.billedCalls ?? 0} calls • In {(aiWeb?.inputTokens ?? 0).toLocaleString("en-IN")} • Cache W {(aiWeb?.cacheWriteTokens ?? 0).toLocaleString("en-IN")} • R {(aiWeb?.cacheReadTokens ?? 0).toLocaleString("en-IN")} • Out {(aiWeb?.outputTokens ?? 0).toLocaleString("en-IN")}
               </div>
             </div>
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-300 space-y-1">
-              <div className="font-semibold text-slate-900">All Ecosystem AI Total</div>
-              <div className="text-base font-bold text-slate-900 font-mono">
+            <div className="p-3.5 rounded-lg bg-neutral-50 border border-neutral-300 space-y-1">
+              <div className="font-semibold text-neutral-900">All Ecosystem AI Total</div>
+              <div className="text-base font-bold text-neutral-900 font-mono">
                 ₹{aiAll.totalWithGstInr.toFixed(2)}{" "}
-                <span className="text-[11px] font-normal text-slate-600">
+                <span className="text-[11px] font-normal text-neutral-600">
                   (Base ₹{aiAll.baseInr.toFixed(2)} + GST ₹{aiAll.gstInr.toFixed(2)} | ${aiAll.totalUsd.toFixed(4)})
                 </span>
               </div>
-              <div className="text-[11px] text-slate-600">
+              <div className="text-[11px] text-neutral-600">
                 {aiAll.billedCalls} billed calls ({aiAll.tracesCount} traces) • Avg ₹{aiAll.billedCalls > 0 ? (aiAll.totalWithGstInr / aiAll.billedCalls).toFixed(2) : "0.00"}/call incl. GST
               </div>
             </div>
@@ -225,7 +225,7 @@ export default function DevProfitTab({
                 Compare message volume, client billing, actual Meta + WhatsApp AI spend (incl. {activeGstPct}% GST), and net profit by time window.
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: "today", label: "Today" },
                 { id: "7d", label: "7 Days" },
@@ -237,9 +237,9 @@ export default function DevProfitTab({
                   key={opt.id}
                   type="button"
                   onClick={() => onRangeChange(opt.id)}
-                  className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
+                  className={`min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
                     range === opt.id
-                      ? "bg-slate-900 text-white"
+                      ? "bg-neutral-900 text-white"
                       : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
                   }`}
                 >
@@ -341,7 +341,7 @@ export default function DevProfitTab({
             <tbody className="divide-y divide-neutral-200">
               {pricing.byCategory.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-neutral-400">
+                  <td colSpan={8} className="py-6 text-center text-neutral-500">
                     No paid messages recorded yet.
                   </td>
                 </tr>
@@ -356,7 +356,7 @@ export default function DevProfitTab({
                       <td className="py-3 pr-3 font-medium text-neutral-900">
                         {friendlyCategoryName(c.category)}
                         {c.category === "ACRIO" && (
-                          <span className="block text-[10.5px] font-normal text-[#008069]">
+                          <span className="block text-[11px] font-normal text-[#008069]">
                             Meta 24h fee ₹0 + Real WhatsApp Claude Haiku tokens
                           </span>
                         )}

@@ -102,13 +102,17 @@ export function TemplateSelectorSection({
 
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-medium text-[#111b21]">
+          <label
+            htmlFor="cc-newchat-tpl-select"
+            className="text-xs font-medium text-[#111b21]"
+          >
             Approved WhatsApp Template ({templates.length})
           </label>
           <div className="relative w-full sm:w-44">
-            <Search className="w-3 h-3 text-neutral-400 absolute left-2 top-2" />
+            <Search className="w-3 h-3 text-neutral-500 absolute left-2 top-2" />
             <input
               type="text"
+              aria-label="Filter approved templates"
               value={tplSearch}
               onChange={(e) => onTplSearchChange(e.target.value)}
               placeholder="Filter templates"
@@ -117,6 +121,7 @@ export function TemplateSelectorSection({
           </div>
         </div>
         <select
+          id="cc-newchat-tpl-select"
           value={activeTpl?.id || ""}
           onChange={(e) => onSelectTemplate(e.target.value)}
           className="w-full rounded-md border border-neutral-300 px-2.5 py-2 text-xs bg-white"
@@ -126,7 +131,13 @@ export function TemplateSelectorSection({
           ) : (
             filteredTemplates.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name} ({t.category} • {t.language})
+                {t.name} (
+                {t.category === "AUTHENTICATION"
+                  ? "Authentication"
+                  : t.category === "MARKETING"
+                  ? "Marketing"
+                  : "Utility"}{" "}
+                • {t.language})
               </option>
             ))
           )}
@@ -140,12 +151,16 @@ export function TemplateSelectorSection({
           </div>
           {headerVars.map((idx) => (
             <div key={`h_${idx}`}>
-              <label className="block text-[11px] text-neutral-600 mb-0.5">
+              <label
+                htmlFor={`cc-newchat-h-${idx}`}
+                className="block text-[11px] text-neutral-600 mb-0.5"
+              >
                 Header {"{{"}
                 {idx}
                 {"}}"}
               </label>
               <input
+                id={`cc-newchat-h-${idx}`}
                 type="text"
                 required
                 value={headerVals[idx] || ""}
@@ -159,13 +174,18 @@ export function TemplateSelectorSection({
               ? resolveTemplateVariableSpec(activeTpl, "BODY", idx)
               : undefined;
             const isCustomMsg = spec?.label === "Custom Message";
+            const fieldId = `cc-newchat-b-${idx}`;
             return (
               <div key={`b_${idx}`}>
-                <label className="block text-[11px] text-neutral-600 mb-0.5">
+                <label
+                  htmlFor={fieldId}
+                  className="block text-[11px] text-neutral-600 mb-0.5"
+                >
                   {spec?.label || `Variable {{${idx}}}`}
                 </label>
                 {isCustomMsg ? (
                   <textarea
+                    id={fieldId}
                     rows={2}
                     required
                     value={bodyVals[idx] || ""}
@@ -177,6 +197,7 @@ export function TemplateSelectorSection({
                   />
                 ) : (
                   <input
+                    id={fieldId}
                     type="text"
                     required
                     value={bodyVals[idx] || ""}

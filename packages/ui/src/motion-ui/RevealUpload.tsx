@@ -172,7 +172,7 @@ export function RevealUpload({
             {formats.map((fmt) => (
               <span
                 key={fmt}
-                className="px-2 py-0.5 rounded-md bg-white border border-neutral-200/90 text-[10.5px] font-medium text-[#54656f] group-hover:border-[#008069]/30 transition-colors"
+                className="px-2 py-0.5 rounded-md bg-white border border-neutral-200/90 text-[11px] font-medium text-[#54656f] group-hover:border-[#008069]/30 transition-colors"
               >
                 {fmt}
               </span>

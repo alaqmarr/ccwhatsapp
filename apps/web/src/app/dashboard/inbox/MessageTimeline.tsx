@@ -386,7 +386,7 @@ export function MessageTimeline({
                           ACRIO • Private answer for your team
                         </span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold shrink-0">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold shrink-0">
                         <span className="cc-live-dot" aria-hidden="true" />
                         <span>Working</span>
                       </span>

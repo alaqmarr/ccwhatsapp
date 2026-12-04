@@ -41,10 +41,10 @@ export function TemplatesClient({
     >
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
             WhatsApp Message Templates Studio
           </h1>
-          <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
+          <p className="text-[13.5px] leading-relaxed text-neutral-500 mt-1">
             Design, preview, test, and submit WhatsApp templates with headers, dynamic variables, interactive buttons, and short links.
           </p>
         </div>
@@ -52,7 +52,7 @@ export function TemplatesClient({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard/marketing"
-            className="px-3 py-2 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
           >
             Go to Broadcast Queue
           </Link>
@@ -62,7 +62,7 @@ export function TemplatesClient({
                 type="button"
                 disabled={ws.syncingMeta}
                 onClick={() => void ws.handleSyncFromMeta()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 cursor-pointer disabled:opacity-60"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${
@@ -76,7 +76,7 @@ export function TemplatesClient({
               <button
                 type="button"
                 onClick={() => ws.applyStarterPreset("HOSPITALITY")}
-                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Reset New Blank / Preset</span>
@@ -87,7 +87,11 @@ export function TemplatesClient({
       </div>
 
       {ws.banner && (
-        <div className="p-3.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900">
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-3.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900"
+        >
           {ws.banner}
         </div>
       )}
@@ -109,7 +113,7 @@ export function TemplatesClient({
 
       {!ws.loading && !ws.canManage && !ws.loadError ? (
         <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
-          You have view-only access to templates. Ask a Manager, Superadmin, or Dev if you need a new template created, or use any Approved template directly from Customer Chats.
+          You have view-only access to templates. Ask a Manager or Administrator if you need a new template created, or use any Approved template directly from Customer Chats.
         </div>
       ) : (
         ws.canManage && (
@@ -209,6 +213,7 @@ export function TemplatesClient({
         description="This removes the template from your workspace library and cannot be undone."
         confirmLabel="Delete Template"
         destructive
+        holdToConfirm
         busy={ws.deletingTemplate}
         onConfirm={() => void ws.confirmDeleteTemplate()}
         onCancel={() => ws.setPendingDeleteTemplate(null)}

@@ -1,13 +1,14 @@
 "use client";
 
 import React from "react";
-import { Check, Plus, Truck, X } from "lucide-react";
+import { AlertCircle, Check, Plus, Truck, X } from "lucide-react";
 import {
   SHIPPING_PROVIDER_OPTIONS,
   buildClientProviderTrackingUrl,
 } from "@cc/ui";
 import {
   ORDER_TRACKING_STAGES,
+  computeDueAmount,
   normalizeTrackingStageKey,
 } from "./tracking-types";
 
@@ -48,8 +49,10 @@ export function TrackingFormCard({
   setSalespersonInput,
   dispatchDateInput,
   setDispatchDateInput,
+  unparsedDispatchHint,
   trackingOrigin,
   saving,
+  formError,
   onSubmit,
 }: {
   editingOrderId: string | null;
@@ -88,8 +91,10 @@ export function TrackingFormCard({
   setSalespersonInput: (v: string) => void;
   dispatchDateInput: string;
   setDispatchDateInput: (v: string) => void;
+  unparsedDispatchHint?: string;
   trackingOrigin: string;
   saving: boolean;
+  formError?: string;
   onSubmit: (e: React.FormEvent) => void;
 }) {
   const activeStageKey = normalizeTrackingStageKey(orderStatusInput);
@@ -109,7 +114,7 @@ export function TrackingFormCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Plus className="w-4 h-4 text-[#008069]" />
-          <h2 className="font-display text-sm font-semibold text-[#111b21]">
+          <h2 className="font-display text-sm font-semibold text-neutral-900">
             {editingOrderId
               ? `Update Order Tracking: ${editingOrderId}`
               : "Create or Update Order Tracking"}
@@ -119,7 +124,7 @@ export function TrackingFormCard({
           <button
             type="button"
             onClick={resetForm}
-            className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             <span>Cancel Edit</span>
@@ -127,17 +132,27 @@ export function TrackingFormCard({
         )}
       </div>
 
+      {formError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+          <span>{formError}</span>
+        </div>
+      )}
+
       {/* 6-Stage Order Status Selector with Progress Bar */}
-      <div className="rounded-xl border border-neutral-200/80 bg-slate-50/75 p-3.5 space-y-2.5">
+      <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/75 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-slate-800 inline-flex items-center gap-2">
+          <span className="font-semibold text-neutral-800 inline-flex items-center gap-2">
             <span>Order Status</span>
             <span className="text-[11px] font-mono font-semibold text-[#008069] bg-[#e8f5f0] px-2 py-0.5 rounded-full tabular-nums">
               Step {activeStepIdx + 1} / {ORDER_TRACKING_STAGES.length} ({progressPct}%)
             </span>
           </span>
-          <span className="text-[11px] text-slate-500">
-            Syncs both public link and Orders Desk status
+          <span className="text-[11px] text-neutral-500">
+            Updates both the customer link and the Orders list
           </span>
         </div>
         <div className="cc-progress-rail">
@@ -158,15 +173,23 @@ export function TrackingFormCard({
                 type="button"
                 onClick={() => setOrderStatusInput(st.key)}
                 title={st.hint}
-                className={`cc-press rounded-[10px] px-2.5 py-2 text-left border cursor-pointer transition-colors ${
+                className={`cc-press rounded-[10px] px-2.5 py-2 min-h-[44px] sm:min-h-0 text-left border cursor-pointer transition-colors ${
                   isSelected
                     ? "bg-[#008069] text-white border-[#008069] font-semibold ring-2 ring-[#008069]/25 shadow-2xs"
                     : isCompleted
                     ? "bg-[#e8f5f0] text-[#008069] border-[#008069]/35 font-medium"
-                    : "bg-white text-slate-600 border-neutral-200 hover:bg-slate-100"
+                    : "bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-100"
                 }`}
               >
-                <div className="text-[10px] opacity-85 flex items-center justify-between tabular-nums">
+                <div
+                  className={`text-[11px] flex items-center justify-between tabular-nums ${
+                    isSelected
+                      ? "text-white/90"
+                      : isCompleted
+                      ? "text-[#008069]"
+                      : "text-neutral-500"
+                  }`}
+                >
                   <span>Step {idx + 1}</span>
                   {(isSelected || isCompleted) && <Check className="w-3 h-3" />}
                 </div>
@@ -182,10 +205,11 @@ export function TrackingFormCard({
       {/* Row 1: Core Order & Customer Identity */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-orderno" className="block text-xs font-medium text-neutral-700 mb-1">
             Order No. *
           </label>
           <input
+            id="tf-orderno"
             type="text"
             required
             value={orderIdInput}
@@ -211,10 +235,11 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-custname" className="block text-xs font-medium text-neutral-700 mb-1">
             Customer Name
           </label>
           <input
+            id="tf-custname"
             type="text"
             value={customerNameInput}
             onChange={(e) => setCustomerNameInput(e.target.value)}
@@ -224,11 +249,12 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-custmobile" className="block text-xs font-medium text-neutral-700 mb-1">
             Customer Mobile
           </label>
           <input
-            type="text"
+            id="tf-custmobile"
+            type="tel"
             value={customerPhoneInput}
             onChange={(e) => setCustomerPhoneInput(e.target.value)}
             placeholder="919848000000"
@@ -237,10 +263,11 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-brand" className="block text-xs font-medium text-neutral-700 mb-1">
             Brand / Store
           </label>
           <select
+            id="tf-brand"
             value={brandInput}
             onChange={(e) =>
               setBrandInput(
@@ -258,10 +285,11 @@ export function TrackingFormCard({
       {/* Row 2: Item, Quantity & Amounts */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="lg:col-span-2">
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-itemname" className="block text-xs font-medium text-neutral-700 mb-1">
             Item Name
           </label>
           <input
+            id="tf-itemname"
             type="text"
             value={itemsInput}
             onChange={(e) => setItemsInput(e.target.value)}
@@ -271,10 +299,11 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-qty" className="block text-xs font-medium text-neutral-700 mb-1">
             Quantity
           </label>
           <input
+            id="tf-qty"
             type="text"
             value={qtyInput}
             onChange={(e) => setQtyInput(e.target.value)}
@@ -284,37 +313,31 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-ordamt" className="block text-xs font-medium text-neutral-700 mb-1">
             Order / Paid (₹)
           </label>
           <div className="grid grid-cols-2 gap-1.5">
             <input
+              id="tf-ordamt"
               type="text"
               value={ordAmtInput}
               onChange={(e) => {
                 const nextOrd = e.target.value;
                 setOrdAmtInput(nextOrd);
-                const ordNum = Number(nextOrd.replace(/[^\d.]/g, ""));
-                const paidNum = Number(paidAmtInput.replace(/[^\d.]/g, "") || 0);
-                if (Number.isFinite(ordNum) && Number.isFinite(paidNum)) {
-                  setDueAmtInput(String(Math.max(0, ordNum - paidNum)));
-                }
+                setDueAmtInput(computeDueAmount(nextOrd, paidAmtInput, dueAmtInput));
               }}
               placeholder="Order"
               aria-label="Order amount"
               className="w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs font-mono"
             />
             <input
+              id="tf-paidamt"
               type="text"
               value={paidAmtInput}
               onChange={(e) => {
                 const nextPaid = e.target.value;
                 setPaidAmtInput(nextPaid);
-                const ordNum = Number(ordAmtInput.replace(/[^\d.]/g, "") || 0);
-                const paidNum = Number(nextPaid.replace(/[^\d.]/g, "") || 0);
-                if (Number.isFinite(ordNum) && Number.isFinite(paidNum)) {
-                  setDueAmtInput(String(Math.max(0, ordNum - paidNum)));
-                }
+                setDueAmtInput(computeDueAmount(ordAmtInput, nextPaid, dueAmtInput));
               }}
               placeholder="Paid"
               aria-label="Paid amount"
@@ -324,10 +347,11 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-dueamt" className="block text-xs font-medium text-neutral-700 mb-1">
             Balance Due (₹)
           </label>
           <input
+            id="tf-dueamt"
             type="text"
             value={dueAmtInput}
             onChange={(e) => setDueAmtInput(e.target.value)}
@@ -340,10 +364,11 @@ export function TrackingFormCard({
       {/* Row 3: Salesperson, Dispatch Date, Msg Status, Courier & AWB */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-salesperson" className="block text-xs font-medium text-neutral-700 mb-1">
             Salesperson
           </label>
           <input
+            id="tf-salesperson"
             type="text"
             value={salespersonInput}
             onChange={(e) => setSalespersonInput(e.target.value)}
@@ -353,22 +378,29 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-dispatchdate" className="block text-xs font-medium text-neutral-700 mb-1">
             Dispatch Date
           </label>
           <input
+            id="tf-dispatchdate"
             type="date"
             value={dispatchDateInput}
             onChange={(e) => setDispatchDateInput(e.target.value)}
             className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
           />
+          {unparsedDispatchHint && (
+            <p className="text-[11px] text-neutral-500 mt-1">
+              Saved value: &quot;{unparsedDispatchHint}&quot;. Pick a date to replace.
+            </p>
+          )}
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-msgstatus" className="block text-xs font-medium text-neutral-700 mb-1">
             WhatsApp Alert Status
           </label>
           <select
+            id="tf-msgstatus"
             value={msgStatusInput}
             onChange={(e) => setMsgStatusInput(e.target.value)}
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
@@ -380,10 +412,11 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-provider" className="block text-xs font-medium text-neutral-700 mb-1">
             Courier Partner
           </label>
           <select
+            id="tf-provider"
             value={providerKeyInput}
             onChange={(e) => {
               const prov = e.target.value;
@@ -414,10 +447,11 @@ export function TrackingFormCard({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
-            AWB / LR Number
+          <label htmlFor="tf-awb" className="block text-xs font-medium text-neutral-700 mb-1">
+            Courier Tracking Number (AWB / LR)
           </label>
           <input
+            id="tf-awb"
             type="text"
             value={awbInput}
             onChange={(e) => {
@@ -440,10 +474,11 @@ export function TrackingFormCard({
       {/* Row 4: Courier Name Override + Direct Redirect URL */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label htmlFor="tf-couriername" className="block text-xs font-medium text-neutral-700 mb-1">
             Courier Label (optional custom name)
           </label>
           <input
+            id="tf-couriername"
             type="text"
             value={courierNameInput}
             onChange={(e) => setCourierNameInput(e.target.value)}
@@ -452,10 +487,11 @@ export function TrackingFormCard({
           />
         </div>
         <div className="sm:col-span-2">
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Courier Redirect URL (leave blank before courier handover to show live 6-stage status page)
+          <label htmlFor="tf-providerurl" className="block text-xs font-medium text-neutral-700 mb-1">
+            Courier Tracking Page URL (leave blank before handover to show the 6-stage status page)
           </label>
           <input
+            id="tf-providerurl"
             type="url"
             value={providerUrlInput}
             onChange={(e) => setProviderUrlInput(e.target.value)}
@@ -476,7 +512,7 @@ export function TrackingFormCard({
         <button
           type="submit"
           disabled={saving || !orderIdInput.trim()}
-          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+          className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
         >
           <Truck className="w-3.5 h-3.5" />
           <span>

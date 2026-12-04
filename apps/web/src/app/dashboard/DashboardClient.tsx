@@ -31,6 +31,8 @@ export function DashboardClient({
   const [didAutoSelectTab, setDidAutoSelectTab] = useState(Boolean(initialData));
   const [busyCb, setBusyCb] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [busyNotif, setBusyNotif] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data || didAutoSelectTab) return;
@@ -47,13 +49,24 @@ export function DashboardClient({
 
   async function markCallbackDone(id: string) {
     setBusyCb(id);
+    setActionError(null);
     try {
-      await fetch("/api/callback-requests", {
+      const res = await fetch("/api/callback-requests", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: "DONE" }),
       });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error || "Could not mark callback as done.");
+      }
       await invalidateDashboard();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not mark callback as done. Please try again."
+      );
     } finally {
       setBusyCb(null);
     }
@@ -61,43 +74,105 @@ export function DashboardClient({
 
   async function markTaskDone(id: string) {
     setBusyTaskId(id);
+    setActionError(null);
     try {
-      await fetch("/api/tasks", {
+      const res = await fetch("/api/tasks", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: "DONE" }),
       });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error || "Could not mark task as done.");
+      }
       await invalidateDashboard();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not mark task as done. Please try again."
+      );
     } finally {
       setBusyTaskId(null);
     }
   }
 
   async function markNotificationsRead() {
-    await fetch("/api/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    await invalidateDashboard();
+    if (busyNotif) return;
+    setBusyNotif(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error || "Could not mark notifications as read.");
+      }
+      await invalidateDashboard();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not mark notifications as read. Please try again."
+      );
+    } finally {
+      setBusyNotif(false);
+    }
   }
 
   async function archiveAllNotifications() {
-    await fetch("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "archive" }),
-    });
-    await invalidateDashboard();
+    if (busyNotif) return;
+    setBusyNotif(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "archive" }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error || "Could not archive notifications.");
+      }
+      await invalidateDashboard();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not archive notifications. Please try again."
+      );
+    } finally {
+      setBusyNotif(false);
+    }
   }
 
   async function deleteAllNotifications() {
-    await fetch("/api/notifications", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope: "ACTIVE" }),
-    });
-    await invalidateDashboard();
+    if (busyNotif) return;
+    setBusyNotif(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "ACTIVE" }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error || "Could not delete notifications.");
+      }
+      await invalidateDashboard();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not delete notifications. Please try again."
+      );
+    } finally {
+      setBusyNotif(false);
+    }
   }
 
   const tabCounts = useMemo<Record<LeadTabKey, number>>(() => {
@@ -170,10 +245,10 @@ export function DashboardClient({
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="font-display text-lg md:text-xl font-bold text-slate-900">
+          <h1 className="font-display text-lg md:text-xl font-bold text-neutral-900">
             {greeting}, {data.viewer.name.split(" ")[0]}
           </h1>
-          <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+          <p className="text-xs text-neutral-600 flex items-center gap-2 mt-0.5">
             <span className="cc-live-dot" title="Live connection active" />
             <span>Live workspace overview • Updated {ago(data.generatedAt)}</span>
           </p>
@@ -183,7 +258,7 @@ export function DashboardClient({
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin text-[#008069]" : ""}`} />
             <span>{isFetching ? "Refreshing..." : "Refresh"}</span>
@@ -195,7 +270,7 @@ export function DashboardClient({
             <Mail className="w-3.5 h-3.5 text-[#008069]" />
             <span>Website enquiries</span>
             {(snapshot.websiteEnquiriesNew ?? 0) > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-semibold tabular-nums">
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-semibold tabular-nums">
                 {snapshot.websiteEnquiriesNew}
               </span>
             )}
@@ -216,6 +291,41 @@ export function DashboardClient({
           </Link>
         </div>
       </div>
+
+      {(actionError || error) && (
+        <div
+          role="alert"
+          className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-900"
+        >
+          <div className="space-y-0.5 min-w-0">
+            <div className="font-semibold">
+              {actionError ? "Action could not be completed" : "Could not refresh dashboard"}
+            </div>
+            <div className="text-rose-800">{actionError || error}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {error && (
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
+              >
+                Retry
+              </button>
+            )}
+            {actionError && (
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <DashboardKpiStrip data={data} />
 
@@ -249,9 +359,10 @@ export function DashboardClient({
         <DashboardRightRail
           notifications={data.notifications}
           unreadNotifications={data.unreadNotifications}
-          onMarkNotificationsRead={() => void markNotificationsRead()}
-          onArchiveNotifications={() => void archiveAllNotifications()}
-          onDeleteNotifications={() => void deleteAllNotifications()}
+          busyNotif={busyNotif}
+          onMarkNotificationsRead={() => markNotificationsRead()}
+          onArchiveNotifications={() => archiveAllNotifications()}
+          onDeleteNotifications={() => deleteAllNotifications()}
           inboundLast7Days={data.inboundLast7Days}
           leadsByCategory={data.leadsByCategory}
         />

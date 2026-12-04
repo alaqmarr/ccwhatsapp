@@ -90,7 +90,7 @@ export function MessagePolishModal({
 
   return (
     <div
-      className="fixed inset-0 z-[910] flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[910] flex items-end sm:items-center justify-center bg-neutral-900/45 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Review and format reply"
@@ -123,13 +123,13 @@ export function MessagePolishModal({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden sm:inline-block text-[10.5px] font-mono text-neutral-400">
+            <span className="hidden sm:inline-block text-[11px] font-mono text-neutral-500">
               Esc
             </span>
             <button
               type="button"
               onClick={onCancel}
-              className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-neutral-500 cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-lg hover:bg-neutral-200/70 text-neutral-500 inline-flex items-center justify-center cursor-pointer shrink-0"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -169,9 +169,10 @@ export function MessagePolishModal({
               ) : (
                 <textarea
                   rows={3}
+                  aria-label={`Reply in ${langName}`}
                   value={editedNative}
                   onChange={(e) => setEditedNative(e.target.value)}
-                  className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus:outline-none focus:border-[#00a884] resize-none"
+                  className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069] resize-none"
                 />
               )}
 
@@ -238,7 +239,7 @@ export function MessagePolishModal({
                 )}
               </span>
               {!state.loading && !state.changed && (
-                <span className="cc-pill cc-pill-sm text-[10.5px] font-medium bg-white border border-emerald-200 text-emerald-800">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-white border border-emerald-200 text-emerald-800">
                   <span>Already clean</span>
                 </span>
               )}
@@ -252,6 +253,7 @@ export function MessagePolishModal({
             ) : (
               <textarea
                 rows={3}
+                aria-label="Enhanced English reply"
                 value={editedEnhanced}
                 onChange={(e) => setEditedEnhanced(e.target.value)}
                 onKeyDown={(e) => {
@@ -260,7 +262,7 @@ export function MessagePolishModal({
                     onSendChosen(trimmedEnhanced, null);
                   }
                 }}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus:outline-none focus:border-[#00a884] resize-none"
+                className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069] resize-none"
               />
             )}
 

@@ -13,12 +13,12 @@ const NOT_CONFIGURED_HTML = `<!doctype html>
     <style>
       body {
         margin: 0;
-        min-height: 100vh;
+        min-height: 100dvh;
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #f8fafc;
-        color: #0f172a;
+        background: #fafafa;
+        color: #171717;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         padding: 24px;
       }
@@ -26,18 +26,18 @@ const NOT_CONFIGURED_HTML = `<!doctype html>
         width: 100%;
         max-width: 440px;
         background: #ffffff;
-        border: 1px solid #e2e8f0;
+        border: 1px solid #e5e5e5;
         border-radius: 18px;
         padding: 28px;
-        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+        box-shadow: 0 10px 30px rgba(23, 23, 23, 0.06);
         text-align: center;
       }
       .badge {
         display: inline-block;
         padding: 4px 12px;
         border-radius: 999px;
-        background: #ecfdf5;
-        color: #047857;
+        background: #e8f5f0;
+        color: #008069;
         font-size: 12px;
         font-weight: 600;
         margin-bottom: 14px;
@@ -51,20 +51,24 @@ const NOT_CONFIGURED_HTML = `<!doctype html>
         margin: 0 0 20px;
         font-size: 14px;
         line-height: 1.5;
-        color: #475569;
+        color: #525252;
       }
       a.btn {
         display: inline-block;
         padding: 10px 18px;
         border-radius: 10px;
-        background: #0f172a;
+        background: #008069;
         color: #ffffff;
         text-decoration: none;
         font-size: 13px;
         font-weight: 600;
       }
       a.btn:hover {
-        background: #1e293b;
+        background: #006b57;
+      }
+      a.btn:focus-visible {
+        outline: 2px solid #008069;
+        outline-offset: 2px;
       }
     </style>
   </head>
@@ -72,7 +76,7 @@ const NOT_CONFIGURED_HTML = `<!doctype html>
     <main class="card">
       <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
         <img src="/classic-concepts-logo-light.png" alt="Classic Concepts" style="height:30px;width:auto;object-fit:contain;" />
-        <span style="width:1px;height:20px;background:#e2e8f0;display:inline-block;"></span>
+        <span style="width:1px;height:20px;background:#e5e5e5;display:inline-block;"></span>
         <img src="/classic-edge-logo.png" alt="Classic Edge 53" style="height:24px;width:auto;object-fit:contain;" />
       </div>
       <div class="badge">Classic Concepts &amp; Classic Edge 53</div>

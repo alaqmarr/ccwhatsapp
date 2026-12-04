@@ -27,6 +27,8 @@ export function AppUpdateBanner() {
   const retryTimerRef = useRef<number | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOverlayOpenRef = useRef<boolean>(false);
 
   const [overlayMode, setOverlayMode] = useState<OverlayMode>("NONE");
   const [offlineReason, setOfflineReason] =
@@ -45,11 +47,14 @@ export function AppUpdateBanner() {
       clearRetryTimer();
       wasOfflineRef.current = true;
       setOfflineReason(reason);
-      setOverlayMode("OFFLINE");
       if (typeof document !== "undefined") {
         const active = document.activeElement as HTMLElement | null;
+        if (!wasOverlayOpenRef.current && active && active !== document.body) {
+          previousFocusRef.current = active;
+        }
         active?.blur?.();
       }
+      setOverlayMode("OFFLINE");
     },
     [clearRetryTimer]
   );
@@ -241,7 +246,29 @@ export function AppUpdateBanner() {
   ]);
 
   useEffect(() => {
-    if (overlayMode === "NONE") return;
+    if (overlayMode === "NONE") {
+      if (wasOverlayOpenRef.current) {
+        wasOverlayOpenRef.current = false;
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
+        if (prev && prev.isConnected) {
+          prev.focus();
+        }
+      }
+      return;
+    }
+
+    if (!wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = true;
+      if (
+        !previousFocusRef.current &&
+        typeof document !== "undefined" &&
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+      ) {
+        previousFocusRef.current = document.activeElement;
+      }
+    }
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -254,6 +281,45 @@ export function AppUpdateBanner() {
       if (overlayMode === "OFFLINE") {
         e.preventDefault();
         e.stopPropagation();
+        return;
+      }
+      if (overlayMode === "BACK_ONLINE" && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOverlayMode("NONE");
+        return;
+      }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusables = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
+        e.preventDefault();
+        e.stopPropagation();
+        if (focusables.length === 0) {
+          modalRef.current.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || !modalRef.current.contains(active) || active === first || active === modalRef.current) {
+            last.focus();
+          } else {
+            const idx = focusables.indexOf(active);
+            (idx > 0 ? focusables[idx - 1] : last).focus();
+          }
+        } else {
+          if (!active || !modalRef.current.contains(active) || active === last || active === modalRef.current) {
+            first.focus();
+          } else {
+            const idx = focusables.indexOf(active);
+            (idx >= 0 && idx < focusables.length - 1 ? focusables[idx + 1] : first).focus();
+          }
+        }
         return;
       }
       const targetNode = e.target as Node | null;
@@ -284,18 +350,29 @@ export function AppUpdateBanner() {
 
   if (overlayMode === "NONE") return null;
 
+  const liveAnnouncement =
+    overlayMode === "OFFLINE"
+      ? offlineReason === "NO_INTERNET"
+        ? "You Are Offline. Everything is paused until your connection comes back."
+        : "Site Temporarily Unavailable. Everything is paused until it comes back online."
+      : overlayMode === "UPDATE_REQUIRED"
+      ? "New update released. Refresh the page to continue your work."
+      : "Back Online. Your connection is back and live updates are syncing.";
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-live="assertive"
       aria-labelledby="cc-connection-overlay-title"
       className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-neutral-900/55 backdrop-blur-[2px]"
     >
+      <div aria-live="assertive" className="sr-only">
+        {liveAnnouncement}
+      </div>
       <div
         ref={modalRef}
         tabIndex={-1}
-        className="w-full max-w-md bg-white border border-neutral-200 rounded-lg shadow-xl p-6 text-center space-y-4 focus:outline-none"
+        className="w-full max-w-md bg-white border border-neutral-200 rounded-lg shadow-xl p-6 text-center space-y-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
       >
         {overlayMode === "OFFLINE" && (
           <>
@@ -324,7 +401,7 @@ export function AppUpdateBanner() {
               </p>
             </div>
             <div className="border-t border-neutral-100 pt-3 flex items-center justify-center gap-2 text-xs font-medium text-neutral-500">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin text-neutral-400" />
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-neutral-500" />
               <span>Waiting for connection...</span>
             </div>
           </>

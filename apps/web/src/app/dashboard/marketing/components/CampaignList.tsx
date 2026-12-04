@@ -15,7 +15,11 @@ import {
   TableRowsSkeleton,
   formatDateTimeIst,
 } from "@cc/ui";
-import { getStatusBadgeStyle, type BroadcastItem } from "@/app/dashboard/marketing/types";
+import {
+  formatBroadcastStatus,
+  getStatusBadgeStyle,
+  type BroadcastItem,
+} from "@/app/dashboard/marketing/types";
 
 export function CampaignList({
   initialLoading,
@@ -28,6 +32,7 @@ export function CampaignList({
   onRetry,
   onInspect,
   onCampaignControl,
+  onRequestCancelBroadcast,
 }: {
   initialLoading: boolean;
   loadError: string;
@@ -45,7 +50,8 @@ export function CampaignList({
       | "resume_broadcast"
       | "retry_failed_broadcast"
       | "cancel_broadcast"
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  onRequestCancelBroadcast: (b: BroadcastItem) => void;
 }) {
   return (
     <div className="xl:col-span-7 bg-white rounded-2xl cc-bubble-surface p-5 space-y-4">
@@ -114,7 +120,7 @@ export function CampaignList({
                           b.status
                         )}`}
                       >
-                        <span>{b.status}</span>
+                        <span>{formatBroadcastStatus(b.status)}</span>
                       </span>
                       <span className="text-[11px] text-neutral-500">
                         1 msg / {b.delaySeconds}s
@@ -197,7 +203,7 @@ export function CampaignList({
                   <button
                     type="button"
                     onClick={() => onInspect(b)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-800 font-medium cursor-pointer"
+                    className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>View Recipients</span>
@@ -212,7 +218,7 @@ export function CampaignList({
                           onClick={() =>
                             void onCampaignControl(b.id, "pause_broadcast")
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-medium cursor-pointer"
+                          className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 cursor-pointer"
                         >
                           <Pause className="w-3 h-3" />
                           <span>Pause</span>
@@ -226,7 +232,7 @@ export function CampaignList({
                           onClick={() =>
                             void onCampaignControl(b.id, "resume_broadcast")
                           }
-                          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                          className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
                         >
                           <Play className="w-3 h-3" />
                           <span>Resume Queue</span>
@@ -243,7 +249,7 @@ export function CampaignList({
                               "retry_failed_broadcast"
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-800 font-medium cursor-pointer"
+                          className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Retry Failed ({b.failedCount})</span>
@@ -254,10 +260,8 @@ export function CampaignList({
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() =>
-                            void onCampaignControl(b.id, "cancel_broadcast")
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white hover:bg-red-50 border border-red-200 text-red-700 font-medium cursor-pointer"
+                          onClick={() => onRequestCancelBroadcast(b)}
+                          className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white hover:bg-red-50 border border-red-200 text-red-700 cursor-pointer"
                         >
                           <XCircle className="w-3 h-3" />
                           <span>Cancel Rest</span>

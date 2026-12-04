@@ -38,6 +38,7 @@ export function AutomationRuleBuilderPanel({
   setReplyText,
   stopFurtherAi,
   setStopFurtherAi,
+  saving = false,
   onSubmit,
 }: {
   editingRuleId: string | null;
@@ -68,6 +69,7 @@ export function AutomationRuleBuilderPanel({
   setReplyText: (v: string) => void;
   stopFurtherAi: boolean;
   setStopFurtherAi: (v: boolean) => void;
+  saving?: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }) {
   return (
@@ -80,7 +82,7 @@ export function AutomationRuleBuilderPanel({
           <button
             type="button"
             onClick={resetForm}
-            className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 cursor-pointer"
+            className="min-h-11 sm:min-h-7 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             <span>Cancel Edit</span>
@@ -91,10 +93,11 @@ export function AutomationRuleBuilderPanel({
       <form onSubmit={onSubmit} className="space-y-3 text-xs">
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <div className="sm:col-span-3">
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-name" className="block font-medium text-neutral-700 mb-1">
               Rule Name
             </label>
             <input
+              id="auto-rule-name"
               type="text"
               required
               value={name}
@@ -104,10 +107,11 @@ export function AutomationRuleBuilderPanel({
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-order" className="block font-medium text-neutral-700 mb-1">
               Order #
             </label>
             <input
+              id="auto-rule-order"
               type="number"
               min={1}
               max={999}
@@ -119,10 +123,11 @@ export function AutomationRuleBuilderPanel({
         </div>
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">
+          <label htmlFor="auto-rule-desc" className="block font-medium text-neutral-700 mb-1">
             Short Summary
           </label>
           <input
+            id="auto-rule-desc"
             type="text"
             required
             value={description}
@@ -134,10 +139,11 @@ export function AutomationRuleBuilderPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-trigger" className="block font-medium text-neutral-700 mb-1">
               When to Trigger
             </label>
             <select
+              id="auto-rule-trigger"
               value={triggerType}
               onChange={(e) => setTriggerType(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
@@ -150,10 +156,11 @@ export function AutomationRuleBuilderPanel({
             </select>
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-action" className="block font-medium text-neutral-700 mb-1">
               Action to Run
             </label>
             <select
+              id="auto-rule-action"
               value={actionType}
               onChange={(e) => setActionType(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
@@ -170,16 +177,17 @@ export function AutomationRuleBuilderPanel({
         {triggerType !== "FIRST_CONTACT" &&
           triggerType !== "ORDER_INQUIRY" && (
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
+              <label htmlFor="auto-rule-condition" className="block font-medium text-neutral-700 mb-1">
                 {triggerType === "OUT_OF_HOURS_IST"
                   ? "Quiet Hours Window IST (24h format, e.g. 19:30-09:30)"
                   : triggerType === "BUTTON_PAYLOAD"
-                  ? "Button Payload ID or Button Text (comma separated)"
+                  ? "Button Tap ID or Button Text (comma separated)"
                   : triggerType === "REGEX"
-                  ? "Regular Expression Pattern"
+                  ? "Pattern Match Expression"
                   : "Matching Words or Phrases (comma separated)"}
               </label>
               <input
+                id="auto-rule-condition"
                 type="text"
                 required
                 value={triggerCondition}
@@ -196,10 +204,11 @@ export function AutomationRuleBuilderPanel({
 
         {(actionType === "ASSIGN_TEAM" || actionType === "COMBO") && (
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-team" className="block font-medium text-neutral-700 mb-1">
               Target Team for Handoff (+ Staff Email Alert)
             </label>
             <select
+              id="auto-rule-team"
               value={teamId}
               onChange={(e) => setTeamId(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
@@ -218,16 +227,17 @@ export function AutomationRuleBuilderPanel({
 
         {actionType === "SEND_APPROVED_TEMPLATE" && (
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
-              Meta-Approved Template
+            <label htmlFor="auto-rule-template" className="block font-medium text-neutral-700 mb-1">
+              WhatsApp-Approved Template
             </label>
             {approvedTemplates.length === 0 ? (
               <p className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
-                No Meta-APPROVED templates yet. Submit and sync a template in
+                No WhatsApp-approved templates yet. Submit and sync a template in
                 the Templates page first.
               </p>
             ) : (
               <select
+                id="auto-rule-template"
                 value={templateName}
                 onChange={(e) => setTemplateName(e.target.value)}
                 className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
@@ -244,10 +254,11 @@ export function AutomationRuleBuilderPanel({
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-category" className="block font-medium text-neutral-700 mb-1">
               Product Topic Tag
             </label>
             <select
+              id="auto-rule-category"
               value={smartCategory}
               onChange={(e) => setSmartCategory(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
@@ -262,10 +273,11 @@ export function AutomationRuleBuilderPanel({
             </select>
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-priority" className="block font-medium text-neutral-700 mb-1">
               Urgency
             </label>
             <select
+              id="auto-rule-priority"
               value={priority}
               onChange={(e) => setPriority(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
@@ -279,10 +291,11 @@ export function AutomationRuleBuilderPanel({
 
         {(actionType === "AUTO_REPLY" || actionType === "COMBO") && (
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="auto-rule-reply" className="block font-medium text-neutral-700 mb-1">
               Automatic WhatsApp Reply
             </label>
             <textarea
+              id="auto-rule-reply"
               rows={4}
               required
               value={replyText}
@@ -292,8 +305,9 @@ export function AutomationRuleBuilderPanel({
           </div>
         )}
 
-        <label className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 cursor-pointer">
+        <label htmlFor="auto-rule-stop-ai" className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 cursor-pointer">
           <input
+            id="auto-rule-stop-ai"
             type="checkbox"
             checked={stopFurtherAi}
             onChange={(e) => setStopFurtherAi(e.target.checked)}
@@ -301,21 +315,28 @@ export function AutomationRuleBuilderPanel({
           />
           <div>
             <div className="font-semibold text-emerald-950">
-              Stop ACRIO AI when this rule matches (saves AI credits)
+              Stop ACRIO AI when this rule matches (avoids extra AI replies)
             </div>
             <p className="text-[11px] text-emerald-900 mt-0.5">
               Keep checked when this rule already answers or assigns the chat so
-              Claude Haiku is not billed twice.
+              the AI assistant does not reply twice.
             </p>
           </div>
         </label>
 
         <button
           type="submit"
-          className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer"
+          disabled={saving}
+          className="cc-btn cc-btn-primary w-full min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-50"
         >
           <Plus className="w-4 h-4" />
-          <span>{editingRuleId ? "Update Rule" : "Save Auto-Reply Rule"}</span>
+          <span>
+            {saving
+              ? "Saving..."
+              : editingRuleId
+              ? "Update Rule"
+              : "Save Auto-Reply Rule"}
+          </span>
         </button>
       </form>
     </div>

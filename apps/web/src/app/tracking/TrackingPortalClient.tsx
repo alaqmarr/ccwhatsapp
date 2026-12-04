@@ -274,7 +274,7 @@ export function TrackingPortalClient({
                       onChange={(e) => setOrderInput(e.target.value)}
                       placeholder="Example: CC-2026-1089 or CE53-2026-401"
                       autoFocus
-                      className="w-full rounded-lg border border-neutral-300 bg-white pl-10 pr-4 py-2.5 text-sm font-mono font-medium text-neutral-900 placeholder:font-sans placeholder:text-neutral-400 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
+                      className="w-full rounded-lg border border-neutral-300 bg-white pl-10 pr-4 py-2.5 text-sm font-mono font-medium text-neutral-900 placeholder:font-sans placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
                     />
                   </div>
                   <button
@@ -398,7 +398,7 @@ export function TrackingPortalClient({
             <ol className="divide-y divide-neutral-100 text-xs">
               {STATUS_STEPS.map((step, idx) => (
                 <li key={step.key} className="px-5 py-3 flex items-start gap-3">
-                  <span className="font-mono font-semibold text-neutral-400 tabular-nums shrink-0 mt-0.5">
+                  <span className="font-mono font-semibold text-neutral-500 tabular-nums shrink-0 mt-0.5">
                     0{idx + 1}
                   </span>
                   <div className="space-y-0.5 min-w-0">

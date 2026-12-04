@@ -204,18 +204,22 @@ export function useTemplateMutations(params: {
         setPendingDeleteTemplate(tpl);
         return;
       }
-      const res = await fetch("/api/templates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, templateId: tpl.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        setActionError(data.error || "Action failed.");
-        return;
+      try {
+        const res = await fetch("/api/templates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, templateId: tpl.id }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          setActionError(data.error || "Action failed.");
+          return;
+        }
+        notifySuccess(data.message || "Updated template.");
+        await loadTemplatesData();
+      } catch {
+        setActionError("Network error while updating template.");
       }
-      notifySuccess(data.message || "Updated template.");
-      await loadTemplatesData();
     },
     [setActionError, notifySuccess, loadTemplatesData]
   );
@@ -243,6 +247,8 @@ export function useTemplateMutations(params: {
       setPendingDeleteTemplate(null);
       notifySuccess(data.message || "Deleted template.");
       await loadTemplatesData();
+    } catch {
+      setActionError("Network error while deleting template.");
     } finally {
       setDeletingTemplate(false);
     }

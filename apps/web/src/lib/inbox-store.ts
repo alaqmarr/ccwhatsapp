@@ -48,6 +48,7 @@ interface InboxUiState {
   setSelectedId: (id: string | null) => void;
   selectConversation: (id: string) => void;
   setMobilePane: (pane: InboxMobilePane) => void;
+  initShowRightDrawer: (next: boolean) => void;
   setShowRightDrawer: (next: boolean | ((prev: boolean) => boolean)) => void;
   setRightTab: (tab: InboxRightTab) => void;
 
@@ -178,6 +179,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
     }),
 
   setMobilePane: (mobilePane) => set({ mobilePane }),
+  initShowRightDrawer: (showRightDrawer) => set({ showRightDrawer }),
   setShowRightDrawer: (next) =>
     set((s) => {
       const value = typeof next === "function" ? next(s.showRightDrawer) : next;

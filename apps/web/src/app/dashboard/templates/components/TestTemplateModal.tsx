@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { ElementErrorState, WhatsAppLogoIcon } from "@cc/ui";
 import type { TemplateRecord } from "@/app/dashboard/templates/types";
@@ -22,23 +22,63 @@ export function TestTemplateModal({
   onClose: () => void;
   onSubmit: (e?: React.FormEvent) => Promise<void>;
 }) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    closeBtnRef.current?.focus();
+    return () => {
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !sendingTest) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, sendingTest]);
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="test-template-modal-title"
+      className="fixed inset-0 z-50 bg-neutral-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={() => {
+        if (!sendingTest) onClose();
+      }}
+    >
       <form
         onSubmit={onSubmit}
+        onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 space-y-4 shadow-2xl text-xs cc-modal-in"
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center">
+          <h3
+            id="test-template-modal-title"
+            className="text-sm font-semibold text-neutral-900 flex items-center gap-2"
+          >
+            <span className="w-6 h-6 rounded-full bg-[#008069] text-white inline-flex items-center justify-center">
               <WhatsAppLogoIcon size={13} />
             </span>
             <span>Send Test Template Message</span>
           </h3>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-700 cursor-pointer"
+            aria-label="Close test template modal"
+            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded text-neutral-500 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -59,11 +99,15 @@ export function TestTemplateModal({
         )}
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="test-template-phone"
+            className="block font-medium text-neutral-700 mb-1"
+          >
             Recipient WhatsApp Number
           </label>
           <input
-            type="text"
+            id="test-template-phone"
+            type="tel"
             required
             value={testPhone}
             onChange={(e) => setTestPhone(e.target.value)}
@@ -76,14 +120,14 @@ export function TestTemplateModal({
           <button
             type="button"
             onClick={onClose}
-            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
           >
             <span>Cancel</span>
           </button>
           <button
             type="submit"
             disabled={sendingTest}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-50"
           >
             <WhatsAppLogoIcon size={13} />
             <span>{sendingTest ? "Sending..." : "Send Test Now"}</span>

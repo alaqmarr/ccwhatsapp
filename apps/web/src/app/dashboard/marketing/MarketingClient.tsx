@@ -48,11 +48,11 @@ export function MarketingClient({
     <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 sm:space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900 flex items-center gap-2.5">
             <ShieldCheck className="w-6 h-6 text-[#00a884] shrink-0" />
             <span>Broadcasts &amp; Short Links</span>
           </h1>
-          <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
+          <p className="text-[13.5px] leading-relaxed text-neutral-500 mt-1">
             Send WhatsApp broadcasts safely one customer at a time and share clean ccapl.cc product links.
           </p>
         </div>
@@ -61,7 +61,7 @@ export function MarketingClient({
           {ws.canManageTemplates && (
             <Link
               href="/dashboard/templates"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white hover:bg-neutral-50 border border-neutral-300 text-xs font-medium text-neutral-800"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
             >
               <FileText className="w-3.5 h-3.5 text-[#00a884]" />
               <span>Open Templates Studio</span>
@@ -71,7 +71,7 @@ export function MarketingClient({
             <button
               type="button"
               onClick={() => setShowSafetyPanel((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white hover:bg-neutral-50 border border-neutral-300 text-xs font-medium text-neutral-800 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Anti-Spam Safety Limits</span>
@@ -81,7 +81,7 @@ export function MarketingClient({
             type="button"
             onClick={() => void ws.refreshAll()}
             disabled={ws.refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white hover:bg-neutral-50 border border-neutral-300 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${ws.refreshing ? "animate-spin" : ""}`}
@@ -92,12 +92,19 @@ export function MarketingClient({
       </div>
 
       {ws.feedback && (
-        <div className="px-3.5 py-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-3.5 py-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800"
+        >
           {ws.feedback}
         </div>
       )}
       {ws.errorMsg && (
-        <div className="px-3.5 py-2.5 rounded-md bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+        <div
+          role="alert"
+          className="px-3.5 py-2.5 rounded-md bg-red-50 border border-red-200 text-xs font-medium text-red-700"
+        >
           {ws.errorMsg}
         </div>
       )}
@@ -162,6 +169,7 @@ export function MarketingClient({
           onRetry={() => void ws.refreshAll()}
           onInspect={(b) => ws.setInspectBroadcast(b)}
           onCampaignControl={ws.handleCampaignControl}
+          onRequestCancelBroadcast={(b) => ws.setPendingCancelBroadcast(b)}
         />
       </div>
 
@@ -208,11 +216,27 @@ export function MarketingClient({
       )}
 
       <ConfirmDialog
+        open={Boolean(ws.pendingCancelBroadcast)}
+        title="Cancel remaining broadcast messages?"
+        description={`This will stop "${ws.pendingCancelBroadcast?.name ?? ""}" and cancel ${ws.pendingCancelBroadcast?.queuedCount ?? 0} remaining queued message(s). Messages already sent will not be affected.`}
+        confirmLabel="Cancel Remaining"
+        destructive
+        holdToConfirm
+        busy={Boolean(
+          ws.pendingCancelBroadcast &&
+            ws.busyCampaignId === ws.pendingCancelBroadcast.id
+        )}
+        onConfirm={() => void ws.confirmCancelBroadcast()}
+        onCancel={() => ws.setPendingCancelBroadcast(null)}
+      />
+
+      <ConfirmDialog
         open={Boolean(ws.pendingDeleteList)}
         title={`Remove customer list "${ws.pendingDeleteList?.name ?? ""}"?`}
         description="This removes the saved customer list. Existing customer contacts remain safely in your directory."
         confirmLabel="Remove List"
         destructive
+        holdToConfirm
         busy={ws.deletingList}
         onConfirm={() => void ws.confirmDeleteList()}
         onCancel={() => ws.setPendingDeleteList(null)}

@@ -463,6 +463,7 @@ export async function processInboundMediaAndVision(ctx: {
                 callClaudeHaikuMessagesDetailed({
                   apiKey: visionKey,
                   system: callParams.system,
+                  cacheSystem: true,
                   messages: callParams.messages,
                   maxTokens: Math.min(callParams.maxTokens ?? 900, 950),
                   effort: "low",

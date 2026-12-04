@@ -21,7 +21,7 @@ export function AppLoginRedirectClient({
   }, [targetUrl]);
 
   return (
-    <div className="min-h-screen w-full bg-[#f0f2f5] flex items-center justify-center p-6">
+    <div className="min-h-dvh w-full bg-[#f0f2f5] flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-white rounded-2xl border border-[#d1d7db] shadow-sm p-8 text-center">
         <div className="w-12 h-12 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center mx-auto mb-4">
           <CheckCircle2 className="w-6 h-6" />
@@ -45,7 +45,7 @@ export function AppLoginRedirectClient({
         <div className="mt-4">
           <Link
             href="/dashboard/inbox"
-            className="text-xs text-[#54656f] hover:text-[#111b21]"
+            className="text-xs text-[#54656f] hover:text-[#111b21] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] rounded px-1 py-0.5"
           >
             Stay on web desk instead
           </Link>

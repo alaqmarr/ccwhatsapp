@@ -65,7 +65,7 @@ export function UtmOverviewCharts({
                   className="flex-1 min-w-[24px] h-full flex flex-col justify-end items-center"
                 >
                   {total > 0 && (
-                    <span className="text-[10px] text-neutral-500 tabular-nums mb-0.5">
+                    <span className="text-[11px] text-neutral-500 tabular-nums mb-0.5">
                       {total}
                     </span>
                   )}
@@ -83,7 +83,7 @@ export function UtmOverviewCharts({
                       className="w-full bg-[#008069] transition-opacity"
                     />
                   </div>
-                  <span className="text-[10px] text-neutral-500 mt-1.5 truncate max-w-full">
+                  <span className="text-[11px] text-neutral-500 mt-1.5 truncate max-w-full">
                     {day.label}
                   </span>
                 </div>
@@ -152,7 +152,7 @@ export function UtmOverviewCharts({
             const ratio = hr.events / maxHourly;
             const tone =
               hr.events === 0
-                ? "bg-neutral-50 border-neutral-200 text-neutral-400"
+                ? "bg-neutral-50 border-neutral-200 text-neutral-500"
                 : ratio >= 0.65
                 ? "bg-[#008069] border-[#006b57] text-white"
                 : ratio >= 0.3

@@ -3,7 +3,13 @@
 import React, { useState } from "react";
 import { Trash2, Upload } from "lucide-react";
 import { ConfirmDialog, RevealUpload, formatDateTimeIst } from "@cc/ui";
-import type { CompanyDoc, WebsiteDoc } from "./ai-training-types";
+import {
+  formatDocCategoryLabel,
+  normalizeDocSlugInput,
+  slugifyDocTitle,
+  type CompanyDoc,
+  type WebsiteDoc,
+} from "./ai-training-types";
 
 export default function AiTrainingDocsTab({
   companyDocs,
@@ -12,6 +18,8 @@ export default function AiTrainingDocsTab({
   setDocTitle,
   docSlug,
   setDocSlug,
+  slugManuallyEdited,
+  setSlugManuallyEdited,
   docCategory,
   setDocCategory,
   docNumber,
@@ -29,6 +37,8 @@ export default function AiTrainingDocsTab({
   setDocTitle: (v: string) => void;
   docSlug: string;
   setDocSlug: (v: string) => void;
+  slugManuallyEdited: boolean;
+  setSlugManuallyEdited: (v: boolean) => void;
   docCategory: "COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE";
   setDocCategory: (v: "COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE") => void;
   docNumber: string;
@@ -47,12 +57,20 @@ export default function AiTrainingDocsTab({
     if (!pendingDeleteDoc || deletingDoc) return;
     setDeletingDoc(true);
     try {
-      await fetch(`/api/company-documents?id=${encodeURIComponent(pendingDeleteDoc.id)}`, {
-        method: "DELETE",
-      });
+      const res = await fetch(
+        `/api/company-documents?id=${encodeURIComponent(pendingDeleteDoc.id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Could not remove company document.");
+        return;
+      }
       notify(`Removed ${pendingDeleteDoc.title}.`);
       setPendingDeleteDoc(null);
       await onReload();
+    } catch {
+      notify("Network error while removing company document.");
     } finally {
       setDeletingDoc(false);
     }
@@ -81,10 +99,11 @@ export default function AiTrainingDocsTab({
               onClick={() => {
                 setDocTitle(p.label);
                 setDocSlug(p.slug);
+                setSlugManuallyEdited(false);
                 setDocCategory(p.cat);
                 setDocKeywords(p.kw);
               }}
-              className="px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 text-[11px] font-medium text-neutral-800 cursor-pointer"
+              className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 text-[11px] font-medium text-neutral-800 cursor-pointer"
             >
               {p.label}
             </button>
@@ -92,22 +111,57 @@ export default function AiTrainingDocsTab({
         </div>
         <div className="space-y-3">
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="doc-title" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Document Title
             </label>
             <input
+              id="doc-title"
               type="text"
               value={docTitle}
-              onChange={(e) => setDocTitle(e.target.value)}
+              onChange={(e) => {
+                const nextTitle = e.target.value;
+                setDocTitle(nextTitle);
+                if (!slugManuallyEdited) {
+                  const derived = slugifyDocTitle(nextTitle);
+                  setDocSlug(derived || (nextTitle.trim() ? "company-document" : ""));
+                }
+              }}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
               placeholder="e.g. GST Certificate"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="doc-slug" className="block text-[11px] font-medium text-neutral-700 mb-1">
+              Document Key (auto-generated)
+            </label>
+            <input
+              id="doc-slug"
+              type="text"
+              value={docSlug}
+              onChange={(e) => {
+                setSlugManuallyEdited(true);
+                setDocSlug(normalizeDocSlugInput(e.target.value));
+              }}
+              onBlur={() => {
+                const cleaned = slugifyDocTitle(docSlug);
+                if (cleaned) {
+                  setDocSlug(cleaned);
+                } else {
+                  setSlugManuallyEdited(false);
+                  const fallback = slugifyDocTitle(docTitle);
+                  setDocSlug(fallback || (docTitle.trim() ? "company-document" : ""));
+                }
+              }}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono text-neutral-800"
+              placeholder="e.g. gst-certificate"
+            />
+          </div>
+          <div>
+            <label htmlFor="doc-number" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Document / Reference Number (Optional, e.g. GSTIN)
             </label>
             <input
+              id="doc-number"
               type="text"
               value={docNumber}
               onChange={(e) => setDocNumber(e.target.value)}
@@ -116,10 +170,11 @@ export default function AiTrainingDocsTab({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="doc-category" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Category
             </label>
             <select
+              id="doc-category"
               value={docCategory}
               onChange={(e) =>
                 setDocCategory(
@@ -135,10 +190,11 @@ export default function AiTrainingDocsTab({
             </select>
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="doc-keywords" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Match Keywords
             </label>
             <input
+              id="doc-keywords"
               type="text"
               value={docKeywords}
               onChange={(e) => setDocKeywords(e.target.value)}
@@ -176,11 +232,15 @@ export default function AiTrainingDocsTab({
                   return;
                 }
                 const att = upData.attachment;
+                const effectiveSlug =
+                  slugifyDocTitle(docSlug) ||
+                  slugifyDocTitle(docTitle) ||
+                  "company-document";
                 const saveRes = await fetch("/api/company-documents", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
-                    slug: docSlug.trim() || undefined,
+                    slug: effectiveSlug,
                     title: docTitle.trim(),
                     category: docCategory,
                     docNumber: docNumber.trim(),
@@ -203,6 +263,8 @@ export default function AiTrainingDocsTab({
                 } else {
                   notify(saveData.error || "Could not save document.");
                 }
+              } catch {
+                notify("Network error while uploading document.");
               } finally {
                 setDocUploading(false);
               }
@@ -229,11 +291,11 @@ export default function AiTrainingDocsTab({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-neutral-900">{d.title}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 text-[10px] font-medium">
-                      {d.category}
+                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 text-[11px] font-medium">
+                      {formatDocCategoryLabel(d.category)}
                     </span>
                     {d.docNumber && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-mono font-semibold">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-mono font-semibold">
                         {d.docNumber}
                       </span>
                     )}
@@ -242,7 +304,7 @@ export default function AiTrainingDocsTab({
                     File: {d.fileName} ({d.mediaType}){" "}
                     {d.keywords ? `| Keywords: ${d.keywords}` : ""}
                   </p>
-                  <p className="text-[10.5px] text-neutral-400">
+                  <p className="text-[11px] text-neutral-500">
                     Uploaded by {d.uploadedBy || "Team"} • {formatDateTimeIst(d.updatedAt)}
                   </p>
                 </div>
@@ -251,14 +313,15 @@ export default function AiTrainingDocsTab({
                     href={d.mediaUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-800"
+                    className="min-h-11 sm:min-h-8 inline-flex items-center px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-800"
                   >
                     View
                   </a>
                   <button
                     type="button"
                     onClick={() => setPendingDeleteDoc(d)}
-                    className="p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    aria-label={`Delete ${d.title}`}
+                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
                     title="Delete document"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -274,7 +337,7 @@ export default function AiTrainingDocsTab({
             <h3 className="text-xs font-semibold text-neutral-900">
               Live Documents Fetched from classicconcepts.in & classicedge53.com ({websiteDocs.length})
             </h3>
-            <span className="text-[10.5px] text-neutral-500">Auto-synced live</span>
+            <span className="text-[11px] text-neutral-500">Auto-synced live</span>
           </div>
           {websiteDocs.length === 0 ? (
             <p className="text-[11px] text-neutral-500">
@@ -292,11 +355,11 @@ export default function AiTrainingDocsTab({
                       <span className="text-[11.5px] font-semibold text-neutral-900 truncate">
                         {wd.title}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[9.5px] font-medium shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[11px] font-medium shrink-0">
                         {wd.sourceLabel}
                       </span>
                     </div>
-                    <p className="text-[10.5px] text-neutral-600 truncate">
+                    <p className="text-[11px] text-neutral-600 truncate">
                       {wd.fileName} ({wd.mediaType})
                     </p>
                   </div>
@@ -304,7 +367,7 @@ export default function AiTrainingDocsTab({
                     href={wd.mediaUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-2 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-[10.5px] font-medium text-neutral-800 shrink-0"
+                    className="min-h-11 sm:min-h-8 inline-flex items-center px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-800 shrink-0"
                   >
                     View
                   </a>
@@ -321,6 +384,7 @@ export default function AiTrainingDocsTab({
         description="This removes the uploaded company document from ACRIO knowledge and cannot be undone."
         confirmLabel="Remove Document"
         destructive
+        holdToConfirm
         busy={deletingDoc}
         onConfirm={() => void confirmDeleteDoc()}
         onCancel={() => setPendingDeleteDoc(null)}

@@ -3,11 +3,12 @@
 import React, { useState } from "react";
 import { Trash2, UserPlus } from "lucide-react";
 import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
-import type {
-  StaffOption,
-  TeamItem,
-  TeamMemberItem,
-  TeamTimerPatch,
+import {
+  formatStaffRoleLabel,
+  type StaffOption,
+  type TeamItem,
+  type TeamMemberItem,
+  type TeamTimerPatch,
 } from "@/app/dashboard/teams/types";
 import { EscalationRulesPanel } from "./EscalationRulesPanel";
 import { StaffListSection } from "./StaffListSection";
@@ -29,7 +30,7 @@ interface TeamRosterPanelProps {
     staffIds: string[],
     maxActiveChats: number
   ) => Promise<boolean>;
-  onRemoveMember: (memberId: string) => Promise<void>;
+  onRemoveMember: (member: TeamMemberItem) => void;
   onToggleAvailability: (member: TeamMemberItem) => Promise<void>;
   onToggleEmailAlerts: (member: TeamMemberItem) => Promise<void>;
   onUpdateCapacity: (
@@ -151,6 +152,7 @@ export function TeamRosterPanel({
                   <label className="inline-flex items-center gap-1.5 text-xs text-neutral-700 bg-neutral-50 px-2.5 py-1.5 rounded-lg border border-neutral-200">
                     <span>Rank:</span>
                     <select
+                      aria-label={`Priority rank for ${team.name}`}
                       value={team.priorityRank}
                       onChange={(e) =>
                         void onUpdateTeamTimers(team, {
@@ -174,7 +176,7 @@ export function TeamRosterPanel({
                         autoAssignEnabled: !team.autoAssignEnabled,
                       })
                     }
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    className={`min-h-11 sm:min-h-8 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                       team.autoAssignEnabled
                         ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                         : "bg-neutral-100 text-neutral-600 border-neutral-300"
@@ -189,8 +191,9 @@ export function TeamRosterPanel({
                     <button
                       type="button"
                       onClick={() => void onDeleteTeam(team)}
+                      aria-label={`Delete team ${team.name}`}
                       title="Delete team"
-                      className="p-1.5 rounded-lg border border-neutral-200 text-neutral-400 hover:text-red-600 hover:border-red-200 cursor-pointer"
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-neutral-200 text-neutral-500 hover:text-red-600 hover:border-red-200 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -242,6 +245,7 @@ export function TeamRosterPanel({
                   <span>Add person to {team.name}:</span>
                 </span>
                 <select
+                  aria-label={`Select staff member to add to ${team.name}`}
                   value={draft.staffId}
                   onChange={(e) =>
                     setMemberDrafts((prev) => ({
@@ -253,12 +257,13 @@ export function TeamRosterPanel({
                 >
                   {activeStaff.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} ({s.role}) - {s.email}
+                      {s.name} ({formatStaffRoleLabel(s.role)}) - {s.email}
                     </option>
                   ))}
                 </select>
 
                 <select
+                  aria-label={`Select routing tier for ${team.name}`}
                   value={draft.tier}
                   onChange={(e) =>
                     setMemberDrafts((prev) => ({
@@ -271,9 +276,9 @@ export function TeamRosterPanel({
                   }
                   className="px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-neutral-800"
                 >
-                  <option value="P0">P0 (First Responder)</option>
-                  <option value="P1">P1 (Backup Escalation)</option>
-                  <option value="P2">P2 (Team Lead)</option>
+                  <option value="P0">First Responder</option>
+                  <option value="P1">Backup Escalation</option>
+                  <option value="P2">Team Lead</option>
                 </select>
 
                 <button
@@ -281,7 +286,7 @@ export function TeamRosterPanel({
                   onClick={() =>
                     void onAddMember(team.id, draft.staffId, draft.tier)
                   }
-                  className="px-3.5 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer"
+                  className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
                 >
                   Add to Lane
                 </button>

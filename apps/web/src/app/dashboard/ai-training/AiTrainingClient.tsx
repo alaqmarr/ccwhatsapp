@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, FileText, FlaskConical, RefreshCw, ShieldAlert } from "lucide-react";
-import { AiThinkingOrb, CardListSkeleton, ConfirmDialog } from "@cc/ui";
+import { AiThinkingOrb, CardListSkeleton, ConfirmDialog, ElementErrorState } from "@cc/ui";
 import { AiTrainingExamplesTab } from "./AiTrainingExamplesTab";
 import type {
   AiTrainingInitialData,
@@ -40,6 +40,7 @@ export function AiTrainingClient({
   const [websiteDocs, setWebsiteDocs] = useState<WebsiteDoc[]>(initialData?.websiteDocuments ?? []);
   const [docTitle, setDocTitle] = useState("GST Certificate");
   const [docSlug, setDocSlug] = useState("gst-certificate");
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [docCategory, setDocCategory] = useState<"COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE">("COMPLIANCE");
   const [docNumber, setDocNumber] = useState("");
   const [docKeywords, setDocKeywords] = useState("gst, gstin, tax certificate, gst certificate");
@@ -79,31 +80,48 @@ export function AiTrainingClient({
     id: string;
   } | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [togglingId, setTogglingId] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3200);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 3200);
   }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const [res, docsRes] = await Promise.all([
         fetch("/api/ai-training", { cache: "no-store" }),
         fetch("/api/company-documents", { cache: "no-store" }),
       ]);
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setExamples(data.examples || []);
-        setRules(data.rules || []);
-        setProducts(data.products || []);
-        setRecentQuestions(data.recentCustomerQuestions || []);
-      }
       const docsData = await docsRes.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setLoadError(data.error || "Could not load AI training entries.");
+        return;
+      }
+      setExamples(data.examples || []);
+      setRules(data.rules || []);
+      setProducts(data.products || []);
+      setRecentQuestions(data.recentCustomerQuestions || []);
       if (docsRes.ok && docsData.ok) {
         setCompanyDocs(docsData.documents || []);
         setWebsiteDocs(docsData.websiteDocuments || []);
+      } else if (!docsRes.ok) {
+        setLoadError(docsData.error || "Could not load company documents.");
       }
+    } catch {
+      setLoadError("Network error while loading AI Training Studio.");
     } finally {
       setLoading(false);
     }
@@ -177,18 +195,33 @@ export function AiTrainingClient({
       );
       resetExampleForm(exGuidanceType);
       await loadData();
+    } catch {
+      notify("Network error while saving training entry.");
     } finally {
       setSaving(false);
     }
   }
 
   async function toggleExample(ex: TrainingExample) {
-    await fetch("/api/ai-training", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "upsert_example", ...ex, isEnabled: !ex.isEnabled }),
-    });
-    await loadData();
+    if (togglingId) return;
+    setTogglingId(ex.id);
+    try {
+      const res = await fetch("/api/ai-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "upsert_example", ...ex, isEnabled: !ex.isEnabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Could not update training entry.");
+        return;
+      }
+      await loadData();
+    } catch {
+      notify("Network error while updating training entry.");
+    } finally {
+      setTogglingId("");
+    }
   }
 
   async function removeExample(id: string) {
@@ -226,18 +259,33 @@ export function AiTrainingClient({
       notify(editRuleId ? "AI rule updated." : "AI rule saved.");
       resetRuleForm();
       await loadData();
+    } catch {
+      notify("Network error while saving rule.");
     } finally {
       setSaving(false);
     }
   }
 
   async function toggleRule(r: TrainingRule) {
-    await fetch("/api/ai-training", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "upsert_rule", ...r, isEnabled: !r.isEnabled }),
-    });
-    await loadData();
+    if (togglingId) return;
+    setTogglingId(r.id);
+    try {
+      const res = await fetch("/api/ai-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "upsert_rule", ...r, isEnabled: !r.isEnabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Could not update rule.");
+        return;
+      }
+      await loadData();
+    } catch {
+      notify("Network error while updating rule.");
+    } finally {
+      setTogglingId("");
+    }
   }
 
   async function removeRule(id: string) {
@@ -250,11 +298,16 @@ export function AiTrainingClient({
     try {
       const action =
         pendingDelete.kind === "example" ? "delete_example" : "delete_rule";
-      await fetch("/api/ai-training", {
+      const res = await fetch("/api/ai-training", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, id: pendingDelete.id }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        notify(data.error || "Could not delete item.");
+        return;
+      }
       if (pendingDelete.kind === "example") {
         notify("Training example removed.");
         if (editExId === pendingDelete.id) resetExampleForm();
@@ -264,6 +317,8 @@ export function AiTrainingClient({
       }
       setPendingDelete(null);
       await loadData();
+    } catch {
+      notify("Network error while deleting item.");
     } finally {
       setDeletingItem(false);
     }
@@ -306,6 +361,8 @@ export function AiTrainingClient({
           },
         },
       ]);
+    } catch {
+      notify("Network error while running simulator turn.");
     } finally {
       setSimBusy(false);
     }
@@ -314,12 +371,16 @@ export function AiTrainingClient({
   return (
     <div className="p-4 sm:p-6 w-full space-y-6">
       {toast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-lg bg-neutral-900 text-white text-xs font-semibold shadow-xl text-center sm:text-left [overflow-wrap:anywhere]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-lg bg-neutral-900 text-white text-xs font-semibold shadow-xl text-center sm:text-left [overflow-wrap:anywhere]"
+        >
           {toast}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/80 text-neutral-800 flex items-center justify-center shrink-0">
             <AiThinkingOrb
@@ -343,18 +404,34 @@ export function AiTrainingClient({
         <button
           type="button"
           onClick={() => void loadData()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+          className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh</span>
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-3">
+      {loadError && (
+        <ElementErrorState
+          compact
+          title="Could not load AI Training Studio"
+          message={loadError}
+          onRetry={() => void loadData()}
+          retrying={loading}
+        />
+      )}
+
+      <div
+        role="tablist"
+        aria-label="AI Training sections"
+        className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-3"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "QA"}
           onClick={() => setTab("QA")}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "QA"
               ? "bg-neutral-900 text-white"
               : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
@@ -365,8 +442,10 @@ export function AiTrainingClient({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "RULES"}
           onClick={() => setTab("RULES")}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "RULES"
               ? "bg-neutral-900 text-white"
               : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
@@ -377,8 +456,10 @@ export function AiTrainingClient({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "DOCS"}
           onClick={() => setTab("DOCS")}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "DOCS"
               ? "bg-neutral-900 text-white"
               : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
@@ -389,8 +470,10 @@ export function AiTrainingClient({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "SIMULATOR"}
           onClick={() => setTab("SIMULATOR")}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "SIMULATOR"
               ? "bg-[#008069] text-white"
               : "bg-[#e8f5f0] border border-[#a7dfd0] text-[#005c4b] hover:bg-[#d7efe6]"
@@ -406,6 +489,7 @@ export function AiTrainingClient({
           examples={examples}
           products={products}
           recentQuestions={recentQuestions}
+          togglingId={togglingId}
           form={{
             editExId,
             exGuidanceType,
@@ -464,6 +548,7 @@ export function AiTrainingClient({
           ruleScope={ruleScope}
           setRuleScope={setRuleScope}
           saving={saving}
+          togglingId={togglingId}
           onSaveRule={(e) => void saveRule(e)}
           onResetRuleForm={resetRuleForm}
           onStartEditRule={(r) => {
@@ -500,6 +585,8 @@ export function AiTrainingClient({
           setDocTitle={setDocTitle}
           docSlug={docSlug}
           setDocSlug={setDocSlug}
+          slugManuallyEdited={slugManuallyEdited}
+          setSlugManuallyEdited={setSlugManuallyEdited}
           docCategory={docCategory}
           setDocCategory={setDocCategory}
           docNumber={docNumber}

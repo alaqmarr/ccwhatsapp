@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -36,6 +36,13 @@ export function SetupClient({
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [copied, setCopied] = useState("");
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Dev account form
   const [name, setName] = useState("Platform Developer");
@@ -132,9 +139,14 @@ export function SetupClient({
   const webhookUrl = `${WHATSAPP_PUBLIC_ORIGIN}/api/webhooks/whatsapp`;
 
   function copyValue(label: string, val: string) {
-    navigator.clipboard.writeText(val);
+    try {
+      void navigator.clipboard.writeText(val);
+    } catch {
+      // Clipboard write unavailable
+    }
     setCopied(label);
-    setTimeout(() => setCopied(""), 1800);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopied(""), 1800);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -175,9 +187,9 @@ export function SetupClient({
             anthropicAdminApiKey,
           }),
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          setError(data.error || "Setup failed.");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setError(data?.error || "Setup failed.");
           return;
         }
         router.push("/onboarding");
@@ -193,13 +205,15 @@ export function SetupClient({
             anthropicAdminApiKey,
           }),
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          setError(data.error || "Could not save Facebook settings.");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setError(data?.error || "Could not save Facebook settings.");
           return;
         }
         setSuccessMsg("Facebook WhatsApp settings saved.");
       }
+    } catch {
+      setError("Network error while saving settings. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -254,16 +268,16 @@ export function SetupClient({
           </div>
           <div className="hidden sm:block h-7 w-px bg-neutral-200" />
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#25d366] flex items-center justify-center text-white shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[#008069] flex items-center justify-center text-white shrink-0">
               <WhatsAppLogoIcon size={17} />
             </div>
             <div>
-              <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
+              <h1 className="font-display text-xl font-bold tracking-tight text-neutral-900">
                 Developer Account & Facebook WhatsApp Setup
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-neutral-600 mt-0.5">
                 Domain:{" "}
-                <strong className="font-mono font-semibold text-slate-800">
+                <strong className="font-mono font-semibold text-neutral-800">
                   {WHATSAPP_PUBLIC_DOMAIN}
                 </strong>
               </p>
@@ -274,14 +288,14 @@ export function SetupClient({
           {state?.currentUser ? (
             <Link
               href="/dashboard/inbox"
-              className="px-3.5 py-2 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
             >
               Back to Workspace
             </Link>
           ) : (
             <Link
               href="/login"
-              className="px-3.5 py-2 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
             >
               Staff / Admin Sign In
             </Link>
@@ -291,17 +305,24 @@ export function SetupClient({
 
       <div className="w-full px-4 sm:px-6 py-5 sm:py-6 space-y-6">
         {error && (
-          <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          <div
+            role="alert"
+            className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium"
+          >
             {error}
           </div>
         )}
 
         {successMsg && (
-          <div className="p-3.5 rounded-lg bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-xs font-medium flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 rounded-lg bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-xs font-medium flex flex-wrap items-center justify-between gap-3"
+          >
             <span>{successMsg}</span>
             <Link
               href="/dashboard/inbox"
-              className="cc-btn cc-btn-sm cc-btn-primary"
+              className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8"
             >
               Open Customer Chats
             </Link>

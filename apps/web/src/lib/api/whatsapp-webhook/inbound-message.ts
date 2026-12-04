@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import {
   downloadAndPersistMetaMediaToDisk,
-  hasConfiguredVoiceSttKey,
+  hasConfiguredVoiceSttKeyAsync,
   readLocalCachedMedia,
   transcribeVoiceNoteMedia,
 } from "@cc/connections";
@@ -355,7 +355,7 @@ export async function handleInboundMessage(
         if (
           parsed.messageType !== "AUDIO" ||
           !dl?.ok ||
-          !hasConfiguredVoiceSttKey()
+          !(await hasConfiguredVoiceSttKeyAsync())
         ) {
           return;
         }

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createAppHandoffCode } from "@cc/database";
 import { getAppBootContext } from "@/lib/session";
@@ -39,14 +40,22 @@ export default async function AppLoginPage({
 
   if (!isAllowedAppRedirect(rawRedirect)) {
     return (
-      <div className="min-h-screen w-full bg-[#f0f2f5] flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 p-6 text-center">
+      <div className="min-h-dvh w-full bg-[#f0f2f5] flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 p-6 text-center space-y-3">
           <h1 className="text-base font-semibold text-neutral-900">
             Invalid app sign-in link
           </h1>
-          <p className="text-xs text-neutral-500 mt-1.5">
+          <p className="text-xs text-neutral-600">
             Please start sign-in from the Classic Concepts desktop or mobile app.
           </p>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+            <Link href="/login" className="cc-btn cc-btn-primary">
+              Go to Staff Sign In
+            </Link>
+            <Link href="/dashboard" className="cc-btn cc-btn-secondary">
+              Open Dashboard
+            </Link>
+          </div>
         </div>
       </div>
     );

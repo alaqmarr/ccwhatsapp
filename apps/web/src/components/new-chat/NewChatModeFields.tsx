@@ -32,7 +32,7 @@ export function NewChatModeSelector({
         onClick={() => onChange("OUTBOUND")}
         className={`py-2 px-2.5 rounded-lg border font-semibold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
           mode === "OUTBOUND"
-            ? "bg-slate-900 text-white border-slate-900"
+            ? "bg-neutral-900 text-white border-neutral-900"
             : "bg-white text-[#111b21] border-[#d1d7db] hover:bg-neutral-50"
         }`}
       >
@@ -75,10 +75,14 @@ export function FreeTextMessageSection({
   return (
     <div className="space-y-2.5">
       <div>
-        <label className="block text-xs font-medium text-neutral-700 mb-1">
+        <label
+          htmlFor="cc-newchat-org"
+          className="block text-xs font-medium text-neutral-700 mb-1"
+        >
           Business / Category
         </label>
         <input
+          id="cc-newchat-org"
           type="text"
           value={orgType}
           onChange={(e) => onOrgTypeChange(e.target.value)}
@@ -86,10 +90,14 @@ export function FreeTextMessageSection({
         />
       </div>
       <div>
-        <label className="block text-xs font-medium text-neutral-700 mb-1">
+        <label
+          htmlFor="cc-newchat-text"
+          className="block text-xs font-medium text-neutral-700 mb-1"
+        >
           Message Text
         </label>
         <textarea
+          id="cc-newchat-text"
           rows={3}
           required
           value={text}
@@ -99,10 +107,14 @@ export function FreeTextMessageSection({
       </div>
       {mode === "INBOUND" && (
         <div>
-          <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="cc-newchat-payload"
+            className="block text-[11px] font-medium text-neutral-700 mb-1"
+          >
             Optional: Simulate Quick-Reply Button Payload
           </label>
           <input
+            id="cc-newchat-payload"
             type="text"
             value={buttonPayload}
             onChange={(e) => onButtonPayloadChange(e.target.value)}

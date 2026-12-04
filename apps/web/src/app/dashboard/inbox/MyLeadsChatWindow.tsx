@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   Send,
   UserCheck,
+  X,
 } from "lucide-react";
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
@@ -23,6 +25,43 @@ import {
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
 import type { StaffOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
+
+function formatLeadPriorityLabel(priority: string): string {
+  switch (String(priority || "").trim().toUpperCase()) {
+    case "URGENT":
+      return "Urgent";
+    case "HIGH":
+      return "High";
+    default:
+      return "Normal";
+  }
+}
+
+function formatLeadStatusLabel(status: string): string {
+  switch (String(status || "").trim().toUpperCase()) {
+    case "PENDING_WINDOW":
+      return "Waiting for Window";
+    case "PENDING":
+      return "Waiting";
+    case "IN_PROGRESS":
+      return "In Progress";
+    case "RESOLVED":
+      return "Done";
+    case "DELIVERED":
+      return "Delivered";
+    case "ASSIGNED":
+      return "Assigned";
+    case "OPEN":
+      return "Open";
+    case "FAILED":
+      return "Failed";
+    default:
+      return String(status || "Open")
+        .toLowerCase()
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
 
 export function MyLeadsChatWindow({
   leads,
@@ -57,11 +96,12 @@ export function MyLeadsChatWindow({
   onForwardLead: (
     lead: MyLeadItem,
     targetStaffId: string
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
 }) {
   const mobilePane = useInboxStore((s) => s.mobilePane);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string>("");
   const [forwardOpenId, setForwardOpenId] = useState<string | null>(null);
   const [forwardTargetById, setForwardTargetById] = useState<
     Record<string, string>
@@ -77,9 +117,20 @@ export function MyLeadsChatWindow({
   const handleForwardSubmit = async (lead: MyLeadItem) => {
     const targetId = forwardTargetById[lead.id] ?? "";
     setBusyId(lead.id);
+    setActionError("");
     try {
-      await onForwardLead(lead, targetId);
-      setForwardOpenId(null);
+      const result = await onForwardLead(lead, targetId);
+      if (result === false) {
+        setActionError("Could not forward lead. Please try again.");
+      } else {
+        setForwardOpenId(null);
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not forward lead. Please try again."
+      );
     } finally {
       setBusyId(null);
     }
@@ -97,8 +148,15 @@ export function MyLeadsChatWindow({
   ) => {
     if (!lead.callQueueId) return;
     setBusyId(lead.id);
+    setActionError("");
     try {
       await onUpdateLeadStatus(lead.callQueueId, nextStatus);
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not update lead status. Please try again."
+      );
     } finally {
       setBusyId(null);
     }
@@ -116,8 +174,9 @@ export function MyLeadsChatWindow({
           <button
             type="button"
             onClick={() => setMobilePane("LIST")}
-            className="lg:hidden p-1.5 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer"
+            className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer"
             title="Back to chats"
+            aria-label="Back to chats"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -134,7 +193,7 @@ export function MyLeadsChatWindow({
               <h2 className="font-display text-[15px] font-semibold text-[#111b21] truncate">
                 MY LEADS
               </h2>
-              <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold border border-emerald-200">
+              <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold border border-emerald-200">
                 <span>Pinned</span>
               </span>
             </div>
@@ -152,7 +211,7 @@ export function MyLeadsChatWindow({
               <button
                 type="button"
                 onClick={() => onToggleScopeAll(false)}
-                className={`px-2 py-1 rounded-md cursor-pointer ${
+                className={`px-2 py-1 min-h-[44px] sm:min-h-0 rounded-md cursor-pointer ${
                   !scopeAll
                     ? "bg-[#e7fce3] text-[#008069] font-semibold"
                     : "text-[#54656f] hover:text-[#111b21]"
@@ -163,7 +222,7 @@ export function MyLeadsChatWindow({
               <button
                 type="button"
                 onClick={() => onToggleScopeAll(true)}
-                className={`px-2 py-1 rounded-md cursor-pointer ${
+                className={`px-2 py-1 min-h-[44px] sm:min-h-0 rounded-md cursor-pointer ${
                   scopeAll
                     ? "bg-[#e7fce3] text-[#008069] font-semibold"
                     : "text-[#54656f] hover:text-[#111b21]"
@@ -186,7 +245,8 @@ export function MyLeadsChatWindow({
             type="button"
             onClick={onRefresh}
             title="Refresh MY LEADS"
-            className="p-2 rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer"
+            aria-label="Refresh My Leads"
+            className="min-w-[44px] min-h-[44px] sm:min-w-9 sm:min-h-9 inline-flex items-center justify-center rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -206,8 +266,41 @@ export function MyLeadsChatWindow({
         </div>
 
         {error && (
-          <div className="max-w-lg mx-auto rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
-            {error}
+          <div
+            role="alert"
+            className="max-w-lg mx-auto rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <span className="truncate">{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {actionError && (
+          <div
+            role="alert"
+            className="max-w-lg mx-auto rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <span>{actionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionError("")}
+              aria-label="Dismiss error"
+              className="min-w-[44px] min-h-[44px] sm:min-w-7 sm:min-h-7 inline-flex items-center justify-center rounded hover:bg-red-100 text-red-700 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -217,7 +310,7 @@ export function MyLeadsChatWindow({
           </div>
         ) : leads.length === 0 ? (
           <div className="max-w-md mx-auto bg-white/95 border border-[#d1d7db] rounded-xl p-6 text-center space-y-2 shadow-xs">
-            <div className="mx-auto w-10 h-10 rounded-full bg-[#e7fce3] text-[#00a884] flex items-center justify-center">
+            <div className="mx-auto w-10 h-10 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center">
               <UserCheck className="w-5 h-5" />
             </div>
             <h3 className="text-sm font-semibold text-[#111b21]">
@@ -245,7 +338,7 @@ export function MyLeadsChatWindow({
                       from {lead.ownerOrAssignerName}
                     </span>
                     {scopeAll && lead.staffName && (
-                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 text-[10px] font-medium">
+                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 text-[11px] font-medium">
                         Assigned: {lead.staffName}
                       </span>
                     )}
@@ -254,17 +347,17 @@ export function MyLeadsChatWindow({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {lead.priority === "URGENT" || lead.priority === "HIGH" ? (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                           lead.priority === "URGENT"
                             ? "bg-red-100 text-red-800"
                             : "bg-amber-100 text-amber-900"
                         }`}
                       >
-                        {lead.priority}
+                        {formatLeadPriorityLabel(lead.priority)}
                       </span>
                     ) : null}
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                         lead.status === "RESOLVED"
                           ? "bg-emerald-50 text-emerald-700"
                           : lead.status === "DELIVERED"
@@ -274,7 +367,7 @@ export function MyLeadsChatWindow({
                           : "bg-[#f0f2f5] text-[#3b4a54]"
                       }`}
                     >
-                      {lead.status.replace(/_/g, " ")}
+                      {formatLeadStatusLabel(lead.status)}
                     </span>
                   </div>
                 </div>
@@ -322,7 +415,7 @@ export function MyLeadsChatWindow({
                       <button
                         type="button"
                         onClick={() => onOpenChat(lead.conversationId!)}
-                        className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+                        className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3 h-3" />
                         <span>Open Chat</span>
@@ -335,7 +428,7 @@ export function MyLeadsChatWindow({
                         onClick={() =>
                           onOpenNewChatWithPhone(lead.customerPhone)
                         }
-                        className="cc-pill cc-pill-sm bg-[#f0f2f5] hover:bg-[#e9edef] text-[#111b21] text-[11px] font-medium cursor-pointer"
+                        className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
                       >
                         <Send className="w-3 h-3" />
                         <span>Send Template</span>
@@ -349,7 +442,7 @@ export function MyLeadsChatWindow({
                         onClick={() =>
                           void handleStatusAction(lead, "IN_PROGRESS")
                         }
-                        className="cc-pill cc-pill-sm bg-blue-50 hover:bg-blue-100 text-blue-800 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                        className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 cursor-pointer disabled:opacity-50"
                       >
                         <span>Pick Up</span>
                       </button>
@@ -362,7 +455,7 @@ export function MyLeadsChatWindow({
                         onClick={() =>
                           void handleStatusAction(lead, "RESOLVED")
                         }
-                        className="cc-pill cc-pill-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                        className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3 h-3" />
                         <span>Mark Done</span>
@@ -377,7 +470,7 @@ export function MyLeadsChatWindow({
                           prev === lead.id ? null : lead.id
                         )
                       }
-                      className="cc-pill cc-pill-sm bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                      className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 cursor-pointer disabled:opacity-50"
                     >
                       <Forward className="w-3 h-3" />
                       <span>Forward Lead</span>
@@ -386,7 +479,7 @@ export function MyLeadsChatWindow({
 
                   <span
                     suppressHydrationWarning
-                    className="text-[10.5px] text-[#667781] tabular-nums"
+                    className="text-[11px] text-[#667781] tabular-nums"
                   >
                     {formatDateTimeShortIst(lead.createdAt)}
                   </span>
@@ -395,6 +488,7 @@ export function MyLeadsChatWindow({
                 {forwardOpenId === lead.id && (
                   <div className="pt-2 border-t border-[#f0f2f5] flex flex-wrap items-center gap-1.5">
                     <select
+                      aria-label="Select teammate to forward lead"
                       value={forwardTargetById[lead.id] ?? ""}
                       onChange={(e) =>
                         setForwardTargetById((prev) => ({
@@ -402,7 +496,7 @@ export function MyLeadsChatWindow({
                           [lead.id]: e.target.value,
                         }))
                       }
-                      className="px-2.5 py-1.5 rounded-lg border border-[#d1d7db] bg-white text-[11.5px] text-[#111b21]"
+                      className="px-2.5 py-1.5 min-h-[44px] sm:min-h-8 rounded-lg border border-[#d1d7db] bg-white text-[11.5px] text-[#111b21]"
                     >
                       <option value="">Next in A-Z Sequence (Auto)</option>
                       {forwardableStaff.map((st) => (
@@ -415,7 +509,7 @@ export function MyLeadsChatWindow({
                       type="button"
                       disabled={busyId === lead.id}
                       onClick={() => void handleForwardSubmit(lead)}
-                      className="px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                      className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
                     >
                       {busyId === lead.id ? "Forwarding..." : "Send Lead"}
                     </button>

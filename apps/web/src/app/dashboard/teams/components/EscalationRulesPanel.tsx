@@ -16,15 +16,16 @@ export function EscalationRulesPanel({
   return (
     <div className="bg-[#f8faf9] rounded-lg border border-emerald-200/80 px-3.5 py-2.5 flex flex-wrap items-center gap-2 text-xs text-neutral-800">
       <Clock className="w-4 h-4 text-[#00a884] shrink-0" />
-      <span className="font-semibold">SLA Escalation Timer:</span>
+      <span className="font-semibold">Response Timer:</span>
       <span>
-        Starts at <strong>P0</strong> (least busy online person + email alert)
+        Starts with <strong>First Responder</strong> (least busy online person + email alert)
       </span>
       <ArrowRight className="w-3.5 h-3.5 text-neutral-400" />
       <span className="inline-flex items-center gap-1">
         after
         {canManage ? (
           <select
+            aria-label={`First responder wait minutes for ${team.name}`}
             value={team.p0WaitMinutes}
             onChange={(e) =>
               void onUpdateTeamTimers(team, {
@@ -42,13 +43,14 @@ export function EscalationRulesPanel({
         ) : (
           <strong>{team.p0WaitMinutes} min</strong>
         )}
-        moves to <strong>P1</strong>
+        moves to <strong>Backup</strong>
       </span>
       <ArrowRight className="w-3.5 h-3.5 text-neutral-400" />
       <span className="inline-flex items-center gap-1">
         after
         {canManage ? (
           <select
+            aria-label={`Backup responder wait minutes for ${team.name}`}
             value={team.p1WaitMinutes}
             onChange={(e) =>
               void onUpdateTeamTimers(team, {
@@ -66,7 +68,7 @@ export function EscalationRulesPanel({
         ) : (
           <strong>{team.p1WaitMinutes} min</strong>
         )}
-        alerts <strong>P2 Team Lead</strong>
+        alerts <strong>Team Lead</strong>
       </span>
     </div>
   );

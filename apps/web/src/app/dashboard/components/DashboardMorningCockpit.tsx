@@ -7,6 +7,21 @@ import { formatDateTimeShortIst } from "@cc/ui";
 import { Panel } from "./DashboardPrimitives";
 import { ago, type DashboardCallQueueItem, type DashboardTaskItem } from "./types";
 
+function formatPriorityLabel(priority: string): string {
+  switch (priority) {
+    case "URGENT":
+      return "Urgent";
+    case "HIGH":
+      return "High";
+    case "LOW":
+      return "Low";
+    case "NORMAL":
+      return "Normal";
+    default:
+      return priority;
+  }
+}
+
 export function DashboardMorningCockpit({
   myTasks,
   myCallQueue,
@@ -33,7 +48,7 @@ export function DashboardMorningCockpit({
         }
       >
         {myTasks.length === 0 ? (
-          <div className="px-4 py-4 text-xs text-slate-500 flex items-center justify-between gap-2">
+          <div className="px-4 py-4 text-xs text-neutral-600 flex items-center justify-between gap-2">
             <span>No overdue or today tasks waiting for you.</span>
             <Link
               href="/dashboard/tasks"
@@ -52,20 +67,20 @@ export function DashboardMorningCockpit({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {t.isOverdue && (
-                      <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[11px] font-bold">
                         Overdue
                       </span>
                     )}
                     {t.priority !== "NORMAL" && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                        {t.priority}
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold">
+                        {formatPriorityLabel(t.priority)}
                       </span>
                     )}
-                    <span className="text-xs font-semibold text-slate-900 truncate">
+                    <span className="text-xs font-semibold text-neutral-900 truncate">
                       {t.title}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                  <div className="text-[11px] text-neutral-600 truncate mt-0.5">
                     {t.customerName ? `${t.customerName} • ` : ""}
                     {t.dueAt ? formatDateTimeShortIst(t.dueAt) : t.dueLabel || "Today"}
                   </div>
@@ -74,7 +89,7 @@ export function DashboardMorningCockpit({
                   {t.conversationId && (
                     <Link
                       href={`/dashboard/inbox?chat=${encodeURIComponent(t.conversationId)}`}
-                      className="cc-press px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-slate-700"
+                      className="cc-press px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-700"
                     >
                       Chat
                     </Link>
@@ -84,7 +99,7 @@ export function DashboardMorningCockpit({
                     disabled={busyTaskId === t.id}
                     onClick={() => onMarkTaskDone(t.id)}
                     title="Mark done"
-                    className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                   >
                     <Check className="w-3 h-3" />
                     <span>Done</span>
@@ -109,7 +124,7 @@ export function DashboardMorningCockpit({
         }
       >
         {myCallQueue.length === 0 ? (
-          <div className="px-4 py-4 text-xs text-slate-500 flex items-center justify-between gap-2">
+          <div className="px-4 py-4 text-xs text-neutral-600 flex items-center justify-between gap-2">
             <span>No pending customer calls in your queue.</span>
             <Link
               href="/dashboard/call-queue"
@@ -129,23 +144,23 @@ export function DashboardMorningCockpit({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {c.priority !== "NORMAL" && (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
                           c.priority === "URGENT"
                             ? "bg-rose-100 text-rose-800"
                             : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {c.priority}
+                        {formatPriorityLabel(c.priority)}
                       </span>
                     )}
-                    <span className="text-xs font-semibold text-slate-900 truncate">
+                    <span className="text-xs font-semibold text-neutral-900 truncate">
                       {c.customerName}
                     </span>
-                    <span className="text-[10.5px] text-slate-400">
+                    <span className="text-[11px] text-neutral-500">
                       {ago(c.createdAt)}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 mt-0.5 truncate">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 mt-0.5 truncate">
                     {c.customerPhone && (
                       <a
                         href={`tel:${c.customerPhone}`}
@@ -162,14 +177,14 @@ export function DashboardMorningCockpit({
                   {c.conversationId && (
                     <Link
                       href={`/dashboard/inbox?chat=${encodeURIComponent(c.conversationId)}`}
-                      className="cc-press px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-slate-700"
+                      className="cc-press px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-700"
                     >
                       Chat
                     </Link>
                   )}
                   <Link
                     href="/dashboard/call-queue"
-                    className="cc-press px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold"
+                    className="cc-press px-2 py-1 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-semibold"
                   >
                     Handle
                   </Link>

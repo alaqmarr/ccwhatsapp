@@ -26,44 +26,54 @@ export function useInboxTeamAndBulkActions(
   async function handleAddCollaborator(staffId: string) {
     if (!p.selectedId || !staffId) return;
     const chosen = p.staffList.find((s) => s.id === staffId);
-    const res = await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "add_collaborator",
-        staffId,
-        staffName: chosen?.name || "",
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      p.showToast(data.error || "Could not add teammate access.");
-      return;
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_collaborator",
+          staffId,
+          staffName: chosen?.name || "",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        p.showToast(data.error || "Could not add teammate access.");
+        return;
+      }
+      p.showToast(`Added ${chosen?.name || "teammate"} to this chat.`);
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(false),
+      ]);
+    } catch {
+      p.showToast("Network error while adding teammate.");
     }
-    p.showToast(`Added ${chosen?.name || "teammate"} to this chat.`);
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(false),
-    ]);
   }
 
   async function handleRemoveCollaborator(staffId: string) {
     if (!p.selectedId || !staffId) return;
-    const res = await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "remove_collaborator",
-        staffId,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.ok) {
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "remove_collaborator",
+          staffId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        p.showToast(data.error || "Could not remove teammate access.");
+        return;
+      }
       p.showToast("Removed teammate access.");
       await Promise.all([
         p.fetchAndCacheDetail(p.selectedId, false),
         p.refreshThreadsSilently(false),
       ]);
+    } catch {
+      p.showToast("Network error while removing teammate.");
     }
   }
 
@@ -71,24 +81,35 @@ export function useInboxTeamAndBulkActions(
     itemsSummary: string;
     quantity: number;
     totalAmountInr: number;
-  }) {
-    if (!p.selectedId || !order.itemsSummary.trim()) return;
-    await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "add_order",
-        itemsSummary: order.itemsSummary,
-        quantity: order.quantity,
-        totalAmountInr: Number(order.totalAmountInr || 0),
-      }),
-    });
-    p.showToast("Order recorded.");
-    await p.fetchAndCacheDetail(p.selectedId, false);
+  }): Promise<boolean> {
+    if (!p.selectedId || !order.itemsSummary.trim()) return false;
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_order",
+          itemsSummary: order.itemsSummary,
+          quantity: order.quantity,
+          totalAmountInr: Number(order.totalAmountInr || 0),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        p.showToast(data?.error || "Could not record order.");
+        return false;
+      }
+      p.showToast("Order recorded.");
+      await p.fetchAndCacheDetail(p.selectedId, false);
+      return true;
+    } catch {
+      p.showToast("Network error while recording order.");
+      return false;
+    }
   }
 
-  async function handleBulkResolveSelected() {
-    if (p.selectedThreadIds.length === 0) return;
+  async function handleBulkResolveSelected(): Promise<boolean> {
+    if (p.selectedThreadIds.length === 0) return false;
     setBulkBusy(true);
     try {
       const res = await fetch("/api/conversations", {
@@ -107,9 +128,14 @@ export function useInboxTeamAndBulkActions(
         p.setBulkMode(false);
         await p.refreshThreadsSilently(false);
         if (p.selectedId) await p.fetchAndCacheDetail(p.selectedId, false);
+        return true;
       } else {
         p.showToast(data.error || "Could not bulk resolve chats.");
+        return false;
       }
+    } catch {
+      p.showToast("Network error while resolving chats.");
+      return false;
     } finally {
       setBulkBusy(false);
     }
@@ -141,6 +167,8 @@ export function useInboxTeamAndBulkActions(
       } else {
         p.showToast(data.error || "Could not bulk assign chats.");
       }
+    } catch {
+      p.showToast("Network error while assigning chats.");
     } finally {
       setBulkBusy(false);
     }

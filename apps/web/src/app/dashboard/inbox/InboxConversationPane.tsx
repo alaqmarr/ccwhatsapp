@@ -184,7 +184,7 @@ export function InboxConversationPane({
   onForwardLead: (
     lead: MyLeadItem,
     targetStaffId: string
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   mobilePane: InboxMobilePane;
   selectedId: string | null;
   detail: ConversationDetailBundle | null;
@@ -252,7 +252,7 @@ export function InboxConversationPane({
     overrideAttachments?: StagedComposerAttachment[];
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
   onRetryFailedMessage?: (messageId: string, opts?: { asDocument?: boolean }) => Promise<void>;
   trackOrderId: string;
   setTrackOrderId: (v: string) => void;
@@ -326,7 +326,10 @@ export function InboxConversationPane({
   setTemplateDialogOpen: (v: boolean) => void;
   setShowQuickRepliesModal: (v: boolean) => void;
   moveDraftToNote: (text: string) => void;
-  handleComposerSubmit: (e: React.FormEvent) => Promise<void>;
+  handleComposerSubmit: (
+    e: React.FormEvent,
+    modeOverride?: "REPLY" | "TEMPLATE" | "NOTE"
+  ) => Promise<boolean | void>;
 }) {
   const activeConv = detail?.conversation || null;
   const [dragOver, setDragOver] = useState(false);
@@ -1060,6 +1063,7 @@ export function InboxConversationPane({
   useEffect(() => {
     if (!activeConv || isMyLeadsSelected) return;
     const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
         setChatSearchOpen(true);
@@ -1277,7 +1281,8 @@ export function InboxConversationPane({
                   }
                 }}
                 placeholder="Search messages in this chat..."
-                className="flex-1 min-w-0 text-xs sm:text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none bg-transparent"
+                aria-label="Search messages in this chat"
+                className="flex-1 min-w-0 text-xs sm:text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:ring-2 focus:ring-[#008069]/35 rounded-md px-2 py-1 bg-transparent"
               />
               {chatSearchQuery.trim() && (
                 <span className="text-[11px] font-mono text-[#54656f] tabular-nums shrink-0">
@@ -1291,7 +1296,8 @@ export function InboxConversationPane({
                 disabled={chatSearchMatches.length === 0}
                 onClick={() => jumpToSearchMatch(chatSearchIdx - 1)}
                 title="Previous match"
-                className="p-1 rounded-full hover:bg-[#f0f2f5] text-[#54656f] disabled:opacity-35 cursor-pointer"
+                aria-label="Previous match"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-full hover:bg-[#f0f2f5] text-[#54656f] disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
               >
                 <ChevronUp className="w-4 h-4" />
               </button>
@@ -1300,7 +1306,8 @@ export function InboxConversationPane({
                 disabled={chatSearchMatches.length === 0}
                 onClick={() => jumpToSearchMatch(chatSearchIdx + 1)}
                 title="Next match"
-                className="p-1 rounded-full hover:bg-[#f0f2f5] text-[#54656f] disabled:opacity-35 cursor-pointer"
+                aria-label="Next match"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-full hover:bg-[#f0f2f5] text-[#54656f] disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
               >
                 <ChevronDown className="w-4 h-4" />
               </button>
@@ -1311,7 +1318,7 @@ export function InboxConversationPane({
                   setChatSearchQuery("");
                 }}
                 aria-label="Close chat search"
-                className="p-1 rounded-full hover:bg-[#f0f2f5] text-[#54656f] cursor-pointer"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-full hover:bg-[#f0f2f5] text-[#54656f] inline-flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1542,7 +1549,10 @@ export function InboxConversationPane({
               setShowLocationPopover(false);
               setShowShortLinksPicker((prev) => !prev);
             }}
-            onOpenTemplateDialog={() => setTemplateDialogOpen(true)}
+            onOpenTemplateDialog={() => {
+              setComposerMode("TEMPLATE");
+              setTemplateDialogOpen(true);
+            }}
             onOpenQuickRepliesModal={() => setShowQuickRepliesModal(true)}
             onJumpToQuotedMessage={jumpToQuotedMessage}
             onMoveDraftToNote={moveDraftToNote}
@@ -1550,7 +1560,7 @@ export function InboxConversationPane({
             translatingDraft={translatingDraft}
             onTranslateDraft={() => void handleTranslateDraftInComposer()}
             onTypingActivity={reportTypingActivity}
-            onSubmit={(e) => void handleComposerSubmit(e)}
+            onSubmit={(e, modeOverride) => handleComposerSubmit(e, modeOverride)}
             onShowToast={showToast}
           />
         </>

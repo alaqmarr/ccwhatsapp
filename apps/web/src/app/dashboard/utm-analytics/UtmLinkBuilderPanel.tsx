@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Link2, Plus, Trash2 } from "lucide-react";
-import { formatDateTimeIst } from "@cc/ui";
+import { ConfirmDialog, formatDateTimeIst } from "@cc/ui";
 import type { SavedUtmCampaignRecord, UtmBrand } from "@cc/database";
 
 const CHANNEL_PRESETS = [
@@ -68,6 +68,16 @@ export function UtmLinkBuilderPanel({
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [pendingDeleteCampaign, setPendingDeleteCampaign] =
+    useState<SavedUtmCampaignRecord | null>(null);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const previewUrl = useMemo(() => {
     try {
@@ -115,7 +125,8 @@ export function UtmLinkBuilderPanel({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      setTimeout(() => setCopiedId(""), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(""), 1800);
     } catch {
       // ignore clipboard errors
     }
@@ -167,16 +178,27 @@ export function UtmLinkBuilderPanel({
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const confirmDeleteCampaign = async () => {
+    if (!pendingDeleteCampaign || deletingCampaign) return;
+    setDeletingCampaign(true);
+    setError("");
     try {
-      const res = await fetch(`/api/utm-analytics/campaigns?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        onCreated();
+      const res = await fetch(
+        `/api/utm-analytics/campaigns?id=${encodeURIComponent(pendingDeleteCampaign.id)}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        setError(json.error || "Could not delete saved UTM campaign link.");
+        return;
       }
+      setPendingDeleteCampaign(null);
+      setSuccessMsg("Saved UTM campaign link deleted.");
+      onCreated();
     } catch {
-      // ignore network failure
+      setError("Network error while deleting UTM campaign link.");
+    } finally {
+      setDeletingCampaign(false);
     }
   };
 
@@ -201,7 +223,7 @@ export function UtmLinkBuilderPanel({
                 setUtmSource(preset.source);
                 setUtmMedium(preset.medium);
               }}
-              className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-xs font-medium text-neutral-700 cursor-pointer transition-colors"
+              className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded-lg border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-xs font-medium text-neutral-700 cursor-pointer transition-colors"
             >
               {preset.label}
             </button>
@@ -215,7 +237,7 @@ export function UtmLinkBuilderPanel({
               <button
                 type="button"
                 onClick={() => handleBrandSwitch("CLASSIC_CONCEPTS")}
-                className={`py-2 px-3 rounded-lg border font-medium cursor-pointer transition-colors ${
+                className={`min-h-11 sm:min-h-9 py-2 px-3 rounded-lg border font-medium cursor-pointer transition-colors ${
                   brand === "CLASSIC_CONCEPTS"
                     ? "bg-emerald-50 border-[#008069] text-[#008069]"
                     : "bg-white border-neutral-200 text-neutral-700"
@@ -226,7 +248,7 @@ export function UtmLinkBuilderPanel({
               <button
                 type="button"
                 onClick={() => handleBrandSwitch("CLASSIC_EDGE_53")}
-                className={`py-2 px-3 rounded-lg border font-medium cursor-pointer transition-colors ${
+                className={`min-h-11 sm:min-h-9 py-2 px-3 rounded-lg border font-medium cursor-pointer transition-colors ${
                   brand === "CLASSIC_EDGE_53"
                     ? "bg-sky-50 border-sky-600 text-sky-700"
                     : "bg-white border-neutral-200 text-neutral-700"
@@ -238,114 +260,123 @@ export function UtmLinkBuilderPanel({
           </div>
 
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="utm-name" className="block font-medium text-neutral-700 mb-1">
               Campaign Title
             </label>
             <input
+              id="utm-name"
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. CCP054 Church WhatsApp Campaign"
-              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
             />
           </div>
 
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="utm-dest-url" className="block font-medium text-neutral-700 mb-1">
               Website Destination URL
             </label>
             <input
+              id="utm-dest-url"
               type="url"
               required
               value={destinationUrl}
               onChange={(e) => setDestinationUrl(e.target.value)}
               placeholder="https://classicconcepts.in/shop/p/acrylic-podium-ccp054"
-              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
-                utm_source
+              <label htmlFor="utm-source" className="block font-medium text-neutral-700 mb-1">
+                Traffic Source (utm_source)
               </label>
               <input
+                id="utm-source"
                 type="text"
                 required
                 value={utmSource}
                 onChange={(e) => setUtmSource(e.target.value)}
                 placeholder="whatsapp, google, instagram"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
               />
             </div>
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
-                utm_medium
+              <label htmlFor="utm-medium" className="block font-medium text-neutral-700 mb-1">
+                Traffic Medium (utm_medium)
               </label>
               <input
+                id="utm-medium"
                 type="text"
                 required
                 value={utmMedium}
                 onChange={(e) => setUtmMedium(e.target.value)}
                 placeholder="shortlink, cpc, paid_social"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
               />
             </div>
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
-                utm_campaign
+              <label htmlFor="utm-campaign" className="block font-medium text-neutral-700 mb-1">
+                Campaign Name (utm_campaign)
               </label>
               <input
+                id="utm-campaign"
                 type="text"
                 required
                 value={utmCampaign}
                 onChange={(e) => setUtmCampaign(e.target.value)}
                 placeholder="auto_classicconcepts"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
               />
             </div>
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
-                utm_content (optional)
+              <label htmlFor="utm-content" className="block font-medium text-neutral-700 mb-1">
+                Ad / Link Label (utm_content, optional)
               </label>
               <input
+                id="utm-content"
                 type="text"
                 value={utmContent}
                 onChange={(e) => setUtmContent(e.target.value)}
                 placeholder="hero_button, reel_v2"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
               />
             </div>
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
-                utm_term (optional)
+              <label htmlFor="utm-term" className="block font-medium text-neutral-700 mb-1">
+                Search Keyword (utm_term, optional)
               </label>
               <input
+                id="utm-term"
                 type="text"
                 value={utmTerm}
                 onChange={(e) => setUtmTerm(e.target.value)}
                 placeholder="acrylic podium"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
               />
             </div>
             <div>
-              <label className="block font-medium text-neutral-700 mb-1">
-                utm_id (optional)
+              <label htmlFor="utm-id" className="block font-medium text-neutral-700 mb-1">
+                Campaign ID (utm_id, optional)
               </label>
               <input
+                id="utm-id"
                 type="text"
                 value={utmId}
                 onChange={(e) => setUtmId(e.target.value)}
                 placeholder="cmp_dec_2026"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus:border-[#008069]"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
               />
             </div>
           </div>
 
           <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-2">
-            <label className="flex items-center gap-2 font-medium text-neutral-800 cursor-pointer">
+            <label htmlFor="utm-create-shortlink" className="flex items-center gap-2 font-medium text-neutral-800 cursor-pointer">
               <input
+                id="utm-create-shortlink"
                 type="checkbox"
                 checked={createShortLink}
                 onChange={(e) => setCreateShortLink(e.target.checked)}
@@ -357,6 +388,7 @@ export function UtmLinkBuilderPanel({
               <input
                 type="text"
                 maxLength={6}
+                aria-label="Optional 6-character short code"
                 value={customCode}
                 onChange={(e) => setCustomCode(e.target.value)}
                 placeholder="Optional 6-char code (leave blank to auto-generate)"
@@ -371,7 +403,7 @@ export function UtmLinkBuilderPanel({
               <button
                 type="button"
                 onClick={() => handleCopy(previewUrl, "preview")}
-                className="inline-flex items-center gap-1 text-[#008069] hover:underline cursor-pointer"
+                className="min-h-11 sm:min-h-7 inline-flex items-center gap-1 text-[#008069] hover:underline cursor-pointer"
               >
                 {copiedId === "preview" ? (
                   <Check className="w-3.5 h-3.5" />
@@ -387,12 +419,12 @@ export function UtmLinkBuilderPanel({
           </div>
 
           {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
               {error}
             </div>
           )}
           {successMsg && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-700">
+            <div role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-700">
               {successMsg}
             </div>
           )}
@@ -400,7 +432,7 @@ export function UtmLinkBuilderPanel({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#008069] hover:bg-[#006b57] disabled:opacity-60 text-white font-semibold py-2.5 px-4 cursor-pointer transition-colors"
+            className="cc-btn cc-btn-primary w-full min-h-11 sm:min-h-9 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>{submitting ? "Creating Link..." : "Save & Generate Tracked Link"}</span>
@@ -474,7 +506,7 @@ export function UtmLinkBuilderPanel({
                     </td>
                     <td className="py-2.5 px-4 whitespace-nowrap text-neutral-600">
                       <div>{formatDateTimeIst(cmp.createdAt)}</div>
-                      <div className="text-[11px] text-neutral-400">
+                      <div className="text-[11px] text-neutral-500">
                         by {cmp.createdByName}
                       </div>
                     </td>
@@ -485,8 +517,9 @@ export function UtmLinkBuilderPanel({
                           onClick={() =>
                             handleCopy(cmp.shortUrl || cmp.finalUtmUrl, cmp.id)
                           }
+                          aria-label={`Copy link for ${cmp.name}`}
                           title="Copy link"
-                          className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer"
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer"
                         >
                           {copiedId === cmp.id ? (
                             <Check className="w-3.5 h-3.5 text-emerald-700" />
@@ -497,9 +530,10 @@ export function UtmLinkBuilderPanel({
                         {canDelete && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(cmp.id)}
+                            onClick={() => setPendingDeleteCampaign(cmp)}
+                            aria-label={`Delete saved campaign ${cmp.name}`}
                             title="Delete saved campaign"
-                            className="p-1.5 rounded-lg border border-neutral-200 hover:bg-rose-50 text-neutral-500 hover:text-rose-700 cursor-pointer"
+                            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-neutral-200 hover:bg-rose-50 text-neutral-500 hover:text-rose-700 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -513,6 +547,18 @@ export function UtmLinkBuilderPanel({
           </table>
         </div>
       </section>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteCampaign)}
+        title={`Delete UTM link "${pendingDeleteCampaign?.name ?? ""}"?`}
+        description="This deletes the saved UTM campaign link record from the builder library. Historical analytics events will remain intact."
+        confirmLabel="Delete Link"
+        destructive
+        holdToConfirm
+        busy={deletingCampaign}
+        onConfirm={() => void confirmDeleteCampaign()}
+        onCancel={() => setPendingDeleteCampaign(null)}
+      />
     </div>
   );
 }

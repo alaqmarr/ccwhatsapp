@@ -193,7 +193,10 @@ export function InboxComposer({
   translatingDraft?: boolean;
   onTranslateDraft?: () => void;
   onTypingActivity?: () => void;
-  onSubmit: (e: React.FormEvent) => void;
+  onSubmit: (
+    e: React.FormEvent,
+    modeOverride?: "REPLY" | "TEMPLATE" | "NOTE"
+  ) => Promise<boolean | void> | boolean | void;
   onShowToast: (msg: string) => void;
 }) {
   const [showToolsMenu, setShowToolsMenu] = useState(false);
@@ -208,6 +211,7 @@ export function InboxComposer({
   const [recordStream, setRecordStream] = useState<MediaStream | null>(null);
   const [uploadingVoice, setUploadingVoice] = useState(false);
   const [activeQuickReplyIdx, setActiveQuickReplyIdx] = useState(0);
+  const [dismissedQuickReplyFor, setDismissedQuickReplyFor] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingConvIdRef = useRef<string | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
@@ -215,20 +219,24 @@ export function InboxComposer({
 
   useEffect(() => {
     setShowQuickQuote(false);
+    setShowSchedulePopover(false);
+    setDismissedQuickReplyFor(null);
   }, [detail.conversation.id]);
 
   useEffect(() => {
-    if (!showToolsMenu && !showEmojiMenu && !showQuickQuote) return;
+    if (!showToolsMenu && !showEmojiMenu && !showQuickQuote && !showSchedulePopover) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") {
         setShowToolsMenu(false);
         setShowEmojiMenu(false);
         setShowQuickQuote(false);
+        setShowSchedulePopover(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showToolsMenu, showEmojiMenu, showQuickQuote]);
+  }, [showToolsMenu, showEmojiMenu, showQuickQuote, showSchedulePopover]);
 
   useEffect(() => {
     return () => {
@@ -241,9 +249,15 @@ export function InboxComposer({
 
   const activeConv = detail.conversation;
 
+  const visibleQuickReplies =
+    dismissedQuickReplyFor === replyText ? [] : matchingQuickReplies;
+
   useEffect(() => {
     setActiveQuickReplyIdx(0);
-  }, [matchingQuickReplies.length, replyText]);
+    if (dismissedQuickReplyFor !== null && replyText !== dismissedQuickReplyFor) {
+      setDismissedQuickReplyFor(null);
+    }
+  }, [dismissedQuickReplyFor, matchingQuickReplies.length, replyText]);
 
   useEffect(() => {
     if (
@@ -501,211 +515,215 @@ export function InboxComposer({
 
   return (
     <>
-      {pendingTasks.length > 0 && (
-        <div className="px-4 py-2.5 bg-[#f4fbf8] border-t border-[#008069]/25 space-y-2 text-xs shrink-0">
-          {pendingTasks.map((tsk) => {
-            const hasAttachment = Boolean(tsk.scheduledAttachment?.url);
-            const isCrmAction = Boolean(
-              tsk.scheduledAction?.type &&
-                !hasAttachment &&
-                !tsk.scheduledMessageText?.trim()
-            );
-            const isAutoScheduled =
-              Boolean(tsk.scheduledAction?.type) ||
-              (Boolean(tsk.autoSendToClient) &&
-                Boolean(tsk.scheduledMessageText?.trim() || hasAttachment));
-            const isOverdue =
-              Boolean(tsk.dueAt) &&
-              !Number.isNaN(Date.parse(tsk.dueAt!)) &&
-              Date.parse(tsk.dueAt!) < Date.now();
-            return (
-              <div
-                key={tsk.id}
-                className="rounded-lg bg-white border border-[#008069]/25 px-3 py-2 space-y-1.5 shadow-2xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#008069] shrink-0">
-                      {isAutoScheduled ? (
-                        <Clock className="w-3.5 h-3.5" />
-                      ) : (
-                        <CheckSquare className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {isCrmAction
-                          ? "Scheduled action"
-                          : hasAttachment
-                          ? "Scheduled file"
-                          : isAutoScheduled
-                          ? "Scheduled message"
-                          : "Task"}
-                      </span>
-                    </span>
-                    <span className="font-semibold text-[#111b21] truncate max-w-full">
-                      {tsk.title}
-                    </span>
-                    {tsk.dueAt && (
-                      <LiveCountdownBadge
-                        targetIso={tsk.dueAt}
-                        prefix={
-                          isCrmAction
-                            ? "Runs in"
-                            : isAutoScheduled
-                            ? "Sends in"
-                            : "Due in"
-                        }
-                        dueNowLabel={
-                          isCrmAction
-                            ? "Running now..."
-                            : isAutoScheduled
-                            ? "Sending now..."
-                            : "Due now"
-                        }
-                        overduePrefix="Overdue by"
-                        mode={isAutoScheduled ? "sending" : "due"}
-                      />
-                    )}
-                    {tsk.dueLabel && (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 ${
-                          isOverdue && !isAutoScheduled
-                            ? "bg-rose-50 text-rose-800 border border-rose-200"
-                            : "bg-neutral-100 text-[#54656f]"
-                        }`}
-                      >
-                        {tsk.dueLabel}
-                      </span>
-                    )}
-                    {tsk.assignedStaffName && (
-                      <span className="px-2 py-0.5 rounded-full bg-neutral-50 border border-neutral-200 text-[#54656f] text-[10.5px] font-medium shrink-0">
-                        {tsk.assignedStaffName.split(" ")[0]}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isAutoScheduled && onSendTaskNow && (
-                      <button
-                        type="button"
-                        onClick={() => onSendTaskNow(tsk.id)}
-                        className="cc-press px-2.5 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        {isCrmAction ? "Run Now" : "Send Now"}
-                      </button>
-                    )}
-                    {onSnoozeTask && (
-                      <button
-                        type="button"
-                        onClick={() => onSnoozeTask(tsk.id, 60)}
-                        title="Move scheduled time ahead by 1 hour"
-                        className="cc-press px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:bg-neutral-50 text-[#111b21] text-[11px] font-semibold cursor-pointer"
-                      >
-                        +1h
-                      </button>
-                    )}
-                    {isAutoScheduled && onCancelTask ? (
-                      <button
-                        type="button"
-                        onClick={() => onCancelTask(tsk.id)}
-                        className="cc-press px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:bg-rose-50 hover:text-rose-700 text-[#54656f] text-[11px] font-semibold cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    ) : (
-                      onMarkTaskDone && (
-                        <button
-                          type="button"
-                          onClick={() => onMarkTaskDone(tsk.id)}
-                          className="cc-press px-3 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
-                        >
-                          Mark Done
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-
-                {tsk.scheduledAttachment?.url && (
-                  <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Paperclip className="w-3.5 h-3.5 text-[#008069] shrink-0" />
-                      <span className="text-[12px] font-medium text-[#111b21] truncate">
-                        {tsk.scheduledAttachment.title ||
-                          tsk.scheduledAttachment.fileName ||
-                          "Attached file"}
-                      </span>
-                      {tsk.scheduledAttachment.mediaType && (
-                        <span className="px-1.5 py-0.5 rounded bg-neutral-200/70 text-neutral-700 text-[10px] font-semibold shrink-0">
-                          {tsk.scheduledAttachment.mediaType === "DOCUMENT" &&
-                          (/\.pdf$/i.test(tsk.scheduledAttachment.fileName || "") ||
-                            tsk.scheduledAttachment.mimeType === "application/pdf")
-                            ? "PDF"
-                            : tsk.scheduledAttachment.mediaType}
+      {(pendingTasks.length > 0 || pendingCallback) && (
+        <div className="max-h-36 sm:max-h-44 overflow-y-auto scroll-contain shrink-0">
+          {pendingTasks.length > 0 && (
+            <div className="px-4 py-2.5 bg-[#f4fbf8] border-t border-[#008069]/25 space-y-2 text-xs">
+              {pendingTasks.map((tsk) => {
+                const hasAttachment = Boolean(tsk.scheduledAttachment?.url);
+                const isCrmAction = Boolean(
+                  tsk.scheduledAction?.type &&
+                    !hasAttachment &&
+                    !tsk.scheduledMessageText?.trim()
+                );
+                const isAutoScheduled =
+                  Boolean(tsk.scheduledAction?.type) ||
+                  (Boolean(tsk.autoSendToClient) &&
+                    Boolean(tsk.scheduledMessageText?.trim() || hasAttachment));
+                const isOverdue =
+                  Boolean(tsk.dueAt) &&
+                  !Number.isNaN(Date.parse(tsk.dueAt!)) &&
+                  Date.parse(tsk.dueAt!) < Date.now();
+                return (
+                  <div
+                    key={tsk.id}
+                    className="rounded-lg bg-white border border-[#008069]/25 px-3 py-2 space-y-1.5 shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#008069] shrink-0">
+                          {isAutoScheduled ? (
+                            <Clock className="w-3.5 h-3.5" />
+                          ) : (
+                            <CheckSquare className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isCrmAction
+                              ? "Scheduled action"
+                              : hasAttachment
+                              ? "Scheduled file"
+                              : isAutoScheduled
+                              ? "Scheduled message"
+                              : "Task"}
+                          </span>
                         </span>
-                      )}
+                        <span className="font-semibold text-[#111b21] truncate max-w-full">
+                          {tsk.title}
+                        </span>
+                        {tsk.dueAt && (
+                          <LiveCountdownBadge
+                            targetIso={tsk.dueAt}
+                            prefix={
+                              isCrmAction
+                                ? "Runs in"
+                                : isAutoScheduled
+                                ? "Sends in"
+                                : "Due in"
+                            }
+                            dueNowLabel={
+                              isCrmAction
+                                ? "Running now..."
+                                : isAutoScheduled
+                                ? "Sending now..."
+                                : "Due now"
+                            }
+                            overduePrefix="Overdue by"
+                            mode={isAutoScheduled ? "sending" : "due"}
+                          />
+                        )}
+                        {tsk.dueLabel && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-medium shrink-0 ${
+                              isOverdue && !isAutoScheduled
+                                ? "bg-rose-50 text-rose-800 border border-rose-200"
+                                : "bg-neutral-100 text-[#54656f]"
+                            }`}
+                          >
+                            {tsk.dueLabel}
+                          </span>
+                        )}
+                        {tsk.assignedStaffName && (
+                          <span className="px-2 py-0.5 rounded-md bg-neutral-50 border border-neutral-200 text-[#54656f] text-[11px] font-medium shrink-0">
+                            {tsk.assignedStaffName.split(" ")[0]}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isAutoScheduled && onSendTaskNow && (
+                          <button
+                            type="button"
+                            onClick={() => onSendTaskNow(tsk.id)}
+                            className="cc-press cc-btn cc-btn-sm cc-btn-primary text-[11px] cursor-pointer"
+                          >
+                            {isCrmAction ? "Run Now" : "Send Now"}
+                          </button>
+                        )}
+                        {onSnoozeTask && (
+                          <button
+                            type="button"
+                            onClick={() => onSnoozeTask(tsk.id, 60)}
+                            title="Move scheduled time ahead by 1 hour"
+                            className="cc-press cc-btn cc-btn-sm cc-btn-secondary text-[11px] cursor-pointer"
+                          >
+                            +1h
+                          </button>
+                        )}
+                        {isAutoScheduled && onCancelTask ? (
+                          <button
+                            type="button"
+                            onClick={() => onCancelTask(tsk.id)}
+                            className="cc-press cc-btn cc-btn-sm bg-white border border-neutral-300 hover:bg-rose-50 hover:text-rose-700 text-[#54656f] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          onMarkTaskDone && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkTaskDone(tsk.id)}
+                              className="cc-press cc-btn cc-btn-sm cc-btn-primary text-[11px] cursor-pointer"
+                            >
+                              Mark Done
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
-                    <a
-                      href={tsk.scheduledAttachment.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] font-semibold text-[#008069] hover:underline shrink-0"
-                    >
-                      View
-                    </a>
+
+                    {tsk.scheduledAttachment?.url && (
+                      <div className="rounded-md bg-neutral-50 border border-neutral-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Paperclip className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                          <span className="text-[12px] font-medium text-[#111b21] truncate">
+                            {tsk.scheduledAttachment.title ||
+                              tsk.scheduledAttachment.fileName ||
+                              "Attached file"}
+                          </span>
+                          {tsk.scheduledAttachment.mediaType && (
+                            <span className="px-1.5 py-0.5 rounded bg-neutral-200/70 text-neutral-700 text-[11px] font-semibold shrink-0">
+                              {tsk.scheduledAttachment.mediaType === "DOCUMENT" &&
+                              (/\.pdf$/i.test(tsk.scheduledAttachment.fileName || "") ||
+                                tsk.scheduledAttachment.mimeType === "application/pdf")
+                                ? "PDF"
+                                : tsk.scheduledAttachment.mediaType}
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={tsk.scheduledAttachment.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-semibold text-[#008069] hover:underline shrink-0"
+                        >
+                          View
+                        </a>
+                      </div>
+                    )}
+
+                    {tsk.scheduledAction?.type && (
+                      <div className="rounded-md bg-neutral-50 border border-neutral-200 px-2.5 py-1.5 text-[12px] font-medium text-[#111b21]">
+                        {tsk.scheduledAction.label || tsk.title}
+                      </div>
+                    )}
+
+                    {isAutoScheduled && tsk.scheduledMessageText?.trim() && (
+                      <div className="rounded-md bg-neutral-50 border border-neutral-200 px-2.5 py-1.5">
+                        <WhatsAppFormattedText
+                          text={tsk.scheduledMessageText}
+                          className="text-[12px] leading-relaxed text-[#111b21]"
+                        />
+                      </div>
+                    )}
+
+                    {tsk.sendError && (
+                      <p className="text-[11px] font-medium text-rose-700">
+                        {tsk.sendError}
+                      </p>
+                    )}
                   </div>
-                )}
-
-                {tsk.scheduledAction?.type && (
-                  <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5 text-[12px] font-medium text-[#111b21]">
-                    {tsk.scheduledAction.label || tsk.title}
-                  </div>
-                )}
-
-                {isAutoScheduled && tsk.scheduledMessageText?.trim() && (
-                  <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5">
-                    <WhatsAppFormattedText
-                      text={tsk.scheduledMessageText}
-                      className="text-[12px] leading-relaxed text-[#111b21]"
-                    />
-                  </div>
-                )}
-
-                {tsk.sendError && (
-                  <p className="text-[11px] font-medium text-rose-700">
-                    {tsk.sendError}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {pendingCallback && (
-        <div className="px-4 py-2 bg-rose-50 border-t border-rose-200 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-rose-950 shrink-0">
-          <span className="font-semibold">Callback requested</span>
-          {pendingCallback.assignedStaffName && (
-            <Badge
-              variant="teal"
-              label={`Assigned to: ${pendingCallback.assignedStaffName}`}
-            />
+                );
+              })}
+            </div>
           )}
-          <span>
-            Wants a call in the <strong>{pendingCallback.slot}</strong>
-            {pendingCallback.topic ? ` about ${pendingCallback.topic}` : ""}
-          </span>
-          <a
-            href={`tel:${pendingCallback.phone}`}
-            className="font-semibold text-[#008069] hover:underline"
-          >
-            {pendingCallback.phone}
-          </a>
-          <button
-            type="button"
-            onClick={onMarkPendingCallbackDone}
-            className="cc-press ml-auto px-3 py-1 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer"
-          >
-            Mark called
-          </button>
+
+          {pendingCallback && (
+            <div className="px-4 py-2 bg-rose-50 border-t border-rose-200 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-rose-950">
+              <span className="font-semibold">Callback requested</span>
+              {pendingCallback.assignedStaffName && (
+                <Badge
+                  variant="teal"
+                  label={`Assigned to: ${pendingCallback.assignedStaffName}`}
+                />
+              )}
+              <span>
+                Wants a call in the <strong>{pendingCallback.slot}</strong>
+                {pendingCallback.topic ? ` about ${pendingCallback.topic}` : ""}
+              </span>
+              <a
+                href={`tel:${pendingCallback.phone}`}
+                className="font-semibold text-[#008069] hover:underline"
+              >
+                {pendingCallback.phone}
+              </a>
+              <button
+                type="button"
+                onClick={onMarkPendingCallbackDone}
+                className="cc-press cc-btn cc-btn-sm cc-btn-primary ml-auto font-semibold cursor-pointer"
+              >
+                Mark called
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -729,7 +747,7 @@ export function InboxComposer({
         />
       ) : (
         <form
-          onSubmit={onSubmit}
+          onSubmit={(e) => void onSubmit(e)}
           className={`px-3 sm:px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] border-t border-[#d1d7db] space-y-2 shrink-0 transition-colors duration-150 ${
             isAtNote ? "bg-[#fef9e7]" : "bg-[#f0f2f5]"
           }`}
@@ -758,7 +776,7 @@ export function InboxComposer({
             replyingTo={replyingTo}
             setReplyingTo={setReplyingTo}
             onJumpToQuotedMessage={onJumpToQuotedMessage}
-            matchingQuickReplies={matchingQuickReplies}
+            matchingQuickReplies={visibleQuickReplies}
             activeQuickReplyIdx={activeQuickReplyIdx}
             onSelectQuickReply={selectQuickReplyItem}
           />
@@ -780,7 +798,10 @@ export function InboxComposer({
               </p>
               <button
                 type="button"
-                onClick={onOpenTemplateDialog}
+                onClick={() => {
+                  setComposerMode("TEMPLATE");
+                  onOpenTemplateDialog();
+                }}
                 className="cc-press cc-btn cc-btn-sm cc-btn-primary cursor-pointer shrink-0"
               >
                 <FileText className="w-4 h-4" />
@@ -861,7 +882,7 @@ export function InboxComposer({
                       <>
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
                         <span className="text-rose-700">Recording voice note</span>
-                        <span className="font-mono tabular-nums text-slate-600">
+                        <span className="font-mono tabular-nums text-neutral-600">
                           {fmtRecTime(recordSecs)}
                         </span>
                       </>
@@ -878,7 +899,8 @@ export function InboxComposer({
                         type="button"
                         onClick={cancelVoiceRecording}
                         title="Discard voice note"
-                        className="cc-press p-2 rounded-full text-slate-500 hover:bg-neutral-100 hover:text-rose-700 cursor-pointer"
+                        aria-label="Discard voice note"
+                        className="cc-press min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-rose-700 inline-flex items-center justify-center cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -886,7 +908,7 @@ export function InboxComposer({
                         type="button"
                         onClick={finishVoiceRecording}
                         title="Attach voice note"
-                        className="cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+                        className="cc-press cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold cursor-pointer"
                       >
                         <Square className="w-3 h-3 fill-current" />
                         <span>Done</span>
@@ -908,9 +930,10 @@ export function InboxComposer({
                   }}
                   title="Attach, template, tracking, location, or quick replies"
                   aria-label="Open chat tools"
-                  className={`cc-press w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  aria-expanded={showToolsMenu}
+                  className={`cc-press w-11 h-11 sm:w-10 sm:h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     showToolsMenu
-                      ? "bg-[#00a884] text-white"
+                      ? "bg-[#008069] text-white"
                       : "text-[#54656f] hover:bg-[#e2e7ea]"
                   }`}
                 >
@@ -930,7 +953,8 @@ export function InboxComposer({
                   }}
                   title="Insert emoji"
                   aria-label="Insert emoji"
-                  className={`cc-press w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  aria-expanded={showEmojiMenu}
+                  className={`cc-press w-11 h-11 sm:w-10 sm:h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     showEmojiMenu
                       ? "bg-[#e7fce3] text-[#008069]"
                       : "text-[#54656f] hover:bg-[#e2e7ea]"
@@ -997,18 +1021,23 @@ export function InboxComposer({
                 {showEmojiMenu && (
                   <>
                     <div
+                      aria-hidden="true"
                       className="fixed inset-0 z-30"
                       onClick={() => setShowEmojiMenu(false)}
                     />
                     <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Emoji picker"
                       style={{ ["--transform-origin" as string]: "bottom left" }}
-                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-64 rounded-2xl bg-white border border-neutral-200 shadow-xl p-2.5 z-40"
+                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-64 max-w-[calc(100vw-1rem)] rounded-2xl bg-white border border-neutral-200 shadow-xl p-2.5 z-40"
                     >
                       <div className="grid grid-cols-7 gap-1">
                         {QUICK_EMOJIS.map((em) => (
                           <button
                             key={em}
                             type="button"
+                            aria-label={`Insert emoji ${em}`}
                             onClick={() => {
                               insertEmojiAtCursor(em);
                               setShowEmojiMenu(false);
@@ -1026,12 +1055,16 @@ export function InboxComposer({
                 {showToolsMenu && (
                   <>
                     <div
+                      aria-hidden="true"
                       className="fixed inset-0 z-30"
                       onClick={() => setShowToolsMenu(false)}
                     />
                     <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Chat tools"
                       style={{ ["--transform-origin" as string]: "bottom left" }}
-                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-60 rounded-2xl bg-white border border-neutral-200/80 p-1.5 z-40 text-xs space-y-0.5"
+                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-white border border-neutral-200/80 shadow-xl p-1.5 z-40 text-xs space-y-0.5"
                     >
                       <button
                         type="button"
@@ -1061,7 +1094,7 @@ export function InboxComposer({
                         }}
                         className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                       >
-                        <FileText className="w-4 h-4 text-slate-600" />
+                        <FileText className="w-4 h-4 text-neutral-600" />
                         <span>Send Template</span>
                       </button>
 
@@ -1183,11 +1216,11 @@ export function InboxComposer({
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (matchingQuickReplies.length > 0) {
+                    if (visibleQuickReplies.length > 0) {
                       if (e.key === "ArrowDown") {
                         e.preventDefault();
                         setActiveQuickReplyIdx(
-                          (idx) => (idx + 1) % matchingQuickReplies.length
+                          (idx) => (idx + 1) % visibleQuickReplies.length
                         );
                         return;
                       }
@@ -1195,33 +1228,35 @@ export function InboxComposer({
                         e.preventDefault();
                         setActiveQuickReplyIdx(
                           (idx) =>
-                            (idx - 1 + matchingQuickReplies.length) %
-                            matchingQuickReplies.length
+                            (idx - 1 + visibleQuickReplies.length) %
+                            visibleQuickReplies.length
                         );
                         return;
                       }
                       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                         e.preventDefault();
                         const chosen =
-                          matchingQuickReplies[activeQuickReplyIdx] ||
-                          matchingQuickReplies[0];
+                          visibleQuickReplies[activeQuickReplyIdx] ||
+                          visibleQuickReplies[0];
                         if (chosen) selectQuickReplyItem(chosen);
                         return;
                       }
                       if (e.key === "Escape") {
                         e.preventDefault();
-                        setReplyText("");
+                        e.stopPropagation();
+                        setDismissedQuickReplyFor(replyText);
                         return;
                       }
                     }
                     if (e.key === "Escape" && replyingTo) {
                       e.preventDefault();
+                      e.stopPropagation();
                       setReplyingTo(null);
                       return;
                     }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      onSubmit(e);
+                      void onSubmit(e);
                     }
                   }}
                   placeholder={
@@ -1233,8 +1268,8 @@ export function InboxComposer({
                   }
                   className={`w-full min-h-[40px] rounded-[20px] px-4 py-[9px] text-sm leading-[20px] text-[#111b21] placeholder:text-[#667781] resize-none focus:outline-none border transition-colors ${
                     isAtNote
-                      ? "bg-white border-amber-400 focus:border-amber-500"
-                      : "bg-white border-[#d1d7db] focus:border-[#00a884]"
+                      ? "bg-white border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-400/35"
+                      : "bg-white border-[#d1d7db] focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/30"
                   }`}
                 />
               </div>
@@ -1246,7 +1281,7 @@ export function InboxComposer({
                     onClick={() => void startVoiceRecording()}
                     title="Record voice note"
                     aria-label="Record voice note"
-                    className="cc-press w-10 h-10 rounded-full bg-[#008069] hover:bg-[#006b57] text-white flex items-center justify-center cursor-pointer shrink-0"
+                    className="cc-press w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-[#008069] hover:bg-[#006b57] text-white flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <Mic className="w-[18px] h-[18px]" />
                   </button>
@@ -1281,7 +1316,8 @@ export function InboxComposer({
                                 : "Schedule message to send later"
                             }
                             aria-label="Schedule message to send later"
-                            className={`cc-press w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                            aria-expanded={showSchedulePopover}
+                            className={`cc-press w-11 h-11 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
                               showSchedulePopover
                                 ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
                                 : "bg-white border-[#d1d7db] text-[#54656f] hover:text-[#008069] hover:border-[#008069]"
@@ -1293,23 +1329,37 @@ export function InboxComposer({
                           {showSchedulePopover && (
                             <>
                               <div
+                                aria-hidden="true"
                                 className="fixed inset-0 z-30"
                                 onClick={() => setShowSchedulePopover(false)}
                               />
                               <div
+                                role="dialog"
+                                aria-modal="true"
+                                aria-label="Schedule message"
                                 style={{
                                   ["--transform-origin" as string]:
                                     "bottom right",
                                 }}
-                                className="cc-popover-in absolute right-0 bottom-full mb-2 w-72 rounded-2xl bg-white border border-neutral-200 shadow-xl p-3 z-40 space-y-2.5 text-xs"
+                                className="cc-popover-in absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-1rem)] rounded-2xl bg-white border border-neutral-200 shadow-xl p-3 z-40 space-y-2.5 text-xs"
                               >
-                                <div className="font-semibold text-[#111b21] flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-[#008069]" />
-                                  <span>
-                                    {schedAtt
-                                      ? "Schedule File & Message (IST)"
-                                      : "Schedule Message (IST)"}
-                                  </span>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="font-semibold text-[#111b21] flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5 text-[#008069]" />
+                                    <span>
+                                      {schedAtt
+                                        ? "Schedule File & Message (IST)"
+                                        : "Schedule Message (IST)"}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowSchedulePopover(false)}
+                                    aria-label="Close schedule popover"
+                                    className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1 rounded-md text-neutral-500 hover:bg-neutral-100 inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                   {[
@@ -1354,11 +1404,16 @@ export function InboxComposer({
                                   ))}
                                 </div>
                                 <div className="pt-1 border-t border-neutral-100 space-y-1.5">
-                                  <label className="block text-[11px] font-medium text-[#54656f]">
+                                  <label
+                                    htmlFor="cc-sched-custom-dt"
+                                    className="block text-[11px] font-medium text-[#54656f]"
+                                  >
                                     Custom IST date &amp; time
                                   </label>
                                   <div className="flex items-center gap-1.5">
                                     <input
+                                      id="cc-sched-custom-dt"
+                                      aria-label="Custom IST date and time"
                                       type="datetime-local"
                                       value={schedCustomDt}
                                       onChange={(e) =>
@@ -1417,7 +1472,7 @@ export function InboxComposer({
                       disabled={!canSend}
                       title={isAtNote ? "Save private note" : "Send message"}
                       aria-label={isAtNote ? "Save private note" : "Send message"}
-                      className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 ${
+                      className={`cc-press w-11 h-11 sm:w-10 sm:h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 ${
                         isAtNote
                           ? "bg-amber-600 hover:bg-amber-700"
                           : "bg-[#008069] hover:bg-[#006b57]"

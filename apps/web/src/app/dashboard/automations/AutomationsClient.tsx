@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Zap } from "lucide-react";
 import {
   CardListSkeleton,
@@ -60,6 +60,10 @@ export function AutomationsClient({
   const [priorityOrder, setPriorityOrder] = useState<number>(50);
   const [stopFurtherAi, setStopFurtherAi] = useState<boolean>(true);
   const [notice, setNotice] = useState<string>("");
+  const [saving, setSaving] = useState<boolean>(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [simText, setSimText] = useState<string>(
     "Hi, do you provide a GST tax invoice for 10 podiums?"
@@ -69,9 +73,16 @@ export function AutomationsClient({
   const [simLoading, setSimLoading] = useState<boolean>(false);
   const [simResult, setSimResult] = useState<DryRunResult | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
   const flashNotice = (msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice(""), 3500);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setNotice(""), 3500);
   };
 
   const loadRules = useCallback(async () => {
@@ -146,20 +157,28 @@ export function AutomationsClient({
   }
 
   async function toggleRule(rule: AutomationRule) {
-    const res = await fetch("/api/automations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "toggle",
-        id: rule.id,
-        isEnabled: !rule.isEnabled,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data.ok) {
-      await loadRules();
-    } else {
-      flashNotice(data.error || "Admin permission required.");
+    if (togglingId) return;
+    setTogglingId(rule.id);
+    try {
+      const res = await fetch("/api/automations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle",
+          id: rule.id,
+          isEnabled: !rule.isEnabled,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        await loadRules();
+      } else {
+        flashNotice(data.error || "Admin permission required.");
+      }
+    } catch {
+      flashNotice("Network error while updating rule.");
+    } finally {
+      setTogglingId(null);
     }
   }
 
@@ -171,24 +190,33 @@ export function AutomationsClient({
   }
 
   async function executeDeleteRule(rule: AutomationRule) {
-    const res = await fetch("/api/automations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "delete", id: rule.id }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setPendingDeleteRule(null);
-    if (data.ok) {
-      if (editingRuleId === rule.id) resetForm();
-      flashNotice("Rule deleted.");
-      await loadRules();
-    } else {
-      flashNotice(data.error || "Could not delete rule.");
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/automations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: rule.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setPendingDeleteRule(null);
+      if (res.ok && data.ok) {
+        if (editingRuleId === rule.id) resetForm();
+        flashNotice("Rule deleted.");
+        await loadRules();
+      } else {
+        flashNotice(data.error || "Could not delete rule.");
+      }
+    } catch {
+      setPendingDeleteRule(null);
+      flashNotice("Network error while deleting rule.");
+    } finally {
+      setDeleting(false);
     }
   }
 
   async function handleSaveRule(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const actionPayload: Record<string, unknown> = {
       smartCategory,
       priority,
@@ -209,28 +237,35 @@ export function AutomationsClient({
         ? "*"
         : triggerCondition.trim() || "*";
 
-    const res = await fetch("/api/automations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: editingRuleId ? "update" : "create",
-        id: editingRuleId || undefined,
-        name: name.trim(),
-        description: description.trim(),
-        triggerType,
-        triggerCondition: cleanCondition,
-        actionType,
-        actionPayload,
-        priorityOrder,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data.ok) {
-      flashNotice(editingRuleId ? "Rule updated." : "New auto-reply rule saved.");
-      resetForm();
-      await loadRules();
-    } else {
-      flashNotice(data.error || "Could not save rule.");
+    setSaving(true);
+    try {
+      const res = await fetch("/api/automations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: editingRuleId ? "update" : "create",
+          id: editingRuleId || undefined,
+          name: name.trim(),
+          description: description.trim(),
+          triggerType,
+          triggerCondition: cleanCondition,
+          actionType,
+          actionPayload,
+          priorityOrder,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        flashNotice(editingRuleId ? "Rule updated." : "New auto-reply rule saved.");
+        resetForm();
+        await loadRules();
+      } else {
+        flashNotice(data.error || "Could not save rule.");
+      }
+    } catch {
+      flashNotice("Network error while saving rule.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -254,6 +289,8 @@ export function AutomationsClient({
       } else {
         flashNotice(data.error || "Simulation failed.");
       }
+    } catch {
+      flashNotice("Network error while running test.");
     } finally {
       setSimLoading(false);
     }
@@ -261,22 +298,26 @@ export function AutomationsClient({
 
   return (
     <div className="w-full p-3.5 sm:p-4 lg:p-6 space-y-5 sm:space-y-6 bg-neutral-50 min-h-dvh">
-      <div className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
         <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Zap className="w-6 h-6 text-[#00a884]" />
-            <span>Advanced Auto-Replies & AI Credit Guard</span>
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 flex items-center gap-2">
+            <Zap className="w-6 h-6 text-[#008069]" />
+            <span>Instant Auto-Replies &amp; Routing Rules</span>
           </h1>
-          <p className="text-xs sm:text-[13.5px] leading-relaxed text-slate-600 mt-1">
-            Auto-reply rules run BEFORE ACRIO AI. Matching common questions
-            (GST, hours, order tracking, button payloads, or urgent bulk
-            handoffs) gives customers an instant answer and saves AI credits.
+          <p className="text-xs sm:text-[13.5px] leading-relaxed text-neutral-600 mt-1">
+            Auto-reply rules run before ACRIO AI. Matching common questions
+            (GST, hours, order tracking, quick-reply buttons, or urgent bulk
+            handoffs) gives customers an immediate answer.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           {notice && (
-            <div className="px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-950">
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-950"
+            >
               {notice}
             </div>
           )}
@@ -284,7 +325,7 @@ export function AutomationsClient({
             type="button"
             onClick={() => loadRules()}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-neutral-50 border border-neutral-300 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -317,7 +358,7 @@ export function AutomationsClient({
                 `Loaded "${preset.label}" into the builder on the right.`
               );
             }}
-            className="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#e7fce3] hover:text-[#008069] text-neutral-800 font-medium cursor-pointer transition"
+            className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#e7fce3] hover:text-[#008069] text-neutral-800 font-medium cursor-pointer transition-colors"
           >
             + {preset.label}
           </button>
@@ -361,6 +402,7 @@ export function AutomationsClient({
                   onEdit={startEditRule}
                   onDelete={deleteRule}
                   onToggle={toggleRule}
+                  toggling={togglingId === r.id}
                 />
               ))
             )}
@@ -397,6 +439,7 @@ export function AutomationsClient({
           stopFurtherAi={stopFurtherAi}
           setStopFurtherAi={setStopFurtherAi}
           onSubmit={handleSaveRule}
+          saving={saving}
         />
       </div>
 
@@ -411,6 +454,7 @@ export function AutomationsClient({
         confirmLabel="Delete"
         destructive
         holdToConfirm
+        busy={deleting}
         onCancel={() => setPendingDeleteRule(null)}
         onConfirm={() => {
           if (pendingDeleteRule) void executeDeleteRule(pendingDeleteRule);

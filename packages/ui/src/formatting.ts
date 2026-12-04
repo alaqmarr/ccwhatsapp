@@ -171,7 +171,7 @@ function renderWhatsAppInline(
           {
             key: k,
             className:
-              "px-1 py-0.5 rounded bg-black/[0.06] font-mono text-[0.9em] text-gray-900",
+              "px-1 py-0.5 rounded bg-black/[0.06] font-mono text-[0.9em] text-neutral-900",
           },
           raw.slice(1, -1)
         )
@@ -218,7 +218,7 @@ function renderWhatsAppInline(
       nodes.push(
         h(
           "strong",
-          { key: k, className: "font-semibold text-gray-950" },
+          { key: k, className: "font-semibold text-neutral-950" },
           ...renderWhatsAppInline(inner, k, depth + 1, onPhoneClick)
         )
       );
@@ -228,7 +228,7 @@ function renderWhatsAppInline(
       nodes.push(
         h(
           "strong",
-          { key: k, className: "font-semibold text-gray-950" },
+          { key: k, className: "font-semibold text-neutral-950" },
           ...renderWhatsAppInline(inner, k, depth + 1, onPhoneClick)
         )
       );
@@ -353,7 +353,7 @@ export const WhatsAppFormattedText = React.memo(function WhatsAppFormattedText({
               {
                 key: `q_${segIdx}_${lineIdx}`,
                 className:
-                  "my-0.5 pl-2.5 border-l-2 border-emerald-600/50 text-gray-700 min-w-0 [overflow-wrap:anywhere]",
+                  "my-0.5 pl-2.5 border-l-2 border-emerald-600/50 text-neutral-700 min-w-0 [overflow-wrap:anywhere]",
               },
               ...renderWhatsAppInline(
                 quoteText,

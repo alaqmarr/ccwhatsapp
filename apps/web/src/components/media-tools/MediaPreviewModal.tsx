@@ -65,7 +65,7 @@ export function PreSendFileConfirmModal({
       onClick={() => {
         if (!busy) onCancel();
       }}
-      className="fixed inset-0 z-[1050] bg-slate-900/55 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[1050] bg-neutral-900/55 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="presend-file-confirm-title"
@@ -101,7 +101,7 @@ export function PreSendFileConfirmModal({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="p-1.5 rounded-md text-neutral-500 hover:bg-neutral-200/70 cursor-pointer disabled:opacity-40 shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-md text-neutral-500 hover:bg-neutral-200/70 inline-flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
             aria-label="Cancel file confirmation"
           >
             <X className="w-4 h-4" />
@@ -116,7 +116,7 @@ export function PreSendFileConfirmModal({
                 return (
                   <div
                     key={`${f.name}_${idx}`}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 space-y-1 text-center"
+                    className="rounded-lg border border-neutral-200 bg-neutral-50 p-1.5 space-y-1 text-center"
                   >
                     {thumb ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -126,24 +126,24 @@ export function PreSendFileConfirmModal({
                         className="w-full h-16 rounded object-cover border border-neutral-200 bg-white"
                       />
                     ) : (
-                      <div className="w-full h-16 rounded bg-emerald-50 border border-emerald-200 text-[#008069] flex items-center justify-center font-bold text-[10px]">
+                      <div className="w-full h-16 rounded bg-emerald-50 border border-emerald-200 text-[#008069] flex items-center justify-center font-bold text-[11px]">
                         {getFileExtensionBadge(f.name, f.type)}
                       </div>
                     )}
-                    <div className="text-[10px] font-medium text-slate-800 truncate" title={f.name}>
+                    <div className="text-[11px] font-medium text-neutral-800 truncate" title={f.name}>
                       {f.name}
                     </div>
                   </div>
                 );
               })}
               {target.files.length > 12 && (
-                <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[11px] font-semibold text-slate-600 p-2">
+                <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 flex items-center justify-center text-[11px] font-semibold text-neutral-600 p-2">
                   +{target.files.length - 12} more
                 </div>
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-neutral-50 border border-neutral-200">
               {target.mediaType === "IMAGE" && target.previewUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -157,7 +157,7 @@ export function PreSendFileConfirmModal({
                 </div>
               ) : (
                 <div
-                  className={`w-14 h-14 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[10px] ${
+                  className={`w-14 h-14 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[11px] ${
                     badge === "PDF"
                       ? "bg-red-50 text-red-700 border border-red-200"
                       : "bg-emerald-50 text-[#008069] border border-emerald-200"
@@ -175,10 +175,10 @@ export function PreSendFileConfirmModal({
                 <div className="text-[11px] font-semibold text-[#008069]">
                   {target.fileTypeLabel}
                 </div>
-                <div className="text-xs font-bold text-slate-900 break-all [overflow-wrap:anywhere]">
+                <div className="text-xs font-bold text-neutral-900 break-all [overflow-wrap:anywhere]">
                   {target.fileName}
                 </div>
-                <div className="text-[11px] text-slate-500">{sizeLabel}</div>
+                <div className="text-[11px] text-neutral-500">{sizeLabel}</div>
               </div>
             </div>
           )}
@@ -343,7 +343,7 @@ export function MediaPreviewLightbox({
               {media.productName || media.fileName}
               {media.variantName ? ` (${media.variantName} variant)` : ""}
             </div>
-            <div className="text-[11px] text-neutral-400 truncate">
+            <div className="text-[11px] text-neutral-300 truncate">
               {media.fileName}
               {media.sizeBytes ? ` • ${formatFileSize(media.sizeBytes)}` : ""}
             </div>
@@ -371,7 +371,7 @@ export function MediaPreviewLightbox({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer"
               aria-label="Close preview"
             >
               <X className="w-4 h-4" />

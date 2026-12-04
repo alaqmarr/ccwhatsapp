@@ -38,7 +38,7 @@ export function PdfLibraryTab({
             className="flex items-center justify-between gap-2 p-2 rounded-lg border border-[#d1d7db] hover:border-[#008069] hover:bg-[#e8f5f0]/50 text-left cursor-pointer transition-colors"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded bg-red-50 border border-red-200 text-red-700 flex items-center justify-center font-bold text-[10px] shrink-0">
+              <div className="w-8 h-8 rounded bg-red-50 border border-red-200 text-red-700 flex items-center justify-center font-bold text-[11px] shrink-0">
                 PDF
               </div>
               <div className="min-w-0">

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Mail, RefreshCw } from "lucide-react";
-import { CardListSkeleton } from "@cc/ui";
+import { CardListSkeleton, ElementErrorState } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { EnquiriesKpiAndFilters } from "./EnquiriesKpiAndFilters";
 import { EnquiriesListPane } from "./EnquiriesListPane";
@@ -58,6 +58,8 @@ export function EnquiriesClient({
 
   const [loading, setLoading] = useState(!initialData);
   const [syncing, setSyncing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [brandFilter, setBrandFilter] = useState<
     "ALL" | "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
   >("ALL");
@@ -82,6 +84,7 @@ export function EnquiriesClient({
 
   const loadEnquiries = useCallback(async (showSyncSpinner = false) => {
     if (showSyncSpinner) setSyncing(true);
+    setLoadError(null);
     try {
       const res = await fetch("/api/enquiries?limit=300", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
@@ -107,9 +110,15 @@ export function EnquiriesClient({
           if (prev && list.some((e) => e.id === prev)) return prev;
           return list[0]?.id || null;
         });
+      } else {
+        setLoadError(
+          data?.error || "Could not load website enquiries. Please try again."
+        );
       }
     } catch {
-      // Ignore transient network error
+      setLoadError(
+        "Network error while loading website enquiries. Please check your connection and try again."
+      );
     } finally {
       setLoading(false);
       setSyncing(false);
@@ -202,6 +211,7 @@ export function EnquiriesClient({
 
   async function handleToggleClaim(enq: EcosystemEnquiry, unclaim: boolean) {
     setClaimingId(enq.id);
+    setBanner(null);
     try {
       const res = await fetch("/api/enquiries", {
         method: "POST",
@@ -225,7 +235,17 @@ export function EnquiriesClient({
               : item
           )
         );
+      } else {
+        setBanner({
+          type: "error",
+          text: data?.error || "Could not update enquiry claim.",
+        });
       }
+    } catch {
+      setBanner({
+        type: "error",
+        text: "Network error while updating enquiry claim.",
+      });
     } finally {
       setClaimingId(null);
     }
@@ -265,13 +285,13 @@ export function EnquiriesClient({
         }
         const channelDesc =
           channel === "BOTH"
-            ? "Email & WhatsApp Business API"
+            ? "Email & WhatsApp"
             : channel === "WHATSAPP"
-            ? "WhatsApp Business API"
+            ? "WhatsApp"
             : "Email";
         setBanner({
           type: "success",
-          text: `Reply sent to ${selectedEnquiry.customerName} via ${channelDesc} and synced across Classic Concepts, Classic Edge 53 & WhatsApp Hub!`,
+          text: `Reply sent to ${selectedEnquiry.customerName} via ${channelDesc} and synced across Classic Concepts, Classic Edge 53 & WhatsApp Chats!`,
         });
         setReplyText("");
         void loadEnquiries(false);
@@ -292,28 +312,26 @@ export function EnquiriesClient({
   }
 
   return (
-    <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-[#008069] text-white flex items-center justify-center shadow-2xs">
-              <Mail className="w-5 h-5" />
-            </span>
-            <div>
-              <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900">
-                Unified Website Enquiries Hub
-              </h1>
-              <p className="text-xs text-slate-500">
-                Manage and reply to enquiries from both{" "}
-                <span className="font-semibold text-slate-700">classicconcepts.in</span> and{" "}
-                <span className="font-semibold text-slate-700">classicedge53.com</span> in one place. Replies sync across all 3 sites and ACRIO AI automatically.
-              </p>
-            </div>
+    <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 bg-neutral-50 text-neutral-900">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
+        <div className="flex items-start gap-2.5">
+          <span className="w-9 h-9 rounded-xl bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
+            <Mail className="w-5 h-5" />
+          </span>
+          <div>
+            <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-neutral-900">
+              Website Enquiries
+            </h1>
+            <p className="text-xs sm:text-sm text-neutral-600 mt-0.5">
+              Manage and reply to enquiries from{" "}
+              <span className="font-semibold text-neutral-800">classicconcepts.in</span> and{" "}
+              <span className="font-semibold text-neutral-800">classicedge53.com</span> in one place. Replies sync across both websites and WhatsApp automatically.
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-neutral-200 text-xs font-medium text-neutral-700">
             <span
               className={`w-2 h-2 rounded-full ${
                 bridgeHealth.ccOnline ? "bg-emerald-500" : "bg-amber-500"
@@ -321,7 +339,7 @@ export function EnquiriesClient({
             />
             Classic Concepts website
           </div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-neutral-200 text-xs font-medium text-neutral-700">
             <span
               className={`w-2 h-2 rounded-full ${
                 bridgeHealth.ceOnline ? "bg-emerald-500" : "bg-amber-500"
@@ -333,13 +351,22 @@ export function EnquiriesClient({
             type="button"
             onClick={() => void loadEnquiries(true)}
             disabled={syncing}
-            className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "Syncing..." : "Sync Both Sites"}
+            <RefreshCw className={`w-3.5 h-3.5 text-[#008069] ${syncing ? "animate-spin" : ""}`} />
+            <span>{syncing ? "Syncing..." : "Sync Both Sites"}</span>
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <ElementErrorState
+          title="Could not load website enquiries"
+          message={loadError}
+          onRetry={() => void loadEnquiries(true)}
+          retrying={syncing}
+        />
+      )}
 
       <EnquiriesKpiAndFilters
         stats={stats}
@@ -356,11 +383,17 @@ export function EnquiriesClient({
           loading={loading}
           filteredEnquiries={filteredEnquiries}
           selectedEnquiryId={selectedEnquiry?.id ?? null}
-          onSelectEnquiry={setSelectedId}
+          mobileHidden={mobileShowDetail}
+          onSelectEnquiry={(id) => {
+            setSelectedId(id);
+            setMobileShowDetail(true);
+          }}
         />
 
         <EnquiryDetailPane
           selectedEnquiry={selectedEnquiry}
+          mobileVisible={mobileShowDetail}
+          onMobileBack={() => setMobileShowDetail(false)}
           replyText={replyText}
           setReplyText={setReplyText}
           pendingAiDraft={pendingAiDraft}

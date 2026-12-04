@@ -129,7 +129,7 @@ export function QuickRepliesModal({
       onClick={() => {
         if (!saving && !pendingDelete) onClose();
       }}
-      className="fixed inset-0 z-[900] bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[900] bg-neutral-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -152,7 +152,7 @@ export function QuickRepliesModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-md text-[#54656f] hover:text-[#111b21] hover:bg-neutral-200/70 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-md text-[#54656f] hover:text-[#111b21] hover:bg-neutral-200/70 inline-flex items-center justify-center cursor-pointer shrink-0"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -188,10 +188,14 @@ export function QuickRepliesModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                <label
+                  htmlFor="cc-qr-cmd"
+                  className="block text-[11px] font-medium text-neutral-700 mb-1"
+                >
                   Slash Shortcut
                 </label>
                 <input
+                  id="cc-qr-cmd"
                   type="text"
                   required
                   value={cmd}
@@ -205,10 +209,14 @@ export function QuickRepliesModal({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                <label
+                  htmlFor="cc-qr-title"
+                  className="block text-[11px] font-medium text-neutral-700 mb-1"
+                >
                   Short Label
                 </label>
                 <input
+                  id="cc-qr-title"
                   type="text"
                   required
                   value={title}
@@ -220,10 +228,14 @@ export function QuickRepliesModal({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label
+                htmlFor="cc-qr-body"
+                className="block text-[11px] font-medium text-neutral-700 mb-1"
+              >
                 Message Text
               </label>
               <textarea
+                id="cc-qr-body"
                 rows={3}
                 required
                 value={body}
@@ -282,7 +294,7 @@ export function QuickRepliesModal({
                           {item.title}
                         </span>
                         {item.isShared && (
-                          <span className="cc-pill cc-pill-sm text-[11px] bg-sky-50 text-sky-700 font-medium">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-sky-50 text-sky-700 font-medium">
                             <Users className="w-3 h-3" />
                             <span>Shared</span>
                           </span>
@@ -298,7 +310,7 @@ export function QuickRepliesModal({
                         onClick={() => startEdit(item)}
                         title="Edit quick reply"
                         aria-label="Edit quick reply"
-                        className="p-1.5 rounded hover:bg-neutral-100 text-neutral-600 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded hover:bg-neutral-100 text-neutral-600 inline-flex items-center justify-center cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -307,7 +319,7 @@ export function QuickRepliesModal({
                         onClick={() => setPendingDelete(item)}
                         title="Delete quick reply"
                         aria-label="Delete quick reply"
-                        className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded hover:bg-red-50 text-red-600 inline-flex items-center justify-center cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -336,7 +348,7 @@ export function QuickRepliesModal({
                       <span className="font-semibold text-neutral-900">
                         {item.title}
                       </span>
-                      <span className="text-[10.5px] text-neutral-500">
+                      <span className="text-[11px] text-neutral-500">
                         by {item.staffName}
                       </span>
                     </div>

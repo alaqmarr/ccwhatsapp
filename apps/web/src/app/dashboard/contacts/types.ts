@@ -162,7 +162,7 @@ export const STAGE_OPTIONS = [
   { value: "CUSTOMER", label: "Customer", badge: "bg-emerald-50 text-emerald-800 border-emerald-200" },
   { value: "REPEAT_BUYER", label: "Repeat Buyer", badge: "bg-teal-50 text-teal-900 border-teal-200" },
   { value: "VIP", label: "VIP Account", badge: "bg-purple-50 text-purple-900 border-purple-200" },
-  { value: "INACTIVE", label: "Inactive", badge: "bg-slate-100 text-slate-600 border-slate-300" },
+  { value: "INACTIVE", label: "Inactive", badge: "bg-neutral-100 text-neutral-700 border-neutral-300" },
 ] as const;
 
 export const ORG_TYPES = [
@@ -181,9 +181,36 @@ export function stageMeta(stage: string) {
     STAGE_OPTIONS.find((s) => s.value === stage) || {
       value: stage,
       label: stage.replace(/_/g, " "),
-      badge: "bg-slate-100 text-slate-700 border-slate-300",
+      badge: "bg-neutral-100 text-neutral-700 border-neutral-300",
     }
   );
+}
+
+export function formatRoleLabel(role: string): string {
+  switch (role.toUpperCase()) {
+    case "DEV":
+      return "Developer";
+    case "SUPERADMIN":
+      return "Superadmin";
+    case "MANAGER":
+      return "Manager";
+    case "ADMIN":
+      return "Admin";
+    case "STAFF":
+      return "Staff";
+    case "CLIENT":
+      return "Client";
+    default:
+      return role.replace(/_/g, " ");
+  }
+}
+
+export function formatEnumLabel(value?: string | null): string {
+  if (!value) return "";
+  return value
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 export function sourceLabel(src: string): string {

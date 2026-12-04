@@ -58,10 +58,11 @@ export function CataloguePickerTab({
           <Search className="w-3.5 h-3.5 text-[#667781] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            aria-label="Search catalog media or PDF brochures"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search product (e.g. CCP054, CCP111, Chair), variant colour, or PDF catalogue..."
-            className="w-full rounded-lg border border-[#d1d7db] pl-8 pr-3 py-1.5 text-xs text-[#111b21] focus:outline-none focus:border-[#00a884]"
+            className="w-full rounded-lg border border-[#d1d7db] pl-8 pr-3 py-1.5 text-xs text-[#111b21] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069]"
           />
         </div>
         {onStageManyAndClose && (
@@ -129,7 +130,7 @@ export function CataloguePickerTab({
               return (
                 <div
                   key={prod.id}
-                  className="rounded-lg border border-[#e2e8f0] p-2.5 bg-[#f8fafc] space-y-2"
+                  className="rounded-lg border border-neutral-200 p-2.5 bg-neutral-50 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -226,7 +227,7 @@ export function CataloguePickerTab({
                               {v.name}
                             </div>
                             {vPrice && (
-                              <div className="text-[10px] text-[#008069]">
+                              <div className="text-[11px] text-[#008069]">
                                 {vPrice}
                               </div>
                             )}

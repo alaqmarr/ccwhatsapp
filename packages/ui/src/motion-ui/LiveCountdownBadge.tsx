@@ -58,7 +58,7 @@ export function LiveCountdownBadge({
   if (!mounted) {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[10.5px] font-semibold tabular-nums ${className}`}
+        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[11px] font-semibold tabular-nums ${className}`}
       >
         <span>{prefix}...</span>
       </span>
@@ -72,7 +72,7 @@ export function LiveCountdownBadge({
     if (mode === "sending") {
       return (
         <span
-          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-300 text-[#008069] text-[10.5px] font-semibold tabular-nums ${className}`}
+          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-300 text-[#008069] text-[11px] font-semibold tabular-nums ${className}`}
         >
           <span className="cc-live-dot" aria-hidden="true" />
           <span>{dueNowLabel}</span>
@@ -81,7 +81,7 @@ export function LiveCountdownBadge({
     }
     return (
       <span
-        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-100 border border-rose-200 text-rose-800 text-[10.5px] font-semibold tabular-nums ${className}`}
+        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-100 border border-rose-200 text-rose-800 text-[11px] font-semibold tabular-nums ${className}`}
       >
         <span>
           {overduePrefix} {formatRemainingDuration(Math.abs(diffMs))}
@@ -92,7 +92,7 @@ export function LiveCountdownBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[10.5px] font-semibold tabular-nums ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[11px] font-semibold tabular-nums ${className}`}
     >
       <span className="cc-live-dot" aria-hidden="true" />
       <span>

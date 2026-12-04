@@ -32,7 +32,7 @@ export function AutomationSimulatorCard({
         <div>
           <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
             <Play className="w-4 h-4 text-[#008069]" />
-            <span>Live Rule &amp; Order Lookup Simulator (Zero Credits Used)</span>
+            <span>Live Rule &amp; Order Lookup Simulator (Live Test)</span>
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
             Test what happens when a customer sends a message or taps a button
@@ -45,6 +45,7 @@ export function AutomationSimulatorCard({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <input
             type="text"
+            aria-label="Sample customer message or order ID"
             value={simText}
             onChange={(e) => setSimText(e.target.value)}
             placeholder="Type a sample customer message or order ID (e.g. CC-2609)..."
@@ -52,15 +53,17 @@ export function AutomationSimulatorCard({
           />
           <input
             type="text"
+            aria-label="Optional button tap label"
             value={simButtonPayload}
             onChange={(e) => setSimButtonPayload(e.target.value)}
-            placeholder="Optional Button Payload"
+            placeholder="Optional button tap label"
             className="rounded-lg border border-neutral-300 px-3 py-2 font-mono"
           />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-1.5 text-neutral-700 cursor-pointer">
+          <label htmlFor="sim-first-contact" className="inline-flex items-center gap-1.5 text-neutral-700 cursor-pointer">
             <input
+              id="sim-first-contact"
               type="checkbox"
               checked={simFirstContact}
               onChange={(e) => setSimFirstContact(e.target.checked)}
@@ -71,7 +74,7 @@ export function AutomationSimulatorCard({
           <button
             type="submit"
             disabled={simLoading}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
           >
             {simLoading ? (
               <AiThinkingOrb
@@ -94,7 +97,7 @@ export function AutomationSimulatorCard({
             {simResult.orderLookupDetected.explicitOrderId ||
             simResult.orderLookupDetected.asksAboutOrder ? (
               <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-semibold">
-                Stage 3 Order Lookup Triggered (
+                Automatic Order Lookup Triggered (
                 {simResult.orderLookupDetected.explicitOrderId ||
                   "Order Status Query"}
                 )
@@ -113,7 +116,7 @@ export function AutomationSimulatorCard({
               simResult.orderLookupDetected.explicitOrderId ? (
                 <>
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>ACRIO AI Skipped (0 AI Credits Spent)</span>
+                  <span>Answered Instantly (Rule / Order Lookup)</span>
                 </>
               ) : (
                 <>
@@ -124,7 +127,7 @@ export function AutomationSimulatorCard({
                     paused
                     label="ACRIO AI"
                   />
-                  <span>Continues to ACRIO AI (Claude Haiku 5.5)</span>
+                  <span>Continues to ACRIO AI</span>
                 </>
               )}
             </span>

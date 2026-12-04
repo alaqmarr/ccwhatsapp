@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import {
   getPlatformSettings,
+  getVoiceSttKeysStatus,
+  saveVoiceSttConfig,
   updatePlatformSettings,
+  type VoiceSttConfigStatus,
 } from "@cc/database";
 import { hasPermission } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
@@ -19,11 +22,15 @@ export async function GET() {
     );
   }
 
-  const settings = await getPlatformSettings();
+  const [settings, voiceStt] = await Promise.all([
+    getPlatformSettings(),
+    getVoiceSttKeysStatus(),
+  ]);
   return NextResponse.json({
     ok: true,
     ratingOrigin: RATING_PUBLIC_ORIGIN,
     settings,
+    voiceStt,
   });
 }
 
@@ -39,30 +46,73 @@ async function handleSaveSettings(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     ratingRedirectUrl?: string;
     resetRatingClicks?: boolean;
+    voiceStt?: {
+      openaiApiKey?: string;
+      groqApiKey?: string;
+      clearOpenAiKey?: boolean;
+      clearGroqKey?: boolean;
+      providerMode?: string;
+    };
   };
 
-  const result = await updatePlatformSettings({
-    ratingRedirectUrl:
-      body.ratingRedirectUrl !== undefined
-        ? String(body.ratingRedirectUrl)
-        : undefined,
-    resetRatingClicks: Boolean(body.resetRatingClicks),
-    updatedByName: user.name,
-  });
+  let voiceSttStatus: VoiceSttConfigStatus | undefined;
+  const hasRatingUpdate =
+    body.ratingRedirectUrl !== undefined || Boolean(body.resetRatingClicks);
 
-  if (!result.ok || !result.settings) {
-    return NextResponse.json(
-      { ok: false, error: result.error || "Could not update settings." },
-      { status: result.status }
-    );
+  if (body.voiceStt && typeof body.voiceStt === "object") {
+    const vRes = await saveVoiceSttConfig({
+      openaiApiKey: body.voiceStt.openaiApiKey,
+      groqApiKey: body.voiceStt.groqApiKey,
+      clearOpenAiKey: Boolean(body.voiceStt.clearOpenAiKey),
+      clearGroqKey: Boolean(body.voiceStt.clearGroqKey),
+      providerMode: body.voiceStt.providerMode,
+      updatedByName: user.name,
+    });
+    if (!vRes.ok) {
+      return NextResponse.json(
+        { ok: false, error: vRes.error },
+        { status: vRes.statusCode }
+      );
+    }
+    voiceSttStatus = vRes.status;
   }
 
-  socketHub.emit("settings:updated", { settings: result.settings });
+  let settings;
+  if (hasRatingUpdate || !body.voiceStt) {
+    const result = await updatePlatformSettings({
+      ratingRedirectUrl:
+        body.ratingRedirectUrl !== undefined
+          ? String(body.ratingRedirectUrl)
+          : undefined,
+      resetRatingClicks: Boolean(body.resetRatingClicks),
+      updatedByName: user.name,
+    });
+
+    if (!result.ok || !result.settings) {
+      return NextResponse.json(
+        { ok: false, error: result.error || "Could not update settings." },
+        { status: result.status }
+      );
+    }
+    settings = result.settings;
+  } else {
+    settings = await getPlatformSettings();
+  }
+
+  if (!voiceSttStatus) {
+    voiceSttStatus = await getVoiceSttKeysStatus();
+  }
+
+  socketHub.emit("settings:updated", {
+    settings,
+    voiceStt: voiceSttStatus,
+  });
 
   return NextResponse.json({
     ok: true,
     ratingOrigin: RATING_PUBLIC_ORIGIN,
-    settings: result.settings,
+    settings,
+    voiceStt: voiceSttStatus,
   });
 }
 

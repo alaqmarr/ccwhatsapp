@@ -79,6 +79,18 @@ export function InboxSidebarHeader({
     }
   }, [quickFilter]);
 
+  useEffect(() => {
+    if (!showMenu && !showFiltersPanel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowMenu(false);
+        setShowFiltersPanel(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showMenu, showFiltersPanel]);
+
   return (
     <>
       <div className="h-[60px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
@@ -103,7 +115,8 @@ export function InboxSidebarHeader({
               onClick={() => setShowFiltersPanel((v) => !v)}
               title="Filter by staff, team, or status"
               aria-label="Filter chats"
-              className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors ${
+              aria-expanded={showFiltersPanel}
+              className={`cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 ${
                 showFiltersPanel || hasExtraFilterActive
                   ? "bg-[#e8f5f0] text-[#008069]"
                   : "hover:bg-[#e9edef] text-[#54656f]"
@@ -111,7 +124,7 @@ export function InboxSidebarHeader({
             >
               <SlidersHorizontal className="w-4 h-4" />
               {hasExtraFilterActive && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#008069]" />
+                <span className="absolute top-2 right-2 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-[#008069]" />
               )}
             </button>
           )}
@@ -121,7 +134,8 @@ export function InboxSidebarHeader({
             onClick={() => setShowMenu((v) => !v)}
             title="More options"
             aria-label="More chat list options"
-            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors"
+            aria-expanded={showMenu}
+            className="cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
@@ -129,13 +143,30 @@ export function InboxSidebarHeader({
           {showMenu && (
             <>
               <div
+                aria-hidden="true"
                 className="fixed inset-0 z-30"
                 onClick={() => setShowMenu(false)}
               />
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Chat list options"
                 style={{ ["--transform-origin" as string]: "top right" }}
-                className="cc-popover-in absolute right-0 top-full mt-1.5 w-52 rounded-2xl bg-white border border-neutral-200/80 p-1.5 z-40 text-xs space-y-0.5"
+                className="cc-popover-in absolute right-0 top-full mt-1.5 w-56 max-w-[calc(100vw-1rem)] rounded-2xl bg-white border border-neutral-200/80 shadow-xl p-1.5 z-40 text-xs space-y-0.5"
               >
+                <div className="flex items-center justify-between px-2.5 py-1 border-b border-neutral-100 mb-0.5">
+                  <span className="text-[11px] font-semibold text-neutral-600">
+                    Chat list options
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowMenu(false)}
+                    aria-label="Close chat list options"
+                    className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1 rounded-md text-neutral-500 hover:bg-neutral-100 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -217,7 +248,7 @@ export function InboxSidebarHeader({
             >
               <span className="truncate">Customers</span>
               {customerUnreadCount > 0 ? (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25d366] text-white text-[10.5px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
                   {customerUnreadCount > 99 ? "99+" : customerUnreadCount}
                 </span>
               ) : (
@@ -245,7 +276,7 @@ export function InboxSidebarHeader({
             >
               <span className="truncate">Staff &amp; Admin</span>
               {staffAdminUnreadCount > 0 ? (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25d366] text-white text-[10.5px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
                   {staffAdminUnreadCount > 99 ? "99+" : staffAdminUnreadCount}
                 </span>
               ) : (
@@ -263,15 +294,16 @@ export function InboxSidebarHeader({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search chats by name, phone, or message"
             placeholder="Search name, phone, or message"
-            className="w-full pl-9 pr-8 py-2 rounded-full bg-[#f0f2f5] text-[13px] text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#008069]/35 transition-colors"
+            className="w-full pl-9 pr-10 sm:pr-8 py-2 rounded-full bg-[#f0f2f5] text-[13px] text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#008069]/35 transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#667781] hover:bg-neutral-200/70 cursor-pointer"
+              className="absolute right-0.5 sm:right-2 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1 rounded-full text-[#667781] hover:bg-neutral-200/70 inline-flex items-center justify-center cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -314,11 +346,12 @@ export function InboxSidebarHeader({
                 key={pill.key}
                 ref={active ? activeFilterButtonRef : undefined}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setQuickFilter(pill.key)}
-                className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   active
-                    ? "bg-[#e8f5f0] text-[#008069] font-semibold"
-                    : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
+                    ? "bg-[#e8f5f0] text-[#008069] border border-[#008069]/30 font-semibold"
+                    : "bg-[#f0f2f5] text-[#54656f] border border-transparent hover:bg-[#e9edef]"
                 }`}
               >
                 <span>{pill.label}</span>
@@ -328,110 +361,138 @@ export function InboxSidebarHeader({
         </div>
 
         {canUseChatFilters && showFiltersPanel && (
-          <div className="rounded-xl bg-neutral-50 border border-[#d1d7db]/80 p-2.5 space-y-2 cc-page-in">
-            {(canUseChatFilters || isAdminOrSuperadmin || teams.length > 0) && (
-              <div className="grid grid-cols-2 gap-2">
-                {(canUseChatFilters || isAdminOrSuperadmin) && (
-                  <select
-                    value={staffFilter}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setStaffFilter(val);
-                      if (val !== "ALL" && quickFilter === "MINE") {
-                        setQuickFilter("ACTIVE");
-                      }
-                    }}
-                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#008069] focus:outline-none ${
-                      teams.length === 0 ? "col-span-2" : ""
-                    }`}
-                  >
-                    <option value="ALL">All Staff</option>
-                    <option value="ACRIO">ACRIO</option>
-                    {staffList.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {teams.length > 0 && (
-                  <select
-                    value={teamFilter}
-                    onChange={(e) => setTeamFilter(e.target.value)}
-                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#008069] focus:outline-none ${
-                      !canUseChatFilters && !isAdminOrSuperadmin ? "col-span-2" : ""
-                    }`}
-                  >
-                    <option value="ALL">All Teams</option>
-                    {teams.map((tm) => (
-                      <option key={tm.id} value={tm.id}>
-                        {tm.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  {
-                    key: "ACRIO",
-                    label:
-                      acrioThreadsCount > 0
-                        ? `Auto-reply (${acrioThreadsCount})`
-                        : "Auto-reply",
-                  },
-                  {
-                    key: "LEAD_ASSIGNED",
-                    label:
-                      leadAssignedCount > 0
-                        ? `Assigned (${leadAssignedCount})`
-                        : "Assigned",
-                  },
-                  {
-                    key: "WAITING",
-                    label:
-                      waitingThreadsCount > 0
-                        ? `Unreplied (${waitingThreadsCount})`
-                        : "Unreplied",
-                  },
-                ] as const
-              ).map((pill) => {
-                const active = quickFilter === pill.key;
-                return (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    onClick={() => setQuickFilter(pill.key)}
-                    className={`cc-press cc-pill cc-pill-sm text-[11px] font-medium cursor-pointer transition-colors ${
-                      active
-                        ? "bg-[#e8f5f0] text-[#008069] border border-[#008069]/30 font-semibold"
-                        : "bg-white text-[#54656f] border border-[#e5e9ec] hover:bg-[#f0f2f5]"
-                    }`}
-                  >
-                    <span>{pill.label}</span>
-                  </button>
-                );
-              })}
-
-              {hasExtraFilterActive && (
+          <>
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-30"
+              onClick={() => setShowFiltersPanel(false)}
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Filter chats"
+              className="relative z-40 rounded-xl bg-neutral-50 border border-[#d1d7db]/80 p-2.5 space-y-2 cc-page-in shadow-md"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-neutral-700">
+                  Filter chats
+                </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setStaffFilter("ALL");
-                    setTeamFilter("ALL");
-                    setQuickFilter("ALL");
-                  }}
-                  className="ml-auto text-[11px] font-semibold text-[#008069] hover:underline cursor-pointer"
+                  onClick={() => setShowFiltersPanel(false)}
+                  aria-label="Close filters"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1 rounded-md text-neutral-500 hover:bg-neutral-200 inline-flex items-center justify-center cursor-pointer"
                 >
-                  Clear filters
+                  <X className="w-3.5 h-3.5" />
                 </button>
+              </div>
+              {(canUseChatFilters || isAdminOrSuperadmin || teams.length > 0) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {(canUseChatFilters || isAdminOrSuperadmin) && (
+                    <select
+                      aria-label="Filter by staff member"
+                      value={staffFilter}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setStaffFilter(val);
+                        if (val !== "ALL" && quickFilter === "MINE") {
+                          setQuickFilter("ACTIVE");
+                        }
+                      }}
+                      className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#008069] focus:outline-none focus:ring-2 focus:ring-[#008069]/35 ${
+                        teams.length === 0 ? "col-span-2" : ""
+                      }`}
+                    >
+                      <option value="ALL">All Staff</option>
+                      <option value="ACRIO">Auto-reply (ACRIO)</option>
+                      {staffList.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {teams.length > 0 && (
+                    <select
+                      aria-label="Filter by team"
+                      value={teamFilter}
+                      onChange={(e) => setTeamFilter(e.target.value)}
+                      className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#008069] focus:outline-none focus:ring-2 focus:ring-[#008069]/35 ${
+                        !canUseChatFilters && !isAdminOrSuperadmin ? "col-span-2" : ""
+                      }`}
+                    >
+                      <option value="ALL">All Teams</option>
+                      {teams.map((tm) => (
+                        <option key={tm.id} value={tm.id}>
+                          {tm.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    {
+                      key: "ACRIO",
+                      label:
+                        acrioThreadsCount > 0
+                          ? `Auto-reply (${acrioThreadsCount})`
+                          : "Auto-reply",
+                    },
+                    {
+                      key: "LEAD_ASSIGNED",
+                      label:
+                        leadAssignedCount > 0
+                          ? `Assigned (${leadAssignedCount})`
+                          : "Assigned",
+                    },
+                    {
+                      key: "WAITING",
+                      label:
+                        waitingThreadsCount > 0
+                          ? `Unreplied (${waitingThreadsCount})`
+                          : "Unreplied",
+                    },
+                  ] as const
+                ).map((pill) => {
+                  const active = quickFilter === pill.key;
+                  return (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setQuickFilter(pill.key)}
+                      className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? "bg-[#e8f5f0] text-[#008069] border border-[#008069]/30 font-semibold"
+                          : "bg-white text-[#54656f] border border-[#e5e9ec] hover:bg-[#f0f2f5]"
+                      }`}
+                    >
+                      <span>{pill.label}</span>
+                    </button>
+                  );
+                })}
+
+                {hasExtraFilterActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffFilter("ALL");
+                      setTeamFilter("ALL");
+                      setQuickFilter("ALL");
+                    }}
+                    className="ml-auto text-[11px] font-semibold text-[#008069] hover:underline cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
     </>

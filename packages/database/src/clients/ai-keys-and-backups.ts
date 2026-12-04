@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ensureDatabasesBootstrapped } from "../bootstrap";
 import {
   DATABASE_DESCRIPTIONS,
   DATABASE_FILES,
@@ -158,6 +159,208 @@ export async function saveSharedAnthropicApiKey(
       now,
     ],
   });
+}
+
+export const VOICE_STT_CONFIG_KEY = "voice_stt_config";
+
+export type VoiceSttProviderMode =
+  | "RANDOM"
+  | "GROQ_FIRST"
+  | "OPENAI_FIRST"
+  | "GROQ_ONLY"
+  | "OPENAI_ONLY";
+
+export interface VoiceSttConfigStatus {
+  providerMode: VoiceSttProviderMode;
+  openaiConnected: boolean;
+  openaiSource: "settings" | "env" | "none";
+  openaiMasked: string;
+  groqConnected: boolean;
+  groqSource: "settings" | "env" | "none";
+  groqMasked: string;
+  openaiModel: string;
+  groqModel: string;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
+export interface ResolvedVoiceSttConfig {
+  providerMode: VoiceSttProviderMode;
+  openaiApiKey: string;
+  openaiSource: "settings" | "env" | "none";
+  groqApiKey: string;
+  groqSource: "settings" | "env" | "none";
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
+interface StoredVoiceSttRow {
+  providerMode?: string;
+  openaiApiKey?: string;
+  groqApiKey?: string;
+  updatedAt?: string | null;
+  updatedByName?: string | null;
+}
+
+function normalizeVoiceProviderMode(raw: unknown): VoiceSttProviderMode {
+  const upper = String(raw || "").trim().toUpperCase();
+  if (
+    upper === "RANDOM" ||
+    upper === "GROQ_FIRST" ||
+    upper === "OPENAI_FIRST" ||
+    upper === "GROQ_ONLY" ||
+    upper === "OPENAI_ONLY"
+  ) {
+    return upper;
+  }
+  return "RANDOM";
+}
+
+function maskProviderKey(raw: string): string {
+  const clean = String(raw || "").trim();
+  if (!clean) return "";
+  if (clean.length <= 12) return `${clean.slice(0, 4)}...`;
+  return `${clean.slice(0, 8)}...${clean.slice(-4)}`;
+}
+
+async function readStoredVoiceSttRow(): Promise<StoredVoiceSttRow> {
+  try {
+    await ensureDatabasesBootstrapped();
+    const auth = getRawLibSqlClient("core_auth");
+    const res = await auth.execute({
+      sql: `SELECT value_json, updated_at FROM setup_state WHERE key = ? LIMIT 1`,
+      args: [VOICE_STT_CONFIG_KEY],
+    });
+    const row = res.rows[0];
+    if (!row?.value_json) return {};
+    const parsed = JSON.parse(String(row.value_json)) as StoredVoiceSttRow;
+    if (!parsed.updatedAt && row.updated_at) {
+      parsed.updatedAt = String(row.updated_at);
+    }
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function resolveVoiceSttConfig(): Promise<ResolvedVoiceSttConfig> {
+  const stored = await readStoredVoiceSttRow();
+  const dbOpenAi = String(stored.openaiApiKey || "").trim();
+  const envOpenAi = String(process.env.OPENAI_API_KEY || "").trim();
+  const openaiApiKey = dbOpenAi || envOpenAi;
+  const openaiSource: "settings" | "env" | "none" = dbOpenAi
+    ? "settings"
+    : envOpenAi
+    ? "env"
+    : "none";
+
+  const dbGroq = String(stored.groqApiKey || "").trim();
+  const envGroq = String(process.env.GROQ_API_KEY || "").trim();
+  const groqApiKey = dbGroq || envGroq;
+  const groqSource: "settings" | "env" | "none" = dbGroq
+    ? "settings"
+    : envGroq
+    ? "env"
+    : "none";
+
+  return {
+    providerMode: normalizeVoiceProviderMode(stored.providerMode),
+    openaiApiKey,
+    openaiSource,
+    groqApiKey,
+    groqSource,
+    updatedAt: stored.updatedAt ? String(stored.updatedAt) : null,
+    updatedByName: stored.updatedByName ? String(stored.updatedByName) : null,
+  };
+}
+
+export async function getVoiceSttKeysStatus(): Promise<VoiceSttConfigStatus> {
+  const cfg = await resolveVoiceSttConfig();
+  return {
+    providerMode: cfg.providerMode,
+    openaiConnected: Boolean(cfg.openaiApiKey),
+    openaiSource: cfg.openaiSource,
+    openaiMasked: maskProviderKey(cfg.openaiApiKey),
+    groqConnected: Boolean(cfg.groqApiKey),
+    groqSource: cfg.groqSource,
+    groqMasked: maskProviderKey(cfg.groqApiKey),
+    openaiModel: "gpt-4o-mini-transcribe",
+    groqModel: "whisper-large-v3-turbo",
+    updatedAt: cfg.updatedAt,
+    updatedByName: cfg.updatedByName,
+  };
+}
+
+export async function saveVoiceSttConfig(input: {
+  openaiApiKey?: string;
+  groqApiKey?: string;
+  clearOpenAiKey?: boolean;
+  clearGroqKey?: boolean;
+  providerMode?: string;
+  updatedByName?: string;
+}): Promise<
+  | { ok: true; status: VoiceSttConfigStatus }
+  | { ok: false; error: string; statusCode: number }
+> {
+  await ensureDatabasesBootstrapped();
+  const prev = await readStoredVoiceSttRow();
+
+  let nextOpenAi = String(prev.openaiApiKey || "").trim();
+  if (input.clearOpenAiKey) {
+    nextOpenAi = "";
+  } else if (typeof input.openaiApiKey === "string" && input.openaiApiKey.trim()) {
+    const clean = input.openaiApiKey.trim();
+    if (/[\s\r\n\0]/.test(clean) || !clean.startsWith("sk-") || clean.length < 20) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: "OpenAI key must start with sk- and contain no spaces.",
+      };
+    }
+    nextOpenAi = clean;
+  }
+
+  let nextGroq = String(prev.groqApiKey || "").trim();
+  if (input.clearGroqKey) {
+    nextGroq = "";
+  } else if (typeof input.groqApiKey === "string" && input.groqApiKey.trim()) {
+    const clean = input.groqApiKey.trim();
+    if (/[\s\r\n\0]/.test(clean) || !clean.startsWith("gsk_") || clean.length < 20) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: "Groq key must start with gsk_ and contain no spaces.",
+      };
+    }
+    nextGroq = clean;
+  }
+
+  const nextMode =
+    input.providerMode !== undefined
+      ? normalizeVoiceProviderMode(input.providerMode)
+      : normalizeVoiceProviderMode(prev.providerMode);
+  const nowIso = new Date().toISOString();
+
+  const auth = getRawLibSqlClient("core_auth");
+  await auth.execute({
+    sql: `INSERT INTO setup_state (key, value_json, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+    args: [
+      VOICE_STT_CONFIG_KEY,
+      JSON.stringify({
+        providerMode: nextMode,
+        openaiApiKey: nextOpenAi,
+        groqApiKey: nextGroq,
+        updatedAt: nowIso,
+        updatedByName: String(input.updatedByName || "").trim() || null,
+      }),
+      nowIso,
+    ],
+  });
+
+  const status = await getVoiceSttKeysStatus();
+  return { ok: true, status };
 }
 
 /**

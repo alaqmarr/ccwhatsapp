@@ -34,6 +34,14 @@ const PRESET_CUSTOMER_TAGS = [
   "Follow Up",
 ] as const;
 
+function formatRoleLabel(role: string): string {
+  return role
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
+}
+
 export function RightDrawerProfileTab({
   detail,
   staffList,
@@ -78,6 +86,7 @@ export function RightDrawerProfileTab({
   const [newTagInput, setNewTagInput] = useState("");
   const [editNotes, setEditNotes] = useState(cust?.notes || "");
   const [saving, setSaving] = useState(false);
+  const [addingCollab, setAddingCollab] = useState(false);
 
   // Sync form defaults only when switching chats or initial customer hydration completes
   useEffect(() => {
@@ -168,7 +177,7 @@ export function RightDrawerProfileTab({
           </div>
 
           {unifiedMedia.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+            <div className="flex flex-wrap items-center gap-1 text-[11px]">
               {visualMediaCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-semibold text-emerald-900 tabular-nums">
                   {visualMediaCount} photo{visualMediaCount === 1 ? "" : "s"}/video
@@ -185,7 +194,7 @@ export function RightDrawerProfileTab({
                 </span>
               )}
               {latestSourceLabel && (
-                <span className="px-1.5 py-0.5 rounded bg-white/80 text-slate-700 font-medium truncate max-w-full">
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-neutral-700 font-medium truncate max-w-full">
                   {latestSourceLabel}
                 </span>
               )}
@@ -193,7 +202,7 @@ export function RightDrawerProfileTab({
           )}
 
           {latestContext && (
-            <p className="text-[11px] text-slate-700 leading-snug line-clamp-3 bg-white/80 rounded px-2 py-1.5 border border-emerald-100">
+            <p className="text-[11px] text-neutral-700 leading-snug line-clamp-3 bg-white/80 rounded px-2 py-1.5 border border-emerald-100">
               {latestContext}
             </p>
           )}
@@ -230,7 +239,7 @@ export function RightDrawerProfileTab({
                   href={loc.mapsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-emerald-200 hover:bg-emerald-100/60 text-[10.5px] font-medium text-[#008069] max-w-[165px]"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-emerald-200 hover:bg-emerald-100/60 text-[11px] font-medium text-[#008069] max-w-[165px]"
                 >
                   <MapPin className="w-3 h-3 shrink-0" />
                   <span className="truncate">{loc.title}</span>
@@ -242,13 +251,13 @@ export function RightDrawerProfileTab({
         </div>
       )}
 
-      <div className="p-2.5 rounded-xl bg-slate-50/80 border border-neutral-200/80 space-y-2">
-        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-900">
+      <div className="p-2.5 rounded-xl bg-neutral-50 border border-neutral-200/80 space-y-2">
+        <div className="flex items-center justify-between text-[11px] font-semibold text-neutral-900">
           <span className="inline-flex items-center gap-1">
             <UserPlus className="w-3.5 h-3.5 text-[#008069]" />
             <span>Shared Access (Co-handlers)</span>
           </span>
-          <span className="text-[10px] font-normal text-slate-600">
+          <span className="text-[11px] font-normal text-neutral-600">
             Owner: {activeConv.assignedStaffName || "ACRIO"}
           </span>
         </div>
@@ -257,14 +266,15 @@ export function RightDrawerProfileTab({
             {activeCollaborators.map((c) => (
               <span
                 key={c.staffId}
-                className="cc-pill cc-pill-sm bg-white border border-neutral-200 text-[11px] font-medium text-slate-800"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-neutral-200 text-[11px] font-medium text-neutral-800"
               >
                 <span>{c.staffName}</span>
                 <button
                   type="button"
                   onClick={() => void onRemoveCollaborator(c.staffId)}
                   title="Remove co-handler access"
-                  className="text-slate-400 hover:text-red-600 cursor-pointer"
+                  aria-label={`Remove ${c.staffName} from shared access`}
+                  className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded text-neutral-500 hover:text-red-600 cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -274,9 +284,11 @@ export function RightDrawerProfileTab({
         )}
         <div className="flex items-center gap-1.5 min-w-0">
           <select
+            aria-label="Tag teammate for shared access"
             value={collabToAdd}
+            disabled={addingCollab}
             onChange={(e) => setCollabToAdd(e.target.value)}
-            className="flex-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px]"
+            className="flex-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] disabled:opacity-50"
           >
             <option value="">Tag teammate for access...</option>
             {staffList
@@ -287,21 +299,27 @@ export function RightDrawerProfileTab({
               )
               .map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.role})
+                  {s.name} ({formatRoleLabel(s.role)})
                 </option>
               ))}
           </select>
           <button
             type="button"
-            disabled={!collabToAdd}
-            onClick={() => {
+            disabled={!collabToAdd || addingCollab}
+            onClick={async () => {
               const sid = collabToAdd;
-              if (!sid) return;
-              void onAddCollaborator(sid).then(() => setCollabToAdd(""));
+              if (!sid || addingCollab) return;
+              setAddingCollab(true);
+              try {
+                await onAddCollaborator(sid);
+                setCollabToAdd("");
+              } finally {
+                setAddingCollab(false);
+              }
             }}
-            className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+            className="cc-btn cc-btn-sm cc-btn-primary text-[11px] font-semibold cursor-pointer disabled:opacity-40"
           >
-            <span>Add</span>
+            <span>{addingCollab ? "Adding..." : "Add"}</span>
           </button>
         </div>
       </div>
@@ -309,10 +327,14 @@ export function RightDrawerProfileTab({
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="grid grid-cols-1 gap-2.5">
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-name"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               Contact Name
             </label>
             <input
+              id="cc-prof-name"
               type="text"
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
@@ -321,10 +343,14 @@ export function RightDrawerProfileTab({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-email"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               Email
             </label>
             <input
+              id="cc-prof-email"
               type="email"
               value={editEmail}
               onChange={(e) => setEditEmail(e.target.value)}
@@ -336,10 +362,14 @@ export function RightDrawerProfileTab({
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-company"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               Company / Org
             </label>
             <input
+              id="cc-prof-company"
               type="text"
               value={editCompany}
               onChange={(e) => setEditCompany(e.target.value)}
@@ -348,10 +378,14 @@ export function RightDrawerProfileTab({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-city"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               City
             </label>
             <input
+              id="cc-prof-city"
               type="text"
               value={editCity}
               onChange={(e) => setEditCity(e.target.value)}
@@ -363,10 +397,14 @@ export function RightDrawerProfileTab({
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-orgtype"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               Business Type
             </label>
             <select
+              id="cc-prof-orgtype"
               value={editOrgType}
               onChange={(e) => setEditOrgType(e.target.value)}
               className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs bg-white"
@@ -381,10 +419,14 @@ export function RightDrawerProfileTab({
             </select>
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-gst"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               GST Number
             </label>
             <input
+              id="cc-prof-gst"
               type="text"
               value={editGstNumber}
               onChange={(e) => setEditGstNumber(e.target.value.toUpperCase())}
@@ -396,10 +438,14 @@ export function RightDrawerProfileTab({
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-segment"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               Lead Stage
             </label>
             <select
+              id="cc-prof-segment"
               value={editSegment}
               onChange={(e) => setEditSegment(e.target.value)}
               className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs bg-white"
@@ -414,10 +460,14 @@ export function RightDrawerProfileTab({
             </select>
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+            <label
+              htmlFor="cc-prof-staff"
+              className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+            >
               Preferred Staff
             </label>
             <select
+              id="cc-prof-staff"
               value={editPreferredStaffId}
               onChange={(e) => setEditPreferredStaffId(e.target.value)}
               className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs bg-white"
@@ -433,7 +483,10 @@ export function RightDrawerProfileTab({
         </div>
 
         <div className="space-y-1.5">
-          <label className="block text-[11px] font-medium text-neutral-700">
+          <label
+            htmlFor="cc-prof-custom-tag"
+            className="block text-[11px] font-medium text-neutral-700"
+          >
             Customer Tags
           </label>
           <div className="flex flex-wrap gap-1">
@@ -443,6 +496,7 @@ export function RightDrawerProfileTab({
                 <button
                   key={preset}
                   type="button"
+                  aria-pressed={on}
                   onClick={() =>
                     setEditTags((prev) =>
                       prev.includes(preset)
@@ -450,7 +504,7 @@ export function RightDrawerProfileTab({
                         : [...prev, preset]
                     )
                   }
-                  className={`cc-pill cc-pill-sm text-[11px] font-medium border cursor-pointer ${
+                  className={`cc-btn cc-btn-sm rounded-md text-[11px] font-medium border cursor-pointer ${
                     on
                       ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
                       : "bg-white border-neutral-200 text-[#54656f] hover:bg-neutral-50"
@@ -468,11 +522,12 @@ export function RightDrawerProfileTab({
               .map((custom) => (
                 <span
                   key={custom}
-                  className="cc-pill cc-pill-sm bg-slate-100 border border-slate-300 text-[10.5px] text-slate-800"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-neutral-100 border border-neutral-300 text-[11px] text-neutral-800"
                 >
                   <span>{custom}</span>
                   <button
                     type="button"
+                    aria-label={`Remove tag ${custom}`}
                     onClick={() =>
                       setEditTags((p) => p.filter((x) => x !== custom))
                     }
@@ -485,6 +540,8 @@ export function RightDrawerProfileTab({
           </div>
           <div className="flex items-center gap-1.5">
             <input
+              id="cc-prof-custom-tag"
+              aria-label="Add custom tag"
               type="text"
               value={newTagInput}
               onChange={(e) => setNewTagInput(e.target.value)}
@@ -510,7 +567,7 @@ export function RightDrawerProfileTab({
                 }
                 setNewTagInput("");
               }}
-              className="px-2 py-1 rounded border border-neutral-300 bg-neutral-50 text-[11px] font-medium cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary text-[11px] font-medium cursor-pointer"
             >
               Add
             </button>
@@ -518,10 +575,14 @@ export function RightDrawerProfileTab({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-neutral-700 mb-0.5">
+          <label
+            htmlFor="cc-prof-notes"
+            className="block text-[11px] font-medium text-neutral-700 mb-0.5"
+          >
             Permanent Customer Notes
           </label>
           <textarea
+            id="cc-prof-notes"
             rows={3}
             value={editNotes}
             onChange={(e) => setEditNotes(e.target.value)}

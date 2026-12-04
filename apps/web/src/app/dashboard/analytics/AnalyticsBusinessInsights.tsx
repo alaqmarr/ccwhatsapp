@@ -46,7 +46,7 @@ export default function AnalyticsBusinessInsights({
             {followUpInsights.staleHotLeadsCount}
           </div>
           <p className="text-[11px] text-[#54656f]">
-            Open prospects untouched for 3+ days across Contacts Database.
+            Open prospects untouched for 3+ days across Contacts directory.
           </p>
         </div>
 
@@ -59,7 +59,7 @@ export default function AnalyticsBusinessInsights({
             {followUpInsights.missingPreferredStaffCount}
           </div>
           <div className="text-[11px] text-[#54656f] flex items-center justify-between gap-2">
-            <span>Assign owners for sticky routing.</span>
+            <span>Assign owners for automatic staff assignment.</span>
             <Link
               href="/dashboard/contacts"
               className="text-[#008069] font-semibold hover:underline shrink-0"
@@ -85,7 +85,7 @@ export default function AnalyticsBusinessInsights({
                   key={hr.hour}
                   className="flex items-center justify-between text-xs"
                 >
-                  <span className="font-medium text-slate-800">{hr.label}</span>
+                  <span className="font-medium text-neutral-800">{hr.label}</span>
                   <span className="text-rose-700 font-semibold">
                     {hr.over5MinCount}/{hr.assignmentsCount} over 5m ({hr.breachRatePct}%)
                   </span>
@@ -121,10 +121,10 @@ export default function AnalyticsBusinessInsights({
                     className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-neutral-50"
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">
+                      <div className="font-semibold text-neutral-900 truncate">
                         {chat.customerName}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-neutral-500 truncate">
                         {chat.customerPhone} · Owner: {chat.assignedStaffName}
                       </div>
                     </div>
@@ -136,7 +136,7 @@ export default function AnalyticsBusinessInsights({
                         href={`/dashboard/inbox?chat=${encodeURIComponent(
                           chat.conversationId
                         )}`}
-                        className="cc-btn cc-btn-sm cc-btn-primary text-[11px]"
+                        className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 text-[11px]"
                       >
                         <span>Reply</span>
                         <ExternalLink className="w-3 h-3" />
@@ -177,10 +177,10 @@ export default function AnalyticsBusinessInsights({
                     className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-neutral-50"
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">
+                      <div className="font-semibold text-neutral-900 truncate">
                         {lead.name}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-neutral-500 truncate">
                         {lead.phone} · Stage: {lead.stage}
                         {lead.preferredStaffName
                           ? ` · Staff: ${lead.preferredStaffName}`
@@ -195,7 +195,7 @@ export default function AnalyticsBusinessInsights({
                             )}`
                           : "/dashboard/contacts"
                       }
-                      className="px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-slate-800 font-semibold text-[11px] shrink-0"
+                      className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 text-[11px] shrink-0"
                     >
                       {lead.conversationId ? "Open Chat" : "Open Contacts"}
                     </Link>
@@ -212,10 +212,10 @@ export default function AnalyticsBusinessInsights({
         <section className="bg-white rounded-lg border border-neutral-200 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-neutral-200">
             <h3 className="text-sm font-semibold text-neutral-900">
-              Template Read Rate, Reply Rate &amp; Meta Frequency Blocks
+              Template Read Rate, Reply Rate &amp; Delivery Blocks
             </h3>
             <p className="text-xs text-neutral-500">
-              Shows which WhatsApp templates customers actually read and reply to, plus Meta error 131049 blocks.
+              Shows which WhatsApp templates customers actually read and reply to, plus WhatsApp message limit blocks.
             </p>
           </div>
           {templateInsights.length === 0 ? (
@@ -231,13 +231,13 @@ export default function AnalyticsBusinessInsights({
                     <th className="py-2.5 px-3 text-right">Sent</th>
                     <th className="py-2.5 px-3 text-right">Read %</th>
                     <th className="py-2.5 px-3 text-right">Client Reply %</th>
-                    <th className="py-2.5 px-4 text-right">Failed / 131049</th>
+                    <th className="py-2.5 px-4 text-right">Failed / Limit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {templateInsights.map((t) => (
                     <tr key={t.templateName} className="hover:bg-neutral-50">
-                      <td className="py-2.5 px-4 font-semibold text-slate-900 truncate max-w-[200px]">
+                      <td className="py-2.5 px-4 font-semibold text-neutral-900 truncate max-w-[200px]">
                         {t.templateName}
                       </td>
                       <td className="py-2.5 px-3 text-right font-medium">
@@ -262,7 +262,7 @@ export default function AnalyticsBusinessInsights({
                               : ""}
                           </span>
                         ) : (
-                          <span className="text-neutral-400">0</span>
+                          <span className="text-neutral-500">0</span>
                         )}
                       </td>
                     </tr>
@@ -301,13 +301,13 @@ export default function AnalyticsBusinessInsights({
                 <tbody className="divide-y divide-neutral-100">
                   {leadSourceBreakdown.map((src) => (
                     <tr key={src.source} className="hover:bg-neutral-50">
-                      <td className="py-2.5 px-4 font-semibold text-slate-900">
+                      <td className="py-2.5 px-4 font-semibold text-neutral-900">
                         {src.label}
                       </td>
                       <td className="py-2.5 px-3 text-right font-medium">
                         {src.totalContacts}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-slate-600">
+                      <td className="py-2.5 px-3 text-right text-neutral-600">
                         {src.optedInCount}
                       </td>
                       <td className="py-2.5 px-3 text-right">
@@ -315,7 +315,7 @@ export default function AnalyticsBusinessInsights({
                           {src.convertedCount} ({src.conversionRatePct}%)
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-right font-semibold text-slate-900">
+                      <td className="py-2.5 px-4 text-right font-semibold text-neutral-900">
                         ₹{src.lifetimeValueInr.toLocaleString("en-IN")}
                       </td>
                     </tr>

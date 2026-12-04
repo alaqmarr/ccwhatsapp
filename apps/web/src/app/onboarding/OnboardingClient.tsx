@@ -31,7 +31,7 @@ const ONBOARDING_MODULES: Array<{
       "How team members join the WhatsApp desk and get approved.",
     points: [
       "Every staff member registers with an active WhatsApp phone number and their email address.",
-      "Once you enter the 6-digit email code, your account is sent to a Superadmin or Dev for approval.",
+      "Once you enter the 6-digit email code, your account is sent to an administrator for approval.",
       "While you wait for approval, you can read through this guide so you know where everything is.",
     ],
     tip: "Keep your registered WhatsApp number reachable during work hours so teammates can reach you on urgent orders.",
@@ -51,16 +51,16 @@ const ONBOARDING_MODULES: Array<{
   },
   {
     id: "acrio_copilot",
-    title: "3. System (ACRIO) Handling & Sales Team Handoff",
+    title: "3. Automated ACRIO Replies & Sales Team Handoff",
     icon: HelpCircle,
     summary:
-      "ACRIO is used ONLY when a chat is assigned to System (when a customer starts a conversation or an agent assigns to System).",
+      "ACRIO replies automatically only when a chat is assigned to ACRIO AI (such as new incoming chats or when staff hand a chat back to ACRIO).",
     points: [
-      "When a customer initiates a new conversation, the chat is assigned to System (ACRIO) and ACRIO answers product and machine questions automatically using Classic Concepts and Classic Edge 53 catalogs.",
+      "When a customer initiates a new conversation, the chat is handled by ACRIO AI and ACRIO answers product and machine questions automatically using Classic Concepts and Classic Edge 53 catalogs.",
       "If the customer asks to speak to support or ACRIO cannot resolve the query, ACRIO connects the chat to our Sales Team (default).",
-      "Once a chat is assigned to our staff or Sales Team, ACRIO stays completely off to save AI credits and ₹0.30 message bills. Agents can click 'Assign to System' anytime if they want ACRIO to handle incoming replies again.",
+      "Once a chat is assigned to our staff or Sales Team, ACRIO stays completely off so automated message fees do not apply. Staff can click 'Assign to ACRIO AI' anytime if they want ACRIO to handle incoming replies again.",
     ],
-    tip: "Click 'Take Over Chat' to step in personally (free ₹0.00 replies), or 'Assign to System' only when you want ACRIO to take over.",
+    tip: "Click 'Take Over Chat' to step in personally (free ₹0.00 replies), or 'Assign to ACRIO AI' only when you want ACRIO to take over.",
   },
   {
     id: "customer_360",
@@ -112,7 +112,7 @@ const ONBOARDING_MODULES: Array<{
       "ACRIO automated replies and Utility or Verification template messages cost ₹0.30 per message.",
       "Marketing template messages (promotions, festival offers, and catalog broadcasts) cost ₹0.95 per message.",
     ],
-    tip: "Superadmins can review exact monthly ACRIO and template message costs under 'Cost Breakdown'.",
+    tip: "Admins can review exact monthly ACRIO and template message costs under 'Cost Breakdown'.",
   },
 ];
 
@@ -127,16 +127,18 @@ export function OnboardingClient({
   );
   const [activeIdx, setActiveIdx] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const activeModule = ONBOARDING_MODULES[activeIdx];
   const allDone = completedSteps.length >= ONBOARDING_MODULES.length;
 
   async function markStepAndNext(stepId: string, finishAll = false) {
+    if (saving) return;
     setSaving(true);
+    setSaveError("");
     try {
       const next = Array.from(new Set([...completedSteps, stepId]));
-      setCompletedSteps(next);
-      await fetch("/api/onboarding", {
+      const res = await fetch("/api/onboarding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -145,6 +147,14 @@ export function OnboardingClient({
             finishAll || next.length >= ONBOARDING_MODULES.length,
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setSaveError(
+          data?.error || "Could not save your progress. Please try again."
+        );
+        return;
+      }
+      setCompletedSteps(next);
       if (finishAll) {
         if (initialUser.status === "ACTIVE") {
           router.push("/dashboard/inbox");
@@ -153,6 +163,8 @@ export function OnboardingClient({
       } else if (activeIdx < ONBOARDING_MODULES.length - 1) {
         setActiveIdx(activeIdx + 1);
       }
+    } catch {
+      setSaveError("Network error while saving progress. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -169,7 +181,7 @@ export function OnboardingClient({
             <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div>
               <h1 className="font-display text-sm font-semibold text-amber-950">
-                Waiting for Superadmin or Dev Approval
+                Waiting for Admin Approval
               </h1>
               <p className="text-xs text-amber-900 mt-0.5">
                 Your email (<strong>{initialUser.email}</strong>) and WhatsApp number (
@@ -181,29 +193,30 @@ export function OnboardingClient({
           <button
             type="button"
             onClick={() => router.refresh()}
-            className="cc-btn cc-btn-sm bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 cursor-pointer shrink-0"
+            className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 cursor-pointer shrink-0"
           >
             Refresh Status
           </button>
         </div>
       ) : (
-        <div className="p-5 rounded-xl bg-white border border-[#d1d7db]/80 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+        <div className="border-b border-neutral-200 pb-4 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#111b21]">
+            <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-neutral-900">
               How to Use the Classic Concepts WhatsApp Desk
             </h1>
-            <p className="text-[13.5px] leading-relaxed text-[#54656f] mt-0.5">
+            <p className="text-[13.5px] leading-relaxed text-neutral-600 mt-0.5">
               Go through each short topic below, or open Customer Chats whenever you are ready.
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium tabular-nums text-[#54656f]">
+            <span className="text-xs font-medium tabular-nums text-neutral-600">
               {completedSteps.length} of {ONBOARDING_MODULES.length} read
             </span>
             <button
               type="button"
+              disabled={saving}
               onClick={() => markStepAndNext(activeModule.id, true)}
-              className="cc-btn cc-btn-primary cursor-pointer"
+              className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-60"
             >
               <WhatsAppLogoIcon size={14} />
               <span>Open Customer Chats</span>
@@ -212,9 +225,18 @@ export function OnboardingClient({
         </div>
       )}
 
+      {saveError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700"
+        >
+          {saveError}
+        </div>
+      )}
+
       {/* Full-Width Split Guide */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-4 bg-white rounded-xl border border-[#d1d7db]/80 divide-y divide-neutral-200 overflow-hidden shadow-2xs">
+        <div className="lg:col-span-4 bg-white rounded-xl border border-neutral-200 divide-y divide-neutral-200 overflow-hidden shadow-2xs">
           {ONBOARDING_MODULES.map((mod, idx) => {
             const Icon = mod.icon;
             const done = completedSteps.includes(mod.id);
@@ -224,7 +246,7 @@ export function OnboardingClient({
                 key={mod.id}
                 type="button"
                 onClick={() => setActiveIdx(idx)}
-                className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                className={`w-full text-left px-4 py-3 min-h-11 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                   isCurrent ? "bg-[#e8f5f0]/60" : "hover:bg-neutral-50"
                 }`}
               >
@@ -235,7 +257,7 @@ export function OnboardingClient({
                         ? "bg-[#e8f5f0] text-[#008069]"
                         : isCurrent
                         ? "bg-[#008069] text-white"
-                        : "bg-neutral-100 text-[#54656f]"
+                        : "bg-neutral-100 text-neutral-600"
                     }`}
                   >
                     {done ? (
@@ -259,29 +281,29 @@ export function OnboardingClient({
           })}
         </div>
 
-        <div className="lg:col-span-8 bg-white rounded-xl border border-[#d1d7db]/80 p-4 sm:p-6 flex flex-col justify-between space-y-5 sm:space-y-6 min-w-0 shadow-2xs">
+        <div className="lg:col-span-8 bg-white rounded-xl border border-neutral-200 p-4 sm:p-6 flex flex-col justify-between space-y-5 sm:space-y-6 min-w-0 shadow-2xs">
           <div className="space-y-4">
             <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
               <div className="w-9 h-9 rounded-lg bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
                 <ActiveIcon className="w-5 h-5" />
               </div>
               <div>
-                <div className="text-xs text-[#54656f]">
+                <div className="text-xs text-neutral-600">
                   Step {activeIdx + 1} of {ONBOARDING_MODULES.length}
                 </div>
-                <h2 className="font-display text-base font-semibold text-[#111b21]">
+                <h2 className="font-display text-base font-semibold text-neutral-900">
                   {activeModule.title}
                 </h2>
               </div>
             </div>
 
-            <p className="text-sm text-[#111b21]">{activeModule.summary}</p>
+            <p className="text-sm text-neutral-900">{activeModule.summary}</p>
 
-            <ul className="space-y-2.5">
+            <ul className="divide-y divide-neutral-200 border-y border-neutral-200">
               {activeModule.points.map((pt, i) => (
                 <li
                   key={i}
-                  className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 flex items-start gap-2.5 text-sm text-[#111b21]"
+                  className="py-2.5 flex items-start gap-2.5 text-sm text-neutral-900"
                 >
                   <Check className="w-4 h-4 text-[#008069] shrink-0 mt-0.5" />
                   <span>{pt}</span>
@@ -299,7 +321,7 @@ export function OnboardingClient({
               type="button"
               disabled={activeIdx === 0}
               onClick={() => setActiveIdx((p) => Math.max(0, p - 1))}
-              className="cc-btn cc-btn-secondary disabled:opacity-40 cursor-pointer"
+              className="cc-btn cc-btn-secondary min-h-11 sm:min-h-9 disabled:opacity-40 cursor-pointer"
             >
               Previous
             </button>
@@ -309,7 +331,7 @@ export function OnboardingClient({
                 type="button"
                 disabled={saving}
                 onClick={() => markStepAndNext(activeModule.id, false)}
-                className="cc-btn bg-slate-900 hover:bg-slate-800 text-white cursor-pointer"
+                className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-60"
               >
                 Next Step
               </button>
@@ -318,7 +340,7 @@ export function OnboardingClient({
                 type="button"
                 disabled={saving}
                 onClick={() => markStepAndNext(activeModule.id, true)}
-                className="cc-btn cc-btn-primary cursor-pointer"
+                className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-60"
               >
                 {initialUser.status === "ACTIVE"
                   ? "Finish & Open Customer Chats"

@@ -85,6 +85,13 @@ export function ClaudeUsageClient({
   );
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>("");
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
 
   const fetchReport = useCallback(
     async (
@@ -108,7 +115,9 @@ export function ClaudeUsageClient({
         const res = await fetch(`/api/dev/claude-usage?${qs.toString()}`, {
           cache: "no-store",
         });
-        const json: ClaudeUsageAndSpendComparisonReport = await res.json();
+        const json = (await res
+          .json()
+          .catch(() => ({}))) as ClaudeUsageAndSpendComparisonReport;
         if (!res.ok || !json.ok) {
           setLoadError(
             json.error ||
@@ -152,8 +161,10 @@ export function ClaudeUsageClient({
 
   async function handleSaveAttributionConfig(e: React.FormEvent) {
     e.preventDefault();
+    if (savingConfig) return;
     setSavingConfig(true);
     setStatusBanner("");
+    setLoadError("");
     try {
       const res = await fetch("/api/dev/claude-usage", {
         method: "POST",
@@ -171,17 +182,22 @@ export function ClaudeUsageClient({
           acroWorkspaceSharedWithOthers: acroSharedOthersDraft,
         }),
       });
-      const json: ClaudeUsageAndSpendComparisonReport = await res.json();
+      const json = (await res
+        .json()
+        .catch(() => ({}))) as ClaudeUsageAndSpendComparisonReport;
       if (res.ok && json.ok) {
         setReport(json);
         setSharedAdminKeyDraft("");
         setStatusBanner(
           "Saved Anthropic Admin API & workspace/key attribution settings and refreshed report."
         );
-        setTimeout(() => setStatusBanner(""), 5000);
+        if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = setTimeout(() => setStatusBanner(""), 5000);
       } else {
         setLoadError(json.error || "Could not save configuration.");
       }
+    } catch {
+      setLoadError("Network error while saving configuration.");
     } finally {
       setSavingConfig(false);
     }
@@ -189,24 +205,24 @@ export function ClaudeUsageClient({
 
   return (
     <div className="p-4 sm:p-6 space-y-5 w-full">
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+      <div className="border-b border-neutral-200 pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-semibold">
+            <span className="px-2 py-0.5 rounded bg-neutral-900 text-white text-[11px] font-semibold">
               DEV ONLY
             </span>
-            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-extrabold text-neutral-900 tracking-tight flex items-center gap-2">
               <DollarSign className="w-5 h-5 text-[#008069]" />
               <span>Claude API Usage &amp; Spend (Acrio vs Acro)</span>
             </h1>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-neutral-600">
             Direct Anthropic Admin API telemetry via{" "}
-            <code className="font-mono text-slate-700">
+            <code className="font-mono text-neutral-800">
               GET /v1/organizations/usage_report/messages
             </code>{" "}
             and{" "}
-            <code className="font-mono text-slate-700">
+            <code className="font-mono text-neutral-800">
               GET /v1/organizations/cost_report
             </code>
             .
@@ -214,7 +230,11 @@ export function ClaudeUsageClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          <div
+            role="tablist"
+            aria-label="Usage date range"
+            className="inline-flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5"
+          >
             {(
               [
                 { id: "mtd", label: "Month-to-Date" },
@@ -226,11 +246,13 @@ export function ClaudeUsageClient({
               <button
                 key={opt.id}
                 type="button"
+                role="tab"
+                aria-selected={preset === opt.id}
                 onClick={() => setPreset(opt.id)}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                className={`min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
                   preset === opt.id
-                    ? "bg-slate-900 text-white shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-neutral-900 text-white shadow-2xs"
+                    : "text-neutral-600 hover:text-neutral-900"
                 }`}
               >
                 {opt.label}
@@ -241,7 +263,7 @@ export function ClaudeUsageClient({
           <button
             type="button"
             onClick={() => setShowConfigDrawer((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5" />
             <span>Attribution Config</span>
@@ -251,7 +273,7 @@ export function ClaudeUsageClient({
             type="button"
             disabled={refreshing}
             onClick={() => void fetchReport(preset, customStart, customEnd, true)}
-            className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-50 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Refreshing..." : "Refresh Live"}</span>
@@ -260,34 +282,42 @@ export function ClaudeUsageClient({
       </div>
 
       {preset === "custom" && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3 shadow-2xs">
+        <div className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-wrap items-end gap-3 shadow-2xs">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="claude-custom-start"
+              className="block text-xs font-semibold text-neutral-700 mb-1"
+            >
               Start Date (UTC 00:00:00Z)
             </label>
             <input
+              id="claude-custom-start"
               type="date"
               value={customStart}
               onChange={(e) => setCustomStart(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+              className="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-mono text-neutral-900 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="claude-custom-end"
+              className="block text-xs font-semibold text-neutral-700 mb-1"
+            >
               End Date (Inclusive UTC Day)
             </label>
             <input
+              id="claude-custom-end"
               type="date"
               value={customEnd}
               onChange={(e) => setCustomEnd(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+              className="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-mono text-neutral-900 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <button
             type="button"
             disabled={refreshing}
             onClick={() => void fetchReport("custom", customStart, customEnd, false)}
-            className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            className="cc-btn cc-btn-sm bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             Apply Custom UTC Range
           </button>
@@ -295,7 +325,7 @@ export function ClaudeUsageClient({
       )}
 
       {report && (
-        <div className="bg-slate-900 text-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="bg-neutral-900 text-neutral-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-emerald-400" />
@@ -314,8 +344,8 @@ export function ClaudeUsageClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1 text-slate-300">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
+            <span className="inline-flex items-center gap-1 text-neutral-300">
+              <Clock className="w-3.5 h-3.5 text-neutral-400" />
               <span>
                 Last Successful Refresh:{" "}
                 <strong className="font-mono text-white">
@@ -324,7 +354,7 @@ export function ClaudeUsageClient({
               </span>
             </span>
             {report.cacheHit && (
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10.5px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
                 {report.isStale ? "Stale Cache Fallback" : "5m Server Cache Hit"}
               </span>
             )}
@@ -333,7 +363,11 @@ export function ClaudeUsageClient({
       )}
 
       {statusBanner && (
-        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2"
+        >
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{statusBanner}</span>
         </div>
@@ -357,7 +391,7 @@ export function ClaudeUsageClient({
               ? "bg-orange-50 border-orange-200 text-orange-900"
               : report.overallStatus === "FETCH_ERROR"
               ? "bg-red-50 border-red-200 text-red-900"
-              : "bg-slate-100 border-slate-300 text-slate-800"
+              : "bg-neutral-100 border-neutral-300 text-neutral-800"
           }`}
         >
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -371,7 +405,7 @@ export function ClaudeUsageClient({
             <button
               type="button"
               onClick={() => setShowConfigDrawer(true)}
-              className="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              className="cc-btn cc-btn-sm bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-8 cursor-pointer"
             >
               Configure Admin Key &amp; Workspace/Key IDs
             </button>
@@ -458,12 +492,12 @@ export function ClaudeUsageClient({
           </div>
 
           {report.organizationTotalSpendUsd !== null && (
-            <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="text-slate-700">
-                <span className="font-bold text-slate-900">
+            <div className="bg-white border border-neutral-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-neutral-700">
+                <span className="font-bold text-neutral-900">
                   Organization Spend Reconciliation (matches Claude Console):
                 </span>{" "}
-                <span className="font-mono font-bold text-slate-900">
+                <span className="font-mono font-bold text-neutral-900">
                   {formatUsd(report.organizationTotalSpendUsd)}
                 </span>{" "}
                 total org spend ={" "}
@@ -479,13 +513,13 @@ export function ClaudeUsageClient({
                     <>
                       {" "}
                       +{" "}
-                      <span className="font-mono font-semibold text-slate-700">
+                      <span className="font-mono font-semibold text-neutral-700">
                         Other Workspaces {formatUsd(report.otherWorkspacesSpendUsd)}
                       </span>
                     </>
                   )}
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-neutral-500">
                 Includes live today hourly UTC usage + finalized daily cost buckets.
               </div>
             </div>

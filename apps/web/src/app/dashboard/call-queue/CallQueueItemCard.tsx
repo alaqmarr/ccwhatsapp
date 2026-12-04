@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -15,6 +15,33 @@ import {
 } from "lucide-react";
 import { WhatsAppLogoIcon, formatDateTimeIst } from "@cc/ui";
 import type { CallDispatchItem, StaffMember } from "./call-queue-types";
+
+function formatPriorityLabel(priority: string): string {
+  switch (String(priority || "").trim().toUpperCase()) {
+    case "URGENT":
+      return "Urgent";
+    case "HIGH":
+      return "High";
+    default:
+      return "Normal";
+  }
+}
+
+function formatQueueStatusLabel(status: string): string {
+  switch (String(status || "").trim().toUpperCase()) {
+    case "RESOLVED":
+      return "Done";
+    case "IN_PROGRESS":
+      return "In Progress";
+    case "PENDING":
+      return "Waiting";
+    default:
+      return String(status || "Waiting")
+        .toLowerCase()
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
 
 export function CallQueueItemCard({
   item,
@@ -34,6 +61,13 @@ export function CallQueueItemCard({
   ) => void;
 }) {
   const [copiedPhone, setCopiedPhone] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   return (
     <div
@@ -42,7 +76,7 @@ export function CallQueueItemCard({
           ? "border-red-300"
           : item.status === "RESOLVED"
           ? "border-emerald-200 opacity-85"
-          : "border-[#d1d7db]/80"
+          : "border-neutral-200"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -66,11 +100,15 @@ export function CallQueueItemCard({
                   onClick={() => {
                     void navigator.clipboard?.writeText(item.customerPhone);
                     setCopiedPhone(true);
-                    setTimeout(() => setCopiedPhone(false), 1500);
+                    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                    copyTimerRef.current = setTimeout(() => {
+                      setCopiedPhone(false);
+                      copyTimerRef.current = null;
+                    }, 1500);
                   }}
                   title="Copy phone number"
                   aria-label="Copy caller phone number"
-                  className="p-0.5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-7 sm:min-h-7 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-500 hover:text-neutral-800 cursor-pointer"
                 >
                   {copiedPhone ? (
                     <Check className="w-3 h-3 text-[#008069]" />
@@ -90,17 +128,17 @@ export function CallQueueItemCard({
         <div className="flex items-center gap-1.5 shrink-0">
           {item.priority !== "NORMAL" && (
             <span
-              className={`cc-pill cc-pill-sm text-[10px] font-bold ${
+              className={`cc-pill cc-pill-sm text-[11px] font-bold ${
                 item.priority === "URGENT"
                   ? "bg-red-100 text-red-800"
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              <span>{item.priority}</span>
+              <span>{formatPriorityLabel(item.priority)}</span>
             </span>
           )}
           <span
-            className={`cc-pill cc-pill-sm text-[10.5px] font-semibold ${
+            className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
               item.status === "RESOLVED"
                 ? "bg-emerald-100 text-emerald-800"
                 : item.status === "IN_PROGRESS"
@@ -108,7 +146,7 @@ export function CallQueueItemCard({
                 : "bg-amber-100 text-amber-900"
             }`}
           >
-            <span>{item.status.replace("_", " ")}</span>
+            <span>{formatQueueStatusLabel(item.status)}</span>
           </span>
         </div>
       </div>
@@ -126,8 +164,8 @@ export function CallQueueItemCard({
       )}
 
       {item.recordingUrl && (
-        <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-700">
+        <div className="rounded-lg bg-neutral-50 border border-neutral-200 p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-medium text-neutral-700">
             <span className="inline-flex items-center gap-1">
               <FileAudio className="w-3.5 h-3.5 text-[#008069]" />
               <span>{item.recordingFileName || "Call Recording"}</span>
@@ -170,7 +208,7 @@ export function CallQueueItemCard({
             </span>
           </span>
           {item.assignmentReason && (
-            <div className="text-[10.5px] text-neutral-500">
+            <div className="text-[11px] text-neutral-500">
               {item.assignmentReason}
             </div>
           )}
@@ -178,6 +216,7 @@ export function CallQueueItemCard({
 
         {item.status !== "RESOLVED" && (
           <select
+            aria-label="Reassign call query"
             disabled={busy}
             value={item.assignedStaffId || ""}
             onChange={(e) => {
@@ -187,7 +226,7 @@ export function CallQueueItemCard({
                 });
               }
             }}
-            className="rounded border border-neutral-300 bg-white px-2 py-1 text-[11px]"
+            className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 min-h-[44px] sm:min-h-8 text-[11px]"
           >
             <option value="">Reassign to...</option>
             {staffList.map((s) => (
@@ -210,7 +249,7 @@ export function CallQueueItemCard({
                 type="button"
                 disabled={busy}
                 onClick={() => onRunAction(item.id, "pick_up")}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer disabled:opacity-50"
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>Pick Up</span>
@@ -222,7 +261,7 @@ export function CallQueueItemCard({
               type="button"
               disabled={busy}
               onClick={() => onRunAction(item.id, "open_in_inbox")}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#e7fce3] hover:bg-[#d3f7cb] text-[#008069] text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-[#e7fce3] hover:bg-[#d3f7cb] text-[#008069] border border-emerald-200 cursor-pointer disabled:opacity-50"
             >
               <WhatsAppLogoIcon className="w-3.5 h-3.5" />
               <span>
@@ -239,7 +278,7 @@ export function CallQueueItemCard({
             type="button"
             disabled={busy}
             onClick={() => onRunAction(item.id, "resolve")}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 cursor-pointer disabled:opacity-50"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Resolve</span>
@@ -249,7 +288,7 @@ export function CallQueueItemCard({
             type="button"
             disabled={busy}
             onClick={() => onRunAction(item.id, "reopen")}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reopen</span>

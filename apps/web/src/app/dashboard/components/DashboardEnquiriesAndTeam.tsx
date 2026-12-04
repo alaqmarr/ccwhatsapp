@@ -7,6 +7,25 @@ import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
 import { Panel } from "./DashboardPrimitives";
 import { ago, fmtDuration, type Metrics, type RecentEnquiry } from "./types";
 
+function formatRoleLabel(role: string): string {
+  switch (role) {
+    case "DEV":
+      return "Developer";
+    case "SUPERADMIN":
+      return "Superadmin";
+    case "MANAGER":
+      return "Manager";
+    case "ADMIN":
+      return "Admin";
+    case "STAFF":
+      return "Staff";
+    case "CLIENT":
+      return "Client";
+    default:
+      return role;
+  }
+}
+
 export function DashboardEnquiriesAndTeam({
   recentEnquiries,
   websiteEnquiriesTotal,
@@ -36,7 +55,7 @@ export function DashboardEnquiriesAndTeam({
         }
       >
         {recentEnquiries.length === 0 ? (
-          <p className="p-4 text-center text-xs text-slate-500">
+          <p className="p-4 text-center text-xs text-neutral-600">
             No website enquiries synced yet.
           </p>
         ) : (
@@ -45,7 +64,7 @@ export function DashboardEnquiriesAndTeam({
               <Link
                 key={eq.id}
                 href="/dashboard/enquiries"
-                className="px-4 py-2.5 flex items-start justify-between gap-3 hover:bg-slate-50"
+                className="px-4 py-2.5 flex items-start justify-between gap-3 hover:bg-neutral-50"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -66,24 +85,24 @@ export function DashboardEnquiriesAndTeam({
                     <span
                       className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                         eq.status === "Replied"
-                          ? "bg-slate-100 text-slate-600"
+                          ? "bg-neutral-100 text-neutral-600"
                           : "bg-amber-100 text-amber-800"
                       }`}
                     >
                       {eq.status}
                     </span>
-                    <span className="text-sm font-semibold text-slate-900 truncate">
+                    <span className="text-sm font-semibold text-neutral-900 truncate">
                       {eq.customerName}
                     </span>
                     {eq.productName && (
-                      <span className="text-xs text-slate-500 truncate">
+                      <span className="text-xs text-neutral-600 truncate">
                         • {eq.productName}
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-slate-600 truncate mt-0.5">{eq.message}</div>
+                  <div className="text-xs text-neutral-600 truncate mt-0.5">{eq.message}</div>
                 </div>
-                <span className="text-[11px] text-slate-400 shrink-0">{ago(eq.createdAt)}</span>
+                <span className="text-[11px] text-neutral-500 shrink-0">{ago(eq.createdAt)}</span>
               </Link>
             ))}
           </div>
@@ -93,10 +112,48 @@ export function DashboardEnquiriesAndTeam({
       {/* Team performance: placed directly inside the main column to use vertical space cleanly */}
       {canSeeTeam && (
         <Panel title="Team performance" icon={<Trophy className="w-4 h-4 text-amber-600" />}>
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-neutral-100">
+            {team.map((t) => (
+              <div
+                key={t.staffId}
+                className={`p-3.5 space-y-2 ${t.staffId === viewerId ? "bg-emerald-50/40" : ""}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-neutral-900 truncate">{t.name}</div>
+                    <div className="text-[11px] text-neutral-600">{formatRoleLabel(t.role)}</div>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#008069] tabular-nums shrink-0">
+                    {t.openChats} open
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-[11px] text-neutral-600">
+                  <div>
+                    <div className="text-neutral-500">Today / 30d</div>
+                    <div className="font-semibold text-neutral-900 tabular-nums">
+                      {t.resolvedToday} / {t.resolved30d}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-neutral-500">Avg 1st reply</div>
+                    <div className="font-semibold text-neutral-900 tabular-nums">
+                      {fmtDuration(t.avgFirstResponseSec)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-neutral-500">Replies 7d / Calls</div>
+                    <div className="font-semibold text-neutral-900 tabular-nums">
+                      {t.replies7d} / {t.callbacksDone30d}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs min-w-[540px]">
               <thead>
-                <tr className="text-left text-xs text-slate-600 bg-slate-50">
+                <tr className="text-left text-xs text-neutral-600 bg-neutral-50">
                   <th className="px-3.5 py-2 font-semibold">Teammate</th>
                   <th className="px-2 py-2 font-semibold text-right">Open</th>
                   <th className="px-2 py-2 font-semibold text-right">Today</th>
@@ -111,8 +168,8 @@ export function DashboardEnquiriesAndTeam({
                 {team.map((t) => (
                   <tr key={t.staffId} className={t.staffId === viewerId ? "bg-emerald-50/40" : ""}>
                     <td className="px-3.5 py-2">
-                      <div className="font-semibold text-slate-900">{t.name}</div>
-                      <div className="text-[10.5px] text-slate-500">{t.role}</div>
+                      <div className="font-semibold text-neutral-900">{t.name}</div>
+                      <div className="text-[11px] text-neutral-600">{formatRoleLabel(t.role)}</div>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{t.openChats}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{t.resolvedToday}</td>

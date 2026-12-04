@@ -108,7 +108,7 @@ export function websiteBadgeStyle(website: AiTraceLogEntry["website"]): string {
     case "CLASSIC_EDGE_53":
       return "bg-amber-50 text-amber-800 border-amber-200";
     default:
-      return "bg-slate-100 text-slate-700 border-slate-200";
+      return "bg-neutral-100 text-neutral-700 border-neutral-200";
   }
 }
 
@@ -121,7 +121,7 @@ export function outcomeBadgeStyle(
     case "RESPONSE_CACHE":
       return "bg-emerald-50 text-emerald-800 border-emerald-200";
     case "LOCAL_FALLBACK":
-      return "bg-slate-100 text-slate-700 border-slate-300";
+      return "bg-neutral-100 text-neutral-700 border-neutral-300";
     case "HUMAN_HANDOFF":
       return "bg-amber-50 text-amber-800 border-amber-200";
     case "ORDER_LOOKUP":
@@ -129,7 +129,7 @@ export function outcomeBadgeStyle(
     case "ERROR":
       return "bg-red-50 text-red-800 border-red-200";
     default:
-      return "bg-slate-100 text-slate-700 border-slate-200";
+      return "bg-neutral-100 text-neutral-700 border-neutral-200";
   }
 }
 
@@ -138,5 +138,5 @@ export function cacheBadgeStyle(status: string): string {
     return "bg-emerald-50 text-emerald-800 border-emerald-200";
   if (status === "MISS")
     return "bg-orange-50 text-orange-800 border-orange-200";
-  return "bg-slate-50 text-slate-600 border-slate-200";
+  return "bg-neutral-50 text-neutral-600 border-neutral-200";
 }

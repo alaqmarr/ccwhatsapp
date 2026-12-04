@@ -8,11 +8,13 @@ import {
   ClassicEdgeMark,
   formatDateTimeShortIst,
 } from "@cc/ui";
-import type {
-  EcosystemHealth,
-  EmailDispatchLog,
-  SmtpSummary,
-  SyncInfo,
+import {
+  formatDispatchTypeLabel,
+  formatEmailStatusLabel,
+  type EcosystemHealth,
+  type EmailDispatchLog,
+  type SmtpSummary,
+  type SyncInfo,
 } from "@/app/dashboard/teams/types";
 
 export function EmailDispatchPanel({
@@ -66,10 +68,10 @@ export function EmailDispatchPanel({
             <div>
               <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
                 <Mail className="w-4 h-4 text-[#008069]" />
-                <span>Assignment Email Mailer (SMTP)</span>
+                <span>Assignment Email Settings</span>
               </h2>
               <p className="text-xs text-neutral-600 mt-1">
-                Whenever a chat is assigned or escalated to a staff member, we send an instant email with customer details and a 1-click Inbox link. If local SMTP is blank, we automatically relay through Classic Concepts or Classic Edge SMTP.
+                Whenever a chat is assigned or escalated to a staff member, we send an instant email with customer details and a 1-click Inbox link. If custom email settings are blank, alerts automatically relay through Classic Concepts or Classic Edge.
               </p>
             </div>
             <span
@@ -101,10 +103,11 @@ export function EmailDispatchPanel({
             <form onSubmit={onSaveSmtpConfig} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="sm:col-span-2">
-                  <label className="block font-medium text-neutral-700 mb-1">
-                    SMTP Host
+                  <label htmlFor="smtp-host" className="block font-medium text-neutral-700 mb-1">
+                    Mail Server Host
                   </label>
                   <input
+                    id="smtp-host"
                     type="text"
                     required
                     value={smtpHost}
@@ -114,10 +117,11 @@ export function EmailDispatchPanel({
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-neutral-700 mb-1">
+                  <label htmlFor="smtp-port" className="block font-medium text-neutral-700 mb-1">
                     Port
                   </label>
                   <input
+                    id="smtp-port"
                     type="number"
                     required
                     value={smtpPort}
@@ -128,10 +132,11 @@ export function EmailDispatchPanel({
               </div>
 
               <div>
-                <label className="block font-medium text-neutral-700 mb-1">
-                  SMTP Username / Email
+                <label htmlFor="smtp-user" className="block font-medium text-neutral-700 mb-1">
+                  Email Account / Username
                 </label>
                 <input
+                  id="smtp-user"
                   type="text"
                   required
                   value={smtpUser}
@@ -142,10 +147,11 @@ export function EmailDispatchPanel({
               </div>
 
               <div>
-                <label className="block font-medium text-neutral-700 mb-1">
-                  SMTP App Password (leave blank to keep existing)
+                <label htmlFor="smtp-pass" className="block font-medium text-neutral-700 mb-1">
+                  Email App Password (leave blank to keep existing)
                 </label>
                 <input
+                  id="smtp-pass"
                   type="password"
                   value={smtpPass}
                   onChange={(e) => setSmtpPass(e.target.value)}
@@ -155,10 +161,11 @@ export function EmailDispatchPanel({
               </div>
 
               <div>
-                <label className="block font-medium text-neutral-700 mb-1">
-                  Sender From Header
+                <label htmlFor="smtp-from" className="block font-medium text-neutral-700 mb-1">
+                  Sender Name &amp; Email
                 </label>
                 <input
+                  id="smtp-from"
                   type="text"
                   value={smtpFrom}
                   onChange={(e) => setSmtpFrom(e.target.value)}
@@ -170,9 +177,9 @@ export function EmailDispatchPanel({
               <button
                 type="submit"
                 disabled={savingSmtp}
-                className="w-full py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer"
+                className="cc-btn cc-btn-primary w-full min-h-11 sm:min-h-9 cursor-pointer"
               >
-                {savingSmtp ? "Saving..." : "Save Direct SMTP Credentials"}
+                {savingSmtp ? "Saving..." : "Save Email Settings"}
               </button>
             </form>
           )}
@@ -181,11 +188,12 @@ export function EmailDispatchPanel({
             onSubmit={onSendTestEmail}
             className="pt-3 border-t border-neutral-100 space-y-2 text-xs"
           >
-            <label className="block font-semibold text-neutral-800">
+            <label htmlFor="test-email-target" className="block font-semibold text-neutral-800">
               Send Live Test Assignment Email
             </label>
             <div className="flex gap-2">
               <input
+                id="test-email-target"
                 type="email"
                 value={testEmailTarget}
                 onChange={(e) => setTestEmailTarget(e.target.value)}
@@ -195,7 +203,7 @@ export function EmailDispatchPanel({
               <button
                 type="submit"
                 disabled={sendingTestEmail}
-                className="cc-btn cc-btn-primary cursor-pointer shrink-0"
+                className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{sendingTestEmail ? "Sending..." : "Send Test"}</span>
@@ -238,8 +246,8 @@ export function EmailDispatchPanel({
               <tbody className="divide-y divide-neutral-100">
                 {emailLogs.map((log) => (
                   <tr key={log.id}>
-                    <td className="py-2.5 pr-3 font-mono text-[11px] text-neutral-700">
-                      {log.dispatchType}
+                    <td className="py-2.5 pr-3 text-[11px] font-medium text-neutral-700">
+                      {formatDispatchTypeLabel(log.dispatchType)}
                     </td>
                     <td className="py-2.5 pr-3">
                       <div className="font-medium text-neutral-900">
@@ -264,7 +272,7 @@ export function EmailDispatchPanel({
                     </td>
                     <td className="py-2.5 pr-3">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10.5px] font-semibold ${
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
                           log.status === "SENT"
                             ? "bg-emerald-100 text-emerald-900"
                             : log.status === "FAILED"
@@ -272,11 +280,11 @@ export function EmailDispatchPanel({
                             : "bg-amber-100 text-amber-900"
                         }`}
                       >
-                        {log.status}
+                        {formatEmailStatusLabel(log.status)}
                       </span>
                       {log.errorMessage && (
                         <div
-                          className="text-[10.5px] text-red-600 truncate max-w-[160px]"
+                          className="text-[11px] text-red-600 truncate max-w-[160px]"
                           title={log.errorMessage}
                         >
                           {log.errorMessage}
@@ -321,15 +329,15 @@ export function EcosystemBridgesPanel({
           >
             <span>
               {ecosystemHealth?.classicConcepts3003.online
-                ? `HTTP Live (${ecosystemHealth.classicConcepts3003.latencyMs}ms)`
+                ? "Connected"
                 : ecosystemHealth?.classicConcepts3003.dbFallbackAvailable
-                ? "Local DB Ready"
+                ? "Ready (Offline Backup)"
                 : "Standby"}
             </span>
           </span>
         </div>
         <p className="text-xs text-neutral-600">
-          Syncs acrylic product short links (ccapl.cc), live customer orders, contact form enquiries (evaluated by Claude Haiku 5.5), and shared SMTP relay.
+          Syncs acrylic product short links (ccapl.cc), live customer orders, contact form enquiries (reviewed by ACRIO), and shared email alerts.
         </p>
         <div className="text-[11px] text-neutral-500">
           classicconcepts.in • {syncInfo.classicConceptsCount} products cached
@@ -351,9 +359,9 @@ export function EcosystemBridgesPanel({
           >
             <span>
               {ecosystemHealth?.classicEdge3002.online
-                ? `HTTP Live (${ecosystemHealth.classicEdge3002.latencyMs}ms)`
+                ? "Connected"
                 : ecosystemHealth?.classicEdge3002.dbFallbackAvailable
-                ? "Local DB Ready"
+                ? "Ready (Offline Backup)"
                 : "Standby"}
             </span>
           </span>

@@ -2,7 +2,13 @@
 
 import React, { useState } from "react";
 import { Bell, BellOff, Plus, X } from "lucide-react";
-import type { StaffOption, TeamItem, TeamMemberItem } from "@/app/dashboard/teams/types";
+import {
+  formatStaffRoleLabel,
+  formatTierLabel,
+  type StaffOption,
+  type TeamItem,
+  type TeamMemberItem,
+} from "@/app/dashboard/teams/types";
 
 interface StaffListSectionProps {
   team: TeamItem;
@@ -21,7 +27,7 @@ interface StaffListSectionProps {
     staffIds: string[],
     maxActiveChats: number
   ) => Promise<boolean>;
-  onRemoveMember: (memberId: string) => Promise<void>;
+  onRemoveMember: (member: TeamMemberItem) => void;
   onToggleAvailability: (member: TeamMemberItem) => Promise<void>;
   onToggleEmailAlerts: (member: TeamMemberItem) => Promise<void>;
   onUpdateCapacity: (
@@ -105,7 +111,7 @@ export function StaffListSection({
       <div className={`px-3.5 py-2.5 border-b border-neutral-200/80 ${headerBgClass}`}>
         <div className="flex items-center justify-between gap-2">
           <span className={`cc-pill cc-pill-sm text-xs font-bold ${accentClass}`}>
-            <span>{tier} • {title}</span>
+            <span>{title}</span>
           </span>
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-semibold text-neutral-600 tabular-nums">
@@ -115,8 +121,8 @@ export function StaffListSection({
               <button
                 type="button"
                 onClick={() => (isQuickAddOpen ? closeQuickAdd() : openQuickAdd())}
-                title={`Quickly add one or more staff members to ${tier}`}
-                className={`cc-press cc-pill cc-pill-sm text-[11px] font-semibold border cursor-pointer ${
+                title={`Quickly add one or more staff members to ${title}`}
+                className={`cc-press cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-[11px] font-semibold border cursor-pointer ${
                   isQuickAddOpen
                     ? "bg-neutral-900 text-white border-neutral-900"
                     : "bg-white hover:bg-neutral-900 hover:text-white text-neutral-800 border-neutral-300 shadow-2xs"
@@ -134,8 +140,8 @@ export function StaffListSection({
       {canManage && isQuickAddOpen && (
         <div className="p-3 bg-white border-b border-neutral-200 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-700">
-              Select staff for {tier} ({quickAddSelectedIds.length} chosen)
+            <span className="text-xs font-semibold text-neutral-700">
+              Select staff for {title} ({quickAddSelectedIds.length} chosen)
             </span>
             <div className="flex items-center gap-2 text-[11px]">
               <button
@@ -161,16 +167,17 @@ export function StaffListSection({
           {activeStaff.length > 4 && (
             <input
               type="text"
+              aria-label="Search staff members"
               value={quickAddQuery}
               onChange={(e) => setQuickAddQuery(e.target.value)}
               placeholder="Search name or email..."
-              className="w-full rounded-md border border-neutral-300 px-2.5 py-1 text-xs focus:outline-none focus:border-[#008069]"
+              className="w-full rounded-md border border-neutral-300 px-2.5 py-1 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
             />
           )}
 
           {eligibleStaff.length === 0 ? (
             <p className="text-[11px] text-neutral-500 py-2 text-center">
-              All eligible staff members are already in {tier}.
+              All eligible staff members are already in {title}.
             </p>
           ) : (
             <div className="max-h-44 overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded-lg">
@@ -202,18 +209,18 @@ export function StaffListSection({
                       <div className="min-w-0">
                         <div className="font-semibold text-neutral-900 truncate">
                           {s.name}{" "}
-                          <span className="font-normal text-[10.5px] text-neutral-500">
-                            ({s.role})
+                          <span className="font-normal text-[11px] text-neutral-500">
+                            ({formatStaffRoleLabel(s.role)})
                           </span>
                         </div>
-                        <div className="text-[10.5px] text-neutral-500 truncate">
+                        <div className="text-[11px] text-neutral-500 truncate">
                           {s.email}
                         </div>
                       </div>
                     </div>
                     {otherTier && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold shrink-0">
-                        Move from {otherTier}
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold shrink-0">
+                        Move from {formatTierLabel(otherTier)}
                       </span>
                     )}
                   </label>
@@ -224,6 +231,7 @@ export function StaffListSection({
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <select
+              aria-label="Maximum open chats per added member"
               value={quickAddMaxChats}
               onChange={(e) => setQuickAddMaxChats(Number(e.target.value))}
               className="px-2 py-1 rounded-md border border-neutral-300 bg-neutral-50 text-[11px] font-medium text-neutral-700"
@@ -239,7 +247,7 @@ export function StaffListSection({
               <button
                 type="button"
                 onClick={closeQuickAdd}
-                className="px-2.5 py-1 rounded-md text-xs text-neutral-600 hover:bg-neutral-100 cursor-pointer"
+                className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded-md text-xs text-neutral-600 hover:bg-neutral-100 cursor-pointer"
               >
                 Cancel
               </button>
@@ -247,11 +255,11 @@ export function StaffListSection({
                 type="button"
                 disabled={savingQuickAdd || quickAddSelectedIds.length === 0}
                 onClick={() => void submitQuickAdd()}
-                className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-40 cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 disabled:opacity-40 cursor-pointer"
               >
                 {savingQuickAdd
                   ? "Adding..."
-                  : `Add ${quickAddSelectedIds.length || ""} to ${tier}`}
+                  : `Add ${quickAddSelectedIds.length || ""} to ${title}`}
               </button>
             </div>
           </div>
@@ -264,9 +272,9 @@ export function StaffListSection({
             type="button"
             disabled={!canManage}
             onClick={openQuickAdd}
-            className="w-full rounded-lg border border-dashed border-neutral-300 bg-white/70 hover:bg-white hover:border-[#00a884] p-4 text-center text-xs text-neutral-500 hover:text-neutral-800 transition cursor-pointer disabled:cursor-default"
+            className="w-full min-h-11 rounded-lg border border-dashed border-neutral-300 bg-white/70 hover:bg-white hover:border-[#00a884] p-4 text-center text-xs text-neutral-500 hover:text-neutral-800 transition cursor-pointer disabled:cursor-default"
           >
-            No {tier} responder assigned yet. Click <strong>+ Add</strong> to select one or more teammates.
+            No {title.toLowerCase()} assigned yet. Click <strong>+ Add</strong> to select teammates.
           </button>
         ) : (
           tierMembers.map((m) => {
@@ -296,9 +304,10 @@ export function StaffListSection({
                   {canManage && (
                     <button
                       type="button"
-                      onClick={() => void onRemoveMember(m.id)}
+                      onClick={() => onRemoveMember(m)}
+                      aria-label={`Remove ${m.staffName} from ${team.name}`}
                       title="Remove from this team"
-                      className="p-1 rounded text-neutral-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1 rounded text-neutral-500 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -348,7 +357,7 @@ export function StaffListSection({
                       type="button"
                       disabled={!canManage}
                       onClick={() => void onToggleAvailability(m)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer disabled:cursor-default ${
+                      className={`min-h-11 sm:min-h-7 px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer disabled:cursor-default ${
                         m.isAvailable
                           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                           : "bg-neutral-100 text-neutral-600 border-neutral-300"
@@ -366,7 +375,7 @@ export function StaffListSection({
                           ? "Instant email sent when assigned a chat (click to pause)"
                           : "Email alerts paused (click to enable)"
                       }
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer disabled:cursor-default ${
+                      className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer disabled:cursor-default ${
                         emailOn
                           ? "bg-blue-50 text-blue-800 border-blue-200"
                           : "bg-neutral-100 text-neutral-500 border-neutral-200"
@@ -384,6 +393,7 @@ export function StaffListSection({
                   {canManage && (
                     <div className="flex items-center gap-1">
                       <select
+                        aria-label={`Routing tier for ${m.staffName}`}
                         value={m.tier}
                         onChange={(e) =>
                           void onUpdateCapacity(
@@ -392,20 +402,21 @@ export function StaffListSection({
                             e.target.value as "P0" | "P1" | "P2"
                           )
                         }
-                        title="Move member to another escalation lane"
-                        className="px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 text-[11px] font-semibold text-neutral-700"
+                        title="Move member to another routing tier"
+                        className="min-h-11 sm:min-h-7 px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 text-[11px] font-semibold text-neutral-700"
                       >
-                        <option value="P0">P0</option>
-                        <option value="P1">P1</option>
-                        <option value="P2">P2</option>
+                        <option value="P0">First Responder</option>
+                        <option value="P1">Backup</option>
+                        <option value="P2">Team Lead</option>
                       </select>
                       <select
+                        aria-label={`Maximum open chats for ${m.staffName}`}
                         value={cap}
                         onChange={(e) =>
                           void onUpdateCapacity(m, Number(e.target.value))
                         }
                         title="Max concurrent open chats"
-                        className="px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 text-[11px] text-neutral-700"
+                        className="min-h-11 sm:min-h-7 px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 text-[11px] text-neutral-700"
                       >
                         {[5, 10, 15, 25, 40, 60].map((limit) => (
                           <option key={limit} value={limit}>

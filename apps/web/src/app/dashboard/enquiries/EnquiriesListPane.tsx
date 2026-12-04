@@ -15,11 +15,13 @@ export function EnquiriesListPane({
   loading,
   filteredEnquiries,
   selectedEnquiryId,
+  mobileHidden = false,
   onSelectEnquiry,
 }: {
   loading: boolean;
   filteredEnquiries: EcosystemEnquiry[];
   selectedEnquiryId: string | null;
+  mobileHidden?: boolean;
   onSelectEnquiry: (id: string) => void;
 }) {
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
@@ -33,9 +35,13 @@ export function EnquiriesListPane({
   });
 
   return (
-    <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 cc-bubble-surface overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/75 flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-700">
+    <div
+      className={`${
+        mobileHidden ? "hidden lg:block" : "block"
+      } lg:col-span-5 bg-white rounded-2xl border border-neutral-200/80 cc-bubble-surface overflow-hidden`}
+    >
+      <div className="px-4 py-3 border-b border-neutral-200 bg-neutral-50/75 flex items-center justify-between">
+        <span className="text-xs font-bold text-neutral-700">
           Showing {filteredEnquiries.length} Enquir
           {filteredEnquiries.length === 1 ? "y" : "ies"}
         </span>
@@ -46,12 +52,12 @@ export function EnquiriesListPane({
           <CardListSkeleton items={5} compact />
         </div>
       ) : filteredEnquiries.length === 0 ? (
-        <div className="p-10 text-center text-slate-500 space-y-2">
-          <Mail className="w-8 h-8 mx-auto text-slate-300" />
-          <div className="text-sm font-semibold text-slate-700">
+        <div className="p-10 text-center text-neutral-600 space-y-2">
+          <Mail className="w-8 h-8 mx-auto text-neutral-500" />
+          <div className="text-sm font-semibold text-neutral-800">
             No matching website enquiries
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-neutral-600">
             New enquiries submitted on classicconcepts.in or classicedge53.com appear here automatically.
           </p>
         </div>
@@ -81,23 +87,24 @@ export function EnquiriesListPane({
                     width: "100%",
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
-                  className="border-b border-slate-100 last:border-b-0"
+                  className="border-b border-neutral-100 last:border-b-0"
                 >
                   <button
                     type="button"
+                    aria-current={isSelected ? "true" : undefined}
                     onClick={() => onSelectEnquiry(enq.id)}
-                    className={`w-full text-left p-4 transition-colors block ${
+                    className={`w-full text-left p-4 transition-colors block cursor-pointer ${
                       isSelected
                         ? "bg-emerald-50/70 border-l-4 border-l-[#008069]"
-                        : "hover:bg-slate-50"
+                        : "hover:bg-neutral-50"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             isEdge
-                              ? "bg-slate-900 text-white"
+                              ? "bg-neutral-900 text-white"
                               : "bg-sky-50 text-sky-800 border border-sky-200"
                           }`}
                         >
@@ -109,34 +116,34 @@ export function EnquiriesListPane({
                           <span>{isEdge ? "Classic Edge 53" : "Classic Concepts"}</span>
                         </span>
                         <span
-                          className={`cc-pill cc-pill-sm text-[10px] font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
                             enq.status === "Replied"
                               ? "bg-emerald-100 text-emerald-800"
                               : "bg-amber-100 text-amber-800"
                           }`}
                         >
                           {enq.status === "Replied" ? (
-                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <CheckCircle2 className="w-3 h-3" />
                           ) : (
-                            <Clock className="w-2.5 h-2.5" />
+                            <Clock className="w-3 h-3" />
                           )}
                           <span>{enq.status}</span>
                         </span>
                         {enq.claimedByName && enq.status !== "Replied" && (
-                          <span className="cc-pill cc-pill-sm bg-sky-100 text-sky-800 text-[10px] font-semibold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-semibold">
                             <span>Claimed: {enq.claimedByName.split(" ")[0]}</span>
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] text-slate-400 shrink-0">
+                      <span className="text-[11px] text-neutral-500 shrink-0">
                         {formatDateTimeIst(enq.createdAt)}
                       </span>
                     </div>
 
-                    <div className="font-bold text-sm text-slate-900 truncate">
+                    <div className="font-bold text-sm text-neutral-900 truncate">
                       {enq.customerName}
                     </div>
-                    <div className="text-[11.5px] text-slate-500 truncate mt-0.5">
+                    <div className="text-[11.5px] text-neutral-600 truncate mt-0.5">
                       {enq.customerEmail || "No email"}{" "}
                       {enq.customerPhone ? `• ${enq.customerPhone}` : ""}
                     </div>
@@ -145,7 +152,7 @@ export function EnquiriesListPane({
                         Product / Machine: {enq.productName}
                       </div>
                     )}
-                    <p className="text-xs text-slate-600 line-clamp-2 mt-1.5 leading-relaxed">
+                    <p className="text-xs text-neutral-600 line-clamp-2 mt-1.5 leading-relaxed">
                       {enq.message}
                     </p>
                   </button>

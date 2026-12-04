@@ -8,7 +8,12 @@ import {
   WhatsAppLogoIcon,
   stripWhatsAppFormatting,
 } from "@cc/ui";
-import type { TemplateRecord } from "@/app/dashboard/templates/types";
+import {
+  formatApprovalStatusLabel,
+  formatHeaderTypeLabel,
+  formatTemplateCategoryLabel,
+  type TemplateRecord,
+} from "@/app/dashboard/templates/types";
 
 const TEMPLATE_PAGE_SIZE = 40;
 
@@ -72,9 +77,10 @@ export function TemplateLibraryTable({
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-2.5" />
             <input
               type="text"
+              aria-label="Search templates"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search templates..."
@@ -83,6 +89,7 @@ export function TemplateLibraryTable({
           </div>
 
           <select
+            aria-label="Filter by template category"
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
             className="rounded-md border border-neutral-300 px-2.5 py-1.5 bg-white"
@@ -94,6 +101,7 @@ export function TemplateLibraryTable({
           </select>
 
           <select
+            aria-label="Filter by template status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="rounded-md border border-neutral-300 px-2.5 py-1.5 bg-white"
@@ -145,7 +153,7 @@ export function TemplateLibraryTable({
                       <span className="font-mono font-semibold text-neutral-900">
                         {t.name}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px]">
+                      <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[11px]">
                         {t.language}
                       </span>
                     </div>
@@ -161,12 +169,12 @@ export function TemplateLibraryTable({
 
                   <td className="py-3 px-3 whitespace-nowrap">
                     <div className="font-medium text-neutral-900">
-                      {t.category}
+                      {formatTemplateCategoryLabel(t.category)}
                     </div>
                   </td>
 
                   <td className="py-3 px-3 text-neutral-600 whitespace-nowrap">
-                    <div>Header: {t.headerType}</div>
+                    <div>Header: {formatHeaderTypeLabel(t.headerType)}</div>
                     <div className="text-[11px] text-neutral-500">
                       {t.buttons.length}{" "}
                       {t.buttons.length === 1 ? "button" : "buttons"}
@@ -177,7 +185,7 @@ export function TemplateLibraryTable({
                         b.flowAction &&
                         b.flowAction.actionType !== "NONE"
                     ) && (
-                      <div className="text-[10.5px] font-semibold text-[#008069] mt-0.5">
+                      <div className="text-[11px] font-semibold text-[#008069] mt-0.5">
                         {
                           t.buttons.filter(
                             (b) =>
@@ -203,9 +211,7 @@ export function TemplateLibraryTable({
                           : "bg-neutral-100 text-neutral-700 border-neutral-300"
                       }`}
                     >
-                      {t.approvalStatus === "PENDING_APPROVAL"
-                        ? "Pending Meta Review"
-                        : t.approvalStatus}
+                      {formatApprovalStatusLabel(t.approvalStatus)}
                     </span>
                   </td>
 
@@ -219,7 +225,7 @@ export function TemplateLibraryTable({
                         <button
                           type="button"
                           onClick={() => onEditTemplate(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 font-medium cursor-pointer"
+                          className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-3 h-3" />
                           <span>Edit / Map Flows</span>
@@ -234,7 +240,7 @@ export function TemplateLibraryTable({
                               : "Submit to Meta & sync approval before sending"
                           }
                           onClick={() => onOpenTestModal(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <WhatsAppLogoIcon size={11} />
                           <span>Test</span>
@@ -245,7 +251,8 @@ export function TemplateLibraryTable({
                           onClick={() =>
                             void onRowAction("duplicate_template", t)
                           }
-                          className="px-2 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 cursor-pointer"
+                          aria-label={`Duplicate template ${t.name}`}
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center px-2 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 cursor-pointer"
                           title="Duplicate template"
                         >
                           <Copy className="w-3 h-3" />
@@ -256,7 +263,12 @@ export function TemplateLibraryTable({
                           <button
                             type="button"
                             onClick={() => void onRowAction("toggle_pause", t)}
-                            className="px-2 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 cursor-pointer"
+                            aria-label={
+                              t.approvalStatus === "PAUSED"
+                                ? `Resume template ${t.name}`
+                                : `Pause template ${t.name}`
+                            }
+                            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center px-2 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 cursor-pointer"
                             title={
                               t.approvalStatus === "PAUSED"
                                 ? "Resume template"
@@ -274,7 +286,8 @@ export function TemplateLibraryTable({
                         <button
                           type="button"
                           onClick={() => void onRowAction("delete_template", t)}
-                          className="p-1 text-neutral-400 hover:text-red-600 cursor-pointer"
+                          aria-label={`Delete template ${t.name}`}
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1 rounded text-neutral-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                           title="Delete template"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -294,7 +307,7 @@ export function TemplateLibraryTable({
               <button
                 type="button"
                 onClick={() => setVisibleCount((c) => c + TEMPLATE_PAGE_SIZE)}
-                className="px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 font-medium text-neutral-800 cursor-pointer"
+                className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 font-medium text-neutral-800 cursor-pointer"
               >
                 Load {Math.min(TEMPLATE_PAGE_SIZE, remainingCount)} More ({remainingCount} remaining)
               </button>

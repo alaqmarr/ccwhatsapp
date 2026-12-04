@@ -15,12 +15,12 @@ export function IssuesSiteHealthCards({
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
-      <div className="bg-slate-900 text-white rounded-xl p-4 flex flex-col justify-between">
+      <div className="bg-neutral-900 text-white rounded-xl p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-300">
+          <span className="text-xs font-semibold text-neutral-300">
             Ecosystem Health
           </span>
-          <span className="text-[11px] font-mono text-slate-400">
+          <span className="text-[11px] font-mono text-neutral-300">
             {report.durationMs}ms
           </span>
         </div>
@@ -36,7 +36,7 @@ export function IssuesSiteHealthCards({
           >
             {report.healthScore}%
           </span>
-          <span className="text-xs text-slate-300">
+          <span className="text-xs text-neutral-300">
             ({report.totals.totalIssues} total findings)
           </span>
         </div>
@@ -57,11 +57,12 @@ export function IssuesSiteHealthCards({
         <button
           key={s.site}
           type="button"
+          aria-pressed={siteFilter === s.site}
           onClick={() => onToggleSite(s.site)}
           className={`text-left bg-white rounded-xl p-4 border transition-colors cursor-pointer cc-card-surface ${
             siteFilter === s.site
               ? "border-[#008069] ring-2 ring-[#008069]/15"
-              : "border-slate-200/80 hover:border-slate-300"
+              : "border-neutral-200/80 hover:border-neutral-300"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
@@ -82,12 +83,12 @@ export function IssuesSiteHealthCards({
               }`}
             />
           </div>
-          <div className="font-bold text-sm text-slate-900 mt-1 truncate">
+          <div className="font-bold text-sm text-neutral-900 mt-1 truncate">
             {s.label}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             Scanned:{" "}
-            <strong className="text-slate-700">{s.totalItemsScanned}</strong>{" "}
+            <strong className="text-neutral-700">{s.totalItemsScanned}</strong>{" "}
             records
           </div>
           <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold">
@@ -102,7 +103,7 @@ export function IssuesSiteHealthCards({
               </span>
             )}
             {s.infoCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+              <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
                 {s.infoCount} Info
               </span>
             )}

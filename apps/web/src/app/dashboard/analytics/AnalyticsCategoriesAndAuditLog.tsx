@@ -5,8 +5,12 @@ import Link from "next/link";
 import { ExternalLink, Search } from "lucide-react";
 import { formatShortLinkUrl } from "@cc/ui";
 import {
+  formatApprovalStatusLabel,
+  formatCategoryLabel,
   formatDateTimeIst,
   formatDuration,
+  formatEscalationTierLabel,
+  formatOutcomeLabel,
   formatSourceLabel,
   type AnalyticsResponse,
 } from "./analytics-types";
@@ -94,7 +98,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                     {tpl.name}
                   </div>
                   <div className="text-[11px] text-neutral-500">
-                    {tpl.category} • {tpl.approvalStatus}
+                    {formatCategoryLabel(tpl.category)} • {formatApprovalStatusLabel(tpl.approvalStatus)}
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded bg-white border border-neutral-200 font-semibold text-neutral-800 shrink-0">
@@ -157,9 +161,10 @@ export default function AnalyticsCategoriesAndAuditLog({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-2.5" />
               <input
                 type="text"
+                aria-label="Search assignment history log"
                 value={logSearch}
                 onChange={(e) => onLogSearchChange(e.target.value)}
                 placeholder="Search customer, phone, or agent..."
@@ -168,13 +173,14 @@ export default function AnalyticsCategoriesAndAuditLog({
             </div>
 
             <select
+              aria-label="Filter assignment log by outcome"
               value={outcomeFilter}
               onChange={(e) => onOutcomeFilterChange(e.target.value)}
               className="px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white text-xs text-neutral-800"
             >
               <option value="ALL">All Assignments</option>
               <option value="HUMAN">Human Staff Only</option>
-              <option value="SYSTEM">System (ACRIO) Only</option>
+              <option value="SYSTEM">ACRIO AI Only</option>
               <option value="RESPONDED">Responded</option>
               <option value="ACTIVE">Awaiting Reply / Active</option>
               <option value="ESCALATED">Escalated (Missed Timer)</option>
@@ -219,10 +225,10 @@ export default function AnalyticsCategoriesAndAuditLog({
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-semibold text-neutral-900 flex items-center gap-1.5">
-                          <span>{isSys ? "System (ACRIO)" : log.toStaffName}</span>
+                          <span>{isSys ? "ACRIO AI" : log.toStaffName}</span>
                           {!isSys && (
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold ${
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                                 log.escalationLevel === "P2"
                                   ? "bg-red-600 text-white"
                                   : log.escalationLevel === "P1"
@@ -230,7 +236,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                                   : "bg-neutral-100 text-neutral-700"
                               }`}
                             >
-                              {log.escalationLevel}
+                              {formatEscalationTierLabel(log.escalationLevel)}
                             </span>
                           )}
                         </div>
@@ -251,7 +257,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                             {formatDateTimeIst(log.firstResponseAt)}
                           </span>
                         ) : (
-                          <span className="text-neutral-400">No reply yet</span>
+                          <span className="text-neutral-500">No reply yet</span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-right font-semibold">
@@ -268,12 +274,12 @@ export default function AnalyticsCategoriesAndAuditLog({
                             {formatDuration(log.firstResponseSeconds)}
                           </span>
                         ) : (
-                          <span className="text-neutral-400">None</span>
+                          <span className="text-neutral-500">None</span>
                         )}
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`cc-pill cc-pill-sm text-[10.5px] font-semibold ${
+                          className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
                             log.outcome === "RESPONDED"
                               ? "bg-emerald-100 text-emerald-800"
                               : log.outcome === "ESCALATED"
@@ -283,13 +289,13 @@ export default function AnalyticsCategoriesAndAuditLog({
                               : "bg-neutral-100 text-neutral-700"
                           }`}
                         >
-                          <span>{log.outcome}</span>
+                          <span>{formatOutcomeLabel(log.outcome)}</span>
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(log.conversationId)}`}
-                          className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-800"
+                          className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 text-[11px]"
                         >
                           <span>Open Chat</span>
                           <ExternalLink className="w-3 h-3" />

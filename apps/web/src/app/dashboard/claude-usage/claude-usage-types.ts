@@ -143,7 +143,7 @@ export function statusBadgeMeta(status: ReportDataStatus): {
     case "ZERO_USAGE":
       return {
         label: "Zero Usage in Period",
-        className: "bg-slate-100 text-slate-700 border-slate-300",
+        className: "bg-neutral-100 text-neutral-700 border-neutral-300",
       };
     case "MISSING_CONFIG":
       return {

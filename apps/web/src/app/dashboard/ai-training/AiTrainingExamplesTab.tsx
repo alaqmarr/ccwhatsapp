@@ -41,6 +41,7 @@ export function AiTrainingExamplesTab({
   products,
   recentQuestions,
   form,
+  togglingId = "",
   onStartEditExample,
   onToggleExample,
   onRemoveExample,
@@ -49,6 +50,7 @@ export function AiTrainingExamplesTab({
   products: CatalogProductOption[];
   recentQuestions: RecentQuestionItem[];
   form: ExampleFormState;
+  togglingId?: string;
   onStartEditExample: (ex: TrainingExample) => void;
   onToggleExample: (ex: TrainingExample) => void;
   onRemoveExample: (id: string) => void;
@@ -83,9 +85,9 @@ export function AiTrainingExamplesTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-neutral-700">
+            <span className="block text-[11px] font-medium text-neutral-700">
               Training Mode
-            </label>
+            </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
@@ -134,10 +136,11 @@ export function AiTrainingExamplesTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="ex-title" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Short Title
               </label>
               <input
+                id="ex-title"
                 type="text"
                 required
                 value={form.exTitle}
@@ -151,10 +154,11 @@ export function AiTrainingExamplesTab({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="ex-category" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Topic / Category
               </label>
               <select
+                id="ex-category"
                 value={form.exCategory}
                 onChange={(e) => form.setExCategory(e.target.value)}
                 className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
@@ -171,10 +175,11 @@ export function AiTrainingExamplesTab({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="ex-priority" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Priority
               </label>
               <select
+                id="ex-priority"
                 value={form.exPriority}
                 onChange={(e) =>
                   form.setExPriority(e.target.value as "HIGH" | "NORMAL")
@@ -188,10 +193,11 @@ export function AiTrainingExamplesTab({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="ex-product" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Link to Catalog Product (optional)
             </label>
             <select
+              id="ex-product"
               value={form.exProductSlug}
               onChange={(e) => form.setExProductSlug(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
@@ -206,12 +212,13 @@ export function AiTrainingExamplesTab({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="ex-question" className="block text-[11px] font-medium text-neutral-700 mb-1">
               {form.exGuidanceType === "INSTRUCTION"
                 ? "When This Message or Situation Happens (Trigger / Example)"
                 : "Customer Question or Keywords"}
             </label>
             <textarea
+              id="ex-question"
               rows={2}
               required
               value={form.exQuestion}
@@ -226,12 +233,13 @@ export function AiTrainingExamplesTab({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="ex-answer" className="block text-[11px] font-medium text-neutral-700 mb-1">
               {form.exGuidanceType === "INSTRUCTION"
                 ? "Instruction: What ACRIO Should Do"
                 : "Exact Verified Answer ACRIO Should Give"}
             </label>
             <textarea
+              id="ex-answer"
               rows={3}
               required
               value={form.exAnswer}
@@ -246,12 +254,13 @@ export function AiTrainingExamplesTab({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="ex-do-not-say" className="block text-[11px] font-medium text-neutral-700 mb-1">
               {form.exGuidanceType === "INSTRUCTION"
                 ? "What ACRIO Must Avoid / Never Do (optional)"
                 : "What NOT to Say / Common Trap to Avoid (optional)"}
             </label>
             <input
+              id="ex-do-not-say"
               type="text"
               value={form.exDoNotSay}
               onChange={(e) => form.setExDoNotSay(e.target.value)}
@@ -268,7 +277,7 @@ export function AiTrainingExamplesTab({
             <button
               type="submit"
               disabled={form.saving}
-              className="cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
+              className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-50"
             >
               <span>
                 {form.saving
@@ -306,20 +315,20 @@ export function AiTrainingExamplesTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-neutral-900">{ex.title}</span>
                       <span
-                        className={`cc-pill cc-pill-sm text-[10.5px] font-semibold ${
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                           ex.guidanceType === "INSTRUCTION"
                             ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                             : "bg-neutral-100 text-neutral-700"
                         }`}
                       >
-                        <span>{ex.guidanceType === "INSTRUCTION" ? "WHAT TO DO" : "FIXED ANSWER"}</span>
+                        {ex.guidanceType === "INSTRUCTION" ? "What to do" : "Fixed answer"}
                       </span>
-                      <span className="cc-pill cc-pill-sm bg-neutral-100 text-neutral-700 text-[10.5px] font-medium">
-                        <span>{ex.category}</span>
+                      <span className="px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 text-[11px] font-medium">
+                        {ex.category}
                       </span>
                       {ex.priority === "HIGH" && (
-                        <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[10.5px] font-semibold">
-                          <span>HIGH PRIORITY</span>
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                          High priority
                         </span>
                       )}
                     </div>
@@ -331,11 +340,13 @@ export function AiTrainingExamplesTab({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
+                      disabled={togglingId === ex.id}
                       onClick={() => onToggleExample(ex)}
-                      className={`cc-pill cc-pill-sm text-[11px] font-semibold cursor-pointer ${
+                      aria-label={ex.isEnabled ? `Pause ${ex.title}` : `Activate ${ex.title}`}
+                      className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
                         ex.isEnabled
-                          ? "bg-emerald-100 text-emerald-900"
-                          : "bg-neutral-200 text-neutral-700"
+                          ? "bg-emerald-100 text-emerald-900 border border-emerald-200"
+                          : "bg-neutral-200 text-neutral-700 border border-neutral-300"
                       }`}
                     >
                       <span>{ex.isEnabled ? "Active" : "Paused"}</span>
@@ -343,14 +354,16 @@ export function AiTrainingExamplesTab({
                     <button
                       type="button"
                       onClick={() => onStartEditExample(ex)}
-                      className="p-1.5 rounded hover:bg-neutral-100 text-neutral-600 cursor-pointer"
+                      aria-label={`Edit ${ex.title}`}
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded hover:bg-neutral-100 text-neutral-600 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => onRemoveExample(ex.id)}
-                      className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer"
+                      aria-label={`Delete ${ex.title}`}
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -419,15 +432,14 @@ export function AiTrainingExamplesTab({
                   <button
                     type="button"
                     onClick={() => form.onLoadRecentQuestion(rq, "INSTRUCTION")}
-                    className="text-[11px] font-semibold text-[#008069] hover:underline cursor-pointer"
+                    className="min-h-11 sm:min-h-7 px-2 py-1 rounded text-[11px] font-semibold text-[#008069] hover:bg-emerald-50 cursor-pointer"
                   >
                     + Give Instruction
                   </button>
-                  <span className="text-neutral-300">•</span>
                   <button
                     type="button"
                     onClick={() => form.onLoadRecentQuestion(rq, "FIXED_ANSWER")}
-                    className="text-[11px] font-medium text-neutral-700 hover:underline cursor-pointer"
+                    className="min-h-11 sm:min-h-7 px-2 py-1 rounded text-[11px] font-medium text-neutral-700 hover:bg-neutral-200/70 cursor-pointer"
                   >
                     + Fixed Answer
                   </button>

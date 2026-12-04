@@ -19,76 +19,76 @@ export function ClaudeUsageIntegrationCard({
   const spendBadge = statusBadgeMeta(side.spendStatus);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-2xs flex flex-col overflow-hidden">
+    <div className="bg-white border border-neutral-200 rounded-xl shadow-2xs flex flex-col overflow-hidden">
       <div
-        className={`px-4 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 ${
+        className={`px-4 py-3.5 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2 ${
           isAcrio ? "bg-[#e8f5f0]/60" : "bg-sky-50/60"
         }`}
       >
         <div>
           <div className="flex items-center gap-2">
             <span
-              className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide ${
+              className={`px-2 py-0.5 rounded text-[11px] font-bold tracking-wide ${
                 isAcrio ? "bg-[#008069] text-white" : "bg-sky-700 text-white"
               }`}
             >
               {side.integration}
             </span>
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+            <h2 className="text-sm sm:text-base font-extrabold text-neutral-900">
               {side.identity.label}
             </h2>
           </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">{side.identity.description}</p>
+          <p className="text-[11px] text-neutral-500 mt-0.5">{side.identity.description}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${usageBadge.className}`}>
+          <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${usageBadge.className}`}>
             Usage: {usageBadge.label}
           </span>
-          <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${spendBadge.className}`}>
+          <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${spendBadge.className}`}>
             Spend: {spendBadge.label}
           </span>
         </div>
       </div>
 
       <div className="p-4 space-y-4 flex-1 flex flex-col">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-lg bg-neutral-50 border border-neutral-200/80 text-xs">
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-[11px] font-semibold text-neutral-500 block">
               Anthropic Organization
             </span>
-            <span className="font-mono font-semibold text-slate-800 break-all">
+            <span className="font-mono font-semibold text-neutral-800 break-all">
               {side.identity.organizationName
                 ? `${side.identity.organizationName} (${side.identity.organizationId})`
                 : side.identity.organizationId || "Not detected"}
             </span>
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-[11px] font-semibold text-neutral-500 block">
               Runtime Inference Key
             </span>
-            <span className="font-mono font-semibold text-slate-800">
+            <span className="font-mono font-semibold text-neutral-800">
               {side.identity.runtimeKeyPrefix || "Not configured"}{" "}
-              <span className="text-[10px] text-slate-500 font-sans">
+              <span className="text-[11px] text-neutral-500 font-sans">
                 ({side.identity.runtimeKeyType.replace(/_/g, " ")})
               </span>
             </span>
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-[11px] font-semibold text-neutral-500 block">
               Spend Attribution Workspace ID
             </span>
-            <span className="font-mono font-semibold text-slate-800">
+            <span className="font-mono font-semibold text-neutral-800">
               {side.identity.workspaceId
                 ? `${side.identity.workspaceName ? `${side.identity.workspaceName} · ` : ""}${side.identity.workspaceId}`
                 : `Unconfigured (${side.identity.workspaceEnvVar})`}
             </span>
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-[11px] font-semibold text-neutral-500 block">
               Usage Attribution API Key ID
             </span>
-            <span className="font-mono font-semibold text-slate-800">
+            <span className="font-mono font-semibold text-neutral-800">
               {side.identity.apiKeyId
                 ? `${side.identity.apiKeyName ? `${side.identity.apiKeyName} · ` : ""}${side.identity.apiKeyId}`
                 : `Unconfigured (${side.identity.apiKeyIdEnvVar})`}
@@ -96,20 +96,20 @@ export function ClaudeUsageIntegrationCard({
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
+        <div className="p-3.5 rounded-xl border border-neutral-200 bg-white space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-600">
+            <span className="text-xs font-semibold text-neutral-600">
               {side.spendLabel}
             </span>
-            <span className="text-[11px] font-mono text-slate-400">Currency: USD</span>
+            <span className="text-[11px] font-mono text-neutral-500">Currency: USD</span>
           </div>
 
           {side.perKeySpendAvailable && side.totalSpendUsd !== null ? (
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900">
+              <span className="text-2xl sm:text-3xl font-black text-neutral-900">
                 {formatUsd(side.totalSpendUsd)}
               </span>
-              <span className="text-xs font-mono text-slate-500">
+              <span className="text-xs font-mono text-neutral-500">
                 ({side.totalSpendCents?.toFixed(2)}¢ USD cents)
               </span>
             </div>
@@ -119,7 +119,7 @@ export function ClaudeUsageIntegrationCard({
                 <span className="text-2xl sm:text-3xl font-black text-amber-800">
                   {formatUsd(side.totalSpendUsd)}
                 </span>
-                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[11px] font-bold">
                   Workspace Total (Includes Unrelated Integrations)
                 </span>
               </div>
@@ -136,33 +136,33 @@ export function ClaudeUsageIntegrationCard({
             </div>
           )}
 
-          <p className="text-[11px] text-slate-600 leading-relaxed">{side.spendStatusMessage}</p>
+          <p className="text-[11px] text-neutral-600 leading-relaxed">{side.spendStatusMessage}</p>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800">
+            <span className="text-xs font-bold text-neutral-800">
               Token Consumption (Anthropic usage_report/messages)
             </span>
-            <span className="text-[11px] text-slate-500">
-              Total: <strong className="text-slate-900">{formatInt(side.tokens.totalTokens)}</strong>
+            <span className="text-[11px] text-neutral-500">
+              Total: <strong className="text-neutral-900">{formatInt(side.tokens.totalTokens)}</strong>
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <span className="text-[11px] font-semibold text-slate-500 block">
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+              <span className="text-[11px] font-semibold text-neutral-500 block">
                 Uncached Input
               </span>
-              <span className="text-sm font-extrabold text-slate-900 font-mono">
+              <span className="text-sm font-extrabold text-neutral-900 font-mono">
                 {formatInt(side.tokens.inputTokens)}
               </span>
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <span className="text-[11px] font-semibold text-slate-500 block">
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+              <span className="text-[11px] font-semibold text-neutral-500 block">
                 Output Tokens
               </span>
-              <span className="text-sm font-extrabold text-slate-900 font-mono">
+              <span className="text-sm font-extrabold text-neutral-900 font-mono">
                 {formatInt(side.tokens.outputTokens)}
               </span>
             </div>
@@ -183,22 +183,22 @@ export function ClaudeUsageIntegrationCard({
               </span>
             </div>
           </div>
-          <p className="text-[11px] text-slate-500">{side.usageStatusMessage}</p>
+          <p className="text-[11px] text-neutral-500">{side.usageStatusMessage}</p>
         </div>
 
         <div className="space-y-1.5">
-          <h3 className="text-xs font-bold text-slate-800">Tokens by API Key &amp; Model</h3>
+          <h3 className="text-xs font-bold text-neutral-800">Tokens by API Key &amp; Model</h3>
           {side.byKeyAndModel.length === 0 ? (
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500">
+            <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 text-xs text-neutral-500">
               {side.usageStatus === "ZERO_USAGE"
                 ? "0 token rows returned for this API key in the selected UTC range."
                 : "No attributed API key + model rows available."}
             </div>
           ) : (
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <div className="overflow-x-auto border border-neutral-200 rounded-lg">
               <table className="w-full text-left border-collapse text-xs min-w-[560px]">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                  <tr className="bg-neutral-50 border-b border-neutral-200 text-[11px] font-semibold text-neutral-600">
                     <th className="py-2 px-2.5">API Key ID</th>
                     <th className="py-2 px-2.5">Model</th>
                     <th className="py-2 px-2.5 text-right">Input</th>
@@ -207,10 +207,10 @@ export function ClaudeUsageIntegrationCard({
                     <th className="py-2 px-2.5 text-right">Cache Write</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                <tbody className="divide-y divide-neutral-100 font-mono text-[11px]">
                   {side.byKeyAndModel.map((row) => (
                     <tr key={`${row.apiKeyId}-${row.model}`}>
-                      <td className="py-1.5 px-2.5 text-slate-800">{row.apiKeyId}</td>
+                      <td className="py-1.5 px-2.5 text-neutral-800">{row.apiKeyId}</td>
                       <td className="py-1.5 px-2.5 text-[#008069] font-semibold">{row.model}</td>
                       <td className="py-1.5 px-2.5 text-right">{formatInt(row.inputTokens)}</td>
                       <td className="py-1.5 px-2.5 text-right">{formatInt(row.outputTokens)}</td>
@@ -230,26 +230,26 @@ export function ClaudeUsageIntegrationCard({
 
         {side.dailySpend.length > 0 && (
           <div className="space-y-1.5">
-            <h3 className="text-xs font-bold text-slate-800">
+            <h3 className="text-xs font-bold text-neutral-800">
               Daily Spend Breakdown (UTC): {side.spendLabel}
             </h3>
-            <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-56 overflow-y-auto">
+            <div className="overflow-x-auto border border-neutral-200 rounded-lg max-h-56 overflow-y-auto">
               <table className="w-full text-left border-collapse text-xs min-w-[560px]">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                  <tr className="bg-neutral-50 border-b border-neutral-200 text-[11px] font-semibold text-neutral-600">
                     <th className="py-2 px-2.5">Date (UTC)</th>
                     <th className="py-2 px-2.5 text-right">USD Cents</th>
                     <th className="py-2 px-2.5 text-right">Spend (USD)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                <tbody className="divide-y divide-neutral-100 font-mono text-[11px]">
                   {side.dailySpend.map((d) => (
                     <tr key={d.dateUtc}>
-                      <td className="py-1.5 px-2.5 text-slate-800">{d.dateUtc}</td>
-                      <td className="py-1.5 px-2.5 text-right text-slate-600">
+                      <td className="py-1.5 px-2.5 text-neutral-800">{d.dateUtc}</td>
+                      <td className="py-1.5 px-2.5 text-right text-neutral-600">
                         {d.amountCents.toFixed(2)}¢
                       </td>
-                      <td className="py-1.5 px-2.5 text-right font-bold text-slate-900">
+                      <td className="py-1.5 px-2.5 text-right font-bold text-neutral-900">
                         {formatUsd(d.spendUsd)}
                       </td>
                     </tr>

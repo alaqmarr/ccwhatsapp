@@ -48,6 +48,7 @@ export function ApprovalsDirectoryTable({
   busyId,
   onRetry,
   onDecision,
+  onSuspendMember,
   onToggleAssignments,
   onToggleChatFilter,
   onDeleteMember,
@@ -68,6 +69,7 @@ export function ApprovalsDirectoryTable({
     targetUserId: string,
     decision: "APPROVE" | "REJECT" | "SUSPEND"
   ) => void;
+  onSuspendMember: (acc: StaffAccountItem) => void;
   onToggleAssignments: (acc: StaffAccountItem) => void;
   onToggleChatFilter: (acc: StaffAccountItem) => void;
   onDeleteMember: (acc: StaffAccountItem) => void;
@@ -96,10 +98,10 @@ export function ApprovalsDirectoryTable({
               key={tab.key}
               type="button"
               onClick={() => setStatusFilter(tab.key)}
-              className={`cc-press cc-pill cc-pill-sm border font-semibold cursor-pointer transition-colors ${
+              className={`cc-press cc-btn cc-btn-sm min-h-11 sm:min-h-8 border font-semibold cursor-pointer transition-colors ${
                 statusFilter === tab.key
-                  ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50"
+                  ? "bg-neutral-900 text-white border-neutral-900"
+                  : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50"
               }`}
             >
               <span>{tab.label}</span>
@@ -147,6 +149,8 @@ export function ApprovalsDirectoryTable({
                   acc.status === "REJECTED" ||
                   acc.status === "SUSPENDED" ||
                   acc.status === "UNVERIFIED_EMAIL";
+                const draftRole = roleDrafts[acc.id] || acc.role;
+                const isRoleDirty = draftRole !== acc.role;
 
                 return (
                   <tr
@@ -185,7 +189,7 @@ export function ApprovalsDirectoryTable({
                             ? "Receiving generic 'assign' and A-Z auto leads. Click to turn off."
                             : "Skipped by generic 'assign' and auto leads (still receives explicit named assigns). Click to turn on."
                         }
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                           acc.assignmentsEnabled !== false
                             ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                             : "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
@@ -219,7 +223,7 @@ export function ApprovalsDirectoryTable({
                               ? "User can see the chat filter option in Inbox. Click to hide it."
                               : "Chat filter option is hidden for this user. Click to show it."
                           }
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                             acc.chatFilterEnabled
                               ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                               : "bg-neutral-100 text-neutral-700 border-neutral-300 hover:bg-neutral-200"
@@ -246,30 +250,50 @@ export function ApprovalsDirectoryTable({
                         </span>
                       ) : (
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <select
-                            value={roleDrafts[acc.id] || acc.role}
-                            onChange={(e) =>
-                              setRoleDrafts((prev) => ({
-                                ...prev,
-                                [acc.id]: e.target.value as UserRole,
-                              }))
-                            }
-                            className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs"
-                          >
-                            <option value="STAFF">Staff</option>
-                            <option value="ADMIN">Admin</option>
-                            <option value="MANAGER">Manager</option>
-                            <option value="SUPERADMIN">Superadmin</option>
-                            {viewerRole === "DEV" && (
-                              <option value="DEV">Dev</option>
+                          <div className="inline-flex items-center gap-1.5">
+                            {isRoleDirty && (
+                              <span
+                                title="Unsaved role change"
+                                className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                              />
                             )}
-                          </select>
+                            <select
+                              aria-label={`Role for ${acc.name}`}
+                              value={draftRole}
+                              onChange={(e) =>
+                                setRoleDrafts((prev) => ({
+                                  ...prev,
+                                  [acc.id]: e.target.value as UserRole,
+                                }))
+                              }
+                              className={`min-h-11 sm:min-h-8 rounded-md border bg-white px-2 py-1 text-xs ${
+                                isRoleDirty
+                                  ? "border-amber-500 ring-2 ring-amber-400/40"
+                                  : "border-neutral-300"
+                              }`}
+                            >
+                              <option value="STAFF">Staff</option>
+                              <option value="ADMIN">Admin</option>
+                              <option value="MANAGER">Manager</option>
+                              <option value="SUPERADMIN">Superadmin</option>
+                              {viewerRole === "DEV" && (
+                                <option value="DEV">Dev</option>
+                              )}
+                            </select>
+                          </div>
 
                           <button
                             type="button"
-                            disabled={busyId === acc.id}
+                            disabled={
+                              busyId === acc.id ||
+                              (acc.status === "ACTIVE" && !isRoleDirty)
+                            }
                             onClick={() => onDecision(acc.id, "APPROVE")}
-                            className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer"
+                            className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                              acc.status !== "ACTIVE" || isRoleDirty
+                                ? "bg-[#008069] hover:bg-[#006b57] text-white"
+                                : "bg-neutral-900 text-white"
+                            }`}
                           >
                             {acc.status === "ACTIVE" ? "Save Role" : "Activate"}
                           </button>
@@ -278,8 +302,8 @@ export function ApprovalsDirectoryTable({
                             <button
                               type="button"
                               disabled={busyId === acc.id}
-                              onClick={() => onDecision(acc.id, "SUSPEND")}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium cursor-pointer"
+                              onClick={() => onSuspendMember(acc)}
+                              className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium cursor-pointer"
                             >
                               <UserX className="w-3 h-3" />
                               <span>Pause</span>
@@ -290,7 +314,7 @@ export function ApprovalsDirectoryTable({
                             type="button"
                             disabled={busyId === acc.id}
                             onClick={() => onDeleteMember(acc)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer border ${
+                            className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-xs font-semibold cursor-pointer border ${
                               isRejectedOrInactive
                                 ? "bg-red-600 hover:bg-red-700 text-white border-red-600"
                                 : "bg-white hover:bg-red-50 text-red-700 border-red-200"

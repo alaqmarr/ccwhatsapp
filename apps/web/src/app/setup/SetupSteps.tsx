@@ -54,54 +54,74 @@ export function DevAccountStepCard({
 
       <div className="space-y-3">
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="dev-full-name"
+            className="block text-xs font-medium text-neutral-700 mb-1"
+          >
             Full Name
           </label>
           <input
+            id="dev-full-name"
             type="text"
+            autoComplete="name"
             required
             value={name}
             onChange={(e) => onNameChange(e.target.value)}
-            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm"
+            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="dev-email"
+            className="block text-xs font-medium text-neutral-700 mb-1"
+          >
             Email Address
           </label>
           <input
+            id="dev-email"
             type="email"
+            autoComplete="email"
             required
             value={email}
             onChange={(e) => onEmailChange(e.target.value)}
-            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm"
+            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="dev-whatsapp"
+            className="block text-xs font-medium text-neutral-700 mb-1"
+          >
             WhatsApp Number
           </label>
           <input
-            type="text"
+            id="dev-whatsapp"
+            type="tel"
+            autoComplete="tel"
             required
             value={whatsappNumber}
             onChange={(e) => onWhatsappNumberChange(e.target.value)}
             placeholder="+91 98765 43210"
-            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm"
+            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="dev-password"
+            className="block text-xs font-medium text-neutral-700 mb-1"
+          >
             Password (minimum 6 characters)
           </label>
           <input
+            id="dev-password"
             type="password"
+            autoComplete="new-password"
             required
             minLength={6}
             value={password}
             onChange={(e) => onPasswordChange(e.target.value)}
             placeholder="Enter password"
-            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm"
+            className="w-full px-3 py-2 rounded-md border border-neutral-300 text-sm placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
       </div>
@@ -126,7 +146,7 @@ export function WebhookDetailsCard({
         <h2 className="text-sm font-semibold text-neutral-900">
           Webhook Details for Meta Dashboard
         </h2>
-        <p className="text-xs text-neutral-500 mt-1">
+        <p className="text-xs text-neutral-600 mt-1">
           Paste these two values inside developers.facebook.com under WhatsApp
           &rarr; Configuration.
         </p>
@@ -152,7 +172,8 @@ export function WebhookDetailsCard({
             <button
               type="button"
               onClick={() => onCopy(row.id, row.value)}
-              className="px-2.5 py-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              aria-label={`Copy ${row.label}`}
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 shrink-0 cursor-pointer"
             >
               <Copy className="w-3 h-3" />
               <span>{copied === row.id ? "Copied" : "Copy"}</span>

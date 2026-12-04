@@ -143,11 +143,11 @@ export function PricingClient({
     <div className="w-full px-6 py-5 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
             Cost Breakdown
           </h1>
-          <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
-            Superadmin view of WhatsApp message charges. Normal staff replies inside the 24-hour customer window and internal team notes cost ₹0.00. Charges apply only to ACRIO automated replies and approved WhatsApp templates.
+          <p className="text-[13.5px] leading-relaxed text-neutral-600 mt-1">
+            Admin summary of WhatsApp message charges. Normal staff replies inside the 24-hour customer window and internal team notes cost ₹0.00. Charges apply only to ACRIO automated replies and approved WhatsApp templates.
           </p>
         </div>
 
@@ -155,7 +155,7 @@ export function PricingClient({
           {data.viewerIsDev && (
             <Link
               href="/dashboard/dev"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
+              className="cc-btn cc-btn-sm bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-8"
             >
               <span>Dev Profit & Meta Costs</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -165,7 +165,7 @@ export function PricingClient({
             type="button"
             onClick={() => loadPricing()}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white hover:bg-neutral-50 border border-neutral-300 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -174,6 +174,23 @@ export function PricingClient({
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 flex items-center justify-between gap-3"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => loadPricing()}
+            disabled={refreshing}
+            className="cc-btn cc-btn-sm cc-btn-secondary shrink-0 min-h-11 sm:min-h-8 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Three Rate Boxes */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -193,31 +210,31 @@ export function PricingClient({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-5 shadow-2xs">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-neutral-500">
             ACRIO &amp; Utility / Auth Templates
           </div>
-          <div className="metric-value text-[30px] font-bold text-slate-900 mt-1.5">
+          <div className="metric-value text-[30px] font-bold text-neutral-900 mt-1.5">
             ₹{data.rates.otherMessagesRateInr.toFixed(2)}{" "}
-            <span className="font-sans text-xs font-medium tracking-normal text-slate-500">
+            <span className="font-sans text-xs font-medium tracking-normal text-neutral-500">
               per message
             </span>
           </div>
-          <p className="text-xs leading-relaxed text-slate-500 mt-1.5">
+          <p className="text-xs leading-relaxed text-neutral-500 mt-1.5">
             ACRIO automatic answers, order update templates, and OTP templates
           </p>
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-5 shadow-2xs">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-neutral-500">
             Marketing Templates
           </div>
-          <div className="metric-value text-[30px] font-bold text-slate-900 mt-1.5">
+          <div className="metric-value text-[30px] font-bold text-neutral-900 mt-1.5">
             ₹{data.rates.marketingRateInr.toFixed(2)}{" "}
-            <span className="font-sans text-xs font-medium tracking-normal text-slate-500">
+            <span className="font-sans text-xs font-medium tracking-normal text-neutral-500">
               per message
             </span>
           </div>
-          <p className="text-xs leading-relaxed text-slate-500 mt-1.5">
+          <p className="text-xs leading-relaxed text-neutral-500 mt-1.5">
             Promotions, seasonal offers, and catalog template broadcasts
           </p>
         </div>
@@ -256,7 +273,7 @@ export function PricingClient({
             <tbody className="divide-y divide-neutral-200">
               {data.byCategory.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-neutral-400">
+                  <td colSpan={4} className="py-6 text-center text-neutral-500">
                     No paid template or ACRIO messages recorded yet.
                   </td>
                 </tr>
@@ -301,7 +318,7 @@ export function PricingClient({
             <tbody className="divide-y divide-neutral-200">
               {data.recentEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-neutral-400">
+                  <td colSpan={5} className="py-6 text-center text-neutral-500">
                     No billed messages yet.
                   </td>
                 </tr>

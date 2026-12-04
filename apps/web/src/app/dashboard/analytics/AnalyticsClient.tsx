@@ -43,8 +43,10 @@ const AnalyticsCategoriesAndAuditLog = dynamic(
 
 export function AnalyticsClient({
   initialData,
+  isDev = false,
 }: {
   initialData?: AnalyticsResponse;
+  isDev?: boolean;
 }) {
   const [range, setRange] = useState<AnalyticsRange>("30d");
   const [teamFilter, setTeamFilter] = useState<string>("ALL");
@@ -119,7 +121,7 @@ export function AnalyticsClient({
 
   return (
     <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 sm:space-y-6 bg-neutral-50 text-neutral-900">
-      <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+      <div className="border-b border-neutral-200 pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
             <BarChart3 className="w-5 h-5" />
@@ -149,7 +151,7 @@ export function AnalyticsClient({
                 key={opt.id}
                 type="button"
                 onClick={() => setRange(opt.id)}
-                className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer transition-colors ${
+                className={`min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer transition-colors ${
                   range === opt.id
                     ? "bg-white text-neutral-900 shadow-2xs"
                     : "text-neutral-600 hover:text-neutral-900"
@@ -162,11 +164,12 @@ export function AnalyticsClient({
 
           {data && data.teams.length > 0 && (
             <select
+              aria-label="Filter by team"
               value={teamFilter}
               onChange={(e) => setTeamFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-md border border-neutral-300 bg-white text-xs font-medium text-neutral-800"
+              className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md border border-neutral-300 bg-white text-xs font-medium text-neutral-800"
             >
-              <option value="ALL">All Teams & System</option>
+              <option value="ALL">All Teams &amp; ACRIO</option>
               {data.teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -179,7 +182,7 @@ export function AnalyticsClient({
             type="button"
             onClick={() => void loadAnalytics(true)}
             disabled={loading || refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -189,7 +192,7 @@ export function AnalyticsClient({
             type="button"
             onClick={() => data && exportAssignmentLogsCsv(filteredLogs, range)}
             disabled={!data}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
@@ -222,7 +225,7 @@ export function AnalyticsClient({
         </div>
       ) : data ? (
         <>
-          <AnalyticsKpiGrid data={data} />
+          <AnalyticsKpiGrid data={data} isDev={isDev} />
           <AnalyticsVolumeCharts data={data} />
           <AnalyticsBusinessInsights data={data} />
           <AnalyticsPerformanceTables data={data} />

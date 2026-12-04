@@ -17,6 +17,32 @@ import {
   type StaffMember,
 } from "./call-queue-types";
 
+function formatStaffRoleLabel(role: string): string {
+  switch (String(role || "").trim().toUpperCase()) {
+    case "SUPERADMIN":
+      return "Super Admin";
+    case "ADMIN":
+      return "Admin";
+    case "MANAGER":
+      return "Manager";
+    case "DEV":
+      return "Developer";
+    case "STAFF":
+      return "Staff";
+    default: {
+      const normalized = String(role || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[_-]+/g, " ")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+      return normalized || "Staff";
+    }
+  }
+}
+
 export function CallIntakeSection({
   customerPhone,
   setCustomerPhone,
@@ -90,11 +116,12 @@ export function CallIntakeSection({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="cq-phone" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Client Phone Number
             </label>
             <input
-              type="text"
+              id="cq-phone"
+              type="tel"
               value={customerPhone}
               onChange={(e) => setCustomerPhone(e.target.value)}
               placeholder="+91 98480 55112"
@@ -102,10 +129,11 @@ export function CallIntakeSection({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="cq-name" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Client Name / Company
             </label>
             <input
+              id="cq-name"
               type="text"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
@@ -114,10 +142,11 @@ export function CallIntakeSection({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="cq-source" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Source Channel
             </label>
             <select
+              id="cq-source"
               value={source}
               onChange={(e) => setSource(e.target.value)}
               className="w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs bg-white"
@@ -136,10 +165,11 @@ export function CallIntakeSection({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="cq-topic" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Product / Requirement Summary
             </label>
             <input
+              id="cq-topic"
               type="text"
               value={productTopic}
               onChange={(e) => setProductTopic(e.target.value)}
@@ -148,10 +178,11 @@ export function CallIntakeSection({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+            <label htmlFor="cq-priority" className="block text-[11px] font-medium text-neutral-700 mb-1">
               Urgency
             </label>
             <select
+              id="cq-priority"
               value={priority}
               onChange={(e) =>
                 setPriority(e.target.value as "NORMAL" | "HIGH" | "URGENT")
@@ -166,10 +197,11 @@ export function CallIntakeSection({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+          <label htmlFor="cq-notes" className="block text-[11px] font-medium text-neutral-700 mb-1">
             Detailed Notes for Team
           </label>
           <textarea
+            id="cq-notes"
             rows={3}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -181,11 +213,14 @@ export function CallIntakeSection({
         {/* Call Recording & File Upload */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-neutral-50 border border-neutral-200">
           <div className="space-y-2">
-            <label className="block text-[11px] font-semibold text-neutral-800 flex items-center gap-1.5">
+            <div className="text-[11px] font-semibold text-neutral-800 flex items-center gap-1.5">
               <FileAudio className="w-3.5 h-3.5 text-[#008069]" />
               <span>Call Recording (Audio Upload)</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-xs font-medium cursor-pointer">
+            </div>
+            <label
+              htmlFor="cq-audio-upload"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-8 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-xs font-medium cursor-pointer focus-within:ring-2 focus-within:ring-[#008069]/30"
+            >
               {uploadingAudio ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
@@ -197,9 +232,10 @@ export function CallIntakeSection({
                   : "Upload Call Recording"}
               </span>
               <input
+                id="cq-audio-upload"
                 type="file"
                 accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.amr"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) onUploadMedia(f, "audio");
@@ -212,11 +248,14 @@ export function CallIntakeSection({
           </div>
 
           <div className="space-y-2">
-            <label className="block text-[11px] font-semibold text-neutral-800 flex items-center gap-1.5">
+            <div className="text-[11px] font-semibold text-neutral-800 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-blue-600" />
               <span>Optional Attachment / Photo / PDF</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-xs font-medium cursor-pointer">
+            </div>
+            <label
+              htmlFor="cq-file-upload"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-8 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-xs font-medium cursor-pointer focus-within:ring-2 focus-within:ring-[#008069]/30"
+            >
               {uploadingFile ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
@@ -228,8 +267,9 @@ export function CallIntakeSection({
                   : "Upload File / Screenshot"}
               </span>
               <input
+                id="cq-file-upload"
                 type="file"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) onUploadMedia(f, "file");
@@ -241,10 +281,14 @@ export function CallIntakeSection({
 
         {/* Assignment Strategy */}
         <div className="space-y-2">
-          <label className="block text-[11px] font-semibold text-neutral-800">
+          <span id="cq-assign-label" className="block text-[11px] font-semibold text-neutral-800">
             How should this call query be assigned?
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+          </span>
+          <div
+            role="group"
+            aria-labelledby="cq-assign-label"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"
+          >
             {(
               [
                 {
@@ -278,14 +322,14 @@ export function CallIntakeSection({
                 key={opt.key}
                 type="button"
                 onClick={() => setAssignmentMode(opt.key)}
-                className={`text-left p-2.5 rounded-lg border cursor-pointer transition ${
+                className={`text-left p-2.5 min-h-[44px] sm:min-h-0 rounded-lg border cursor-pointer transition ${
                   assignmentMode === opt.key
                     ? "border-[#00a884] bg-[#e7fce3]/70 text-neutral-900"
                     : "border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700"
                 }`}
               >
                 <div className="font-semibold text-[11.5px]">{opt.label}</div>
-                <div className="text-[10.5px] text-neutral-500">{opt.sub}</div>
+                <div className="text-[11px] text-neutral-500">{opt.sub}</div>
               </button>
             ))}
           </div>
@@ -293,14 +337,15 @@ export function CallIntakeSection({
           {assignmentMode === "MANUAL" && (
             <select
               required
+              aria-label="Select teammate to assign"
               value={manualStaffId}
               onChange={(e) => setManualStaffId(e.target.value)}
-              className="w-full sm:w-72 rounded-lg border border-neutral-300 px-3 py-2 text-xs bg-white"
+              className="w-full sm:w-72 rounded-lg border border-neutral-300 px-3 py-2 min-h-[44px] sm:min-h-9 text-xs bg-white"
             >
               <option value="">Select teammate...</option>
               {staffList.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.role})
+                  {s.name} ({formatStaffRoleLabel(s.role)})
                 </option>
               ))}
             </select>
@@ -311,7 +356,7 @@ export function CallIntakeSection({
           <button
             type="submit"
             disabled={submitting || uploadingAudio || uploadingFile}
-            className="cc-btn cc-btn-primary px-5 py-2.5 cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-primary min-h-[44px] sm:min-h-9 px-5 py-2.5 cursor-pointer disabled:opacity-50"
           >
             {submitting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -332,7 +377,7 @@ export function CallIntakeSection({
             <Award className="w-4 h-4 text-amber-500" />
             <span>Live Staff Performance Ranking</span>
           </h3>
-          <span className="text-[10.5px] text-neutral-500">30d score</span>
+          <span className="text-[11px] text-neutral-500">30d score</span>
         </div>
         <p className="text-[11px] text-neutral-600">
           Used when dispatching queries with Performance mode. Balances resolved
@@ -353,11 +398,11 @@ export function CallIntakeSection({
                   <span className="font-semibold text-neutral-900 truncate">
                     #{idx + 1} {st.staffName}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10.5px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
                     Score {st.performanceScore}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[10.5px] text-neutral-600">
+                <div className="flex items-center justify-between text-[11px] text-neutral-600">
                   <span>{st.resolved30d} resolved</span>
                   <span>Avg reply: {formatSec(st.avgFirstResponseSec)}</span>
                   <span>{st.openLoad} open</span>

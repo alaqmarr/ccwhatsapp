@@ -91,7 +91,7 @@ export function InboxComposerPopoversSlot({
     overrideAttachments?: StagedComposerAttachment[];
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
   showToast: (msg: string) => void;
   trackOrderId: string;
   setTrackOrderId: (v: string) => void;
@@ -166,20 +166,20 @@ export function InboxComposerPopoversSlot({
             setComposerMode(effectiveAttachMode);
             setTimeout(() => composerInputRef.current?.focus(), 20);
           }}
-          onSendUploadedAttachment={(att) =>
-            executeComposerSend({
+          onSendUploadedAttachment={async (att) => {
+            await executeComposerSend({
               overrideAttachment: att,
               overrideCaption: replyText.trim() || att.suggestedCaption || "",
               modeOverride: effectiveAttachMode,
-            })
-          }
-          onSendUploadedAttachments={(atts) =>
-            executeComposerSend({
+            });
+          }}
+          onSendUploadedAttachments={async (atts) => {
+            await executeComposerSend({
               overrideAttachments: atts,
               overrideCaption: replyText.trim() || atts[0]?.suggestedCaption || "",
               modeOverride: effectiveAttachMode,
-            })
-          }
+            });
+          }}
           onShowToast={showToast}
         />
       )}

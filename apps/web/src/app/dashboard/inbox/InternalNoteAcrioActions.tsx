@@ -262,7 +262,7 @@ export function InternalNoteAcrioActions({
         ) : (
           <div className="mt-2.5 rounded-xl bg-white border border-neutral-200/80 p-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-900">
+              <span className="text-[11px] font-semibold text-neutral-900">
                 {isTextChoiceList
                   ? "Choose how to send this in the customer's WhatsApp chat:"
                   : hasChoices
@@ -285,10 +285,10 @@ export function InternalNoteAcrioActions({
                 {pa.candidateOptions.map((opt, idx) => (
                   <div
                     key={opt.id}
-                    className="rounded-lg border border-neutral-200/80 bg-slate-50/70 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2"
+                    className="rounded-lg border border-neutral-200/80 bg-neutral-50/70 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-[11.5px] font-semibold text-slate-900 truncate">
+                      <div className="text-[11.5px] font-semibold text-neutral-900 truncate">
                         {idx + 1}. {opt.title}
                       </div>
                       {opt.messageText && !opt.mediaUrl ? (
@@ -296,7 +296,7 @@ export function InternalNoteAcrioActions({
                           {opt.messageText}
                         </div>
                       ) : (
-                        <div className="text-[10.5px] text-neutral-600 truncate">
+                        <div className="text-[11px] text-neutral-600 truncate">
                           Source: {opt.sourceLabel} • {opt.fileName}
                         </div>
                       )}
@@ -359,7 +359,7 @@ export function InternalNoteAcrioActions({
               </div>
             ) : (
               pa.messageText && (
-                <div className="bg-[#f8fafc] border border-neutral-200 rounded-lg px-2.5 py-2">
+                <div className="bg-neutral-50 border border-neutral-200 rounded-lg px-2.5 py-2">
                   <WhatsAppFormattedText
                     text={pa.messageText}
                     className="text-[12.5px] leading-relaxed text-[#111b21]"
@@ -456,7 +456,7 @@ export function InternalNoteAcrioActions({
 
       {missingDoc && (
         <div className="mt-2.5 rounded-xl bg-white border border-neutral-200/80 p-2.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-900 font-medium">
+          <span className="text-[11px] text-neutral-900 font-medium">
             Upload once to save permanently &amp; confirm sharing:
           </span>
           <label
@@ -536,7 +536,7 @@ export function InternalNoteAcrioActions({
                 </span>
               </span>
               {effStatus === "DONE" ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
                   <Check className="w-3 h-3" />
                   <span>
                     {st.sentMessageId
@@ -548,7 +548,7 @@ export function InternalNoteAcrioActions({
                   </span>
                 </span>
               ) : effStatus === "CANCELLED" ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[10.5px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[11px] font-semibold">
                   <X className="w-3 h-3" />
                   <span>
                     Cancelled
@@ -575,7 +575,7 @@ export function InternalNoteAcrioActions({
                       "Attached file"}
                   </span>
                   {st.scheduledAttachment.mediaType && (
-                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[11px] font-semibold shrink-0">
                       {st.scheduledAttachment.mediaType === "DOCUMENT" &&
                       (/\.pdf$/i.test(st.scheduledAttachment.fileName || "") ||
                         st.scheduledAttachment.mimeType === "application/pdf")
@@ -753,7 +753,7 @@ export function InternalNoteAcrioActions({
           </div>
         ) : (
           <div className="mt-2 pt-2 border-t border-neutral-200/80 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-slate-700">
+            <span className="text-[11px] font-medium text-neutral-700">
               Suggested reply ready:
             </span>
             <div className="flex items-center gap-1.5">
@@ -763,7 +763,7 @@ export function InternalNoteAcrioActions({
                   void navigator.clipboard?.writeText(suggestedReply);
                   onCopyToast("Suggested reply copied.");
                 }}
-                className="cc-pill cc-pill-sm bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50 text-[11px] font-medium cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary text-[11px] font-medium cursor-pointer"
               >
                 <span>Copy</span>
               </button>
@@ -771,7 +771,7 @@ export function InternalNoteAcrioActions({
                 <button
                   type="button"
                   onClick={() => onUseSuggestedReply(suggestedReply)}
-                  className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+                  className="cc-btn cc-btn-sm cc-btn-primary text-[11px] font-semibold cursor-pointer"
                 >
                   <span>Use Reply</span>
                 </button>

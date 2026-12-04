@@ -70,6 +70,7 @@ export function QuickJumpPalette({
   const [searching, setSearching] = useState(false);
   const [remoteGroups, setRemoteGroups] = useState<SearchGroups | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (!open) {
@@ -159,6 +160,15 @@ export function QuickJumpPalette({
     return [...matchedPages, ...remoteRows];
   }, [items, query, remoteGroups]);
 
+  const safeIdx = Math.min(activeIdx, Math.max(0, rows.length - 1));
+  const activeOptionId =
+    rows.length > 0 ? `cc-qj-opt-${safeIdx}` : undefined;
+
+  useEffect(() => {
+    if (!open || rows.length === 0) return;
+    optionRefs.current[safeIdx]?.scrollIntoView({ block: "nearest" });
+  }, [open, safeIdx, rows.length]);
+
   if (!open) return null;
 
   const choose = (row: FlattenedRow) => {
@@ -174,7 +184,7 @@ export function QuickJumpPalette({
       className="fixed inset-0 z-[75] flex items-start justify-center pt-[10vh] px-3 sm:px-4"
     >
       <div
-        className="fixed inset-0 bg-slate-900/35 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-neutral-900/35 backdrop-blur-[2px]"
         onClick={onClose}
       />
       <div className="relative z-10 w-full max-w-lg bg-white border border-[#d1d7db] rounded-2xl shadow-2xl overflow-hidden">
@@ -187,6 +197,11 @@ export function QuickJumpPalette({
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls="cc-quick-jump-listbox"
+            aria-activedescendant={activeOptionId}
+            aria-label="Quick search and navigation"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -218,18 +233,24 @@ export function QuickJumpPalette({
               }
             }}
             placeholder="Search pages, chats, contacts, orders, tasks... (Esc)"
-            className="w-full text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none bg-transparent"
+            className="w-full text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] rounded-md px-1 bg-transparent"
           />
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close quick jump"
             className="hidden sm:inline-flex px-1.5 py-0.5 text-[11px] font-mono bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 rounded text-[#54656f] cursor-pointer shrink-0"
           >
             Esc
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
+        <div
+          id="cc-quick-jump-listbox"
+          role="listbox"
+          aria-label="Quick jump results"
+          className="max-h-80 overflow-y-auto scroll-contain p-1.5 space-y-0.5"
+        >
           {rows.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs text-[#667781]">
               {searching ? "Searching workspace..." : "No matching pages or records."}
@@ -237,18 +258,23 @@ export function QuickJumpPalette({
           ) : (
             rows.map((row, idx) => {
               const Icon = row.icon;
-              const safeIdx = Math.min(activeIdx, Math.max(0, rows.length - 1));
               const selected = idx === safeIdx;
               const showGroupHeader = idx === 0 || rows[idx - 1].group !== row.group;
               return (
                 <React.Fragment key={row.key}>
                   {showGroupHeader && (
-                    <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#667781]">
+                    <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[#667781]">
                       {row.group}
                     </div>
                   )}
                   <button
+                    ref={(el) => {
+                      optionRefs.current[idx] = el;
+                    }}
+                    id={`cc-qj-opt-${idx}`}
                     type="button"
+                    role="option"
+                    aria-selected={selected}
                     onMouseEnter={() => setActiveIdx(idx)}
                     onClick={() => choose(row)}
                     className={`cc-press w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
@@ -270,7 +296,7 @@ export function QuickJumpPalette({
                     </span>
                     <span className="flex items-center gap-2 shrink-0">
                       {row.badge && (
-                        <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-semibold">
                           <span>{row.badge}</span>
                         </span>
                       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { RefreshCw, X } from "lucide-react";
 import {
   ElementErrorState,
@@ -9,6 +9,7 @@ import {
   formatTimeIst,
 } from "@cc/ui";
 import {
+  formatBroadcastStatus,
   getStatusBadgeStyle,
   type BroadcastItem,
   type RecipientQueueRow,
@@ -29,12 +30,50 @@ export function RecipientQueueModal({
   onRefresh: () => void;
   onClose: () => void;
 }) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    closeBtnRef.current?.focus();
+    return () => {
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 sm:max-w-3xl w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden cc-modal-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="recipient-queue-modal-title"
+      className="fixed inset-0 z-50 bg-neutral-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 sm:max-w-3xl w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden cc-modal-in"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-semibold text-neutral-900 truncate">
+            <h3
+              id="recipient-queue-modal-title"
+              className="text-sm font-semibold text-neutral-900 truncate"
+            >
               Recipient Queue Status: {inspectBroadcast.name}
             </h3>
             <p className="text-xs text-neutral-500 mt-0.5">
@@ -45,7 +84,7 @@ export function RecipientQueueModal({
             <button
               type="button"
               onClick={onRefresh}
-              className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
             >
               <RefreshCw
                 className={`w-3 h-3 ${recipientsLoading ? "animate-spin" : ""}`}
@@ -53,9 +92,11 @@ export function RecipientQueueModal({
               <span>Refresh</span>
             </button>
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded hover:bg-neutral-100 text-neutral-500 cursor-pointer"
+              aria-label="Close recipient queue modal"
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded hover:bg-neutral-100 text-neutral-500 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -128,7 +169,7 @@ export function RecipientQueueModal({
                               r.status
                             )}`}
                           >
-                            {r.status}
+                            {formatBroadcastStatus(r.status)}
                           </span>
                         )}
                       </td>

@@ -46,10 +46,10 @@ export const TRIGGER_LABELS: Record<string, string> = {
   KEYWORD: "Contains Any Word",
   EXACT: "Exact Phrase Match",
   STARTS_WITH: "Starts With",
-  REGEX: "Regex Pattern",
+  REGEX: "Pattern Match (Advanced)",
   FIRST_CONTACT: "New First-Time Customer",
   OUT_OF_HOURS_IST: "Outside Working Hours (IST)",
-  BUTTON_PAYLOAD: "Quick-Reply Button Payload",
+  BUTTON_PAYLOAD: "Quick-Reply Button Tap",
   ORDER_INQUIRY: "Order / Tracking Question",
 };
 
@@ -58,7 +58,7 @@ export const ACTION_LABELS: Record<string, string> = {
   COMBO: "Combo (Reply + Tag + Assign Team)",
   ASSIGN_TEAM: "Assign Directly to Team",
   SEND_ORDER_STATUS: "Lookup & Send Order Track Link",
-  SEND_APPROVED_TEMPLATE: "Send Meta-Approved Template",
+  SEND_APPROVED_TEMPLATE: "Send WhatsApp-Approved Template",
   SMART_TAG: "Tag Topic & Urgency Only",
 };
 
@@ -67,7 +67,7 @@ export const STARTER_PRESETS = [
     label: "GST / Invoice Info",
     name: "GST Invoice & Billing Auto-Answer",
     description:
-      "Answers GST billing questions without spending ACRIO AI credits",
+      "Answers GST billing questions automatically before ACRIO replies",
     triggerType: "KEYWORD",
     triggerCondition: "gst, gstin, proforma, tax invoice",
     actionType: "AUTO_REPLY",
@@ -80,7 +80,7 @@ export const STARTER_PRESETS = [
   {
     label: "Bulk Hotel / Event Handoff",
     name: "Urgent Bulk Hotel & Event Routing",
-    description: "Sends a quick acknowledgment and connects Sales Team P0",
+    description: "Sends a quick acknowledgment and connects the Sales Team",
     triggerType: "KEYWORD",
     triggerCondition:
       "bulk order, 50 pieces, 100 pieces, hotel tender, urgent quote",

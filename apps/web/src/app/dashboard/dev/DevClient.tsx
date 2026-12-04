@@ -141,10 +141,25 @@ export function DevClient({
   const [savingBackup, setSavingBackup] = useState<boolean>(false);
   const [runningBackup, setRunningBackup] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>("");
+  const [actionError, setActionError] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>("");
   const skippedInitialFetchRef = useRef<boolean>(Boolean(initialData));
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
+
+  const flashBanner = useCallback((msg: string, ms = 4000) => {
+    setActionError("");
+    setStatusBanner(msg);
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => setStatusBanner(""), ms);
+  }, []);
 
   const loadAllDevData = useCallback(
     async (selectedRange = range) => {
@@ -232,7 +247,9 @@ export function DevClient({
 
   async function handleSaveDevRates(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRates) return;
     setSavingRates(true);
+    setActionError("");
     try {
       const res = await fetch("/api/pricing", {
         method: "POST",
@@ -249,18 +266,23 @@ export function DevClient({
         }),
       });
       const out = await res.json().catch(() => ({}));
-      if (out.ok) {
-        setStatusBanner("Updated client rates and actual Meta wholesale costs.");
-        setTimeout(() => setStatusBanner(""), 4000);
+      if (res.ok && out.ok) {
+        flashBanner("Updated client rates and actual Meta wholesale costs.");
         await loadAllDevData(range);
+      } else {
+        setActionError(out.error || "Could not update rates.");
       }
+    } catch {
+      setActionError("Network error while updating rates.");
     } finally {
       setSavingRates(false);
     }
   }
 
   async function handleApplyProfitableMarketingRate(targetRateInr: number) {
+    if (savingRates) return;
     setSavingRates(true);
+    setActionError("");
     try {
       setClientMkt(String(targetRateInr));
       const res = await fetch("/api/pricing", {
@@ -269,13 +291,17 @@ export function DevClient({
         body: JSON.stringify({ clientMarketingRateInr: targetRateInr }),
       });
       const out = await res.json().catch(() => ({}));
-      if (out.ok) {
-        setStatusBanner(
-          `Updated Client Marketing Rate to ₹${targetRateInr.toFixed(2)} so every Marketing template stays profitable incl. GST.`
+      if (res.ok && out.ok) {
+        flashBanner(
+          `Updated Client Marketing Rate to ₹${targetRateInr.toFixed(2)} so every Marketing template stays profitable incl. GST.`,
+          4500
         );
-        setTimeout(() => setStatusBanner(""), 4500);
         await loadAllDevData(range);
+      } else {
+        setActionError(out.error || "Could not update marketing rate.");
       }
+    } catch {
+      setActionError("Network error while updating marketing rate.");
     } finally {
       setSavingRates(false);
     }
@@ -283,6 +309,7 @@ export function DevClient({
 
   async function handleCreateDevAccount(e: React.FormEvent) {
     e.preventDefault();
+    if (creatingDev) return;
     setDevFormError("");
     setCreatingDev(true);
     try {
@@ -306,9 +333,13 @@ export function DevClient({
       setNewDevEmail("");
       setNewDevPhone("");
       setNewDevPassword("");
-      setStatusBanner(`Created active DEV account for ${out.created?.name || newDevEmail}.`);
-      setTimeout(() => setStatusBanner(""), 4500);
+      flashBanner(
+        `Created active DEV account for ${out.created?.name || newDevEmail}.`,
+        4500
+      );
       await loadAllDevData(range);
+    } catch {
+      setDevFormError("Network error while creating Dev account.");
     } finally {
       setCreatingDev(false);
     }
@@ -316,7 +347,9 @@ export function DevClient({
 
   async function handleSaveBackupConfig(e: React.FormEvent) {
     e.preventDefault();
+    if (savingBackup) return;
     setSavingBackup(true);
+    setActionError("");
     try {
       const res = await fetch("/api/dev/backups", {
         method: "POST",
@@ -337,21 +370,26 @@ export function DevClient({
         }),
       });
       const out = await res.json().catch(() => ({}));
-      if (out.ok) {
+      if (res.ok && out.ok) {
         setGooglePrivateKey("");
         setGoogleClientSecret("");
         setGoogleOauthRefreshToken("");
-        setStatusBanner("Saved midnight Google Drive backup settings.");
-        setTimeout(() => setStatusBanner(""), 4000);
+        flashBanner("Saved midnight Google Drive backup settings.");
         await loadAllDevData(range);
+      } else {
+        setActionError(out.error || "Could not save backup settings.");
       }
+    } catch {
+      setActionError("Network error while saving backup settings.");
     } finally {
       setSavingBackup(false);
     }
   }
 
   async function handleRunBackupNow() {
+    if (runningBackup) return;
     setRunningBackup(true);
+    setActionError("");
     setStatusBanner("Backing up databases now...");
     try {
       const res = await fetch("/api/dev/backups", {
@@ -360,10 +398,18 @@ export function DevClient({
         body: JSON.stringify({ action: "run_now" }),
       });
       const out = await res.json().catch(() => ({}));
-      if (out.result) {
-        setStatusBanner(out.result.detailsMessage || "Backup finished.");
+      if (!res.ok) {
+        setStatusBanner("");
+        setActionError(out.error || "Backup failed.");
+      } else if (out.result) {
+        flashBanner(out.result.detailsMessage || "Backup finished.", 6000);
+      } else {
+        flashBanner("Backup completed.");
       }
       await loadAllDevData(range);
+    } catch {
+      setStatusBanner("");
+      setActionError("Network error while running backup.");
     } finally {
       setRunningBackup(false);
     }
@@ -397,31 +443,31 @@ export function DevClient({
   }
 
   return (
-    <div className="w-full px-6 py-5 space-y-6">
+    <div className="w-full px-4 sm:px-6 py-5 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-semibold mb-1.5">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-neutral-900 text-white text-[11px] font-semibold mb-1.5">
             Reserved Strictly for DEV
           </div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
             Dev Profit, Meta Wholesale Costs & Ops
           </h1>
-          <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
+          <p className="text-[13.5px] leading-relaxed text-neutral-600 mt-1">
             Private developer view of net profit, actual Meta & AI wholesale costs, DEV account management, and nightly database backups.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard/claude-usage"
-            className="cc-btn cc-btn-sm cc-btn-secondary"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
           >
             <IndianRupee className="w-3.5 h-3.5 text-[#008069]" />
             <span>Claude API Usage &amp; Spend</span>
           </Link>
           <Link
             href="/dashboard/ai-logs"
-            className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white"
+            className="cc-btn cc-btn-sm bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-8"
           >
             <FileCode className="w-3.5 h-3.5" />
             <span>Open AI Logs (ai.logs)</span>
@@ -430,7 +476,7 @@ export function DevClient({
             type="button"
             onClick={() => void loadAllDevData(range)}
             disabled={refreshing}
-            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -439,7 +485,7 @@ export function DevClient({
             type="button"
             disabled={runningBackup}
             onClick={() => void handleRunBackupNow()}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{runningBackup ? "Backing up..." : "Back Up Now"}</span>
@@ -447,20 +493,39 @@ export function DevClient({
         </div>
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800"
+        >
+          {actionError}
+        </div>
+      )}
+
       {statusBanner && (
-        <div className="p-3.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900">
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-3.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900"
+        >
           {statusBanner}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-3">
+      <div
+        role="tablist"
+        aria-label="Developer tools sections"
+        className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-3"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "profit"}
           onClick={() => setActiveTab("profit")}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold cursor-pointer ${
+          className={`cc-btn cc-btn-sm min-h-11 sm:min-h-9 cursor-pointer ${
             activeTab === "profit"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+              ? "bg-neutral-900 text-white"
+              : "cc-btn-secondary text-neutral-700"
           }`}
         >
           <IndianRupee className="w-3.5 h-3.5" />
@@ -468,11 +533,13 @@ export function DevClient({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "devs"}
           onClick={() => setActiveTab("devs")}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold cursor-pointer ${
+          className={`cc-btn cc-btn-sm min-h-11 sm:min-h-9 cursor-pointer ${
             activeTab === "devs"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+              ? "bg-neutral-900 text-white"
+              : "cc-btn-secondary text-neutral-700"
           }`}
         >
           <ShieldCheck className="w-3.5 h-3.5" />
@@ -480,11 +547,13 @@ export function DevClient({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "backups"}
           onClick={() => setActiveTab("backups")}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold cursor-pointer ${
+          className={`cc-btn cc-btn-sm min-h-11 sm:min-h-9 cursor-pointer ${
             activeTab === "backups"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+              ? "bg-neutral-900 text-white"
+              : "cc-btn-secondary text-neutral-700"
           }`}
         >
           <HardDrive className="w-3.5 h-3.5" />

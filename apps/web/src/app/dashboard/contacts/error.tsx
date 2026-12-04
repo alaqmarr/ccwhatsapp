@@ -12,7 +12,7 @@ export default function ContactsError({
   return (
     <div className="w-full px-6 py-8">
       <ElementErrorState
-        title="Could not open Contacts Database"
+        title="Could not open Contacts"
         message={
           error?.message ||
           "Something went wrong while loading your contacts directory."

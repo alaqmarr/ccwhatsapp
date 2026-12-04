@@ -86,6 +86,17 @@ export function AttachmentPickerPopover({
     };
   }, [open, tab, searchQuery]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !pendingConfirm) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, pendingConfirm, onClose]);
+
   if (!open) return null;
 
   function openPreUploadConfirmation(pickedFiles: File[]) {
@@ -200,7 +211,14 @@ export function AttachmentPickerPopover({
   }
 
   return (
-    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-3 max-w-3xl max-h-[75dvh] flex flex-col overflow-hidden scroll-contain cc-popover-in">
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-20" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Attach files or catalog media"
+        className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-3 max-w-3xl max-w-[calc(100vw-1rem)] max-h-[75dvh] flex flex-col overflow-hidden scroll-contain cc-popover-in"
+      >
       <PreSendFileConfirmModal
         target={pendingConfirm}
         busy={uploading}
@@ -213,9 +231,15 @@ export function AttachmentPickerPopover({
         }
       />
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f2f5] pb-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+        <div
+          role="tablist"
+          aria-label="Attachment source"
+          className="flex flex-wrap items-center gap-1.5 min-w-0"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "UPLOAD"}
             onClick={() => setTab("UPLOAD")}
             className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               tab === "UPLOAD"
@@ -231,6 +255,8 @@ export function AttachmentPickerPopover({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "CATALOG"}
             onClick={() => setTab("CATALOG")}
             className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               tab === "CATALOG"
@@ -248,7 +274,7 @@ export function AttachmentPickerPopover({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded-md hover:bg-neutral-100 text-[#667781] cursor-pointer shrink-0"
+          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-md hover:bg-neutral-100 text-[#667781] inline-flex items-center justify-center cursor-pointer shrink-0"
           aria-label="Close attachment picker"
         >
           <X className="w-4 h-4" />
@@ -284,5 +310,6 @@ export function AttachmentPickerPopover({
         )}
       </div>
     </div>
+    </>
   );
 }

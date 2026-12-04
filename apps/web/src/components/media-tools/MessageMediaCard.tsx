@@ -61,6 +61,7 @@ export function MessageMediaRenderer({
                 }
               }}
               title="Copy image (Ctrl+C)"
+              aria-label="Copy image"
               className="cc-press p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white cursor-pointer"
             >
               {copiedImg ? (
@@ -76,6 +77,7 @@ export function MessageMediaRenderer({
                 onOpenPreview(media);
               }}
               title="Preview full screen"
+              aria-label="Preview full screen"
               className="cc-press p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5" />
@@ -87,6 +89,7 @@ export function MessageMediaRenderer({
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               title="Download image"
+              aria-label="Download image"
               className="cc-press p-1.5 rounded-md bg-black/65 hover:bg-black/80 text-white"
             >
               <Download className="w-3.5 h-3.5" />
@@ -135,6 +138,7 @@ export function MessageMediaRenderer({
                 onClick={(e) => e.stopPropagation()}
                 className="p-1 rounded bg-white/15 hover:bg-white/25 text-white"
                 title="Download video"
+                aria-label="Download video"
               >
                 <Download className="w-3 h-3" />
               </a>
@@ -162,10 +166,10 @@ export function MessageMediaRenderer({
   const sizeLabel = formatFileSize(media.sizeBytes);
 
   return (
-    <div className="my-1.5 rounded-xl bg-white/95 border border-black/10 p-3 w-full min-w-[240px] max-w-[340px] shadow-2xs">
+    <div className="my-1.5 rounded-xl bg-white/95 border border-black/10 p-3 w-full min-w-0 sm:min-w-[240px] max-w-[340px] shadow-2xs">
       <div className="flex items-start gap-3 min-w-0">
         <div
-          className={`w-10 h-10 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[10px] ${
+          className={`w-10 h-10 rounded-lg flex flex-col items-center justify-center shrink-0 font-bold text-[11px] ${
             isPdf
               ? "bg-red-50 text-red-700 border border-red-200"
               : "bg-emerald-50 text-[#008069] border border-emerald-200"

@@ -1,28 +1,34 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Check, Loader2, Truck, X } from "lucide-react";
+import { AlertCircle, Check, Loader2, Truck, X } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { WhatsAppLogoIcon, formatDateTimeShortIst } from "@cc/ui";
 import {
   ORDER_PROCESS_STEPS,
+  computeDueAmount,
+  formatMsgStatusLabel,
+  formatOrderStageLabel,
   msgStatusBadgeVariant,
   normalizeStageKey,
   orderStageBadgeVariant,
+  toDateInputValue,
   type OrderItemRow,
 } from "./orders-types";
 
 export function OrderDetailModal({
   order,
   saving,
+  error,
   onClose,
   onSaveUpdate,
   onOpenSendTemplate,
 }: {
   order: OrderItemRow | null;
   saving: boolean;
+  error?: string;
   onClose: () => void;
   onSaveUpdate: (payload: {
     orderId: string;
@@ -41,19 +47,37 @@ export function OrderDetailModal({
   const [courierName, setCourierName] = useState("");
   const [awbNo, setAwbNo] = useState("");
   const [dispatchdate, setDispatchdate] = useState("");
+  const [rawDispatchDate, setRawDispatchDate] = useState("");
+  const [parsedInitialDate, setParsedInitialDate] = useState("");
+  const [dateTouched, setDateTouched] = useState(false);
   const [paidamt, setPaidamt] = useState("");
   const [dueamt, setDueamt] = useState("");
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mouseDownOnBackdropRef = useRef(false);
 
   useEffect(() => {
     if (!order) return;
+    const rawDate = (order.dispatchdate || "").trim();
+    const parsedDate = toDateInputValue(rawDate);
     setOrderstatus(order.orderstatus || "pending");
     setMsgstatus(order.msgstatus || "pending");
     setCourierName(order.courierName || "");
     setAwbNo(order.awbNo || "");
-    setDispatchdate(order.dispatchdate || "");
+    setRawDispatchDate(rawDate);
+    setParsedInitialDate(parsedDate);
+    setDispatchdate(parsedDate);
+    setDateTouched(false);
     setPaidamt(order.paidamt || "0");
     setDueamt(order.dueamt || "0");
   }, [order]);
+
+  useEffect(() => {
+    if (!order) return;
+    const raf = window.requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [order?.id]);
 
   useEffect(() => {
     if (!order) return;
@@ -77,13 +101,17 @@ export function OrderDetailModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!order) return;
+    const finalDispatchDate =
+      !dateTouched && rawDispatchDate && !parsedInitialDate
+        ? rawDispatchDate
+        : dispatchdate;
     await onSaveUpdate({
       orderId: order.id,
       orderstatus,
       msgstatus,
       courierName,
       awbNo,
-      dispatchdate,
+      dispatchdate: finalDispatchDate,
       paidamt,
       dueamt,
     });
@@ -91,21 +119,31 @@ export function OrderDetailModal({
 
   const modalTree = (
     <div
-      onClick={() => {
-        if (!saving) onClose();
+      onMouseDown={(e) => {
+        mouseDownOnBackdropRef.current = e.target === e.currentTarget;
       }}
-      className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+      onClick={(e) => {
+        if (mouseDownOnBackdropRef.current && e.target === e.currentTarget && !saving) {
+          onClose();
+        }
+        mouseDownOnBackdropRef.current = false;
+      }}
+      className="fixed inset-0 z-[900] bg-neutral-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="order-detail-modal-title"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden cc-modal-in pb-safe"
+        className="w-full sm:max-w-2xl max-h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-300 shadow-2xl flex flex-col overflow-hidden cc-modal-in pb-safe"
       >
-        <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3.5 border-b border-neutral-200 bg-neutral-100 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900 font-mono">
+              <h3
+                id="order-detail-modal-title"
+                className="text-sm font-bold text-neutral-900 font-mono"
+              >
                 {order.orderno}
               </h3>
               {order.externalOrderId !== null && (
@@ -113,22 +151,23 @@ export function OrderDetailModal({
               )}
               <Badge
                 variant={orderStageBadgeVariant(order.orderstatus)}
-                label={order.orderstatus}
+                label={formatOrderStageLabel(order.orderstatus)}
               />
               <Badge
                 variant={msgStatusBadgeVariant(order.msgstatus)}
-                label={`Msg: ${order.msgstatus}`}
+                label={`Message: ${formatMsgStatusLabel(order.msgstatus)}`}
               />
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+            <p className="text-[11px] text-neutral-500 mt-0.5 truncate">
               {order.custname} ({order.custmobile}) • Added {formatDateTimeShortIst(order.orderedAt)}
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-slate-500 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-9 sm:min-h-9 inline-flex items-center justify-center rounded-lg hover:bg-neutral-200/70 text-neutral-600 hover:text-neutral-900 cursor-pointer shrink-0 disabled:opacity-50"
             aria-label="Close order detail"
           >
             <X className="w-4 h-4" />
@@ -137,16 +176,26 @@ export function OrderDetailModal({
 
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
           <div className="flex-1 min-h-0 overflow-y-auto scroll-contain p-5 space-y-5">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <span>{error}</span>
+              </div>
+            )}
+
           {/* 6-Stage Order Workflow Bar */}
-          <div className="rounded-xl border border-neutral-200/80 bg-slate-50/70 p-3.5 space-y-2.5">
+          <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/70 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-800 inline-flex items-center gap-2">
+              <span className="font-semibold text-neutral-800 inline-flex items-center gap-2">
                 <span>Order Progress Stage</span>
                 <span className="text-[11px] font-mono font-semibold text-[#008069] bg-[#e8f5f0] px-2 py-0.5 rounded-full tabular-nums">
                   {activeStepIdx + 1} / {ORDER_PROCESS_STEPS.length} ({Math.round(((activeStepIdx + 1) / ORDER_PROCESS_STEPS.length) * 100)}%)
                 </span>
               </span>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-neutral-500">
                 Click any stage below to move the order
               </span>
             </div>
@@ -168,15 +217,23 @@ export function OrderDetailModal({
                     type="button"
                     onClick={() => setOrderstatus(st.key)}
                     title={st.hint}
-                    className={`cc-press rounded-[10px] px-2.5 py-2 text-left border cursor-pointer transition-colors ${
+                    className={`cc-press rounded-[10px] px-2.5 py-2 min-h-[44px] sm:min-h-0 text-left border cursor-pointer transition-colors ${
                       isSelected
                         ? "bg-[#008069] text-white border-[#008069] font-semibold ring-2 ring-[#008069]/25 shadow-xs"
                         : isCompleted
                         ? "bg-[#e8f5f0] text-[#008069] border-[#008069]/35 font-medium"
-                        : "bg-white text-slate-600 border-neutral-200 hover:bg-slate-100"
+                        : "bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-100"
                     }`}
                   >
-                    <div className="text-[10px] opacity-85 flex items-center justify-between tabular-nums">
+                    <div
+                      className={`text-[11px] flex items-center justify-between tabular-nums ${
+                        isSelected
+                          ? "text-white/90"
+                          : isCompleted
+                          ? "text-[#008069]"
+                          : "text-neutral-500"
+                      }`}
+                    >
                       <span>Step {idx + 1}</span>
                       {(isSelected || isCompleted) && <Check className="w-3 h-3" />}
                     </div>
@@ -209,80 +266,99 @@ export function OrderDetailModal({
           {/* Editable Dispatch, Courier, AWB & Payment Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
+              <label htmlFor="order-detail-courier" className="block font-medium text-neutral-700 mb-1">
                 Courier Name
               </label>
               <input
+                id="order-detail-courier"
                 type="text"
                 value={courierName}
                 onChange={(e) => setCourierName(e.target.value)}
                 placeholder="Delhivery, Blue Dart, DTDC..."
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                AWB / LR Number
+              <label htmlFor="order-detail-awb" className="block font-medium text-neutral-700 mb-1">
+                Courier Tracking Number (AWB / LR)
               </label>
               <input
+                id="order-detail-awb"
                 type="text"
                 value={awbNo}
                 onChange={(e) => setAwbNo(e.target.value)}
                 placeholder="Tracking number"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
+              <label htmlFor="order-detail-dispatchdate" className="block font-medium text-neutral-700 mb-1">
                 Dispatch Date
               </label>
               <input
-                type="text"
+                id="order-detail-dispatchdate"
+                type="date"
                 value={dispatchdate}
-                onChange={(e) => setDispatchdate(e.target.value)}
-                placeholder="YYYY-MM-DD"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                onChange={(e) => {
+                  setDateTouched(true);
+                  setDispatchdate(e.target.value);
+                }}
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               />
+              {!dateTouched && rawDispatchDate && !parsedInitialDate && (
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  Saved value: &quot;{rawDispatchDate}&quot;. Pick a date to replace.
+                </p>
+              )}
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
+              <label htmlFor="order-detail-msgstatus" className="block font-medium text-neutral-700 mb-1">
                 WhatsApp Message Status
               </label>
               <select
+                id="order-detail-msgstatus"
                 value={msgstatus}
                 onChange={(e) => setMsgstatus(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               >
-                <option value="pending">pending</option>
-                <option value="sent">sent</option>
-                <option value="failed">failed</option>
+                <option value="pending">Pending</option>
+                <option value="sent">Sent</option>
+                <option value="failed">Failed</option>
               </select>
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
+              <label htmlFor="order-detail-paidamt" className="block font-medium text-neutral-700 mb-1">
                 Paid Amount (₹)
               </label>
               <input
+                id="order-detail-paidamt"
                 type="text"
                 value={paidamt}
-                onChange={(e) => setPaidamt(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                onChange={(e) => {
+                  const nextPaid = e.target.value;
+                  setPaidamt(nextPaid);
+                  setDueamt((prevDue) =>
+                    computeDueAmount(order.ordamt || "0", nextPaid, prevDue)
+                  );
+                }}
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
+              <label htmlFor="order-detail-dueamt" className="block font-medium text-neutral-700 mb-1">
                 Due Amount (₹)
               </label>
               <input
+                id="order-detail-dueamt"
                 type="text"
                 value={dueamt}
                 onChange={(e) => setDueamt(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
               />
             </div>
           </div>
@@ -294,7 +370,7 @@ export function OrderDetailModal({
               <button
                 type="button"
                 onClick={() => onOpenSendTemplate(order)}
-                className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 cursor-pointer"
+                className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 cursor-pointer"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                 <span>Send Template Message</span>
@@ -302,7 +378,7 @@ export function OrderDetailModal({
               {order.conversationId && (
                 <Link
                   href={`/dashboard/inbox?chat=${encodeURIComponent(order.conversationId)}`}
-                  className="cc-btn cc-btn-sm cc-btn-secondary"
+                  className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8"
                 >
                   <WhatsAppLogoIcon className="w-3.5 h-3.5 text-[#008069]" />
                   <span>Open Chat</span>
@@ -312,7 +388,7 @@ export function OrderDetailModal({
                 <Link
                   href={`/tracking/${encodeURIComponent(order.orderno)}`}
                   target="_blank"
-                  className="cc-btn cc-btn-sm cc-btn-secondary"
+                  className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8"
                 >
                   <Truck className="w-3.5 h-3.5 text-[#008069]" />
                   <span>Tracking Link</span>
@@ -325,14 +401,14 @@ export function OrderDetailModal({
                 type="button"
                 disabled={saving}
                 onClick={onClose}
-                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
               >
                 Close
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Save Changes</span>
@@ -359,9 +435,9 @@ function DetailRow({
 }) {
   return (
     <div className="px-3.5 py-2.5 flex items-start justify-between gap-4">
-      <span className="text-slate-500 font-medium shrink-0">{label}</span>
+      <span className="text-neutral-500 font-medium shrink-0">{label}</span>
       <span
-        className={`text-right text-slate-900 font-semibold [overflow-wrap:anywhere] ${
+        className={`text-right text-neutral-900 font-semibold [overflow-wrap:anywhere] ${
           mono ? "font-mono text-[11.5px]" : ""
         }`}
       >

@@ -21,13 +21,13 @@ export function AiLogsKpiStrip({
     <div className="space-y-3">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-neutral-500">
             Total Logged Traces
           </div>
-          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+          <div className="text-2xl font-bold text-neutral-900 mt-1 tabular-nums">
             {data.totalEntries}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             WA: {data.byWebsite.WHATSAPP_HUB} • CC:{" "}
             {data.byWebsite.CLASSIC_CONCEPTS} • CE53:{" "}
             {data.byWebsite.CLASSIC_EDGE_53}
@@ -41,7 +41,7 @@ export function AiLogsKpiStrip({
           <div className="text-2xl font-bold text-sky-950 mt-1 font-mono tabular-nums">
             {(data.totalInputTokens ?? 0).toLocaleString("en-IN")}
           </div>
-          <div className="text-[11px] text-slate-600 mt-0.5 font-mono">
+          <div className="text-[11px] text-neutral-600 mt-0.5 font-mono">
             Cache Read:{" "}
             {(data.totalCacheReadInputTokens ?? 0).toLocaleString("en-IN")}
           </div>
@@ -54,7 +54,7 @@ export function AiLogsKpiStrip({
           <div className="text-2xl font-bold text-[#005c4b] mt-1 font-mono tabular-nums">
             {(data.totalOutputTokens ?? 0).toLocaleString("en-IN")}
           </div>
-          <div className="text-[11px] text-slate-600 mt-0.5 font-mono">
+          <div className="text-[11px] text-neutral-600 mt-0.5 font-mono">
             In + Out:{" "}
             {(data.totalCombinedTokens ?? 0).toLocaleString("en-IN")}
           </div>
@@ -65,10 +65,10 @@ export function AiLogsKpiStrip({
             <Bot className="w-3.5 h-3.5" />
             Live Claude Haiku 5.5
           </div>
-          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+          <div className="text-2xl font-bold text-neutral-900 mt-1 tabular-nums">
             {data.liveAiCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             Medium adaptive effort
           </div>
         </div>
@@ -81,7 +81,7 @@ export function AiLogsKpiStrip({
           <div className="text-2xl font-bold text-emerald-800 mt-1 tabular-nums">
             {data.cacheHitCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             Response &amp; catalog cache
           </div>
         </div>
@@ -94,20 +94,20 @@ export function AiLogsKpiStrip({
           <div className="text-2xl font-bold text-sky-900 mt-1 tabular-nums">
             {data.productLookupCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             Catalog queries traced
           </div>
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-xs font-medium text-slate-600 flex items-center gap-1">
+          <div className="text-xs font-medium text-neutral-600 flex items-center gap-1">
             <Activity className="w-3.5 h-3.5" />
             Local / 0-Credit
           </div>
-          <div className="text-2xl font-bold text-slate-800 mt-1 tabular-nums">
+          <div className="text-2xl font-bold text-neutral-800 mt-1 tabular-nums">
             {data.localFallbackCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             Instant deterministic runs
           </div>
         </div>
@@ -120,7 +120,7 @@ export function AiLogsKpiStrip({
           <div className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
             {data.errorCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-neutral-500 mt-0.5">
             API / parse diagnostics
           </div>
         </div>
@@ -129,7 +129,7 @@ export function AiLogsKpiStrip({
       {/* Per-Website Token Breakdown Strip */}
       <div className="bg-white rounded-xl border border-neutral-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-4">
-          <span className="font-semibold text-slate-800">
+          <span className="font-semibold text-neutral-800">
             Tokens by Website:
           </span>
           <span className="font-mono text-[11.5px] text-emerald-900 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
@@ -164,7 +164,7 @@ export function AiLogsKpiStrip({
           </span>
         </div>
         {hasActiveFilters && (
-          <div className="font-mono text-[11.5px] text-slate-700">
+          <div className="font-mono text-[11.5px] text-neutral-700">
             Filtered View: In{" "}
             <strong>
               {(data.filteredInputTokens ?? 0).toLocaleString("en-IN")}

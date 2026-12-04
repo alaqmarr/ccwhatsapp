@@ -35,35 +35,126 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const [holding, setHolding] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+  const onConfirmRef = useRef(onConfirm);
+  onConfirmRef.current = onConfirm;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       setHolding(false);
-      if (timerRef.current) clearTimeout(timerRef.current);
       return;
     }
+
+    previousActiveRef.current =
+      typeof document !== "undefined"
+        ? (document.activeElement as HTMLElement | null)
+        : null;
+
+    const rafId =
+      typeof window !== "undefined"
+        ? window.requestAnimationFrame(() => {
+            if (cancelBtnRef.current && !cancelBtnRef.current.disabled) {
+              cancelBtnRef.current.focus();
+            } else {
+              dialogRef.current?.focus();
+            }
+          })
+        : 0;
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
+      if (e.key === "Escape" && !busyRef.current) {
         e.preventDefault();
-        onCancel();
+        onCancelRef.current();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialogRef.current.focus();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!active || !dialogRef.current.contains(active) || active === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || !dialogRef.current.contains(active) || active === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
+
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      if (rafId && typeof window !== "undefined") {
+        window.cancelAnimationFrame(rafId);
+      }
       window.removeEventListener("keydown", onKeyDown);
-      if (timerRef.current) clearTimeout(timerRef.current);
+      const prev = previousActiveRef.current;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
     };
-  }, [open, busy, onCancel]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !dialogRef.current || typeof document === "undefined") return;
+    const active = document.activeElement as HTMLElement | null;
+    const activeInside =
+      active !== null &&
+      (active === dialogRef.current || dialogRef.current.contains(active));
+    const activeDisabled =
+      active !== null &&
+      "disabled" in active &&
+      Boolean((active as HTMLButtonElement).disabled);
+    if ((activeInside && activeDisabled) || (!activeInside && busy)) {
+      dialogRef.current.focus();
+    }
+  }, [open, busy]);
 
   if (!open) return null;
 
   const startHold = () => {
-    if (!holdToConfirm || busy) return;
+    if (!holdToConfirm || busyRef.current) return;
     setHolding(true);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
+      timerRef.current = null;
       setHolding(false);
-      void onConfirm();
+      if (!busyRef.current) {
+        void onConfirmRef.current();
+      }
     }, 650);
   };
 
@@ -83,10 +174,14 @@ export function ConfirmDialog({
       className="fixed inset-0 z-[950] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
     >
       <div
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in"
+        className="fixed inset-0 bg-neutral-900/40 backdrop-blur-[2px] cc-backdrop-in"
         onClick={() => !busy && onCancel()}
       />
-      <div className="relative z-10 w-full sm:max-w-md max-h-[90dvh] flex flex-col bg-white border border-[#d1d7db] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden cc-modal-in pb-safe">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative z-10 w-full sm:max-w-md max-h-[90dvh] flex flex-col bg-white border border-[#d1d7db] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden cc-modal-in pb-safe focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
+      >
         <div className="p-5 overflow-y-auto scroll-contain space-y-4">
           <div className="space-y-1.5">
             <h3
@@ -102,6 +197,7 @@ export function ConfirmDialog({
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
+              ref={cancelBtnRef}
               type="button"
               disabled={busy}
               onClick={onCancel}
@@ -119,11 +215,20 @@ export function ConfirmDialog({
                 onPointerLeave={cancelHold}
                 onPointerCancel={cancelHold}
                 onKeyDown={(e) => {
-                  if ((e.key === "Enter" || e.key === " ") && !holding && !busy) {
+                  if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    void onConfirm();
+                    if (!e.repeat && !holding && !busy) {
+                      startHold();
+                    }
                   }
                 }}
+                onKeyUp={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    cancelHold();
+                  }
+                }}
+                onBlur={cancelHold}
                 className="cc-btn relative overflow-hidden bg-rose-50 text-rose-900 border border-rose-300 cursor-pointer disabled:opacity-50"
               >
                 <span

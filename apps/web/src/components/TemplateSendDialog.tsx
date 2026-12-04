@@ -245,9 +245,10 @@ export function TemplateSendDialog({
 
   const dialogTree = (
     <div
-      className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center bg-neutral-900/50 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
+      aria-label="Send WhatsApp template"
       onClick={() => {
         if (!sending) onClose();
       }}
@@ -271,7 +272,7 @@ export function TemplateSendDialog({
                       : "PICK"
                   );
                 }}
-                className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-[#54656f] cursor-pointer"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-lg hover:bg-neutral-200/70 text-[#54656f] inline-flex items-center justify-center cursor-pointer"
                 aria-label="Back"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -292,7 +293,7 @@ export function TemplateSendDialog({
               {(["PICK", "FILL", "REVIEW"] as Step[]).map((s, i) => (
                 <span
                   key={s}
-                  className={`cc-pill cc-pill-sm ${
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md ${
                     s === step ? "bg-[#008069] text-white" : "bg-neutral-200/80 text-[#54656f]"
                   }`}
                 >
@@ -300,7 +301,12 @@ export function TemplateSendDialog({
                 </span>
               ))}
             </div>
-            <button type="button" onClick={onClose} className="cc-press p-1.5 rounded-lg hover:bg-neutral-200/70 text-[#54656f] cursor-pointer" aria-label="Close">
+            <button
+              type="button"
+              onClick={onClose}
+              className="cc-press min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-lg hover:bg-neutral-200/70 text-[#54656f] inline-flex items-center justify-center cursor-pointer"
+              aria-label="Close"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -320,13 +326,14 @@ export function TemplateSendDialog({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
-                  <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-slate-400" />
+                  <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-neutral-500" />
                   <input
                     autoFocus
+                    aria-label="Search templates"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search templates"
-                    className="w-full rounded-lg border border-neutral-300 pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-[#00a884]"
+                    className="w-full rounded-lg border border-neutral-300 pl-8 pr-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069]"
                   />
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-semibold">
@@ -334,9 +341,10 @@ export function TemplateSendDialog({
                     <button
                       key={c}
                       type="button"
+                      aria-pressed={cat === c}
                       onClick={() => setCat(c)}
-                      className={`cc-pill cc-pill-sm cursor-pointer ${
-                        cat === c ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      className={`cc-btn cc-btn-sm rounded-md cursor-pointer ${
+                        cat === c ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
                       }`}
                     >
                       <span>{c === "ALL" ? "All" : c === "AUTHENTICATION" ? "Auth" : c[0] + c.slice(1).toLowerCase()}</span>
@@ -355,7 +363,7 @@ export function TemplateSendDialog({
                 </p>
               )}
               {filtered.length === 0 ? (
-                <p className="text-center text-xs text-slate-500 py-8">No approved templates match.</p>
+                <p className="text-center text-xs text-neutral-500 py-8">No approved templates match.</p>
               ) : (
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {filtered.map((t) => {
@@ -381,20 +389,20 @@ export function TemplateSendDialog({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-900 truncate">{t.name}</span>
+                          <span className="text-sm font-semibold text-neutral-900 truncate">{t.name}</span>
                           <div className="flex items-center gap-1 shrink-0">
                             {blockedByExisting && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">
+                              <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">
                                 New Contacts Only
                               </span>
                             )}
                             {!blockedByExisting && initRank < 99 && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">
+                              <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800">
                                 {initRank === 0 ? "Start Chat #1" : "Start Chat #2"}
                               </span>
                             )}
                             {isInternalAlert && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-neutral-100 text-neutral-600">
+                              <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-neutral-100 text-neutral-600">
                                 Team Alert
                               </span>
                             )}
@@ -407,8 +415,8 @@ export function TemplateSendDialog({
                             </span>
                           </div>
                         </div>
-                        <p className="text-xs text-slate-600 line-clamp-3 whitespace-pre-wrap">{t.bodyText}</p>
-                        <p className="text-[10.5px] text-slate-400">
+                        <p className="text-xs text-neutral-600 line-clamp-3 whitespace-pre-wrap">{t.bodyText}</p>
+                        <p className="text-[11px] text-neutral-500">
                           {n === 0 ? "No values to fill" : `${n} value${n > 1 ? "s" : ""} to fill`} • {costLabelFor(t.category)} per message
                         </p>
                       </button>
@@ -431,10 +439,10 @@ export function TemplateSendDialog({
                 </p>
                 {needsHeaderMediaUrl && (
                   <label className="block space-y-1">
-                    <span className="flex items-center justify-between text-xs font-medium text-slate-700">
+                    <span className="flex items-center justify-between text-xs font-medium text-neutral-700">
                       <span>Header {tpl.headerType.toLowerCase()} public HTTPS link</span>
                       {!/^https?:\/\//i.test(headerMediaUrl.trim()) && (
-                        <span className="text-[10.5px] text-rose-600 font-semibold">Required</span>
+                        <span className="text-[11px] text-rose-600 font-semibold">Required</span>
                       )}
                     </span>
                     <input
@@ -442,7 +450,7 @@ export function TemplateSendDialog({
                       value={headerMediaUrl}
                       onChange={(e) => setHeaderMediaUrl(e.target.value)}
                       placeholder={`https://... (${tpl.headerType.toLowerCase()} URL for WhatsApp header)`}
-                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:border-[#00a884]"
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069]"
                     />
                   </label>
                 )}
@@ -461,18 +469,18 @@ export function TemplateSendDialog({
                   const auto = autoSrc[f.key];
                   return (
                     <label key={f.key} className="block space-y-1">
-                      <span className="flex items-center justify-between text-xs font-medium text-slate-700">
+                      <span className="flex items-center justify-between text-xs font-medium text-neutral-700">
                         <span>
                           {f.kind === "Header" ? "Header" : spec?.label || `Value`} {`{{${f.idx}}}`}
                         </span>
                         {auto && value ? (
-                          <span className="text-[10.5px] text-emerald-700 inline-flex items-center gap-1">
+                          <span className="text-[11px] text-emerald-700 inline-flex items-center gap-1">
                             <Check className="w-3 h-3" /> From {auto}
                           </span>
                         ) : err ? (
-                          <span className="text-[10.5px] text-rose-600 font-semibold">{err}</span>
+                          <span className="text-[11px] text-rose-600 font-semibold">{err}</span>
                         ) : (
-                          <span className="text-[10.5px] text-slate-500">Typed by you</span>
+                          <span className="text-[11px] text-neutral-500">Typed by you</span>
                         )}
                       </span>
                       {isCustomMsg ? (
@@ -489,8 +497,10 @@ export function TemplateSendDialog({
                             });
                           }}
                           placeholder={spec?.sampleValue || "Type your reply message for the client"}
-                          className={`w-full rounded-lg border px-3 py-2 text-sm resize-none focus:outline-none ${
-                            err ? "border-rose-300 focus:border-rose-500" : "border-neutral-300 focus:border-[#00a884]"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm resize-none focus-visible:outline-none focus-visible:ring-2 ${
+                            err
+                              ? "border-rose-300 focus-visible:border-rose-500 focus-visible:ring-rose-500/25"
+                              : "border-neutral-300 focus-visible:border-[#008069] focus-visible:ring-[#008069]/35"
                           }`}
                         />
                       ) : (
@@ -507,8 +517,10 @@ export function TemplateSendDialog({
                             });
                           }}
                           placeholder={spec?.sampleValue ? `For example: ${spec.sampleValue}` : "Enter value"}
-                          className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
-                            err ? "border-rose-300 focus:border-rose-500" : "border-neutral-300 focus:border-[#00a884]"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 ${
+                            err
+                              ? "border-rose-300 focus-visible:border-rose-500 focus-visible:ring-rose-500/25"
+                              : "border-neutral-300 focus-visible:border-[#008069] focus-visible:ring-[#008069]/35"
                           }`}
                         />
                       )}
@@ -547,7 +559,7 @@ export function TemplateSendDialog({
                     <AlertTriangle className="w-4 h-4 shrink-0" /> Some values need fixing: {allErrors.join("; ")}
                   </p>
                 )}
-                <label className="flex items-start gap-2 text-xs text-slate-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 cursor-pointer">
+                <label className="flex items-start gap-2 text-xs text-neutral-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={confirmed}
@@ -583,7 +595,7 @@ export function TemplateSendDialog({
                     setConfirmed(false);
                     setStep("REVIEW");
                   }}
-                  className="cc-btn bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-40 cursor-pointer"
+                  className="cc-btn bg-neutral-900 hover:bg-neutral-800 text-white disabled:opacity-40 cursor-pointer"
                 >
                   Review message
                 </button>
@@ -621,10 +633,10 @@ export function TemplateSendDialog({
 function Row({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="px-3 py-2 flex items-start justify-between gap-3">
-      <span className="text-xs text-slate-500 shrink-0">{label}</span>
+      <span className="text-xs text-neutral-500 shrink-0">{label}</span>
       <span className="text-right min-w-0">
-        <span className="block text-sm font-medium text-slate-900 break-words">{value}</span>
-        {sub && <span className="block text-[11px] text-slate-500">{sub}</span>}
+        <span className="block text-sm font-medium text-neutral-900 break-words">{value}</span>
+        {sub && <span className="block text-[11px] text-neutral-500">{sub}</span>}
       </span>
     </div>
   );

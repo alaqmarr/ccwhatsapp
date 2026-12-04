@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import type {
-  EcosystemHealth,
-  EmailDispatchLog,
-  SmtpSummary,
-  StaffOption,
-  SyncInfo,
-  TeamCreateInput,
-  TeamItem,
-  TeamMemberItem,
-  TeamTimerPatch,
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  formatTierLabel,
+  type EcosystemHealth,
+  type EmailDispatchLog,
+  type SmtpSummary,
+  type StaffOption,
+  type SyncInfo,
+  type TeamCreateInput,
+  type TeamItem,
+  type TeamMemberItem,
+  type TeamTimerPatch,
 } from "@/app/dashboard/teams/types";
 
 export function useTeamsWorkspace({
@@ -55,10 +56,21 @@ export function useTeamsWorkspace({
     null
   );
   const [deletingTeam, setDeletingTeam] = useState<boolean>(false);
+  const [pendingRemoveMember, setPendingRemoveMember] =
+    useState<TeamMemberItem | null>(null);
+  const [removingMember, setRemovingMember] = useState<boolean>(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 3500);
   }, []);
 
   const reloadSilently = useCallback(async () => {
@@ -118,56 +130,76 @@ export function useTeamsWorkspace({
 
   const handleRefreshCatalog = useCallback(async () => {
     setSyncing(true);
-    const res = await fetch("/api/cache/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "sync" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setSyncing(false);
-    if (data.ok) {
-      await reloadSilently();
-      showNotice(
-        `Synced ${data.classicConceptsCount} Classic Concepts products and ${data.classicEdgeMachinesCount} Classic Edge 53 machines.`
-      );
+    try {
+      const res = await fetch("/api/cache/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        await reloadSilently();
+        showNotice(
+          `Synced ${data.classicConceptsCount} Classic Concepts products and ${data.classicEdgeMachinesCount} Classic Edge 53 machines.`
+        );
+      } else {
+        showNotice(data.error || "Could not sync product catalogs.");
+      }
+    } catch {
+      showNotice("Network error while syncing product catalogs.");
+    } finally {
+      setSyncing(false);
     }
   }, [reloadSilently, showNotice]);
 
   const handleRunEscalationCheckNow = useCallback(async () => {
     setRunningEscalation(true);
-    const res = await fetch("/api/teams", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "run_escalation_now" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setRunningEscalation(false);
-    if (data.ok) {
-      await reloadSilently();
-      showNotice("Checked all waiting chats and updated P0/P1/P2 escalations.");
+    try {
+      const res = await fetch("/api/teams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "run_escalation_now" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        await reloadSilently();
+        showNotice("Checked all waiting chats and updated team routing tiers.");
+      } else {
+        showNotice(data.error || "Could not run escalation check.");
+      }
+    } catch {
+      showNotice("Network error while running escalation check.");
+    } finally {
+      setRunningEscalation(false);
     }
   }, [reloadSilently, showNotice]);
 
   const handleSaveSharedAiKey = useCallback(
     async (apiKey: string): Promise<boolean> => {
       setSavingAiKey(true);
-      const res = await fetch("/api/cache/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save_ai_key",
-          anthropicApiKey: apiKey.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      setSavingAiKey(false);
-      if (!data.ok) {
-        showNotice(data.error || "Could not save AI key.");
+      try {
+        const res = await fetch("/api/cache/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "save_ai_key",
+            anthropicApiKey: apiKey.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showNotice(data.error || "Could not save AI key.");
+          return false;
+        }
+        await reloadSilently();
+        showNotice("Saved shared AI Assistant key for ACRIO.");
+        return true;
+      } catch {
+        showNotice("Network error while saving AI key.");
         return false;
+      } finally {
+        setSavingAiKey(false);
       }
-      await reloadSilently();
-      showNotice("Saved shared Claude Haiku 5.5 API key for ACRIO.");
-      return true;
     },
     [reloadSilently, showNotice]
   );
@@ -176,46 +208,61 @@ export function useTeamsWorkspace({
     async (input: TeamCreateInput): Promise<boolean> => {
       if (!input.name.trim()) return false;
       setCreatingTeam(true);
-      const res = await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create_team",
-          name: input.name,
-          description: input.description,
-          brandScope: input.brandScope,
-          routingKeywords: input.routingKeywords,
-          priorityRank: input.priorityRank,
-          p0WaitMinutes: input.p0WaitMinutes,
-          p1WaitMinutes: input.p1WaitMinutes,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      setCreatingTeam(false);
-      if (data.ok) {
-        await reloadSilently();
-        showNotice("New team created.");
-        return true;
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_team",
+            name: input.name,
+            description: input.description,
+            brandScope: input.brandScope,
+            routingKeywords: input.routingKeywords,
+            priorityRank: input.priorityRank,
+            p0WaitMinutes: input.p0WaitMinutes,
+            p1WaitMinutes: input.p1WaitMinutes,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          await reloadSilently();
+          showNotice("New team created.");
+          return true;
+        }
+        showNotice(data.error || "Could not create team.");
+        return false;
+      } catch {
+        showNotice("Network error while creating team.");
+        return false;
+      } finally {
+        setCreatingTeam(false);
       }
-      showNotice(data.error || "Could not create team.");
-      return false;
     },
     [reloadSilently, showNotice]
   );
 
   const handleUpdateTeamTimers = useCallback(
     async (team: TeamItem, patch: TeamTimerPatch) => {
-      await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "update_team",
-          teamId: team.id,
-          ...patch,
-        }),
-      });
-      await reloadSilently();
-      showNotice(`Updated ${team.name} settings.`);
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update_team",
+            teamId: team.id,
+            ...patch,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showNotice(data.error || `Could not update ${team.name} settings.`);
+          return;
+        }
+        await reloadSilently();
+        showNotice(`Updated ${team.name} settings.`);
+      } catch {
+        showNotice(`Network error while updating ${team.name} settings.`);
+      }
     },
     [reloadSilently, showNotice]
   );
@@ -223,20 +270,26 @@ export function useTeamsWorkspace({
   const handleAddMember = useCallback(
     async (teamId: string, staffId: string, tier: "P0" | "P1" | "P2") => {
       if (!staffId) return;
-      const res = await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "add_member",
-          teamId,
-          staffId,
-          tier,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (data.ok) {
-        await reloadSilently();
-        showNotice(`Added team member to ${tier} lane.`);
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "add_member",
+            teamId,
+            staffId,
+            tier,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          await reloadSilently();
+          showNotice(`Added team member to ${formatTierLabel(tier)} lane.`);
+        } else {
+          showNotice(data.error || "Could not add team member.");
+        }
+      } catch {
+        showNotice("Network error while adding team member.");
       }
     },
     [reloadSilently, showNotice]
@@ -250,66 +303,89 @@ export function useTeamsWorkspace({
       maxActiveChats: number
     ): Promise<boolean> => {
       if (staffIds.length === 0) return false;
-      const res = await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "add_members_bulk",
-          teamId,
-          tier,
-          staffIds,
-          maxActiveChats,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (data.ok) {
-        const count = data.addedCount || staffIds.length;
-        await reloadSilently();
-        showNotice(
-          `Added ${count} ${count === 1 ? "member" : "members"} to ${tier} lane.`
-        );
-        return true;
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "add_members_bulk",
+            teamId,
+            tier,
+            staffIds,
+            maxActiveChats,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          const count = data.addedCount || staffIds.length;
+          await reloadSilently();
+          showNotice(
+            `Added ${count} ${count === 1 ? "member" : "members"} to ${formatTierLabel(tier)} lane.`
+          );
+          return true;
+        }
+        showNotice(data.error || "Could not add selected members.");
+        return false;
+      } catch {
+        showNotice("Network error while adding selected members.");
+        return false;
       }
-      showNotice(data.error || "Could not add selected members.");
-      return false;
     },
     [reloadSilently, showNotice]
   );
 
   const handleToggleAvailability = useCallback(
     async (member: TeamMemberItem) => {
-      await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "toggle_member_availability",
-          memberId: member.id,
-          isAvailable: !member.isAvailable,
-        }),
-      });
-      await reloadSilently();
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "toggle_member_availability",
+            memberId: member.id,
+            isAvailable: !member.isAvailable,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showNotice(data.error || "Could not update availability.");
+          return;
+        }
+        await reloadSilently();
+      } catch {
+        showNotice("Network error while updating availability.");
+      }
     },
-    [reloadSilently]
+    [reloadSilently, showNotice]
   );
 
   const handleToggleEmailAlerts = useCallback(
     async (member: TeamMemberItem) => {
       const current = member.emailAlertsEnabled !== false;
-      await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "toggle_member_email_alerts",
-          memberId: member.id,
-          emailAlertsEnabled: !current,
-        }),
-      });
-      await reloadSilently();
-      showNotice(
-        !current
-          ? `Turned on assignment emails for ${member.staffName}.`
-          : `Paused assignment emails for ${member.staffName}.`
-      );
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "toggle_member_email_alerts",
+            memberId: member.id,
+            emailAlertsEnabled: !current,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showNotice(data.error || "Could not update email alerts.");
+          return;
+        }
+        await reloadSilently();
+        showNotice(
+          !current
+            ? `Turned on assignment emails for ${member.staffName}.`
+            : `Paused assignment emails for ${member.staffName}.`
+        );
+      } catch {
+        showNotice("Network error while updating email alerts.");
+      }
     },
     [reloadSilently, showNotice]
   );
@@ -320,36 +396,64 @@ export function useTeamsWorkspace({
       maxActiveChats: number,
       tier?: "P0" | "P1" | "P2"
     ) => {
-      await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "update_member_capacity",
-          memberId: member.id,
-          maxActiveChats,
-          tier,
-        }),
-      });
-      await reloadSilently();
-      showNotice(`Updated ${member.staffName} routing settings.`);
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update_member_capacity",
+            memberId: member.id,
+            maxActiveChats,
+            tier,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showNotice(
+            data.error || `Could not update ${member.staffName} routing settings.`
+          );
+          return;
+        }
+        await reloadSilently();
+        showNotice(`Updated ${member.staffName} routing settings.`);
+      } catch {
+        showNotice(`Network error while updating ${member.staffName}.`);
+      }
     },
     [reloadSilently, showNotice]
   );
 
-  const handleRemoveMember = useCallback(
-    async (memberId: string) => {
-      await fetch("/api/teams", {
+  const requestRemoveMember = useCallback((member: TeamMemberItem) => {
+    setPendingRemoveMember(member);
+  }, []);
+
+  const confirmRemoveMember = useCallback(async () => {
+    if (!pendingRemoveMember || removingMember) return;
+    setRemovingMember(true);
+    try {
+      const res = await fetch("/api/teams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "remove_member",
-          memberId,
+          memberId: pendingRemoveMember.id,
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        showNotice(data.error || "Could not remove member from team.");
+        return;
+      }
+      const removedName = pendingRemoveMember.staffName;
+      setPendingRemoveMember(null);
       await reloadSilently();
-    },
-    [reloadSilently]
-  );
+      showNotice(`Removed ${removedName} from routing tier.`);
+    } catch {
+      showNotice("Network error while removing team member.");
+    } finally {
+      setRemovingMember(false);
+    }
+  }, [pendingRemoveMember, removingMember, reloadSilently, showNotice]);
 
   const handleDeleteTeam = useCallback(
     async (team: TeamItem) => {
@@ -366,7 +470,7 @@ export function useTeamsWorkspace({
     if (!pendingDeleteTeam || deletingTeam) return;
     setDeletingTeam(true);
     try {
-      await fetch("/api/teams", {
+      const res = await fetch("/api/teams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -374,10 +478,17 @@ export function useTeamsWorkspace({
           teamId: pendingDeleteTeam.id,
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        showNotice(data.error || "Could not delete team.");
+        return;
+      }
       const removedName = pendingDeleteTeam.name;
       setPendingDeleteTeam(null);
       await reloadSilently();
       showNotice(`Removed ${removedName}.`);
+    } catch {
+      showNotice("Network error while removing team.");
     } finally {
       setDeletingTeam(false);
     }
@@ -387,26 +498,31 @@ export function useTeamsWorkspace({
     async (e: React.FormEvent) => {
       e.preventDefault();
       setSavingSmtp(true);
-      const res = await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save_smtp_config",
-          host: smtpHost.trim(),
-          port: smtpPort,
-          user: smtpUser.trim(),
-          pass: smtpPass.trim() || undefined,
-          from: smtpFrom.trim() || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      setSavingSmtp(false);
-      if (data.ok) {
-        setSmtpPass("");
-        await reloadSilently();
-        showNotice(data.message || "SMTP mailer saved.");
-      } else {
-        showNotice(data.error || "Could not save SMTP settings.");
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "save_smtp_config",
+            host: smtpHost.trim(),
+            port: smtpPort,
+            user: smtpUser.trim(),
+            pass: smtpPass.trim() || undefined,
+            from: smtpFrom.trim() || undefined,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          setSmtpPass("");
+          await reloadSilently();
+          showNotice(data.message || "Assignment email settings saved.");
+        } else {
+          showNotice(data.error || "Could not save email settings.");
+        }
+      } catch {
+        showNotice("Network error while saving email settings.");
+      } finally {
+        setSavingSmtp(false);
       }
     },
     [smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, reloadSilently, showNotice]
@@ -416,20 +532,25 @@ export function useTeamsWorkspace({
     async (e: React.FormEvent) => {
       e.preventDefault();
       setSendingTestEmail(true);
-      const res = await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send_test_email",
-          toEmail: testEmailTarget.trim() || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      setSendingTestEmail(false);
-      await reloadSilently();
-      showNotice(
-        data.message || data.error || "Test email request completed."
-      );
+      try {
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send_test_email",
+            toEmail: testEmailTarget.trim() || undefined,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        await reloadSilently();
+        showNotice(
+          data.message || data.error || "Test email request completed."
+        );
+      } catch {
+        showNotice("Network error while sending test email.");
+      } finally {
+        setSendingTestEmail(false);
+      }
     },
     [testEmailTarget, reloadSilently, showNotice]
   );
@@ -475,7 +596,11 @@ export function useTeamsWorkspace({
     handleToggleAvailability,
     handleToggleEmailAlerts,
     handleUpdateCapacity,
-    handleRemoveMember,
+    requestRemoveMember,
+    pendingRemoveMember,
+    setPendingRemoveMember,
+    removingMember,
+    confirmRemoveMember,
     handleDeleteTeam,
     pendingDeleteTeam,
     setPendingDeleteTeam,

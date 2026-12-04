@@ -32,6 +32,15 @@ function phoneMatchKey(raw: string): string {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
+function formatThreadStatus(raw?: string | null): string {
+  const s = String(raw || "").trim().toUpperCase();
+  if (s === "OPEN") return "Open";
+  if (s === "ASSIGNED") return "Assigned";
+  if (s === "RESOLVED") return "Resolved";
+  if (!s) return "";
+  return s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+}
+
 export function NewChatTemplateModal({
   open,
   onClose,
@@ -329,7 +338,7 @@ export function NewChatTemplateModal({
       onClick={() => {
         if (!submitting) onClose();
       }}
-      className="fixed inset-0 z-[900] bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[900] bg-neutral-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
     >
       <form
         onSubmit={handleSubmit}
@@ -338,7 +347,7 @@ export function NewChatTemplateModal({
       >
         <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5] shrink-0">
           <h3 className="font-display text-sm font-semibold text-[#111b21] flex items-center gap-2 min-w-0">
-            <span className="w-6 h-6 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-full bg-[#008069] text-white inline-flex items-center justify-center shrink-0">
               <WhatsAppLogoIcon size={13} />
             </span>
             <span className="truncate">Open New WhatsApp Chat</span>
@@ -347,7 +356,7 @@ export function NewChatTemplateModal({
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="text-[#54656f] hover:text-[#111b21] cursor-pointer shrink-0 p-1 rounded-md hover:bg-neutral-200/60"
+            className="text-[#54656f] hover:text-[#111b21] cursor-pointer shrink-0 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 rounded-md hover:bg-neutral-200/60 inline-flex items-center justify-center"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -365,10 +374,14 @@ export function NewChatTemplateModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">
+              <label
+                htmlFor="cc-newchat-phone"
+                className="block text-xs font-medium text-neutral-700 mb-1"
+              >
                 WhatsApp Number
               </label>
               <input
+                id="cc-newchat-phone"
                 type="text"
                 required
                 value={phone}
@@ -378,10 +391,14 @@ export function NewChatTemplateModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">
+              <label
+                htmlFor="cc-newchat-name"
+                className="block text-xs font-medium text-neutral-700 mb-1"
+              >
                 Customer Name
               </label>
               <input
+                id="cc-newchat-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -399,7 +416,7 @@ export function NewChatTemplateModal({
                 </div>
                 <div className="text-[11px] text-emerald-800 truncate">
                   Handled by {existingMatch.assignedStaffName || "ACRIO"} •{" "}
-                  {existingMatch.status}
+                  {formatThreadStatus(existingMatch.status)}
                 </div>
               </div>
               <button

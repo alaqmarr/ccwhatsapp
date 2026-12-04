@@ -58,109 +58,143 @@ export function DevRateAndLedgerSection({
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
         >
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-client-mkt"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Client Marketing (₹)
             </label>
             <input
+              id="dev-rate-client-mkt"
               type="number"
               step="0.01"
               value={rateForm.clientMkt}
               onChange={(e) => rateForm.setClientMkt(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-client-other"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Client ACRIO / Utility (₹)
             </label>
             <input
+              id="dev-rate-client-other"
               type="number"
               step="0.01"
               value={rateForm.clientOther}
               onChange={(e) => rateForm.setClientOther(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-meta-mkt"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Meta Marketing Base (₹)
             </label>
             <input
+              id="dev-rate-meta-mkt"
               type="number"
               step="0.0001"
               value={rateForm.metaMkt}
               onChange={(e) => rateForm.setMetaMkt(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
-            <span className="block text-[10.5px] text-neutral-500 mt-0.5 font-mono">
+            <span className="block text-[11px] text-neutral-500 mt-0.5 font-mono">
               Incl. GST: ₹{((Number(rateForm.metaMkt) || 0) * (1 + (Number(rateForm.gstRatePct) || 0) / 100)).toFixed(4)}
             </span>
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-meta-util"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Meta Utility Base (₹)
             </label>
             <input
+              id="dev-rate-meta-util"
               type="number"
               step="0.0001"
               value={rateForm.metaUtil}
               onChange={(e) => rateForm.setMetaUtil(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
-            <span className="block text-[10.5px] text-neutral-500 mt-0.5 font-mono">
+            <span className="block text-[11px] text-neutral-500 mt-0.5 font-mono">
               Incl. GST: ₹{((Number(rateForm.metaUtil) || 0) * (1 + (Number(rateForm.gstRatePct) || 0) / 100)).toFixed(4)}
             </span>
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-meta-auth"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Meta Auth Base (₹)
             </label>
             <input
+              id="dev-rate-meta-auth"
               type="number"
               step="0.0001"
               value={rateForm.metaAuth}
               onChange={(e) => rateForm.setMetaAuth(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
-            <span className="block text-[10.5px] text-neutral-500 mt-0.5 font-mono">
+            <span className="block text-[11px] text-neutral-500 mt-0.5 font-mono">
               Incl. GST: ₹{((Number(rateForm.metaAuth) || 0) * (1 + (Number(rateForm.gstRatePct) || 0) / 100)).toFixed(4)}
             </span>
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-meta-serv"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               Meta 24h Service Channel Fee (₹)
             </label>
             <input
+              id="dev-rate-meta-serv"
               type="number"
               step="0.0001"
               value={rateForm.metaServ}
               onChange={(e) => rateForm.setMetaServ(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
-            <span className="block text-[10.5px] text-neutral-500 mt-0.5">
+            <span className="block text-[11px] text-neutral-500 mt-0.5">
               Meta 24h replies = ₹0 (Claude AI billed separately)
             </span>
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">GST Rate (%)</label>
+            <label
+              htmlFor="dev-rate-gst"
+              className="block font-medium text-neutral-700 mb-1"
+            >
+              GST Rate (%)
+            </label>
             <input
+              id="dev-rate-gst"
               type="number"
               step="0.1"
               value={rateForm.gstRatePct}
               onChange={(e) => rateForm.setGstRatePct(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label
+              htmlFor="dev-rate-usd-inr"
+              className="block font-medium text-neutral-700 mb-1"
+            >
               USD to INR Rate (₹)
             </label>
             <input
+              id="dev-rate-usd-inr"
               type="number"
               step="0.05"
               value={rateForm.usdToInrRate}
               onChange={(e) => rateForm.setUsdToInrRate(e.target.value)}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>
 
@@ -168,7 +202,7 @@ export function DevRateAndLedgerSection({
             <button
               type="submit"
               disabled={rateForm.savingRates}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white font-medium cursor-pointer"
+              className="cc-btn min-h-11 sm:min-h-9 px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white font-medium cursor-pointer disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{rateForm.savingRates ? "Saving..." : "Save Rates & GST"}</span>
@@ -198,7 +232,7 @@ export function DevRateAndLedgerSection({
             <tbody className="divide-y divide-neutral-200">
               {pricing.recentEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-neutral-400">
+                  <td colSpan={8} className="py-6 text-center text-neutral-500">
                     No billed messages recorded yet.
                   </td>
                 </tr>
@@ -216,7 +250,7 @@ export function DevRateAndLedgerSection({
                       </td>
                       <td className="py-2.5 px-3">
                         <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                             mode === "LIVE_META_CLOUD"
                               ? "bg-emerald-50 text-emerald-800"
                               : "bg-neutral-100 text-neutral-600"

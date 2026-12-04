@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import {
   ConfirmDialog,
   MetricStatCard,
@@ -16,6 +16,7 @@ import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
   ORDER_TRACKING_STAGES,
   normalizeTrackingStageKey,
+  toDateInputValue,
   trackingStageToShipmentStatus,
   type OrderTrackingRow,
 } from "./tracking-types";
@@ -40,6 +41,7 @@ export function TrackingClient({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [toast, setToast] = useState<string>("");
+  const [toastVariant, setToastVariant] = useState<"success" | "error">("success");
 
   const [query, setQuery] = useState<string>("");
   const [brandFilter, setBrandFilter] = useState<
@@ -68,12 +70,32 @@ export function TrackingClient({
   const [dueAmtInput, setDueAmtInput] = useState<string>("0");
   const [salespersonInput, setSalespersonInput] = useState<string>("");
   const [dispatchDateInput, setDispatchDateInput] = useState<string>("");
+  const [rawDispatchDate, setRawDispatchDate] = useState<string>("");
+  const [parsedInitialDispatchDate, setParsedInitialDispatchDate] = useState<string>("");
+  const [dispatchDateTouched, setDispatchDateTouched] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string>("");
   const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3200);
+  const showToast = useCallback(
+    (msg: string, variant: "success" | "error" = "success") => {
+      setToastVariant(variant);
+      setToast(msg);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setToast("");
+        toastTimerRef.current = null;
+      }, 3200);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const fetchTrackings = useCallback(async (isManual = false) => {
@@ -110,6 +132,7 @@ export function TrackingClient({
 
   function resetForm() {
     setEditingOrderId(null);
+    setFormError("");
     setOrderIdInput("");
     setBrandInput("CLASSIC_CONCEPTS");
     setProviderKeyInput("WORKSHOP");
@@ -127,9 +150,13 @@ export function TrackingClient({
     setDueAmtInput("0");
     setSalespersonInput("");
     setDispatchDateInput("");
+    setRawDispatchDate("");
+    setParsedInitialDispatchDate("");
+    setDispatchDateTouched(false);
   }
 
   function startEdit(row: OrderTrackingRow) {
+    setFormError("");
     setEditingOrderId(row.orderno || row.orderId);
     setOrderIdInput(row.orderno || row.orderId);
     setBrandInput(row.brand);
@@ -147,7 +174,12 @@ export function TrackingClient({
     setPaidAmtInput(row.paidamt || "0");
     setDueAmtInput(row.dueamt || "0");
     setSalespersonInput(row.salesperson || "");
-    setDispatchDateInput(row.dispatchdate || "");
+    const rawDate = String(row.dispatchdate || "").trim();
+    const parsedDate = toDateInputValue(rawDate);
+    setRawDispatchDate(rawDate);
+    setParsedInitialDispatchDate(parsedDate);
+    setDispatchDateInput(parsedDate);
+    setDispatchDateTouched(false);
     setShowCreateForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -163,8 +195,13 @@ export function TrackingClient({
       (providerKeyInput !== "WORKSHOP" && awbClean
         ? buildClientProviderTrackingUrl(providerKeyInput, awbClean)
         : "");
+    const finalDispatchDate =
+      !dispatchDateTouched && rawDispatchDate && !parsedInitialDispatchDate
+        ? rawDispatchDate
+        : dispatchDateInput.trim();
 
     setSaving(true);
+    setFormError("");
     try {
       const res = await fetch("/api/tracking", {
         method: "POST",
@@ -184,7 +221,7 @@ export function TrackingClient({
           paidamt: paidAmtInput.trim() || "0",
           dueamt: dueAmtInput.trim() || "0",
           salesperson: salespersonInput.trim(),
-          dispatchdate: dispatchDateInput.trim(),
+          dispatchdate: finalDispatchDate,
           orderstatus: orderStatusInput,
           msgstatus: msgStatusInput,
           courierName: courierNameInput.trim(),
@@ -197,7 +234,9 @@ export function TrackingClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        showToast(data.error || "Could not save order tracking link.");
+        const msg = data.error || "Could not save order tracking link.";
+        setFormError(msg);
+        showToast(msg, "error");
         return;
       }
       showToast(
@@ -206,7 +245,9 @@ export function TrackingClient({
       resetForm();
       await fetchTrackings(false);
     } catch {
-      showToast("Network error while saving tracking link.");
+      const msg = "Network error while saving tracking link.";
+      setFormError(msg);
+      showToast(msg, "error");
     } finally {
       setSaving(false);
     }
@@ -216,6 +257,7 @@ export function TrackingClient({
     useState<OrderTrackingRow | null>(null);
 
   async function executeDelete(row: OrderTrackingRow) {
+    setDeleting(true);
     try {
       const res = await fetch(
         `/api/tracking?id=${encodeURIComponent(row.id)}`,
@@ -223,15 +265,18 @@ export function TrackingClient({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        showToast(data.error || "Could not delete tracking record.");
+        setPendingDeleteRow(null);
+        showToast(data.error || "Could not delete tracking record.", "error");
         return;
       }
+      setPendingDeleteRow(null);
       showToast(`Deleted tracking record for ${row.orderno || row.orderId}.`);
       await fetchTrackings(false);
     } catch {
-      showToast("Network error while deleting tracking record.");
-    } finally {
       setPendingDeleteRow(null);
+      showToast("Network error while deleting tracking record.", "error");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -292,6 +337,12 @@ export function TrackingClient({
     return { total, shippedOrDelivered, readyOrInWork, lookups };
   }, [rows]);
 
+  const isFormOpen = showCreateForm || Boolean(editingOrderId);
+  const unparsedDispatchHint =
+    !dispatchDateTouched && rawDispatchDate && !parsedInitialDispatchDate
+      ? rawDispatchDate
+      : "";
+
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
       {(refreshing || saving) && (
@@ -301,8 +352,16 @@ export function TrackingClient({
         />
       )}
       {toast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere] cc-toast-in">
-          <Check className="w-4 h-4 text-[#00a884] shrink-0" />
+        <div
+          role={toastVariant === "error" ? "alert" : "status"}
+          aria-live={toastVariant === "error" ? "assertive" : "polite"}
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere] cc-toast-in"
+        >
+          {toastVariant === "error" ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          ) : (
+            <Check className="w-4 h-4 text-[#00a884] shrink-0" />
+          )}
           <span>{toast}</span>
         </div>
       )}
@@ -311,14 +370,14 @@ export function TrackingClient({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-900">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
               Order Trackings
             </h1>
             <span className="text-xs font-medium text-neutral-500">
               {TRACKING_PUBLIC_DOMAIN} · {TRACKING_SECONDARY_DOMAIN}
             </span>
           </div>
-          <p className="text-sm text-neutral-600 mt-1">
+          <p className="text-sm text-neutral-600 mt-0.5">
             Live dynamic tracking links synced with every order across{" "}
             <strong>Pending to Delivered</strong>, complete with courier redirect and 6-stage status page.
           </p>
@@ -327,17 +386,25 @@ export function TrackingClient({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+            onClick={() => {
+              if (isFormOpen) {
+                resetForm();
+                setShowCreateForm(false);
+              } else {
+                setShowCreateForm(true);
+              }
+            }}
+            aria-expanded={isFormOpen}
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{showCreateForm || editingOrderId ? "Hide Tracking Form" : "Add Tracking Link"}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showCreateForm || editingOrderId ? "rotate-180" : ""}`} />
+            <span>{isFormOpen ? "Hide Tracking Form" : "Add Tracking Link"}</span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isFormOpen ? "rotate-180" : ""}`} />
           </button>
           <Link
             href="/tracking"
             target="_blank"
-            className="cc-btn cc-btn-sm cc-btn-secondary"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#008069]" />
             <span>Open Public Portal</span>
@@ -346,7 +413,7 @@ export function TrackingClient({
             type="button"
             onClick={() => void fetchTrackings(true)}
             disabled={refreshing}
-            className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-60"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -390,7 +457,7 @@ export function TrackingClient({
             void navigator.clipboard?.writeText(tplUrl);
             showToast(`Copied WhatsApp template URL: ${tplUrl}`);
           }}
-          className="cc-btn cc-btn-sm bg-white border border-emerald-300 text-[#008069] hover:bg-white/80 cursor-pointer shrink-0"
+          className="cc-btn cc-btn-sm bg-white border border-emerald-300 text-[#008069] hover:bg-white/80 min-h-[44px] sm:min-h-8 cursor-pointer shrink-0"
         >
           <Copy className="w-3.5 h-3.5" />
           <span>Copy WhatsApp Template URL</span>
@@ -425,7 +492,7 @@ export function TrackingClient({
         </div>
       )}
 
-      {(showCreateForm || editingOrderId) && (
+      {isFormOpen && (
         <TrackingFormCard
           editingOrderId={editingOrderId}
           resetForm={() => {
@@ -465,9 +532,14 @@ export function TrackingClient({
           salespersonInput={salespersonInput}
           setSalespersonInput={setSalespersonInput}
           dispatchDateInput={dispatchDateInput}
-          setDispatchDateInput={setDispatchDateInput}
+          setDispatchDateInput={(val) => {
+            setDispatchDateTouched(true);
+            setDispatchDateInput(val);
+          }}
+          unparsedDispatchHint={unparsedDispatchHint}
           trackingOrigin={trackingOrigin}
           saving={saving}
+          formError={formError}
           onSubmit={handleSave}
         />
       )}
@@ -506,7 +578,10 @@ export function TrackingClient({
         confirmLabel="Delete"
         destructive
         holdToConfirm
-        onCancel={() => setPendingDeleteRow(null)}
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setPendingDeleteRow(null);
+        }}
         onConfirm={() => {
           if (pendingDeleteRow) void executeDelete(pendingDeleteRow);
         }}

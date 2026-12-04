@@ -76,8 +76,8 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
 
   const activeConv = p.detail?.conversation || null;
 
-  async function handleQuickNoteSave(noteText: string) {
-    if (!p.selectedId || !noteText.trim()) return;
+  async function handleQuickNoteSave(noteText: string): Promise<boolean> {
+    if (!p.selectedId || !noteText.trim()) return false;
     const convId = p.selectedId;
     const text = noteText.trim();
     const tempId = `optimistic_${Date.now()}_${++p.optimisticSeqRef.current}`;
@@ -94,60 +94,89 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
       createdAt: new Date().toISOString(),
       metadata: null,
     });
-    const noteRes = await fetch(`/api/conversations/${convId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "add_internal_note",
-        noteText: text,
-      }),
-    });
-    const noteData = await noteRes.json().catch(() => ({}));
-    if (noteData.noteId) {
-      p.patchOptimisticMessage(convId, tempId, {
-        id: String(noteData.noteId),
-        deliveryStatus: "SAVED",
+    try {
+      const noteRes = await fetch(`/api/conversations/${convId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_internal_note",
+          noteText: text,
+        }),
       });
-    }
-    p.showToast(describeNoteResult(noteData));
-    if (noteData.askedAcrio || noteData.accidentalReplyDetected) {
+      const noteData = await noteRes.json().catch(() => ({}));
+      if (!noteRes.ok || noteData?.ok === false) {
+        p.showToast(noteData?.error || "Could not save note.");
+        void p.fetchAndCacheDetail(convId, false);
+        return false;
+      }
+      if (noteData.noteId) {
+        p.patchOptimisticMessage(convId, tempId, {
+          id: String(noteData.noteId),
+          deliveryStatus: "SAVED",
+        });
+      }
+      p.showToast(describeNoteResult(noteData));
+      if (noteData.askedAcrio || noteData.accidentalReplyDetected) {
+        void p.fetchAndCacheDetail(convId, false);
+      }
+      return true;
+    } catch {
+      p.showToast("Network error while saving note.");
       void p.fetchAndCacheDetail(convId, false);
+      return false;
     }
   }
 
   async function handleReturnToAcrio() {
     if (!p.selectedId) return;
-    await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "return_to_acrio" }),
-    });
-    p.showToast("Assigned chat to System (ACRIO).");
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(),
-    ]);
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "return_to_acrio" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        p.showToast(data?.error || "Could not return chat to ACRIO.");
+        return;
+      }
+      p.showToast("Assigned chat to Auto-reply (ACRIO).");
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(),
+      ]);
+    } catch {
+      p.showToast("Network error while returning chat to ACRIO.");
+    }
   }
 
   async function handleSmartAssignSalesP0() {
     if (!p.selectedId) return;
-    const res = await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "smart_assign", teamId: "team_sales" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data.ok && data.assignment) {
-      p.showToast(
-        `Connected to ${data.assignment.teamName} (${data.assignment.escalationLevel}: ${data.assignment.staffName})`
-      );
-    } else {
-      p.showToast("Connected to Sales Team P0.");
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "smart_assign", teamId: "team_sales" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        p.showToast(data?.error || "Could not assign chat to Sales Team.");
+        return;
+      }
+      if (data.ok && data.assignment) {
+        p.showToast(
+          `Connected to ${data.assignment.teamName} (${data.assignment.staffName})`
+        );
+      } else {
+        p.showToast("Connected to Sales Team.");
+      }
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(),
+      ]);
+    } catch {
+      p.showToast("Network error while assigning chat.");
     }
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(),
-    ]);
   }
 
   async function handleManualAssignSubmit(e: React.FormEvent) {
@@ -155,111 +184,153 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
     if (!p.selectedId) return;
     const chosenTeam = p.teams.find((t) => t.id === p.assignTeamId);
     const chosenStaff = p.staffList.find((s) => s.id === p.assignStaffId);
+    const tierLabel =
+      p.assignTier === "P1"
+        ? "Escalation Backup"
+        : p.assignTier === "P2"
+        ? "Lead / Urgent"
+        : "First Responder";
 
-    if (p.assignStaffId === "ACRIO") {
-      await fetch(`/api/conversations/${p.selectedId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "return_to_acrio" }),
-      });
-      p.showToast("Assigned chat to System (ACRIO).");
-    } else if (!p.assignStaffId) {
-      await fetch(`/api/conversations/${p.selectedId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "smart_assign",
-          teamId: p.assignTeamId || "team_sales",
-          tier: p.assignTier,
-        }),
-      });
-      p.showToast(
-        `Assigned to available ${p.assignTier} member in ${
-          chosenTeam?.name || "Sales Team"
-        }`
-      );
-    } else {
-      const res = await fetch(`/api/conversations/${p.selectedId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "assign_staff",
-          teamId: chosenTeam?.id || "team_sales",
-          teamName: chosenTeam?.name || "Sales Team",
-          staffId: chosenStaff?.id,
-          staffName: chosenStaff?.name,
-          escalationLevel: p.assignTier,
-        }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok || !out.ok) {
-        p.showToast(out.error || "Could not assign chat.");
-        return;
+    try {
+      if (p.assignStaffId === "ACRIO") {
+        const res = await fetch(`/api/conversations/${p.selectedId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "return_to_acrio" }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || out?.ok === false) {
+          p.showToast(out?.error || "Could not assign chat to Auto-reply (ACRIO).");
+          return;
+        }
+        p.showToast("Assigned chat to Auto-reply (ACRIO).");
+      } else if (!p.assignStaffId) {
+        const res = await fetch(`/api/conversations/${p.selectedId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "smart_assign",
+            teamId: p.assignTeamId || "team_sales",
+            tier: p.assignTier,
+          }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || out?.ok === false) {
+          p.showToast(out?.error || "Could not assign chat.");
+          return;
+        }
+        p.showToast(
+          `Assigned to available ${tierLabel} member in ${
+            chosenTeam?.name || "Sales Team"
+          }`
+        );
+      } else {
+        const res = await fetch(`/api/conversations/${p.selectedId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "assign_staff",
+            teamId: chosenTeam?.id || "team_sales",
+            teamName: chosenTeam?.name || "Sales Team",
+            staffId: chosenStaff?.id,
+            staffName: chosenStaff?.name,
+            escalationLevel: p.assignTier,
+          }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok) {
+          p.showToast(out.error || "Could not assign chat.");
+          return;
+        }
+        p.showToast(
+          `Assigned to ${chosenStaff?.name || "teammate"} (${tierLabel})`
+        );
       }
-      p.showToast(
-        `Assigned to ${chosenStaff?.name || "teammate"} (${p.assignTier})`
-      );
-    }
 
-    p.setShowAssignModal(false);
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(),
-    ]);
+      p.setShowAssignModal(false);
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(),
+      ]);
+    } catch {
+      p.showToast("Network error while assigning chat.");
+    }
   }
 
   async function handleSmartResolve() {
     if (!p.selectedId) return;
-    await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "smart_resolve",
-        resolutionSummary: p.resolveSummary,
-        smartCategory: p.detail?.acrio?.smartCategory,
-      }),
-    });
-    p.setShowResolveModal(false);
-    p.showToast("Chat marked resolved.");
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(),
-    ]);
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "smart_resolve",
+          resolutionSummary: p.resolveSummary,
+          smartCategory: p.detail?.acrio?.smartCategory,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        p.showToast(data?.error || "Could not resolve chat.");
+        return;
+      }
+      p.setShowResolveModal(false);
+      p.showToast("Chat marked resolved.");
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(),
+      ]);
+    } catch {
+      p.showToast("Network error while resolving chat.");
+    }
   }
 
   async function handleReopen() {
     if (!p.selectedId) return;
-    await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "reopen" }),
-    });
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(),
-    ]);
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reopen" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        p.showToast(data?.error || "Could not reopen chat.");
+        return;
+      }
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(),
+      ]);
+    } catch {
+      p.showToast("Network error while reopening chat.");
+    }
   }
 
   async function handleSaveCustomerProfile(payload: SaveCustomerProfilePayload) {
     if (!p.selectedId) return;
-    const res = await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_customer_profile",
-        ...payload,
-      }),
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok || !out.ok) {
-      p.showToast(out.error || "Could not save customer details.");
-      return;
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_customer_profile",
+          ...payload,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) {
+        p.showToast(out.error || "Could not save customer details.");
+        return;
+      }
+      p.showToast("Customer details saved.");
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(false),
+      ]);
+    } catch {
+      p.showToast("Network error while saving customer details.");
     }
-    p.showToast("Customer details saved.");
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(false),
-    ]);
   }
 
   async function handleTakeOverChat() {
@@ -384,6 +455,8 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
       }
       p.showToast("ACRIO generated a private summary note.");
       await p.fetchAndCacheDetail(p.selectedId, false);
+    } catch {
+      p.showToast("Network error while generating summary.");
     } finally {
       setSummarizingChat(false);
     }
@@ -401,24 +474,29 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
             )
           : prev
     );
-    const res = await fetch(`/api/conversations/${convId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: nextPinned ? "pin_chat" : "unpin_chat" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      p.showToast(data.error || "Could not update pinned state.");
+    try {
+      const res = await fetch(`/api/conversations/${convId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: nextPinned ? "pin_chat" : "unpin_chat" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        p.showToast(data.error || "Could not update pinned state.");
+        void p.refreshThreadsSilently(false);
+        return;
+      }
+      p.showToast(nextPinned ? "Chat pinned to top." : "Chat unpinned.");
+      await Promise.all([
+        p.refreshThreadsSilently(false),
+        p.selectedId === convId
+          ? p.fetchAndCacheDetail(convId, false)
+          : Promise.resolve(),
+      ]);
+    } catch {
+      p.showToast("Network error while updating pinned state.");
       void p.refreshThreadsSilently(false);
-      return;
     }
-    p.showToast(nextPinned ? "Chat pinned to top." : "Chat unpinned.");
-    await Promise.all([
-      p.refreshThreadsSilently(false),
-      p.selectedId === convId
-        ? p.fetchAndCacheDetail(convId, false)
-        : Promise.resolve(),
-    ]);
   }
 
   async function handleMarkUnread(convId: string) {
@@ -434,18 +512,24 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
             )
           : prev
     );
-    const res = await fetch(`/api/conversations/${convId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "mark_unread" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      p.showToast(data.error || "Could not mark chat as unread.");
-      return;
+    try {
+      const res = await fetch(`/api/conversations/${convId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_unread" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        p.showToast(data.error || "Could not mark chat as unread.");
+        void p.refreshThreadsSilently(false);
+        return;
+      }
+      p.showToast("Marked chat as unread.");
+      void p.refreshThreadsSilently(false);
+    } catch {
+      p.showToast("Network error while marking chat as unread.");
+      void p.refreshThreadsSilently(false);
     }
-    p.showToast("Marked chat as unread.");
-    void p.refreshThreadsSilently(false);
   }
 
   return {

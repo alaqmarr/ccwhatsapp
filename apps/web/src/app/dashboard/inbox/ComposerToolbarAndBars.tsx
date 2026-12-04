@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { CornerUpLeft, X, Zap } from "lucide-react";
 import { stripWhatsAppFormatting } from "@cc/ui";
 import {
@@ -65,6 +65,13 @@ export function ComposerToolbarAndBars({
   activeQuickReplyIdx?: number;
   onSelectQuickReply?: (qr: CombinedQuickReplyItem) => void;
 }) {
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (matchingQuickReplies.length === 0) return;
+    optionRefs.current[activeQuickReplyIdx]?.scrollIntoView({ block: "nearest" });
+  }, [activeQuickReplyIdx, matchingQuickReplies.length]);
+
   return (
     <>
       {composerMode === "TEMPLATE" && (
@@ -73,7 +80,7 @@ export function ComposerToolbarAndBars({
             <button
               type="button"
               onClick={() => setComposerMode("REPLY")}
-              className="cc-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#d1d7db] hover:border-[#00a884] text-[#008069] text-xs font-semibold cursor-pointer"
+              className="cc-press cc-btn cc-btn-sm bg-white border border-[#d1d7db] hover:border-[#008069] text-[#008069] text-xs font-semibold cursor-pointer"
             >
               <span>WhatsApp Reply</span>
             </button>
@@ -120,7 +127,7 @@ export function ComposerToolbarAndBars({
               >
                 Replying to {replyingTo.senderName}
               </span>
-              <span className="text-[10.5px] font-normal text-[#667781] hidden sm:inline">
+              <span className="text-[11px] font-normal text-[#667781] hidden sm:inline">
                 •{" "}
                 {composerMode === "NOTE"
                   ? "Attached to private team note"
@@ -136,7 +143,7 @@ export function ComposerToolbarAndBars({
             onClick={() => setReplyingTo(null)}
             aria-label="Cancel quoted reply"
             title="Cancel quoted reply (Esc)"
-            className="p-1 rounded-md text-[#667781] hover:text-[#111b21] hover:bg-neutral-100 cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-md text-[#667781] hover:text-[#111b21] hover:bg-neutral-100 inline-flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -155,7 +162,7 @@ export function ComposerToolbarAndBars({
 
       {matchingQuickReplies.length > 0 && (
         <div className="rounded-lg bg-white border border-[#d1d7db] shadow-md p-1.5 space-y-1 max-h-48 overflow-y-auto">
-          <div className="px-2 py-0.5 text-[10.5px] font-semibold text-[#54656f] flex items-center justify-between gap-2">
+          <div className="px-2 py-0.5 text-[11px] font-semibold text-[#54656f] flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1">
               <Zap className="w-3 h-3 text-[#00a884]" />
               <span>Quick Replies (click to insert)</span>
@@ -163,53 +170,60 @@ export function ComposerToolbarAndBars({
             <button
               type="button"
               onClick={onOpenQuickRepliesModal}
-              className="text-[10.5px] font-semibold text-[#008069] hover:underline cursor-pointer"
+              className="text-[11px] font-semibold text-[#008069] hover:underline cursor-pointer"
             >
               + Manage Mine
             </button>
           </div>
-          {matchingQuickReplies.map((qr, idx) => (
-            <button
-              key={`${qr.id || qr.cmd}`}
-              type="button"
-              onClick={() => {
-                if (onSelectQuickReply) {
-                  onSelectQuickReply(qr);
-                  return;
-                }
-                setReplyText(qr.body);
-                composerInputRef.current?.focus();
-                if (qr.id) {
-                  void fetch("/api/quick-replies", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      action: "increment_usage",
-                      id: qr.id,
-                    }),
-                  }).catch(() => {});
-                }
-              }}
-              className={`w-full text-left px-2.5 py-1.5 rounded flex items-start justify-between gap-3 cursor-pointer ${
-                idx === activeQuickReplyIdx
-                  ? "bg-[#e8f5f0] ring-1 ring-[#008069]/30"
-                  : "hover:bg-[#f0f2f5]"
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#111b21] flex items-center gap-1.5">
-                  <span className="font-mono text-[#008069]">{qr.cmd}</span>
-                  <span>{qr.title}</span>
-                  {qr.isCustom && qr.staffName && (
-                    <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] font-medium">
-                      {qr.staffName}
-                    </span>
-                  )}
+          <div role="listbox" aria-label="Quick replies" className="space-y-0.5">
+            {matchingQuickReplies.map((qr, idx) => (
+              <button
+                key={`${qr.id || qr.cmd}`}
+                ref={(el) => {
+                  optionRefs.current[idx] = el;
+                }}
+                type="button"
+                role="option"
+                aria-selected={idx === activeQuickReplyIdx}
+                onClick={() => {
+                  if (onSelectQuickReply) {
+                    onSelectQuickReply(qr);
+                    return;
+                  }
+                  setReplyText(qr.body);
+                  composerInputRef.current?.focus();
+                  if (qr.id) {
+                    void fetch("/api/quick-replies", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "increment_usage",
+                        id: qr.id,
+                      }),
+                    }).catch(() => {});
+                  }
+                }}
+                className={`w-full text-left px-2.5 py-1.5 rounded flex items-start justify-between gap-3 cursor-pointer ${
+                  idx === activeQuickReplyIdx
+                    ? "bg-[#e8f5f0] ring-1 ring-[#008069]/30"
+                    : "hover:bg-[#f0f2f5]"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#111b21] flex items-center gap-1.5">
+                    <span className="font-mono text-[#008069]">{qr.cmd}</span>
+                    <span>{qr.title}</span>
+                    {qr.isCustom && qr.staffName && (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] font-medium">
+                        {qr.staffName}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#54656f] truncate">{qr.body}</p>
                 </div>
-                <p className="text-[11px] text-[#54656f] truncate">{qr.body}</p>
-              </div>
-            </button>
-          ))}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </>

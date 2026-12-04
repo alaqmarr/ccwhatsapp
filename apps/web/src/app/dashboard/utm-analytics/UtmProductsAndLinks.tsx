@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { formatDateTimeIst } from "@cc/ui";
 import type { UtmAnalyticsPayload } from "@/lib/loaders/utm-analytics/types";
@@ -29,13 +29,21 @@ function BrandTag({ brand }: { brand: string }) {
 
 export function UtmProductsAndLinks({ data }: { data: UtmAnalyticsPayload }) {
   const [copiedCode, setCopiedCode] = useState<string>("");
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const copyShortUrl = async (code: string) => {
     const url = `https://ccapl.cc/${code}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedCode(code);
-      setTimeout(() => setCopiedCode(""), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedCode(""), 1800);
     } catch {
       // ignore clipboard errors
     }
@@ -169,8 +177,9 @@ export function UtmProductsAndLinks({ data }: { data: UtmAnalyticsPayload }) {
                         <button
                           type="button"
                           onClick={() => copyShortUrl(lnk.code)}
+                          aria-label={`Copy short link ccapl.cc/${lnk.code}`}
                           title="Copy short link"
-                          className="p-1 rounded hover:bg-neutral-200/70 text-neutral-500 cursor-pointer"
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1 rounded hover:bg-neutral-200/70 text-neutral-500 cursor-pointer"
                         >
                           {copiedCode === lnk.code ? (
                             <Check className="w-3.5 h-3.5 text-emerald-700" />

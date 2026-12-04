@@ -27,6 +27,7 @@ import {
 
 interface ThreadRowProps {
   t: ConversationSummary;
+  rowIndex: number;
   active: boolean;
   bulkMode: boolean;
   isBulkChecked: boolean;
@@ -40,6 +41,7 @@ interface ThreadRowProps {
   onSelect: (id: string) => void;
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
   onTogglePin: (id: string, nextPinned: boolean) => void;
+  onOptionKeyDown: (ev: React.KeyboardEvent<HTMLButtonElement>, rowIndex: number) => void;
 }
 
 const AVATAR_TONES = [
@@ -60,6 +62,7 @@ function getSoftAvatarTone(seed: string): string {
 
 const ThreadRow = React.memo(function ThreadRow({
   t,
+  rowIndex,
   active,
   bulkMode,
   isBulkChecked,
@@ -73,6 +76,7 @@ const ThreadRow = React.memo(function ThreadRow({
   onSelect,
   onToggleBulk,
   onTogglePin,
+  onOptionKeyDown,
 }: ThreadRowProps) {
   const isAcrio = t.assignedStaffId === "ACRIO";
   const isActiveAcrio = isAcrio && t.status !== "RESOLVED";
@@ -105,7 +109,11 @@ const ThreadRow = React.memo(function ThreadRow({
       >
         <button
           type="button"
+          role="option"
+          aria-selected={active}
+          data-thread-index={rowIndex}
           onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
+          onKeyDown={(ev) => onOptionKeyDown(ev, rowIndex)}
           aria-label={`Open chat with ${t.customerName}`}
           className="absolute inset-0 z-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
         />
@@ -142,13 +150,14 @@ const ThreadRow = React.memo(function ThreadRow({
             state="breathing"
             size={32}
             theme="light"
+            paused
             label="Handled by ACRIO AI"
           />
         ) : (
           getInitials(t.customerName)
         )}
         {t.unreadCount > 0 && (
-          <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#25d366] ring-2 ring-white" />
+          <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#008069] ring-2 ring-white" />
         )}
       </div>
 
@@ -163,7 +172,7 @@ const ThreadRow = React.memo(function ThreadRow({
               {t.customerName}
             </span>
             {t.isInternalTeamChat && (
-              <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#f0f2f5] text-[#54656f] border border-[#dfe3e7] font-medium shrink-0">
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#f0f2f5] text-[#54656f] border border-[#dfe3e7] font-medium shrink-0">
                 {t.internalTeamRole || "Staff"}
               </span>
             )}
@@ -214,19 +223,19 @@ const ThreadRow = React.memo(function ThreadRow({
                 onTogglePin(t.id, !isPinned);
               }}
               title={isPinned ? "Unpin chat" : "Pin chat"}
-              aria-label={isPinned ? "Unpin chat" : "Pin chat"}
-              className={`w-5 h-5 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
+              aria-label={isPinned ? `Unpin chat with ${t.customerName}` : `Pin chat with ${t.customerName}`}
+              className={`w-11 h-11 [@media(hover:hover)]:w-7 [@media(hover:hover)]:h-7 rounded-full flex items-center justify-center transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] ${
                 isPinned
                   ? "text-[#008069] bg-[#e8f5f0] opacity-100"
-                  : "text-[#667781] hover:bg-neutral-200/70 opacity-0 group-hover/row:opacity-100 focus:opacity-100"
+                  : "text-[#667781] hover:bg-neutral-200/70 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
               }`}
             >
-              <Pin className="w-3 h-3" />
+              <Pin className="w-3.5 h-3.5 [@media(hover:hover)]:w-3 [@media(hover:hover)]:h-3" />
             </button>
             {t.unreadCount > 0 && (
               <span
                 title={`${t.unreadCount} unread message${t.unreadCount === 1 ? "" : "s"} from customer`}
-                className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#25d366] text-white text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0 shadow-2xs"
+                className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#008069] text-white text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0 shadow-2xs"
               >
                 {t.unreadCount > 99 ? "99+" : t.unreadCount}
               </span>
@@ -263,7 +272,7 @@ const ThreadRow = React.memo(function ThreadRow({
             {showWindowSoon && windowInfo && (
               <span
                 suppressHydrationWarning
-                className={`text-[10.5px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
+                className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
                   (windowInfo.remainingMinutes ?? 999) <= 45
                     ? "bg-rose-100 text-rose-800"
                     : "bg-amber-100 text-amber-800"
@@ -343,7 +352,21 @@ export function ThreadListPane({
   onTogglePin: (id: string, nextPinned: boolean) => void;
 }) {
   const draftsByKey = useInboxStore((s) => s.draftsByKey);
+  const quickFilter = useInboxStore((s) => s.quickFilter);
+  const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
+  const teamFilter = useInboxStore((s) => s.teamFilter);
+  const setTeamFilter = useInboxStore((s) => s.setTeamFilter);
+  const staffFilter = useInboxStore((s) => s.staffFilter);
+  const setStaffFilter = useInboxStore((s) => s.setStaffFilter);
+  const searchQuery = useInboxStore((s) => s.searchQuery);
+  const setSearchQuery = useInboxStore((s) => s.setSearchQuery);
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
+  const myLeadsOptionRef = useRef<HTMLButtonElement | null>(null);
+  const hasActiveFilters =
+    quickFilter !== "ALL" ||
+    teamFilter !== "ALL" ||
+    staffFilter !== "ALL" ||
+    searchQuery.trim() !== "";
   const selectedThreadIdSet = React.useMemo(
     () => new Set(selectedThreadIds),
     [selectedThreadIds]
@@ -369,6 +392,43 @@ export function ThreadListPane({
     getItemKey: (idx) => filteredThreads[idx]?.id ?? idx,
   });
 
+  const focusThreadOption = React.useCallback(
+    (nextIndex: number) => {
+      if (nextIndex < 0) {
+        if (audienceTab === "CUSTOMERS" && myLeadsOptionRef.current) {
+          myLeadsOptionRef.current.focus();
+          myLeadsOptionRef.current.scrollIntoView({ block: "nearest" });
+        }
+        return;
+      }
+      if (nextIndex >= filteredThreads.length) return;
+      rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
+      window.requestAnimationFrame(() => {
+        const el = scrollParentRef.current?.querySelector<HTMLButtonElement>(
+          `[data-thread-index="${nextIndex}"]`
+        );
+        if (el) {
+          el.focus();
+          el.scrollIntoView({ block: "nearest" });
+        }
+      });
+    },
+    [audienceTab, filteredThreads.length, rowVirtualizer]
+  );
+
+  const handleOptionKeyDown = React.useCallback(
+    (ev: React.KeyboardEvent<HTMLButtonElement>, rowIndex: number) => {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        focusThreadOption(rowIndex + 1);
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        focusThreadOption(rowIndex - 1);
+      }
+    },
+    [focusThreadOption]
+  );
+
   return (
     <div
       ref={scrollParentRef}
@@ -385,113 +445,146 @@ export function ThreadListPane({
           />
         </div>
       )}
-      {audienceTab === "CUSTOMERS" && (
-        <button
-          type="button"
-          onClick={onSelectMyLeads}
-          className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors cursor-pointer border-b border-[#d1d7db] border-l-[3.5px] ${
-            isMyLeadsSelected
-              ? "bg-[#e8f5f0] border-l-[#008069]"
-              : "bg-[#f6fbf9] hover:bg-[#edf7f2] border-l-[#008069]"
-          }`}
-        >
-          <div className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center bg-[#008069] text-white relative">
-            <UserCheck className="w-5 h-5" />
-            <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-emerald-200 flex items-center justify-center ring-1 ring-white">
-              <Pin className="w-2.5 h-2.5" />
-            </span>
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[14px] font-semibold tracking-[-0.015em] text-[#111b21] truncate">
-                  MY LEADS
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold border border-emerald-200 shrink-0">
-                  Pinned
+      {(audienceTab === "CUSTOMERS" || filteredThreads.length > 0) && (
+        <div role="listbox" aria-label="Conversations">
+          {audienceTab === "CUSTOMERS" && (
+            <button
+              ref={myLeadsOptionRef}
+              type="button"
+              role="option"
+              aria-selected={isMyLeadsSelected}
+              onClick={onSelectMyLeads}
+              onKeyDown={(ev) => {
+                if (ev.key === "ArrowDown") {
+                  ev.preventDefault();
+                  focusThreadOption(0);
+                }
+              }}
+              className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors cursor-pointer border-b border-[#d1d7db] border-l-[3.5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#008069] ${
+                isMyLeadsSelected
+                  ? "bg-[#e8f5f0] border-l-[#008069]"
+                  : "bg-[#f6fbf9] hover:bg-[#edf7f2] border-l-[#008069]"
+              }`}
+            >
+              <div className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center bg-[#008069] text-white relative">
+                <UserCheck className="w-5 h-5" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-emerald-200 flex items-center justify-center ring-1 ring-white">
+                  <Pin className="w-2.5 h-2.5" />
                 </span>
               </div>
-              {myLeadsLatestAt && (
-                <span
-                  suppressHydrationWarning
-                  className="text-[11px] tabular-nums shrink-0 text-[#008069] font-semibold"
-                >
-                  {formatThreadTimeIst(myLeadsLatestAt, nowMs || serverNowMs)}
-                </span>
-              )}
-            </div>
 
-            <div className="flex items-center justify-between gap-2 mt-0.5">
-              <p className="text-[12.5px] leading-snug text-[#54656f] truncate min-w-0">
-                {myLeadsPreview ||
-                  (myLeadsCount > 0
-                    ? `${myLeadsCount} assigned ${myLeadsCount === 1 ? "lead" : "leads"} ready`
-                    : "Tap to view your assigned leads")}
-              </p>
-              {(myLeadsPendingCount > 0 || myLeadsCount > 0) && (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0">
-                  {myLeadsPendingCount > 0 ? myLeadsPendingCount : myLeadsCount}
-                </span>
-              )}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[14px] font-semibold tracking-[-0.015em] text-[#111b21] truncate">
+                      MY LEADS
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold border border-emerald-200 shrink-0">
+                      Pinned
+                    </span>
+                  </div>
+                  {myLeadsLatestAt && (
+                    <span
+                      suppressHydrationWarning
+                      className="text-[11px] tabular-nums shrink-0 text-[#008069] font-semibold"
+                    >
+                      {formatThreadTimeIst(myLeadsLatestAt, nowMs || serverNowMs)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 mt-0.5">
+                  <p className="text-[12.5px] leading-snug text-[#54656f] truncate min-w-0">
+                    {myLeadsPreview ||
+                      (myLeadsCount > 0
+                        ? `${myLeadsCount} assigned ${myLeadsCount === 1 ? "lead" : "leads"} ready`
+                        : "Tap to view your assigned leads")}
+                  </p>
+                  {(myLeadsPendingCount > 0 || myLeadsCount > 0) && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0">
+                      {myLeadsPendingCount > 0 ? myLeadsPendingCount : myLeadsCount}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </button>
+          )}
+
+          {filteredThreads.length > 0 && (
+            <div
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                width: "100%",
+                position: "relative",
+              }}
+            >
+              {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                const t = filteredThreads[virtualRow.index];
+                if (!t) return null;
+                return (
+                  <div
+                    key={virtualRow.key}
+                    data-index={virtualRow.index}
+                    ref={rowVirtualizer.measureElement}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                  >
+                    <ThreadRow
+                      t={t}
+                      rowIndex={virtualRow.index}
+                      active={t.id === selectedId}
+                      bulkMode={bulkMode}
+                      isBulkChecked={selectedThreadIdSet.has(t.id)}
+                      hasThreadCallback={callbackSet.has(t.id)}
+                      hasThreadTask={taskSet.has(t.id)}
+                      hasUnreadMention={mentionSet.has(t.id)}
+                      draftText={(
+                        draftsByKey[getDraftKey(t.id, "REPLY")] ||
+                        draftsByKey[getDraftKey(t.id, "NOTE")] ||
+                        ""
+                      ).trim()}
+                      nowMs={nowMs}
+                      serverNowMs={serverNowMs}
+                      onPrefetch={onPrefetch}
+                      onSelect={onSelect}
+                      onToggleBulk={onToggleBulk}
+                      onTogglePin={onTogglePin}
+                      onOptionKeyDown={handleOptionKeyDown}
+                    />
+                  </div>
+                );
+              })}
             </div>
-          </div>
-        </button>
+          )}
+        </div>
       )}
 
-      {filteredThreads.length === 0 ? (
-        <div className="p-6 text-center text-xs text-[#667781]">
-          {audienceTab === "STAFF_ADMIN"
-            ? "No staff or admin chats match."
-            : "No customer chats match this filter."}
-        </div>
-      ) : (
-        <div
-          style={{
-            height: `${rowVirtualizer.getTotalSize()}px`,
-            width: "100%",
-            position: "relative",
-          }}
-        >
-          {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-            const t = filteredThreads[virtualRow.index];
-            if (!t) return null;
-            return (
-              <div
-                key={virtualRow.key}
-                data-index={virtualRow.index}
-                ref={rowVirtualizer.measureElement}
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
-              >
-                <ThreadRow
-                  t={t}
-                  active={t.id === selectedId}
-                  bulkMode={bulkMode}
-                  isBulkChecked={selectedThreadIdSet.has(t.id)}
-                  hasThreadCallback={callbackSet.has(t.id)}
-                  hasThreadTask={taskSet.has(t.id)}
-                  hasUnreadMention={mentionSet.has(t.id)}
-                  draftText={(
-                    draftsByKey[getDraftKey(t.id, "REPLY")] ||
-                    draftsByKey[getDraftKey(t.id, "NOTE")] ||
-                    ""
-                  ).trim()}
-                  nowMs={nowMs}
-                  serverNowMs={serverNowMs}
-                  onPrefetch={onPrefetch}
-                  onSelect={onSelect}
-                  onToggleBulk={onToggleBulk}
-                  onTogglePin={onTogglePin}
-                />
-              </div>
-            );
-          })}
+      {filteredThreads.length === 0 && (
+        <div className="p-6 text-center text-xs text-[#667781] space-y-2.5">
+          <p>
+            {audienceTab === "STAFF_ADMIN"
+              ? "No staff or admin chats match."
+              : "No customer chats match this filter."}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuickFilter("ALL");
+                setTeamFilter("ALL");
+                setStaffFilter("ALL");
+                setSearchQuery("");
+              }}
+              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { UserCheck, X } from "lucide-react";
-import type { ContactGroupItem } from "@/app/dashboard/contacts/types";
+import {
+  formatRoleLabel,
+  type ContactGroupItem,
+} from "@/app/dashboard/contacts/types";
 import {
   inspectCsvStaffValues,
   suggestStaffFromFileName,
@@ -48,6 +51,16 @@ export function CsvImportModal({
     () => inspectCsvStaffValues(csvText, staffList),
     [csvText, staffList]
   );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !importing) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [importing, onClose]);
 
   function handleCsvFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -114,21 +127,35 @@ export function CsvImportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="csv-import-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !importing) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 bg-neutral-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
       <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto shadow-2xl cc-modal-in">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-neutral-200 flex items-center justify-between gap-2 sticky top-0 bg-white z-10">
           <div className="min-w-0">
-            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+            <h2
+              id="csv-import-modal-title"
+              className="font-display text-base sm:text-lg font-bold text-neutral-900"
+            >
               Bulk Import Contacts (CSV or Copy-Paste from Excel)
             </h2>
-            <p className="text-xs text-slate-500">
-              Supports standard exports and old CRM sheets (Customer Name, Number, Manage By / Emp Name, Location, Requirment, Lead Source, Call Status, Cust Voice). Choose Preferred Staff below if staff names in the sheet are missing or incomplete.
+            <p className="text-xs text-neutral-600">
+              Supports standard exports and previous customer sheets (Customer Name, Number, Manage By / Emp Name, Location, Requirment, Lead Source, Call Status, Cust Voice). Choose Preferred Staff below if staff names in the sheet are missing or incomplete.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer shrink-0"
+            aria-label="Close bulk import modal"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-600 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -141,8 +168,8 @@ export function CsvImportModal({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-neutral-200">
-            <div className="text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-neutral-50 border border-neutral-200">
+            <div className="text-xs text-neutral-600">
               Upload a <code>.csv</code> file or download the sample sheet format first.
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -150,24 +177,24 @@ export function CsvImportModal({
                 href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
                 target="_blank"
                 rel="noreferrer"
-                className="px-2.5 py-1.5 rounded-lg bg-white border border-neutral-300 text-xs font-semibold text-[#008069] hover:bg-emerald-50"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 text-[#008069]"
               >
                 Staff Guide (PDF)
               </a>
               <button
                 type="button"
                 onClick={handleDownloadSampleCsv}
-                className="px-2.5 py-1.5 rounded-lg bg-white border border-neutral-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer"
               >
                 Download Sample CSV
               </button>
-              <label className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
+              <label className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-0 cursor-pointer focus-within:ring-2 focus-within:ring-[#008069] focus-within:ring-offset-1">
                 Choose CSV File
                 <input
                   type="file"
                   accept=".csv,.txt,.tsv"
                   onChange={handleCsvFileUpload}
-                  className="hidden"
+                  className="sr-only"
                 />
               </label>
             </div>
@@ -175,12 +202,15 @@ export function CsvImportModal({
 
           <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <UserCheck className="w-3.5 h-3.5 text-[#00a884]" />
-                <span>Preferred Staff for Imported Contacts (Sticky Routing)</span>
+              <label
+                htmlFor="csv-import-preferred-staff"
+                className="flex items-center gap-1.5 text-xs font-semibold text-neutral-800"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-[#008069]" />
+                <span>Preferred Staff for Imported Contacts (Auto-assign to same staff)</span>
               </label>
               {suggestedFromFile && preferredStaffId && (
-                <span className="text-[11px] font-medium text-[#008f6f] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                <span className="text-[11px] font-medium text-[#008069] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
                   Pre-selected from file name
                 </span>
               )}
@@ -189,6 +219,7 @@ export function CsvImportModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <select
+                  id="csv-import-preferred-staff"
                   value={preferredStaffId}
                   onChange={(e) => {
                     setPreferredStaffId(e.target.value);
@@ -196,12 +227,12 @@ export function CsvImportModal({
                     setSuggestedFromFile(false);
                   }}
                   aria-label="Preferred Staff for Imported Contacts"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white text-slate-900"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
                 >
                   <option value="">No default staff (match CSV column only)</option>
                   {staffList.map((st) => (
                     <option key={st.id} value={st.id}>
-                      {st.name} ({st.role})
+                      {st.name} ({formatRoleLabel(st.role)})
                     </option>
                   ))}
                 </select>
@@ -217,7 +248,7 @@ export function CsvImportModal({
                     )
                   }
                   aria-label="Preferred Staff Application Mode"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white text-slate-900 disabled:bg-neutral-100 disabled:text-slate-400"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white text-neutral-900 disabled:bg-neutral-100 disabled:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
                 >
                   <option value="fallback">
                     Fill blank / unmatched rows (keep matched CSV staff)
@@ -230,7 +261,7 @@ export function CsvImportModal({
             </div>
 
             {staffInspection.totalDataRows > 0 && (
-              <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-neutral-200/80">
+              <div className="text-[11px] text-neutral-600 flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-neutral-200/80">
                 <span>
                   Checked <strong>{staffInspection.totalDataRows}</strong> rows
                 </span>
@@ -253,7 +284,7 @@ export function CsvImportModal({
             {preferredStaffMode === "fallback" &&
               staffInspection.unmatchedGroups.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-neutral-200">
-                  <div className="text-[11px] font-semibold text-slate-700">
+                  <div className="text-[11px] font-semibold text-neutral-700">
                     Map unrecognized staff names from CSV (optional):
                   </div>
                   <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
@@ -262,14 +293,15 @@ export function CsvImportModal({
                         key={item.rawName}
                         className="flex flex-wrap items-center justify-between gap-2 bg-white border border-neutral-200 rounded-lg px-2.5 py-1.5"
                       >
-                        <span className="text-xs text-slate-800 truncate max-w-[220px]">
+                        <span className="text-xs text-neutral-800 truncate max-w-[220px]">
                           <strong>{item.rawName}</strong>{" "}
-                          <span className="text-slate-500">
+                          <span className="text-neutral-600">
                             ({item.rowCount}{" "}
                             {item.rowCount === 1 ? "row" : "rows"})
                           </span>
                         </span>
                         <select
+                          aria-label={`Map staff member ${item.rawName}`}
                           value={staffMappings[item.rawName] || ""}
                           onChange={(e) =>
                             setStaffMappings((prev) => ({
@@ -277,7 +309,7 @@ export function CsvImportModal({
                               [item.rawName]: e.target.value,
                             }))
                           }
-                          className="px-2 py-1 rounded-md border border-neutral-300 text-xs bg-white text-slate-800 min-w-[180px]"
+                          className="min-h-[44px] sm:min-h-0 px-2 py-1 rounded-md border border-neutral-300 text-xs bg-white text-neutral-800 min-w-[180px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
                         >
                           <option value="">
                             {preferredStaffId
@@ -286,7 +318,7 @@ export function CsvImportModal({
                           </option>
                           {staffList.map((st) => (
                             <option key={st.id} value={st.id}>
-                              {st.name} ({st.role})
+                              {st.name} ({formatRoleLabel(st.role)})
                             </option>
                           ))}
                         </select>
@@ -298,28 +330,36 @@ export function CsvImportModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="csv-import-textarea"
+              className="block text-xs font-semibold text-neutral-700 mb-1"
+            >
               Paste CSV or Excel Rows (Name, Phone, Company, Email, City, Preferred Staff, Tags...)
             </label>
             <textarea
+              id="csv-import-textarea"
               rows={7}
               required
               value={csvText}
               onChange={(e) => setCsvText(e.target.value)}
               placeholder={`Name,Phone,Company,Email,City,Preferred Staff,Tags\nRajesh Sharma,9849011223,Taj Banquets,rajesh@taj.in,Hyderabad,Priya,Podiums`}
-              className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono text-xs leading-relaxed"
+              className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono text-xs text-neutral-900 placeholder:text-neutral-500 leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label
+                htmlFor="csv-import-group"
+                className="block text-xs font-semibold text-neutral-700 mb-1"
+              >
                 Add Imported Contacts to Group (Optional)
               </label>
               <select
+                id="csv-import-group"
                 value={importGroupId}
                 onChange={(e) => setImportGroupId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white"
+                className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-neutral-300 text-xs text-neutral-900 bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
               >
                 <option value="">No specific group</option>
                 {groups.map((g) => (
@@ -331,15 +371,19 @@ export function CsvImportModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label
+                htmlFor="csv-import-default-tag"
+                className="block text-xs font-semibold text-neutral-700 mb-1"
+              >
                 Apply Tag to All Imported Rows (Optional)
               </label>
               <input
+                id="csv-import-default-tag"
                 type="text"
                 value={importDefaultTag}
                 onChange={(e) => setImportDefaultTag(e.target.value)}
                 placeholder="e.g. Expo2026"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-neutral-300 text-xs text-neutral-900 placeholder:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
               />
             </div>
           </div>
@@ -348,14 +392,14 @@ export function CsvImportModal({
             <button
               type="button"
               onClick={onClose}
-              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer"
             >
               <span>Cancel</span>
             </button>
             <button
               type="submit"
               disabled={importing}
-              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-60"
+              className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-0 cursor-pointer disabled:opacity-60"
             >
               <span>{importing ? "Importing Contacts..." : "Import Contacts"}</span>
             </button>

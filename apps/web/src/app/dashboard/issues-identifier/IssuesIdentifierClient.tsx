@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -32,11 +32,18 @@ export function IssuesIdentifierClient({
   const [acrioPrompt, setAcrioPrompt] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMsg, setErrorMsg] = useState(initialError || "");
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [siteFilter, setSiteFilter] = useState<string>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    };
+  }, []);
 
   const runAudit = useCallback(async (forceFresh = false) => {
     setScanning(true);
@@ -46,9 +53,9 @@ export function IssuesIdentifierClient({
         `/api/dev/issues-identifier${forceFresh ? "?fresh=1" : ""}`,
         { cache: "no-store" }
       );
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "Could not run Issues Identifier scan.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setErrorMsg(data?.error || "Could not run Issues Identifier scan.");
         return;
       }
       setReport(data.report);
@@ -69,6 +76,7 @@ export function IssuesIdentifierClient({
   const handleAutoFix = async (
     fixType: "SYNC_SHORTLINKS" | "REFRESH_CATALOG_CACHE"
   ) => {
+    if (fixing) return;
     setFixing(fixType);
     setStatusMessage("");
     setErrorMsg("");
@@ -78,14 +86,15 @@ export function IssuesIdentifierClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "auto_fix", fixType }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "Auto-fix failed.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setErrorMsg(data?.error || "Auto-fix failed.");
         return;
       }
       if (data.report) setReport(data.report);
       setStatusMessage(data.message || "Auto-fix completed.");
-      setTimeout(() => setStatusMessage(""), 6000);
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = setTimeout(() => setStatusMessage(""), 6000);
     } catch {
       setErrorMsg("Network error while running auto-fix.");
     } finally {
@@ -95,7 +104,7 @@ export function IssuesIdentifierClient({
 
   const handleAskAcrio = async (promptText?: string) => {
     const q = (promptText ?? acrioPrompt).trim();
-    if (!q) return;
+    if (!q || askingAcrio) return;
     if (promptText) setAcrioPrompt(promptText);
     setAskingAcrio(true);
     setErrorMsg("");
@@ -105,9 +114,9 @@ export function IssuesIdentifierClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "ask_acrio", prompt: q }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "ACRIO analysis failed.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setErrorMsg(data?.error || "ACRIO analysis failed.");
         return;
       }
       if (data.report) setReport(data.report);
@@ -155,34 +164,34 @@ export function IssuesIdentifierClient({
 
   return (
     <div className="p-4 sm:p-6 space-y-5 w-full">
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+      <div className="border-b border-neutral-200 pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-semibold">
+            <span className="px-2 py-0.5 rounded bg-neutral-900 text-white text-[11px] font-semibold">
               DEV MODE
             </span>
-            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-extrabold text-neutral-900 tracking-tight flex items-center gap-2">
               <ShieldAlert className="w-5 h-5 text-[#008069]" />
               <span>ACRIO Ecosystem Issues Identifier</span>
             </h1>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-neutral-600">
             Cross-site link auditor, R2 media &amp; variant photo verifier,
             pricing/spec discrepancy scanner, and live AI diagnostic console
             across{" "}
-            <span className="font-mono font-semibold text-slate-700">
+            <span className="font-mono font-semibold text-neutral-800">
               classicconcepts.in
             </span>
             ,{" "}
-            <span className="font-mono font-semibold text-slate-700">
+            <span className="font-mono font-semibold text-neutral-800">
               classicedge.in
             </span>
             ,{" "}
-            <span className="font-mono font-semibold text-slate-700">
+            <span className="font-mono font-semibold text-neutral-800">
               ccapl.cc
             </span>
             , and{" "}
-            <span className="font-mono font-semibold text-slate-700">
+            <span className="font-mono font-semibold text-neutral-800">
               chat.ccapl.cc
             </span>
             .
@@ -194,7 +203,7 @@ export function IssuesIdentifierClient({
             type="button"
             disabled={scanning}
             onClick={() => void runAudit(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-2xs disabled:opacity-50 cursor-pointer"
+            className="cc-btn cc-btn-sm bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-8 disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${scanning ? "animate-spin" : ""}`}
@@ -208,7 +217,7 @@ export function IssuesIdentifierClient({
             type="button"
             disabled={Boolean(fixing)}
             onClick={() => void handleAutoFix("SYNC_SHORTLINKS")}
-            className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-50 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 disabled:opacity-50 cursor-pointer"
           >
             {fixing === "SYNC_SHORTLINKS" ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -222,7 +231,7 @@ export function IssuesIdentifierClient({
             type="button"
             disabled={Boolean(fixing)}
             onClick={() => void handleAutoFix("REFRESH_CATALOG_CACHE")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 disabled:opacity-50 cursor-pointer"
           >
             {fixing === "REFRESH_CATALOG_CACHE" ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -236,7 +245,7 @@ export function IssuesIdentifierClient({
             <button
               type="button"
               onClick={handleExportJson}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export JSON</span>
@@ -246,14 +255,21 @@ export function IssuesIdentifierClient({
       </div>
 
       {statusMessage && (
-        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2"
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
           <span>{statusMessage}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2"
+        >
           <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
           <span>{errorMsg}</span>
         </div>

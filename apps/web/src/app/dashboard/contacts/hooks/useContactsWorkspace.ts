@@ -38,9 +38,23 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const [drawerError, setDrawerError] = useState<string>("");
   const [savingDrawer, setSavingDrawer] = useState<boolean>(false);
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToast("");
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const loadContacts = useCallback(
@@ -65,12 +79,12 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.ok) {
-          setError(json.error || "Could not load Contacts Database.");
+          setError(json.error || "Could not load Contacts.");
           return;
         }
         setData(json);
       } catch {
-        setError("Network error while loading Contacts Database.");
+        setError("Network error while loading Contacts.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -172,6 +186,8 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
         } else {
           showNotice(json.error || "Could not open WhatsApp chat.");
         }
+      } catch {
+        showNotice("Network error while opening WhatsApp chat.");
       } finally {
         setOpeningChatPhone("");
       }
@@ -196,6 +212,8 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
       } else {
         showNotice(json.error || "Could not sync contacts.");
       }
+    } catch {
+      showNotice("Network error while syncing contacts.");
     } finally {
       setSyncingSources(false);
     }
@@ -203,51 +221,56 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
 
   const handleCreateContact = useCallback(
     async (form: AddContactFormState): Promise<{ ok: boolean; error?: string }> => {
-      const res = await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "upsert_contact",
-          name: form.name,
-          phone: form.phone,
-          companyName: form.companyName,
-          designation: form.designation,
-          email: form.email,
-          organizationType: form.organizationType,
-          city: form.city,
-          state: form.state,
-          gstNumber: form.gstNumber,
-          stage: form.stage,
-          tags: form.tagsText
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean),
-          groups: form.groups,
-          optInMarketing: form.optInMarketing,
-          preferredStaffId: form.preferredStaffId || undefined,
-          notes: form.notes,
-          source: "MANUAL",
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) {
-        return { ok: false, error: json.error || "Could not save contact." };
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "upsert_contact",
+            name: form.name,
+            phone: form.phone,
+            companyName: form.companyName,
+            designation: form.designation,
+            email: form.email,
+            organizationType: form.organizationType,
+            city: form.city,
+            state: form.state,
+            gstNumber: form.gstNumber,
+            stage: form.stage,
+            tags: form.tagsText
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean),
+            groups: form.groups,
+            optInMarketing: form.optInMarketing,
+            preferredStaffId: form.preferredStaffId || undefined,
+            notes: form.notes,
+            source: "MANUAL",
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          return { ok: false, error: json.error || "Could not save contact." };
+        }
+        showNotice(
+          json.isNew
+            ? "New contact added."
+            : "Existing contact updated."
+        );
+        await loadContacts(true);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error while saving contact." };
       }
-      showNotice(
-        json.isNew
-          ? "New contact added to database."
-          : "Existing contact updated."
-      );
-      await loadContacts(true);
-      return { ok: true };
     },
     [loadContacts, showNotice]
   );
 
   const handleSaveDrawer = useCallback(
-    async (e: React.FormEvent) => {
+    async (e: React.FormEvent, tagsOverride?: string[]) => {
       e.preventDefault();
       if (!drawerDetail) return;
+      const finalTags = tagsOverride ?? drawerDetail.tags;
       setSavingDrawer(true);
       try {
         const res = await fetch("/api/contacts", {
@@ -267,7 +290,7 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
             gstNumber: drawerDetail.gstNumber,
             stage: drawerDetail.stage,
             acrioSegment: drawerDetail.acrioSegment,
-            tags: drawerDetail.tags,
+            tags: finalTags,
             groups: drawerDetail.groups,
             optInMarketing: drawerDetail.optInMarketing,
             optOutReason: drawerDetail.optOutReason,
@@ -278,11 +301,16 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.ok) {
+          setDrawerDetail((prev) =>
+            prev ? { ...prev, tags: finalTags } : prev
+          );
           showNotice("Saved contact profile.");
           await loadContacts(true);
         } else {
           showNotice(json.error || "Could not update contact.");
         }
+      } catch {
+        showNotice("Network error while saving contact.");
       } finally {
         setSavingDrawer(false);
       }
@@ -293,23 +321,30 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const handleQuickToggleOptIn = useCallback(
     async (c: ContactItem) => {
       const nextVal = !c.optInMarketing;
-      const res = await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "upsert_contact",
-          phone: c.phone,
-          optInMarketing: nextVal,
-          optOutReason: nextVal ? "" : "Opted out in Contacts Database",
-        }),
-      });
-      if (res.ok) {
-        showNotice(
-          nextVal
-            ? `${c.name} marked opted-in for broadcasts.`
-            : `${c.name} marked opted-out (Do Not Disturb).`
-        );
-        await loadContacts(true);
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "upsert_contact",
+            phone: c.phone,
+            optInMarketing: nextVal,
+            optOutReason: nextVal ? "" : "Opted out in Contacts",
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok) {
+          showNotice(
+            nextVal
+              ? `${c.name} marked opted-in for broadcasts.`
+              : `${c.name} marked opted-out (Do Not Disturb).`
+          );
+          await loadContacts(true);
+        } else {
+          showNotice(json.error || "Could not update broadcast preference.");
+        }
+      } catch {
+        showNotice("Network error while updating broadcast preference.");
       }
     },
     [loadContacts, showNotice]
@@ -325,31 +360,35 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
       preferredStaffMode?: "fallback" | "override";
       staffMappings?: Record<string, string>;
     }): Promise<{ ok: boolean; error?: string }> => {
-      const res = await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "bulk_import",
-          ...input,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) {
-        return { ok: false, error: json.error || "Import failed." };
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "bulk_import",
+            ...input,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          return { ok: false, error: json.error || "Import failed." };
+        }
+        const multiMsg =
+          Number(json.multiNumberRowCount || 0) > 0
+            ? `, ${json.multiNumberRowCount} multi-number contacts linked`
+            : "";
+        const staffMsg =
+          Number(json.preferredStaffAssignedCount || 0) > 0
+            ? `, ${json.preferredStaffAssignedCount} tagged to preferred staff`
+            : "";
+        showNotice(
+          `Import complete: ${json.importedCount} added, ${json.updatedCount} updated, ${json.skippedCount} skipped${multiMsg}${staffMsg}.`
+        );
+        await loadContacts(true);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error while importing contacts." };
       }
-      const multiMsg =
-        Number(json.multiNumberRowCount || 0) > 0
-          ? `, ${json.multiNumberRowCount} multi-number contacts linked`
-          : "";
-      const staffMsg =
-        Number(json.preferredStaffAssignedCount || 0) > 0
-          ? `, ${json.preferredStaffAssignedCount} tagged to preferred staff`
-          : "";
-      showNotice(
-        `Import complete: ${json.importedCount} added, ${json.updatedCount} updated, ${json.skippedCount} skipped${multiMsg}${staffMsg}.`
-      );
-      await loadContacts(true);
-      return { ok: true };
     },
     [loadContacts, showNotice]
   );
@@ -443,24 +482,28 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const runBulkAction = useCallback(
     async (payload: Record<string, unknown>, successMsg: string) => {
       if (selectedIds.length === 0) return;
-      const res = await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "bulk_action",
-          contactIds: selectedIds,
-          ...payload,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok && json.ok) {
-        showNotice(successMsg);
-        if (payload.subAction === "delete") {
-          setSelectedIds([]);
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "bulk_action",
+            contactIds: selectedIds,
+            ...payload,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok) {
+          showNotice(successMsg);
+          if (payload.subAction === "delete") {
+            setSelectedIds([]);
+          }
+          await loadContacts(true);
+        } else {
+          showNotice(json.error || "Could not complete bulk action.");
         }
-        await loadContacts(true);
-      } else {
-        showNotice(json.error || "Could not complete bulk action.");
+      } catch {
+        showNotice("Network error while running bulk action.");
       }
     },
     [selectedIds, loadContacts, showNotice]
@@ -468,27 +511,32 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
 
   const handlePushToBroadcastList = useCallback(
     async (listId: string, newListName: string): Promise<boolean> => {
-      const res = await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "bulk_action",
-          subAction: "push_to_marketing_list",
-          contactIds: selectedIds,
-          listId,
-          newListName,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok && json.ok) {
-        showNotice(
-          `Added opted-in contacts (${json.membersCount} total in broadcast list).`
-        );
-        await loadContacts(true);
-        return true;
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "bulk_action",
+            subAction: "push_to_marketing_list",
+            contactIds: selectedIds,
+            listId,
+            newListName,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok) {
+          showNotice(
+            `Added opted-in contacts (${json.membersCount} total in broadcast list).`
+          );
+          await loadContacts(true);
+          return true;
+        }
+        showNotice(json.error || "Could not add contacts to broadcast list.");
+        return false;
+      } catch {
+        showNotice("Network error while updating broadcast list.");
+        return false;
       }
-      showNotice(json.error || "Could not add contacts to broadcast list.");
-      return false;
     },
     [selectedIds, loadContacts, showNotice]
   );
@@ -496,36 +544,55 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const handleCreateGroup = useCallback(
     async (name: string, description: string): Promise<boolean> => {
       if (!name.trim()) return false;
-      const res = await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create_group",
-          name,
-          description,
-        }),
-      });
-      if (res.ok) {
-        showNotice("Contact group created.");
-        await loadContacts(true);
-        return true;
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_group",
+            name,
+            description,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok) {
+          showNotice("Contact group created.");
+          await loadContacts(true);
+          return true;
+        }
+        showNotice(json.error || "Could not create contact group.");
+        return false;
+      } catch {
+        showNotice("Network error while creating contact group.");
+        return false;
       }
-      return false;
     },
     [loadContacts, showNotice]
   );
 
   const handleDeleteGroup = useCallback(
-    async (groupId: string) => {
-      await fetch("/api/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "delete_group", groupId }),
-      });
-      if (groupFilter === groupId) setGroupFilter("ALL");
-      await loadContacts(true);
+    async (groupId: string): Promise<boolean> => {
+      try {
+        const res = await fetch("/api/contacts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "delete_group", groupId }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok) {
+          if (groupFilter === groupId) setGroupFilter("ALL");
+          showNotice("Contact group deleted.");
+          await loadContacts(true);
+          return true;
+        }
+        showNotice(json.error || "Could not delete contact group.");
+        return false;
+      } catch {
+        showNotice("Network error while deleting contact group.");
+        return false;
+      }
     },
-    [groupFilter, loadContacts]
+    [groupFilter, loadContacts, showNotice]
   );
 
   const allVisibleIds = useMemo(

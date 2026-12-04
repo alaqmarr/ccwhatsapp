@@ -107,3 +107,66 @@ export type TeamTimerPatch = Partial<{
   routingKeywords: string;
   autoAssignEnabled: boolean;
 }>;
+
+export function formatTierLabel(tier: string): string {
+  switch (String(tier || "").toUpperCase()) {
+    case "P0":
+      return "First Responder";
+    case "P1":
+      return "Backup";
+    case "P2":
+      return "Team Lead";
+    default:
+      return tier;
+  }
+}
+
+export function formatStaffRoleLabel(role: string): string {
+  switch (String(role || "").toUpperCase()) {
+    case "DEV":
+      return "Developer";
+    case "SUPERADMIN":
+      return "Super Admin";
+    case "MANAGER":
+      return "Manager";
+    case "ADMIN":
+      return "Admin";
+    case "STAFF":
+      return "Staff";
+    case "CLIENT":
+      return "Client";
+    default:
+      return role || "Staff";
+  }
+}
+
+export function formatEmailStatusLabel(status: string): string {
+  switch (String(status || "").toUpperCase()) {
+    case "SENT":
+      return "Sent";
+    case "FAILED":
+      return "Failed";
+    case "PENDING":
+      return "Pending";
+    default:
+      return status || "Unknown";
+  }
+}
+
+export function formatDispatchTypeLabel(dispatchType: string): string {
+  switch (String(dispatchType || "").toUpperCase()) {
+    case "ASSIGNMENT":
+      return "Chat Assigned";
+    case "ESCALATION":
+      return "Escalation Alert";
+    case "TEST":
+      return "Test Email";
+    case "SYSTEM":
+      return "System Alert";
+    default:
+      return String(dispatchType || "Alert")
+        .toLowerCase()
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}

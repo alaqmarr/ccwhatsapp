@@ -7,6 +7,19 @@ import { Flame, PhoneCall } from "lucide-react";
 import { Panel } from "./DashboardPrimitives";
 import { ago, heatStyle, type CallReq, type Lead, type LeadTabKey } from "./types";
 
+function formatHeatLabel(heat: string): string {
+  switch (heat) {
+    case "HOT":
+      return "Hot";
+    case "WARM":
+      return "Warm";
+    case "NEW":
+      return "New";
+    default:
+      return heat;
+  }
+}
+
 export function DashboardLeadsAndCallbacks({
   callRequests,
   busyCb,
@@ -36,7 +49,7 @@ export function DashboardLeadsAndCallbacks({
             {callRequests.map((c) => (
               <div key={c.id} className="px-4 py-2.5 flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-neutral-900">
                     <span className="truncate">{c.customerName || c.customerPhone}</span>
                     {c.assignedStaffName && (
                       <Badge
@@ -48,20 +61,20 @@ export function DashboardLeadsAndCallbacks({
                       <Badge variant="error" label="Overdue" />
                     )}
                   </div>
-                  <div className="text-xs text-slate-600 mt-0.5">
+                  <div className="text-xs text-neutral-600 mt-0.5">
                     <a href={`tel:${c.customerPhone}`} className="text-[#008069] font-medium hover:underline">
                       {c.customerPhone}
                     </a>
                     {" • "}Wants a call: <strong>{c.slot}</strong>
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[11px] text-neutral-600 truncate">
                     About: {c.topic || "General enquiry"} • Asked {ago(c.createdAt)} • Assigned to: {c.assignedStaffName || c.ownerName}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/dashboard/inbox?chat=${encodeURIComponent(c.conversationId)}`}
-                    className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="cc-press cc-btn cc-btn-sm cc-btn-secondary"
                   >
                     <span>Open chat</span>
                   </Link>
@@ -69,7 +82,7 @@ export function DashboardLeadsAndCallbacks({
                     type="button"
                     disabled={busyCb === c.id}
                     onClick={() => onMarkCallbackDone(c.id)}
-                    className="cc-press cc-pill cc-pill-sm bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008f6f] disabled:opacity-50 cursor-pointer"
+                    className="cc-press cc-btn cc-btn-sm cc-btn-primary disabled:opacity-50 cursor-pointer"
                   >
                     <span>Mark called</span>
                   </button>
@@ -85,7 +98,11 @@ export function DashboardLeadsAndCallbacks({
         title="Customer chats & open leads"
         icon={<Flame className="w-4 h-4 text-rose-600" />}
         right={
-          <div className="cc-segmented text-[11px]">
+          <div
+            role="tablist"
+            aria-label="Filter customer chats"
+            className="cc-segmented flex-wrap max-w-full text-[11px]"
+          >
             {(
               [
                 ["MINE", `Mine (${tabCounts.MINE})`],
@@ -98,11 +115,13 @@ export function DashboardLeadsAndCallbacks({
               <button
                 key={key}
                 type="button"
+                role="tab"
+                aria-selected={leadTab === key}
                 onClick={() => onChangeLeadTab(key)}
                 className={`cc-segmented-item px-2.5 py-1 font-semibold tabular-nums cursor-pointer ${
                   leadTab === key
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-neutral-900 shadow-2xs"
+                    : "text-neutral-600 hover:text-neutral-900"
                 }`}
               >
                 {label}
@@ -112,7 +131,7 @@ export function DashboardLeadsAndCallbacks({
         }
       >
         {leads.length === 0 ? (
-          <div className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600">
             <span>No chats in this filter right now.</span>
             {tabCounts.RECENT > 0 && leadTab !== "RECENT" && (
               <button
@@ -130,32 +149,32 @@ export function DashboardLeadsAndCallbacks({
               <Link
                 key={l.id}
                 href={`/dashboard/inbox?chat=${encodeURIComponent(l.id)}`}
-                className="px-4 py-2.5 flex items-start gap-3 hover:bg-slate-50"
+                className="px-4 py-2.5 flex items-start gap-3 hover:bg-neutral-50"
               >
                 <span
-                  className={`mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                    l.status === "RESOLVED" ? "bg-slate-100 text-slate-600" : heatStyle[l.heat]
+                  className={`mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                    l.status === "RESOLVED" ? "bg-neutral-100 text-neutral-600" : heatStyle[l.heat]
                   }`}
                 >
-                  {l.status === "RESOLVED" ? "DONE" : l.heat}
+                  {l.status === "RESOLVED" ? "Done" : formatHeatLabel(l.heat)}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
                     <span className="truncate">{l.customerName}</span>
                     {l.hasCallback && <PhoneCall className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
                     {l.unread > 0 && (
-                      <span className="px-1.5 rounded-full bg-[#00a884] text-white text-[10px] font-bold tabular-nums">
+                      <span className="px-1.5 rounded-full bg-[#008069] text-white text-[11px] font-bold tabular-nums">
                         {l.unread}
                       </span>
                     )}
                   </span>
-                  <span className="block text-[11px] text-slate-500 truncate">
+                  <span className="block text-[11px] text-neutral-600 truncate">
                     {l.category} • Owner: {l.isAcrio ? "ACRIO" : l.owner}
                   </span>
-                  <span className="block text-xs text-slate-600 truncate">{l.lastMessage}</span>
+                  <span className="block text-xs text-neutral-600 truncate">{l.lastMessage}</span>
                 </span>
                 <span className="text-right shrink-0">
-                  <span className="text-[11px] text-slate-400 tabular-nums">
+                  <span className="text-[11px] text-neutral-500 tabular-nums">
                     {ago(l.lastMessageAt)}
                   </span>
                 </span>

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   Check,
   CheckSquare,
   Clock,
@@ -12,6 +13,7 @@ import {
   Phone,
   Paperclip,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Trash2,
@@ -54,6 +56,51 @@ function toIstLocalInputValue(iso: string | null | undefined): string {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return "";
   return new Date(ms + 19800000).toISOString().slice(0, 16);
+}
+
+function formatTaskPriorityLabel(priority: string): string {
+  switch (String(priority || "").trim().toUpperCase()) {
+    case "URGENT":
+      return "Urgent";
+    case "HIGH":
+      return "High";
+    default:
+      return "Normal";
+  }
+}
+
+function formatAttachmentMediaLabel(
+  mediaType: string,
+  fileName?: string | null,
+  mimeType?: string | null
+): string {
+  const upper = String(mediaType || "").trim().toUpperCase();
+  if (
+    upper === "DOCUMENT" &&
+    (/\.pdf$/i.test(fileName || "") || mimeType === "application/pdf")
+  ) {
+    return "PDF";
+  }
+  switch (upper) {
+    case "DOCUMENT":
+      return "Document";
+    case "IMAGE":
+      return "Image";
+    case "VIDEO":
+      return "Video";
+    case "AUDIO":
+      return "Audio";
+    default: {
+      const normalized = upper
+        .toLowerCase()
+        .replace(/[_-]+/g, " ")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+      return normalized || "File";
+    }
+  }
 }
 
 export function TasksClient({
@@ -104,14 +151,25 @@ export function TasksClient({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
     }, 3200);
-  };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -133,29 +191,35 @@ export function TasksClient({
     }
   };
 
-  async function reloadTasks() {
+  const reloadTasks = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
+    setLoadError("");
     try {
       const res = await fetch("/api/tasks?status=ALL", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok && Array.isArray(data.tasks)) {
-        setTasks(data.tasks);
+      if (!res.ok || !data?.ok || !Array.isArray(data.tasks)) {
+        setLoadError(data?.error || "Could not load tasks. Please try again.");
+        return;
       }
+      setTasks(data.tasks);
     } catch {
-      // ignore transient reload failure
+      setLoadError("Network error while loading tasks. Please try again.");
+    } finally {
+      if (manual) setRefreshing(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     setNowMs(Date.now());
     const id = setInterval(() => setNowMs(Date.now()), 30000);
     const unsub = subscribeRealtimeEvent("task:updated", () => {
-      void reloadTasks();
+      void reloadTasks(false);
     });
     return () => {
       clearInterval(id);
       unsub();
     };
-  }, []);
+  }, [reloadTasks]);
 
   const ownerCounts = useMemo(() => {
     let mineOpen = 0;
@@ -306,6 +370,8 @@ export function TasksClient({
       } else {
         notify(data?.error || "Could not update task.");
       }
+    } catch {
+      notify("Network error while updating task.");
     } finally {
       setBusyId(null);
     }
@@ -357,6 +423,8 @@ export function TasksClient({
       } else {
         notify(data?.error || "Could not create task.");
       }
+    } catch {
+      notify("Network error while creating task.");
     } finally {
       setCreating(false);
     }
@@ -377,7 +445,11 @@ export function TasksClient({
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(nextStatus === "DONE" ? "Task completed." : "Task reopened.");
+      } else {
+        notify(data?.error || "Could not update task status.");
       }
+    } catch {
+      notify("Network error while updating task status.");
     } finally {
       setBusyId(null);
     }
@@ -400,7 +472,11 @@ export function TasksClient({
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(`Moved reminder to ${data.task.dueLabel || "new time"}.`);
+      } else {
+        notify(data?.error || "Could not reschedule task.");
       }
+    } catch {
+      notify("Network error while rescheduling task.");
     } finally {
       setBusyId(null);
     }
@@ -425,7 +501,11 @@ export function TasksClient({
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(`Assigned to ${staff?.name || "staff"}.`);
+      } else {
+        notify(data?.error || "Could not reassign task.");
       }
+    } catch {
+      notify("Network error while reassigning task.");
     } finally {
       setBusyId(null);
     }
@@ -453,6 +533,8 @@ export function TasksClient({
       } else {
         notify(data?.error || "Could not execute scheduled task.");
       }
+    } catch {
+      notify("Network error while running scheduled task.");
     } finally {
       setBusyId(null);
     }
@@ -464,11 +546,16 @@ export function TasksClient({
       const res = await fetch(`/api/tasks?id=${encodeURIComponent(t.id)}`, {
         method: "DELETE",
       });
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok !== false) {
         setTasks((prev) => prev.filter((item) => item.id !== t.id));
         setConfirmDeleteId(null);
         notify("Task removed.");
+      } else {
+        notify(data?.error || "Could not delete task.");
       }
+    } catch {
+      notify("Network error while deleting task.");
     } finally {
       setBusyId(null);
     }
@@ -491,31 +578,63 @@ export function TasksClient({
       {toast && (
         <div
           role="status"
-          className="cc-toast-in fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl"
+          aria-live="polite"
+          className="cc-toast-in fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-medium shadow-xl text-center sm:text-left [overflow-wrap:anywhere]"
         >
           {toast}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-neutral-900 flex items-center gap-2">
-            <CheckSquare className="w-5 h-5 text-[#008069]" />
-            <span>Tasks &amp; Follow-Ups</span>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
+            Tasks &amp; Follow-Ups
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-600 mt-0.5">
+          <p className="text-sm text-neutral-600 mt-0.5">
             Follow-ups created by @ACRIO from internal chat notes or added manually by your team.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreateForm((v) => !v)}
-          className="cc-btn cc-btn-primary cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{showCreateForm ? "Close Form" : "New Task"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void reloadTasks(true)}
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+          </button>
+          <button
+            type="button"
+            aria-expanded={showCreateForm}
+            onClick={() => setShowCreateForm((v) => !v)}
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{showCreateForm ? "Close Form" : "New Task"}</span>
+          </button>
+        </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void reloadTasks(true)}
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Clickable scoped KPI summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -566,7 +685,7 @@ export function TasksClient({
               <div className="flex items-center justify-between gap-2 text-xs font-medium text-neutral-600">
                 <span>{card.label}</span>
                 {active && (
-                  <span className="text-[10px] font-semibold text-neutral-700 underline">
+                  <span className="text-[11px] font-semibold text-neutral-700 underline">
                     Clear
                   </span>
                 )}
@@ -592,10 +711,11 @@ export function TasksClient({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-title" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 What needs to be done?
               </label>
               <input
+                id="task-new-title"
                 type="text"
                 required
                 value={newTitle}
@@ -605,10 +725,11 @@ export function TasksClient({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-custname" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Customer Name (Optional)
               </label>
               <input
+                id="task-new-custname"
                 type="text"
                 value={newCustomerName}
                 onChange={(e) => setNewCustomerName(e.target.value)}
@@ -617,11 +738,12 @@ export function TasksClient({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-custphone" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Customer Phone (Optional)
               </label>
               <input
-                type="text"
+                id="task-new-custphone"
+                type="tel"
                 value={newCustomerPhone}
                 onChange={(e) => setNewCustomerPhone(e.target.value)}
                 placeholder="e.g. +91 98..."
@@ -632,7 +754,7 @@ export function TasksClient({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-due" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 When (IST)
               </label>
               <div className="flex flex-wrap gap-1 mb-1.5">
@@ -648,7 +770,7 @@ export function TasksClient({
                       setNewDueText(preset.val);
                       setNewCustomDueAt("");
                     }}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
+                    className={`px-2.5 py-1 min-h-[44px] sm:min-h-6 rounded text-[11px] font-medium border cursor-pointer ${
                       !newCustomDueAt && newDueText === preset.val
                         ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
                         : "bg-neutral-50 border-neutral-200 text-neutral-700"
@@ -659,6 +781,7 @@ export function TasksClient({
                 ))}
               </div>
               <input
+                id="task-new-due"
                 type="datetime-local"
                 value={newCustomDueAt}
                 onChange={(e) => setNewCustomDueAt(e.target.value)}
@@ -666,10 +789,11 @@ export function TasksClient({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-assignee" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Assign To
               </label>
               <select
+                id="task-new-assignee"
                 value={newAssigneeId}
                 onChange={(e) => setNewAssigneeId(e.target.value)}
                 className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs bg-white"
@@ -682,10 +806,11 @@ export function TasksClient({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-priority" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Priority
               </label>
               <select
+                id="task-new-priority"
                 value={newPriority}
                 onChange={(e) =>
                   setNewPriority(
@@ -700,10 +825,11 @@ export function TasksClient({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-notes" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Notes / Context
               </label>
               <input
+                id="task-new-notes"
                 type="text"
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
@@ -715,10 +841,11 @@ export function TasksClient({
 
           {newCustomerPhone.trim().length >= 8 && (
             <div>
-              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+              <label htmlFor="task-new-msg" className="block text-[11px] font-medium text-neutral-700 mb-1">
                 Optional WhatsApp Follow-Up Message (auto-sends at due time if 24h chat window is open)
               </label>
               <textarea
+                id="task-new-msg"
                 rows={2}
                 value={newAutoSendMsg}
                 onChange={(e) => setNewAutoSendMsg(e.target.value)}
@@ -732,14 +859,14 @@ export function TasksClient({
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creating || !newTitle.trim()}
-              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+              className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
             >
               {creating ? "Saving..." : "Save Task"}
             </button>
@@ -757,14 +884,14 @@ export function TasksClient({
                   key={ow}
                   type="button"
                   onClick={() => handleSetOwnerFilter(ow)}
-                  className={`cc-segmented-item px-3 py-1 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 ${
+                  className={`cc-segmented-item px-3 py-1 min-h-[44px] sm:min-h-0 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 ${
                     ownerFilter === ow
                       ? "bg-white text-neutral-900 shadow-2xs"
                       : "text-neutral-600 hover:text-neutral-900"
                   }`}
                 >
                   <span>{ow === "MINE" ? "My Tasks" : "All Team"}</span>
-                  <span className="px-1.5 py-0.2 rounded-full bg-neutral-100 text-[10px] tabular-nums text-neutral-700">
+                  <span className="px-1.5 py-0.2 rounded-full bg-neutral-100 text-[11px] tabular-nums text-neutral-700">
                     {ow === "MINE" ? ownerCounts.mineOpen : ownerCounts.allOpen}
                   </span>
                 </button>
@@ -780,7 +907,7 @@ export function TasksClient({
                     setStatusFilter(st);
                     if (bucketFilter !== "ALL") setBucketFilter("ALL");
                   }}
-                  className={`cc-segmented-item px-3 py-1 text-xs font-semibold cursor-pointer ${
+                  className={`cc-segmented-item px-3 py-1 min-h-[44px] sm:min-h-0 text-xs font-semibold cursor-pointer ${
                     bucketFilter === "ALL" && statusFilter === st
                       ? "bg-white text-neutral-900 shadow-2xs"
                       : "text-neutral-600 hover:text-neutral-900"
@@ -799,7 +926,7 @@ export function TasksClient({
               <button
                 type="button"
                 onClick={() => setBucketFilter("ALL")}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e8f5f0] text-[#008069] border border-emerald-200 text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[44px] sm:min-h-7 rounded-lg bg-[#e8f5f0] text-[#008069] border border-emerald-200 text-xs font-semibold cursor-pointer"
               >
                 <span>
                   {bucketFilter === "OVERDUE"
@@ -816,14 +943,25 @@ export function TasksClient({
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search tasks or customers"
               placeholder="Search tasks or customers..."
-              className="w-full rounded-lg border border-neutral-300 pl-8 pr-3 py-1.5 text-xs bg-white"
+              className="w-full rounded-lg border border-neutral-300 pl-8 pr-10 py-2 sm:py-1.5 text-xs bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-7 sm:min-h-7 inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -848,7 +986,7 @@ export function TasksClient({
                 >
                   <span>{section.title}</span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10.5px] tabular-nums ${section.badgeClass}`}
+                    className={`px-2 py-0.5 rounded-full text-[11px] tabular-nums ${section.badgeClass}`}
                   >
                     {section.rows.length}
                   </span>
@@ -890,19 +1028,26 @@ export function TasksClient({
                         }`}
                       >
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div className="flex items-start gap-2 sm:gap-3 min-w-0 flex-1">
                             <button
                               type="button"
+                              role="checkbox"
+                              aria-checked={isDone}
+                              aria-label={isDone ? `Mark "${t.title}" as not done` : `Mark "${t.title}" as done`}
                               disabled={isRowBusy}
                               onClick={() => void handleToggleStatus(t)}
                               title={isDone ? "Reopen task" : "Mark task done"}
-                              className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${
-                                isDone
-                                  ? "bg-[#008069] border-[#008069] text-white"
-                                  : "bg-white border-neutral-300 hover:border-[#008069]"
-                              }`}
+                              className="-ml-2 -mt-2 sm:ml-0 sm:mt-0.5 min-w-[44px] min-h-[44px] sm:min-w-5 sm:min-h-5 sm:w-5 sm:h-5 flex items-center justify-center shrink-0 cursor-pointer"
                             >
-                              {isDone && <Check className="w-3.5 h-3.5" />}
+                              <span
+                                className={`w-5 h-5 rounded-md border flex items-center justify-center ${
+                                  isDone
+                                    ? "bg-[#008069] border-[#008069] text-white"
+                                    : "bg-white border-neutral-300 hover:border-[#008069]"
+                                }`}
+                              >
+                                {isDone && <Check className="w-3.5 h-3.5" />}
+                              </span>
                             </button>
 
                             <div className="min-w-0 flex-1 space-y-1">
@@ -917,7 +1062,7 @@ export function TasksClient({
                                   {t.title}
                                 </span>
                                 {t.source === "ACRIO_NOTE" && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[10.5px] font-semibold">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[11px] font-semibold">
                                     <AiThinkingOrb
                                       state="breathing"
                                       size={20}
@@ -930,13 +1075,13 @@ export function TasksClient({
                                 )}
                                 {t.priority !== "NORMAL" && (
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                       t.priority === "URGENT"
                                         ? "bg-rose-100 text-rose-800"
                                         : "bg-amber-100 text-amber-800"
                                     }`}
                                   >
-                                    {t.priority}
+                                    {formatTaskPriorityLabel(t.priority)}
                                   </span>
                                 )}
                               </div>
@@ -958,7 +1103,7 @@ export function TasksClient({
                                         : "Scheduled WhatsApp message"}
                                     </span>
                                     {t.sentAt || (isDone && isCrmAction) ? (
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
                                         <Check className="w-3 h-3" />
                                         <span>
                                           {isCrmAction
@@ -989,16 +1134,12 @@ export function TasksClient({
                                             "Attached file"}
                                         </span>
                                         {t.scheduledAttachment.mediaType && (
-                                          <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold shrink-0">
-                                            {t.scheduledAttachment.mediaType ===
-                                              "DOCUMENT" &&
-                                            (/\.pdf$/i.test(
-                                              t.scheduledAttachment.fileName || ""
-                                            ) ||
-                                              t.scheduledAttachment.mimeType ===
-                                                "application/pdf")
-                                              ? "PDF"
-                                              : t.scheduledAttachment.mediaType}
+                                          <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[11px] font-semibold shrink-0">
+                                            {formatAttachmentMediaLabel(
+                                              t.scheduledAttachment.mediaType,
+                                              t.scheduledAttachment.fileName,
+                                              t.scheduledAttachment.mimeType
+                                            )}
                                           </span>
                                         )}
                                       </div>
@@ -1036,7 +1177,7 @@ export function TasksClient({
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500 pt-0.5">
                                 {(t.customerName || t.customerPhone) && (
                                   <span className="inline-flex items-center gap-1.5 font-medium text-neutral-700">
-                                    <User className="w-3 h-3 text-neutral-400" />
+                                    <User className="w-3 h-3 text-neutral-500" />
                                     {t.customerName && <span>{t.customerName}</span>}
                                     {t.customerPhone && (
                                       <>
@@ -1057,7 +1198,8 @@ export function TasksClient({
                                             notify("Copied customer phone.");
                                           }}
                                           title="Copy phone number"
-                                          className="p-0.5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                                          aria-label={`Copy phone number for ${t.customerName || t.customerPhone}`}
+                                          className="min-w-[44px] min-h-[44px] sm:min-w-6 sm:min-h-6 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-500 hover:text-neutral-800 cursor-pointer"
                                         >
                                           <Copy className="w-3 h-3" />
                                         </button>
@@ -1102,7 +1244,7 @@ export function TasksClient({
                               disabled={isRowBusy}
                               value={t.assignedStaffId || ""}
                               onChange={(e) => void handleReassign(t, e.target.value)}
-                              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs text-neutral-800"
+                              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 min-h-[44px] sm:min-h-8 text-xs text-neutral-800"
                             >
                               <option value="">Unassigned</option>
                               {staffList.map((s) => (
@@ -1119,7 +1261,7 @@ export function TasksClient({
                                   type="button"
                                   disabled={isRowBusy}
                                   onClick={() => void handleSendNow(t)}
-                                  className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                                  className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
                                 >
                                   <Send className="w-3 h-3" />
                                   <span>{isCrmAction ? "Run Now" : "Send Now"}</span>
@@ -1134,7 +1276,7 @@ export function TasksClient({
                                   onClick={() =>
                                     void handleReschedule(t, { snoozeMinutes: 30 })
                                   }
-                                  className="px-2 py-0.5 rounded hover:bg-white cursor-pointer"
+                                  className="px-2.5 py-1 min-h-[44px] sm:min-h-6 rounded hover:bg-white cursor-pointer"
                                   title="Snooze 30 minutes"
                                 >
                                   +30m
@@ -1145,7 +1287,7 @@ export function TasksClient({
                                   onClick={() =>
                                     void handleReschedule(t, { snoozeMinutes: 60 })
                                   }
-                                  className="px-2 py-0.5 rounded hover:bg-white cursor-pointer"
+                                  className="px-2.5 py-1 min-h-[44px] sm:min-h-6 rounded hover:bg-white cursor-pointer"
                                   title="Snooze 1 hour"
                                 >
                                   +1h
@@ -1158,7 +1300,7 @@ export function TasksClient({
                                       dueText: "tomorrow 11am",
                                     })
                                   }
-                                  className="px-2 py-0.5 rounded hover:bg-white cursor-pointer"
+                                  className="px-2.5 py-1 min-h-[44px] sm:min-h-6 rounded hover:bg-white cursor-pointer"
                                   title="Reschedule to tomorrow 11 AM IST"
                                 >
                                   Tmrw 11am
@@ -1175,10 +1317,10 @@ export function TasksClient({
                                 }
                                 title="Edit task"
                                 aria-label="Edit task"
-                                className={`p-1.5 rounded-lg border cursor-pointer ${
+                                className={`min-w-[44px] min-h-[44px] sm:min-w-8 sm:min-h-8 inline-flex items-center justify-center rounded-lg border cursor-pointer ${
                                   isEditing
                                     ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
-                                    : "bg-white border-neutral-200 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50"
+                                    : "bg-white border-neutral-200 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-50"
                                 }`}
                               >
                                 <Pencil className="w-3.5 h-3.5" />
@@ -1190,7 +1332,7 @@ export function TasksClient({
                                 href={`/dashboard/inbox?chat=${encodeURIComponent(
                                   t.conversationId
                                 )}`}
-                                className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200"
+                                className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200"
                               >
                                 <span>Open Chat</span>
                                 <ExternalLink className="w-3 h-3" />
@@ -1206,7 +1348,7 @@ export function TasksClient({
                                   type="button"
                                   disabled={isRowBusy}
                                   onClick={() => void handleDelete(t)}
-                                  className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+                                  className="px-3 py-1 sm:px-1.5 sm:py-0.5 min-h-[44px] sm:min-h-6 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
                                 >
                                   Yes
                                 </button>
@@ -1214,7 +1356,7 @@ export function TasksClient({
                                   type="button"
                                   disabled={isRowBusy}
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="px-1.5 py-0.5 rounded bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                                  className="px-3 py-1 sm:px-1.5 sm:py-0.5 min-h-[44px] sm:min-h-6 rounded bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
                                 >
                                   No
                                 </button>
@@ -1226,7 +1368,7 @@ export function TasksClient({
                                 onClick={() => setConfirmDeleteId(t.id)}
                                 title="Delete task"
                                 aria-label="Delete task"
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                className="min-w-[44px] min-h-[44px] sm:min-w-8 sm:min-h-8 inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1238,10 +1380,11 @@ export function TasksClient({
                           <div className="ml-8 rounded-xl bg-neutral-50 border border-neutral-200 p-3 space-y-2.5 cc-page-in">
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                               <div className="sm:col-span-2">
-                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                <label htmlFor={`task-edit-title-${t.id}`} className="block text-[11px] font-medium text-neutral-600 mb-1">
                                   Task title
                                 </label>
                                 <input
+                                  id={`task-edit-title-${t.id}`}
                                   type="text"
                                   value={editTitle}
                                   onChange={(e) => setEditTitle(e.target.value)}
@@ -1249,10 +1392,11 @@ export function TasksClient({
                                 />
                               </div>
                               <div>
-                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                <label htmlFor={`task-edit-priority-${t.id}`} className="block text-[11px] font-medium text-neutral-600 mb-1">
                                   Priority
                                 </label>
                                 <select
+                                  id={`task-edit-priority-${t.id}`}
                                   value={editPriority}
                                   onChange={(e) =>
                                     setEditPriority(
@@ -1270,7 +1414,7 @@ export function TasksClient({
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                               <div>
-                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                <label htmlFor={`task-edit-due-${t.id}`} className="block text-[11px] font-medium text-neutral-600 mb-1">
                                   Due time (IST)
                                 </label>
                                 <div className="flex flex-wrap gap-1 mb-1">
@@ -1287,7 +1431,7 @@ export function TasksClient({
                                         setEditDuePreset(p.val);
                                         setEditCustomDueAt("");
                                       }}
-                                      className={`px-2 py-0.5 rounded text-[10.5px] font-medium border cursor-pointer ${
+                                      className={`px-2.5 py-1 min-h-[44px] sm:min-h-6 rounded text-[11px] font-medium border cursor-pointer ${
                                         editDuePreset === p.val
                                           ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
                                           : "bg-white border-neutral-200 text-neutral-700"
@@ -1298,6 +1442,7 @@ export function TasksClient({
                                   ))}
                                 </div>
                                 <input
+                                  id={`task-edit-due-${t.id}`}
                                   type="datetime-local"
                                   value={editCustomDueAt}
                                   onChange={(e) => {
@@ -1309,10 +1454,11 @@ export function TasksClient({
                               </div>
 
                               <div>
-                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                <label htmlFor={`task-edit-notes-${t.id}`} className="block text-[11px] font-medium text-neutral-600 mb-1">
                                   Notes / context
                                 </label>
                                 <textarea
+                                  id={`task-edit-notes-${t.id}`}
                                   rows={2}
                                   value={editDescription}
                                   onChange={(e) => setEditDescription(e.target.value)}
@@ -1323,10 +1469,11 @@ export function TasksClient({
 
                             {t.autoSendToClient && (
                               <div>
-                                <label className="block text-[10.5px] font-medium text-[#008069] mb-1">
+                                <label htmlFor={`task-edit-msg-${t.id}`} className="block text-[11px] font-medium text-[#008069] mb-1">
                                   Scheduled WhatsApp message text
                                 </label>
                                 <textarea
+                                  id={`task-edit-msg-${t.id}`}
                                   rows={3}
                                   value={editScheduledMessageText}
                                   onChange={(e) =>
@@ -1341,7 +1488,7 @@ export function TasksClient({
                               <button
                                 type="button"
                                 onClick={() => setEditingTaskId(null)}
-                                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                                className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -1349,7 +1496,7 @@ export function TasksClient({
                                 type="button"
                                 disabled={isRowBusy || !editTitle.trim()}
                                 onClick={() => void handleSaveEdit(t)}
-                                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                                className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
                               >
                                 Save Changes
                               </button>

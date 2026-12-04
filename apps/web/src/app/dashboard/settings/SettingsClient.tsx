@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -25,6 +25,7 @@ import {
 } from "@cc/ui";
 import { formatDateTimeIst } from "@cc/ui/dates";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import { VoiceSttKeysCard } from "./VoiceSttKeysCard";
 
 export interface PlatformSettingsState {
   ratingRedirectUrl: string;
@@ -58,6 +59,9 @@ export function SettingsClient({
   const [toast, setToast] = useState("");
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const ratingDirtyRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // WhatsApp Chat Export (.txt / .zip) Importer state
   const [importPhone, setImportPhone] = useState("");
@@ -74,9 +78,17 @@ export function SettingsClient({
     skippedDuplicates: number;
   } | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3200);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 3200);
   }, []);
 
   const fetchSettings = useCallback(async (isManual = false) => {
@@ -90,7 +102,10 @@ export function SettingsClient({
         return;
       }
       setSettings(data.settings);
-      setRatingUrlInput(data.settings.ratingRedirectUrl || "");
+      if (isManual || !ratingDirtyRef.current) {
+        setRatingUrlInput(data.settings.ratingRedirectUrl || "");
+        ratingDirtyRef.current = false;
+      }
       if (data.ratingOrigin) setRatingOrigin(String(data.ratingOrigin));
     } catch {
       setError("Network error while loading settings.");
@@ -107,7 +122,9 @@ export function SettingsClient({
         };
         if (parsed.payload?.settings) {
           setSettings(parsed.payload.settings);
-          setRatingUrlInput(parsed.payload.settings.ratingRedirectUrl || "");
+          if (!ratingDirtyRef.current) {
+            setRatingUrlInput(parsed.payload.settings.ratingRedirectUrl || "");
+          }
         }
       } catch {
         void fetchSettings(false);
@@ -133,6 +150,7 @@ export function SettingsClient({
       }
       setSettings(data.settings);
       setRatingUrlInput(data.settings.ratingRedirectUrl || "");
+      ratingDirtyRef.current = false;
       showToast(
         data.settings.ratingRedirectUrl
           ? "Rating link saved. All visits to rate.ccapl.cc now redirect there."
@@ -161,6 +179,7 @@ export function SettingsClient({
       }
       setSettings(data.settings);
       setRatingUrlInput("");
+      ratingDirtyRef.current = false;
       setConfirmClearOpen(false);
       showToast("Rating destination link cleared.");
     } catch {
@@ -199,7 +218,8 @@ export function SettingsClient({
       await navigator.clipboard.writeText(ratingOrigin);
       setCopied(true);
       showToast(`Copied ${ratingOrigin}`);
-      setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 1800);
     } catch {
       showToast(`Copy link: ${ratingOrigin}`);
     }
@@ -253,6 +273,8 @@ export function SettingsClient({
   };
 
   const isConfigured = Boolean(settings.ratingRedirectUrl);
+  const ratingUnchanged =
+    ratingUrlInput.trim() === (settings.ratingRedirectUrl || "").trim();
   const lastUpdatedLabel = settings.updatedAt
     ? formatDateTimeIst(settings.updatedAt)
     : "Not updated yet";
@@ -270,20 +292,24 @@ export function SettingsClient({
       )}
 
       {toast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere] cc-toast-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 rounded-xl bg-neutral-900 text-white px-4 py-2.5 text-xs font-medium shadow-lg flex items-center justify-center sm:justify-start gap-2 [overflow-wrap:anywhere] cc-toast-in"
+        >
           <Check className="w-4 h-4 text-[#00a884] shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
             Settings
           </h1>
           <p className="text-sm text-neutral-600 mt-0.5">
-            Control public link redirects ({RATING_PUBLIC_DOMAIN} &amp; {RATING_SECONDARY_DOMAIN}), whitelisted desk numbers, and WhatsApp chat imports.
+            Control public link redirects ({RATING_PUBLIC_DOMAIN} &amp; {RATING_SECONDARY_DOMAIN}), trusted team desk numbers, and WhatsApp chat imports.
           </p>
         </div>
 
@@ -293,7 +319,7 @@ export function SettingsClient({
               href="/rate?preview=1"
               target="_blank"
               rel="noreferrer"
-              className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800"
+              className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#008069]" />
               <span>Test Redirect</span>
@@ -303,7 +329,7 @@ export function SettingsClient({
             type="button"
             onClick={() => void fetchSettings(true)}
             disabled={refreshing}
-            className="cc-press cc-pill bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -366,7 +392,7 @@ export function SettingsClient({
               <button
                 type="button"
                 onClick={copyRatingUrl}
-                className="cc-press inline-flex items-center gap-1 rounded-lg bg-white border border-neutral-200 px-2 py-1 text-[11px] font-semibold text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+                className="cc-press inline-flex items-center gap-1 rounded-lg bg-white border border-neutral-200 px-2.5 py-1 min-h-11 sm:min-h-7 text-[11px] font-semibold text-neutral-800 hover:bg-neutral-50 cursor-pointer"
               >
                 {copied ? (
                   <>
@@ -406,13 +432,16 @@ export function SettingsClient({
               type="text"
               value={ratingUrlInput}
               onChange={(e) => {
-                setRatingUrlInput(e.target.value);
+                const next = e.target.value;
+                setRatingUrlInput(next);
+                ratingDirtyRef.current =
+                  next !== (settings.ratingRedirectUrl || "");
                 if (error) setError("");
               }}
               placeholder="https://g.page/r/your-google-review-link/review"
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-neutral-600">
               Paste your Google Review link, feedback form link, or survey link starting with https://. You can change it anytime without editing WhatsApp templates.
             </p>
           </div>
@@ -443,7 +472,7 @@ export function SettingsClient({
                 type="button"
                 onClick={() => setConfirmResetOpen(true)}
                 disabled={saving}
-                className="cc-press inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 cursor-pointer disabled:opacity-60"
+                className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Tap Count</span>
@@ -455,8 +484,8 @@ export function SettingsClient({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
-                disabled={saving}
-                className="cc-press cc-btn cc-btn-primary px-4 py-2 cursor-pointer disabled:opacity-60"
+                disabled={saving || ratingUnchanged}
+                className="cc-press cc-btn cc-btn-primary min-h-11 sm:min-h-9 px-4 py-2 cursor-pointer disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{saving ? "Saving..." : "Save Rating Link"}</span>
@@ -467,7 +496,7 @@ export function SettingsClient({
                   type="button"
                   onClick={() => setConfirmClearOpen(true)}
                   disabled={saving}
-                  className="cc-press cc-pill border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold px-3.5 py-2 cursor-pointer disabled:opacity-60"
+                  className="cc-press cc-btn cc-btn-sm min-h-11 sm:min-h-9 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3.5 py-2 cursor-pointer disabled:opacity-60"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Clear Link</span>
@@ -476,29 +505,31 @@ export function SettingsClient({
             </div>
 
             <span className="text-[11px] text-neutral-500">
-              Updates go live right away with zero server restart.
+              Updates go live right away without restarting.
             </span>
           </div>
         </form>
       </section>
 
-      {/* Whitelisted Numbers & WhatsApp Export Chat Importer */}
+      <VoiceSttKeysCard onToast={showToast} />
+
+      {/* Trusted Desk Numbers & WhatsApp Export Chat Importer */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <section className="xl:col-span-5 rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4 shadow-2xs">
           <div className="space-y-1 border-b border-neutral-100 pb-3.5">
             <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#008069]" />
-              <span>Whitelisted WhatsApp Desk Numbers</span>
+              <span>Trusted WhatsApp Desk Numbers</span>
             </h2>
             <p className="text-xs text-neutral-600">
-              These numbers have full Owner &amp; Team Desk access on the WhatsApp API and are excluded from automated customer bot replies.
+              These owner and team phone numbers have full desk access and are excluded from automated customer bot replies.
             </p>
           </div>
 
           <div className="space-y-2">
             {[
-              { phone: "+91 89777 65660", label: "Whitelisted Owner / Team Desk" },
-              { phone: "+91 73372 22874", label: "Whitelisted Owner / Team Desk" },
+              { phone: "+91 89777 65660", label: "Owner / Team Desk" },
+              { phone: "+91 73372 22874", label: "Owner / Team Desk" },
               { phone: "+91 98490 50752", label: "Primary Owner Desk" },
               { phone: "+91 96184 43558", label: "Secondary Owner Desk" },
             ].map((entry) => (
@@ -512,15 +543,15 @@ export function SettingsClient({
                   </div>
                   <div className="text-[11px] text-neutral-500">{entry.label}</div>
                 </div>
-                <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] border border-[#a7dfd0] text-[10.5px] font-semibold">
-                  Whitelisted
+                <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] border border-[#a7dfd0] text-[11px] font-semibold">
+                  Trusted Desk
                 </span>
               </div>
             ))}
           </div>
 
           <p className="text-[11px] text-neutral-500 leading-relaxed">
-            In Live Meta Cloud mode, any valid WhatsApp number can message you. If you switch Meta into Sandbox Test mode, verify test recipient numbers once inside Meta Developer Dashboard under WhatsApp API Setup.
+            When your WhatsApp Business account is live, any valid customer number can message you. If you switch to test mode, add test recipient numbers once in your WhatsApp Business settings.
           </p>
         </section>
 
@@ -532,14 +563,14 @@ export function SettingsClient({
                 <span>Import WhatsApp Chat History (.txt / .zip)</span>
               </h2>
               <p className="text-xs text-neutral-600">
-                Meta WhatsApp Cloud API does not pull old chat history automatically after onboarding, except via initial WhatsApp Coexistence linking. Upload an exported chat here to bring customer history straight into your inbox.
+                WhatsApp does not pull old chat history automatically after initial setup. Upload an exported chat here to bring customer history straight into your inbox.
               </p>
             </div>
             <a
               href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
               target="_blank"
               rel="noreferrer"
-              className="cc-press inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-800 shrink-0"
+              className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 shrink-0"
             >
               <Download className="w-3.5 h-3.5 text-[#008069]" />
               <span>Staff Guide (PDF)</span>
@@ -556,7 +587,11 @@ export function SettingsClient({
           )}
 
           {importResult && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-3"
+            >
               <div>
                 <div className="font-semibold">
                   Imported {importResult.importedCount} message
@@ -571,7 +606,7 @@ export function SettingsClient({
               </div>
               <Link
                 href={`/dashboard/inbox?chat=${encodeURIComponent(importResult.conversationId)}`}
-                className="cc-press cc-pill cc-pill-sm bg-[#008069] hover:bg-[#006e5a] text-white text-[11px] font-semibold"
+                className="cc-press cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006e5a] text-white min-h-11 sm:min-h-8"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                 <span>Open Chat</span>
@@ -590,11 +625,11 @@ export function SettingsClient({
                 </label>
                 <input
                   id="import-phone"
-                  type="text"
+                  type="tel"
                   value={importPhone}
                   onChange={(e) => setImportPhone(e.target.value)}
                   placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#008069]"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
                 />
               </div>
 
@@ -611,7 +646,7 @@ export function SettingsClient({
                   value={importName}
                   onChange={(e) => setImportName(e.target.value)}
                   placeholder="Detected from export if empty"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#008069]"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
                 />
               </div>
             </div>
@@ -630,7 +665,7 @@ export function SettingsClient({
                   value={importBizSenders}
                   onChange={(e) => setImportBizSenders(e.target.value)}
                   placeholder="Classic Concepts, You"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#008069]"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
                 />
               </div>
 
@@ -646,7 +681,7 @@ export function SettingsClient({
                   type="file"
                   accept=".txt,.zip,text/plain,application/zip"
                   onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-neutral-800 hover:file:bg-neutral-200 cursor-pointer"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-neutral-800 hover:file:bg-neutral-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 cursor-pointer"
                 />
               </div>
             </div>
@@ -658,7 +693,7 @@ export function SettingsClient({
               <button
                 type="submit"
                 disabled={importing}
-                className="cc-press cc-pill bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold px-4 py-2 cursor-pointer disabled:opacity-60"
+                className="cc-press cc-btn bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-9 px-4 py-2 cursor-pointer disabled:opacity-60"
               >
                 <FileUp className="w-3.5 h-3.5" />
                 <span>{importing ? "Importing..." : "Import Chat History"}</span>

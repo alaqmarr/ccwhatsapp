@@ -64,13 +64,13 @@ export default function AnalyticsVolumeCharts({
                 }`}
               >
                 {total > 0 && (
-                  <span className="text-[9px] text-neutral-500 mb-0.5">{total}</span>
+                  <span className="text-[11px] text-neutral-500 mb-0.5">{total}</span>
                 )}
                 <div className="w-full max-w-[18px] flex flex-col justify-end rounded-t overflow-hidden bg-neutral-100 h-[145px]">
                   <div style={{ height: `${outPct}%` }} className="w-full bg-sky-500 transition-opacity duration-200" />
                   <div style={{ height: `${inPct}%` }} className="w-full bg-[#008069] transition-opacity duration-200" />
                 </div>
-                <span className="text-[9px] text-neutral-500 mt-1.5 truncate max-w-full">
+                <span className="text-[11px] text-neutral-500 mt-1.5 truncate max-w-full">
                   {day.label}
                 </span>
               </div>
@@ -94,7 +94,7 @@ export default function AnalyticsVolumeCharts({
             const ratio = hr.inboundCount / maxHourlyCount;
             const tone =
               hr.inboundCount === 0
-                ? "bg-neutral-50 border-neutral-200 text-neutral-400"
+                ? "bg-neutral-50 border-neutral-200 text-neutral-500"
                 : ratio >= 0.65
                 ? "bg-[#008069] border-[#006b57] text-white"
                 : ratio >= 0.3
@@ -106,7 +106,7 @@ export default function AnalyticsVolumeCharts({
                 className={`p-2 rounded-md border text-center ${tone}`}
                 title={`${hr.label} IST: ${hr.inboundCount} customer messages, ${hr.outboundCount} replies`}
               >
-                <div className="text-[10px] font-medium">{hr.label}</div>
+                <div className="text-[11px] font-medium">{hr.label}</div>
                 <div className="text-xs font-bold mt-0.5">{hr.inboundCount}</div>
               </div>
             );

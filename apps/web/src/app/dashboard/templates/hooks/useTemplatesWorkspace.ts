@@ -118,6 +118,13 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
 
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const editorTopRef = useRef<HTMLDivElement | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
 
   const loadTemplatesData = useCallback(async () => {
     setLoading(true);
@@ -203,7 +210,8 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
   const notifySuccess = useCallback((msg: string) => {
     setBanner(msg);
     setActionError("");
-    setTimeout(() => setBanner(""), 4500);
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => setBanner(""), 4500);
   }, []);
 
   const mutations = useTemplateMutations({

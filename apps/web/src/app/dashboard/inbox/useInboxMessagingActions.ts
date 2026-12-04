@@ -12,7 +12,7 @@ import type {
   QuotedMessageRef,
   StaffOption,
 } from "@/lib/inbox-server-data";
-import type { InboxComposerMode } from "@/lib/inbox-store";
+import { useInboxStore, type InboxComposerMode } from "@/lib/inbox-store";
 import type { VerifiedLocationInfo } from "./ComposerPopovers";
 import type { MessagePolishModalState } from "./MessagePolishModal";
 import {
@@ -73,6 +73,7 @@ export interface UseInboxMessagingActionsParams {
       body?: string;
     }
   ) => void;
+  removeOptimisticMessage?: (convId: string, tempId: string) => void;
   fetchAndCacheDetail: (
     convId: string,
     updateProfileInputs?: boolean
@@ -94,6 +95,8 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   } | null>(null);
   const [pendingPolish, setPendingPolish] =
     useState<MessagePolishModalState | null>(null);
+  const [sendingComposer, setSendingComposer] = useState(false);
+  const sendingComposerRef = useRef(false);
   const polishAbortRef = useRef<AbortController | null>(null);
 
   const mediaAndTemplate = useInboxMediaAndTemplateActions({
@@ -129,12 +132,16 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
     aiTranslation?: MessageAiTranslationData | null;
-  }) {
+  }): Promise<boolean> {
+    const storeMode = useInboxStore.getState().composerMode;
+    const prevComposerMode = p.composerMode;
+    const rawDraftToRestore = p.replyText;
     const rawCaptionText = (
       opts?.overrideCaption !== undefined ? opts.overrideCaption : p.replyText
     ).trim();
     const isAtNote =
-      p.composerMode === "NOTE" ||
+      prevComposerMode === "NOTE" ||
+      storeMode === "NOTE" ||
       shouldRouteTextAsInternalNote(rawCaptionText, p.staffList);
     const effectiveMode =
       opts?.modeOverride || (isAtNote ? "NOTE" : "REPLY");
@@ -154,172 +161,195 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       ? [p.stagedAttachment]
       : [];
 
-    if (!p.selectedId || (!rawCaptionText && queuedAttachments.length === 0) || !p.detail) return;
-
-    const currentConvId = p.selectedId;
-    const activeReplyRef = p.replyingTo;
-    const windowOpenNow = Boolean(
-      activeConv?.windowExpiresAt &&
-        new Date(String(activeConv.windowExpiresAt)).getTime() > Date.now()
-    );
-
-    p.setDraft(currentConvId, effectiveMode, "");
-    p.setDraft(currentConvId, p.composerMode, "");
-    if (effectiveMode === "NOTE") {
-      p.setComposerMode(windowOpenNow ? "REPLY" : "TEMPLATE");
+    if (!p.selectedId || (!rawCaptionText && queuedAttachments.length === 0) || !p.detail) {
+      return false;
     }
-    p.setReplyingTo(null);
-    p.setStagedAttachment(null);
-    p.setStagedAttachments?.([]);
-    p.setShowAttachmentPicker(false);
-    p.setPendingSendConfirm(null);
+    if (sendingComposerRef.current) return false;
 
-    const iterations =
-      queuedAttachments.length > 0
-        ? queuedAttachments.map((att, idx) => ({
-            att,
-            caption: idx === 0 ? rawCaptionText : att.suggestedCaption || "",
-          }))
-        : [{ att: null as StagedComposerAttachment | null, caption: rawCaptionText }];
+    sendingComposerRef.current = true;
+    setSendingComposer(true);
+    try {
+      const currentConvId = p.selectedId;
+      const activeReplyRef = p.replyingTo;
+      const windowOpenNow = Boolean(
+        activeConv?.windowExpiresAt &&
+          new Date(String(activeConv.windowExpiresAt)).getTime() > Date.now()
+      );
 
-    for (let idx = 0; idx < iterations.length; idx++) {
-      const { att: activeAtt, caption: itemCaption } = iterations[idx];
-      const textToSend =
-        itemCaption ||
-        (activeAtt
-          ? activeAtt.productName
-            ? `*${activeAtt.productName}*${
-                activeAtt.variantName ? ` (${activeAtt.variantName})` : ""
-              }`
-            : `[${activeAtt.mediaType}] ${activeAtt.fileName}`
-          : "");
-      const tempId = `optimistic_${Date.now()}_${++p.optimisticSeqRef.current}`;
-      const nowIso = new Date().toISOString();
-      const stepReplyRef = idx === 0 ? activeReplyRef : null;
-      const optimisticMetadata: Record<string, unknown> | null =
-        stepReplyRef || activeAtt || opts?.aiTranslation
-          ? {
-              ...(stepReplyRef ? { replyTo: stepReplyRef } : {}),
-              ...(opts?.aiTranslation ? { aiTranslation: opts.aiTranslation } : {}),
-              ...(activeAtt
-                ? {
-                    media: {
-                      mediaId: activeAtt.mediaId,
-                      waMediaId: activeAtt.waMediaId,
-                      mediaType: activeAtt.mediaType,
-                      url: activeAtt.url,
-                      fileName: activeAtt.fileName,
-                      mimeType: activeAtt.mimeType,
-                      sizeBytes: activeAtt.sizeBytes,
-                      productName: activeAtt.productName,
-                      variantName: activeAtt.variantName,
-                    },
-                  }
-                : {}),
-            }
-          : null;
-      const optimisticMsg: ChatMessage =
-        effectiveMode === "NOTE"
-          ? {
-              id: tempId,
-              direction: "INTERNAL",
-              senderType: "STAFF_NOTE",
-              senderName: p.currentUserName,
-              messageType: "INTERNAL_NOTE",
-              billingCategory: "INTERNAL",
-              body: textToSend,
-              templateName: null,
-              deliveryStatus: "SAVED",
-              createdAt: nowIso,
-              metadata: optimisticMetadata,
-            }
-          : {
-              id: tempId,
-              direction: "OUTBOUND",
-              senderType: "STAFF",
-              senderName: p.currentUserName,
-              messageType: activeAtt ? activeAtt.mediaType : "TEXT",
-              billingCategory: "FREE_CHAT",
-              body: textToSend,
-              templateName: null,
-              deliveryStatus: "SENDING",
-              createdAt: nowIso,
-              metadata: optimisticMetadata,
-            };
-
-      p.appendOptimisticMessage(currentConvId, optimisticMsg, textToSend);
-
-      const mentionsAcrio =
-        effectiveMode === "NOTE" && /(?:^|\s)@acrio\b/i.test(textToSend);
-      if (mentionsAcrio) {
-        setPendingAcrioNote({
-          conversationId: currentConvId,
-          prompt: textToSend.replace(/@acrio\b/gi, "").trim(),
-          startedAt: Date.now(),
-        });
+      if (effectiveMode !== "NOTE") {
+        p.setDraft(currentConvId, effectiveMode, "");
+        p.setDraft(currentConvId, prevComposerMode, "");
+        p.setReplyingTo(null);
+        p.setStagedAttachment(null);
+        p.setStagedAttachments?.([]);
+        p.setShowAttachmentPicker(false);
+      } else if (prevComposerMode !== "NOTE" && rawDraftToRestore) {
+        p.setDraft(currentConvId, "NOTE", rawDraftToRestore);
       }
 
-      try {
-        if (effectiveMode === "NOTE") {
-          const noteRes = await fetch(`/api/conversations/${currentConvId}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "add_internal_note",
-              noteText: textToSend,
-              attachment: activeAtt || undefined,
-              replyToMessageId: stepReplyRef?.messageId || undefined,
-              replyTo: stepReplyRef || undefined,
-            }),
+      const iterations =
+        queuedAttachments.length > 0
+          ? queuedAttachments.map((att, idx) => ({
+              att,
+              caption: idx === 0 ? rawCaptionText : att.suggestedCaption || "",
+            }))
+          : [{ att: null as StagedComposerAttachment | null, caption: rawCaptionText }];
+
+      for (let idx = 0; idx < iterations.length; idx++) {
+        const { att: activeAtt, caption: itemCaption } = iterations[idx];
+        const textToSend =
+          itemCaption ||
+          (activeAtt
+            ? activeAtt.productName
+              ? `*${activeAtt.productName}*${
+                  activeAtt.variantName ? ` (${activeAtt.variantName})` : ""
+                }`
+              : `[${activeAtt.mediaType}] ${activeAtt.fileName}`
+            : "");
+        const tempId = `optimistic_${Date.now()}_${++p.optimisticSeqRef.current}`;
+        const nowIso = new Date().toISOString();
+        const stepReplyRef = idx === 0 ? activeReplyRef : null;
+        const optimisticMetadata: Record<string, unknown> | null =
+          stepReplyRef || activeAtt || opts?.aiTranslation
+            ? {
+                ...(stepReplyRef ? { replyTo: stepReplyRef } : {}),
+                ...(opts?.aiTranslation ? { aiTranslation: opts.aiTranslation } : {}),
+                ...(activeAtt
+                  ? {
+                      media: {
+                        mediaId: activeAtt.mediaId,
+                        waMediaId: activeAtt.waMediaId,
+                        mediaType: activeAtt.mediaType,
+                        url: activeAtt.url,
+                        fileName: activeAtt.fileName,
+                        mimeType: activeAtt.mimeType,
+                        sizeBytes: activeAtt.sizeBytes,
+                        productName: activeAtt.productName,
+                        variantName: activeAtt.variantName,
+                      },
+                    }
+                  : {}),
+              }
+            : null;
+        const optimisticMsg: ChatMessage =
+          effectiveMode === "NOTE"
+            ? {
+                id: tempId,
+                direction: "INTERNAL",
+                senderType: "STAFF_NOTE",
+                senderName: p.currentUserName,
+                messageType: "INTERNAL_NOTE",
+                billingCategory: "INTERNAL",
+                body: textToSend,
+                templateName: null,
+                deliveryStatus: "SAVED",
+                createdAt: nowIso,
+                metadata: optimisticMetadata,
+              }
+            : {
+                id: tempId,
+                direction: "OUTBOUND",
+                senderType: "STAFF",
+                senderName: p.currentUserName,
+                messageType: activeAtt ? activeAtt.mediaType : "TEXT",
+                billingCategory: "FREE_CHAT",
+                body: textToSend,
+                templateName: null,
+                deliveryStatus: "SENDING",
+                createdAt: nowIso,
+                metadata: optimisticMetadata,
+              };
+
+        p.appendOptimisticMessage(currentConvId, optimisticMsg, textToSend);
+
+        const mentionsAcrio =
+          effectiveMode === "NOTE" && /(?:^|\s)@acrio\b/i.test(textToSend);
+        if (mentionsAcrio) {
+          setPendingAcrioNote({
+            conversationId: currentConvId,
+            prompt: textToSend.replace(/@acrio\b/gi, "").trim(),
+            startedAt: Date.now(),
           });
-          const noteData = await noteRes.json().catch(() => ({}));
-          if (noteData.noteId) {
-            p.patchOptimisticMessage(currentConvId, tempId, {
-              id: String(noteData.noteId),
-              deliveryStatus: "SAVED",
-            });
-          }
-          p.showToast(describeNoteResult(noteData));
-          if (noteData.askedAcrio || noteData.accidentalReplyDetected) {
-            await p.fetchAndCacheDetail(currentConvId, false);
-          }
-        } else {
-          const res = await fetch(`/api/conversations/${currentConvId}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "send_message",
-              text: itemCaption,
-              messageType: activeAtt ? activeAtt.mediaType : "TEXT",
-              attachment: activeAtt || undefined,
-              replyToMessageId: stepReplyRef?.messageId || undefined,
-              replyTo: stepReplyRef || undefined,
-              aiTranslation: opts?.aiTranslation || undefined,
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            p.patchOptimisticMessage(currentConvId, tempId, {
-              id: data.messageId || tempId,
-              deliveryStatus: "FAILED",
-              metadata: {
-                ...(optimisticMetadata || {}),
-                ...(data.metaErrorCode ? { errorCode: data.metaErrorCode } : {}),
-                errorMessage: data.error || "Message failed to send.",
-              },
-            });
-            p.showToast(data.error || "Message failed to send.");
-            return;
-          }
-          p.patchOptimisticMessage(currentConvId, tempId, {
-            id: String(data.messageId || tempId),
-            deliveryStatus: String(data.deliveryStatus || "SENT"),
-            waMessageId: data.waMessageId ? String(data.waMessageId) : null,
-          });
-          p.scheduleThreadsRefresh(150);
         }
-      } catch {
-        if (effectiveMode !== "NOTE") {
+
+        try {
+          if (effectiveMode === "NOTE") {
+            const noteRes = await fetch(`/api/conversations/${currentConvId}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "add_internal_note",
+                noteText: textToSend,
+                attachment: activeAtt || undefined,
+                replyToMessageId: stepReplyRef?.messageId || undefined,
+                replyTo: stepReplyRef || undefined,
+              }),
+            });
+            const noteData = await noteRes.json().catch(() => ({}));
+            if (!noteRes.ok || noteData?.ok === false) {
+              p.removeOptimisticMessage?.(currentConvId, tempId);
+              if (prevComposerMode !== "NOTE") {
+                p.setDraft(currentConvId, "NOTE", "");
+              }
+              p.setDraft(currentConvId, prevComposerMode, rawDraftToRestore);
+              p.showToast(noteData?.error || "Failed to save internal note.");
+              return false;
+            }
+            if (noteData.noteId) {
+              p.patchOptimisticMessage(currentConvId, tempId, {
+                id: String(noteData.noteId),
+                deliveryStatus: "SAVED",
+              });
+            }
+            p.showToast(describeNoteResult(noteData));
+            if (noteData.askedAcrio || noteData.accidentalReplyDetected) {
+              await p.fetchAndCacheDetail(currentConvId, false);
+            }
+          } else {
+            const res = await fetch(`/api/conversations/${currentConvId}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "send_message",
+                text: itemCaption,
+                messageType: activeAtt ? activeAtt.mediaType : "TEXT",
+                attachment: activeAtt || undefined,
+                replyToMessageId: stepReplyRef?.messageId || undefined,
+                replyTo: stepReplyRef || undefined,
+                aiTranslation: opts?.aiTranslation || undefined,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+              p.patchOptimisticMessage(currentConvId, tempId, {
+                id: data.messageId || tempId,
+                deliveryStatus: "FAILED",
+                metadata: {
+                  ...(optimisticMetadata || {}),
+                  ...(data.metaErrorCode ? { errorCode: data.metaErrorCode } : {}),
+                  errorMessage: data.error || "Message failed to send.",
+                },
+              });
+              p.showToast(data.error || "Message failed to send.");
+              return false;
+            }
+            p.patchOptimisticMessage(currentConvId, tempId, {
+              id: String(data.messageId || tempId),
+              deliveryStatus: String(data.deliveryStatus || "SENT"),
+              waMessageId: data.waMessageId ? String(data.waMessageId) : null,
+            });
+            p.scheduleThreadsRefresh(150);
+          }
+        } catch {
+          if (effectiveMode === "NOTE") {
+            p.removeOptimisticMessage?.(currentConvId, tempId);
+            if (prevComposerMode !== "NOTE") {
+              p.setDraft(currentConvId, "NOTE", "");
+            }
+            p.setDraft(currentConvId, prevComposerMode, rawDraftToRestore);
+            p.showToast("Network error while saving internal note.");
+            return false;
+          }
           p.patchOptimisticMessage(currentConvId, tempId, {
             deliveryStatus: "FAILED",
             metadata: {
@@ -328,21 +358,44 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             },
           });
           p.showToast("Network error. Message marked Failed.");
-        }
-      } finally {
-        if (mentionsAcrio) {
-          setPendingAcrioNote((prev) =>
-            prev?.conversationId === currentConvId ? null : prev
-          );
+          return false;
+        } finally {
+          if (mentionsAcrio) {
+            setPendingAcrioNote((prev) =>
+              prev?.conversationId === currentConvId ? null : prev
+            );
+          }
         }
       }
+
+      if (effectiveMode === "NOTE") {
+        p.setDraft(currentConvId, "NOTE", "");
+        p.setDraft(currentConvId, prevComposerMode, "");
+        p.setComposerMode(windowOpenNow ? "REPLY" : "TEMPLATE");
+        p.setReplyingTo(null);
+        p.setStagedAttachment(null);
+        p.setStagedAttachments?.([]);
+        p.setShowAttachmentPicker(false);
+      }
+
+      return true;
+    } finally {
+      sendingComposerRef.current = false;
+      setSendingComposer(false);
+      p.setPendingSendConfirm(null);
     }
   }
 
-  async function handleComposerSubmit(e: React.FormEvent) {
+  async function handleComposerSubmit(
+    e: React.FormEvent,
+    modeOverride?: InboxComposerMode
+  ): Promise<boolean> {
     e.preventDefault();
+    const storeMode = useInboxStore.getState().composerMode;
+    const requestedMode =
+      modeOverride ?? (storeMode === "NOTE" ? "NOTE" : p.composerMode);
     const isAtNote =
-      p.composerMode === "NOTE" ||
+      requestedMode === "NOTE" ||
       shouldRouteTextAsInternalNote(p.replyText, p.staffList);
     const queuedAtts =
       p.stagedAttachments && p.stagedAttachments.length > 0
@@ -351,20 +404,19 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         ? [p.stagedAttachment]
         : [];
     const hasStagedAtt =
-      (p.composerMode === "REPLY" || isAtNote) && queuedAtts.length > 0;
+      (requestedMode === "REPLY" || isAtNote) && queuedAtts.length > 0;
     if (!p.selectedId || (!p.replyText.trim() && !hasStagedAtt) || !p.detail) {
-      return;
+      return false;
     }
 
     // Whenever @ is used, save automatically as an internal note and switch right back cleanly
     if (isAtNote) {
-      await executeComposerSend({ modeOverride: "NOTE" });
-      return;
+      return await executeComposerSend({ modeOverride: "NOTE" });
     }
 
-    if (p.composerMode === "TEMPLATE") {
+    if (requestedMode === "TEMPLATE") {
       p.setTemplateDialogOpen(true);
-      return;
+      return true;
     }
 
     const windowOpen = Boolean(
@@ -377,11 +429,11 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       p.showToast(
         "24-hour window is closed. Choose a template, or type @ for a private note."
       );
-      return;
+      return true;
     }
 
     if (
-      p.composerMode === "REPLY" &&
+      requestedMode === "REPLY" &&
       queuedAtts.length === 1 &&
       queuedAtts[0].mediaType === "DOCUMENT"
     ) {
@@ -407,7 +459,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         recipientPhone: activeConv?.customerPhone || "",
         captionPreview: p.replyText.trim() || undefined,
       });
-      return;
+      return true;
     }
 
     const trimmedDraft = p.replyText.trim();
@@ -477,10 +529,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
           );
         }
       }
-      return;
+      return true;
     }
 
-    await executeComposerSend();
+    return await executeComposerSend();
   }
 
   function handleCancelPolish() {
@@ -507,16 +559,25 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
 
   async function handleSimulateCustomerRead() {
     if (!p.selectedId) return;
-    await fetch(`/api/conversations/${p.selectedId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "simulate_customer_read" }),
-    });
-    p.showToast("Marked outbound messages as Read by customer.");
-    await Promise.all([
-      p.fetchAndCacheDetail(p.selectedId, false),
-      p.refreshThreadsSilently(),
-    ]);
+    try {
+      const res = await fetch(`/api/conversations/${p.selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "simulate_customer_read" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        p.showToast(data?.error || "Could not mark messages as read.");
+        return;
+      }
+      p.showToast("Marked outbound messages as Read by customer.");
+      await Promise.all([
+        p.fetchAndCacheDetail(p.selectedId, false),
+        p.refreshThreadsSilently(),
+      ]);
+    } catch {
+      p.showToast("Network error while marking messages as read.");
+    }
   }
 
   async function handleConfirmAcrioAction(
@@ -750,6 +811,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     acrioActionBusyId,
     pendingAcrioNote,
     pendingPolish,
+    sendingComposer,
     handleCancelPolish,
     handleSendPolishedChoice,
     executeComposerSend,

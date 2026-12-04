@@ -5,7 +5,6 @@
 @source "../../../../packages/ui/src";
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
-@import "../themes/ccdesk/ccdesk.css";
 
 @theme {
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system,
@@ -66,10 +65,10 @@
   --shadow-bubble: 0 1px 2px rgba(17, 24, 39, 0.06), 0 0 0 0.5px rgba(17, 24, 39, 0.05);
   --shadow-popover: 0 10px 26px -6px rgba(17, 24, 39, 0.14), 0 2px 6px -1px rgba(17, 24, 39, 0.07), 0 0 0 1px rgba(17, 24, 39, 0.07);
   --shadow-float: 0 6px 16px -4px rgba(17, 24, 39, 0.14), 0 0 0 1px rgba(17, 24, 39, 0.06);
-  --cc-scrollbar-thumb: rgba(100, 116, 139, 0.36);
-  --cc-scrollbar-thumb-hover: rgba(71, 85, 105, 0.62);
+  --cc-scrollbar-thumb: rgba(115, 115, 115, 0.36);
+  --cc-scrollbar-thumb-hover: rgba(82, 82, 82, 0.62);
   --cc-scrollbar-thumb-active: #008069;
-  --cc-scrollbar-track-hover: rgba(15, 23, 42, 0.035);
+  --cc-scrollbar-track-hover: rgba(23, 23, 23, 0.035);
 }
 
 @layer base {
@@ -86,7 +85,7 @@
   }
 
   body {
-    @apply bg-neutral-50 text-slate-900 antialiased;
+    @apply bg-neutral-50 text-neutral-900 antialiased;
     max-width: 100%;
     overflow-x: clip;
     overscroll-behavior: none;
@@ -392,9 +391,9 @@
   .cc-skeleton {
     background: linear-gradient(
       95deg,
-      #edf2f7 0%,
-      #f8fafc 42%,
-      #eef2f6 82%
+      #ececec 0%,
+      #f7f7f7 42%,
+      #eeeeee 82%
     );
     background-size: 220% 100%;
     animation: ccShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
@@ -409,8 +408,8 @@
     gap: 2px;
     padding: var(--seg-pad);
     border-radius: calc(var(--seg-r-inner) + var(--seg-pad));
-    background: #f1f5f9;
-    border: 1px solid rgba(203, 213, 225, 0.72);
+    background: #f5f5f5;
+    border: 1px solid rgba(212, 212, 212, 0.72);
   }
 
   .cc-segmented-item {
@@ -452,7 +451,7 @@
     height: 4px;
     width: 100%;
     border-radius: 9999px;
-    background: rgba(15, 23, 42, 0.08);
+    background: rgba(23, 23, 23, 0.08);
     overflow: hidden;
   }
 
@@ -765,9 +764,19 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .backdrop-blur-xs,
   .backdrop-blur-sm,
-  .backdrop-blur-md {
+  .backdrop-blur-md,
+  .backdrop-blur-\[1px\],
+  .backdrop-blur-\[2px\] {
     backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .cc-chrome-glass {
+    background: #f0f2f5;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 
@@ -849,7 +858,6 @@ body::-webkit-scrollbar-corner,
 pre::-webkit-scrollbar-thumb,
 .bg-neutral-900::-webkit-scrollbar-thumb,
 .bg-neutral-950::-webkit-scrollbar-thumb,
-.bg-slate-900::-webkit-scrollbar-thumb,
 .bg-neutral-900 *::-webkit-scrollbar-thumb,
 .bg-neutral-950 *::-webkit-scrollbar-thumb {
   background-color: rgba(255, 255, 255, 0.28);
@@ -858,7 +866,6 @@ pre::-webkit-scrollbar-thumb,
 pre::-webkit-scrollbar-thumb:hover,
 .bg-neutral-900::-webkit-scrollbar-thumb:hover,
 .bg-neutral-950::-webkit-scrollbar-thumb:hover,
-.bg-slate-900::-webkit-scrollbar-thumb:hover,
 .bg-neutral-900 *::-webkit-scrollbar-thumb:hover,
 .bg-neutral-950 *::-webkit-scrollbar-thumb:hover {
   background-color: rgba(255, 255, 255, 0.5);
@@ -869,7 +876,7 @@ pre::-webkit-scrollbar-thumb:hover,
   body,
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(100, 116, 139, 0.42) transparent;
+    scrollbar-color: rgba(115, 115, 115, 0.42) transparent;
   }
 }
 

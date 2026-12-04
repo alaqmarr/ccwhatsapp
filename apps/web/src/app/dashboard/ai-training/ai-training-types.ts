@@ -87,3 +87,49 @@ export interface AiTrainingInitialData {
   documents: CompanyDoc[];
   websiteDocuments: WebsiteDoc[];
 }
+
+export function formatRuleScopeLabel(scope: string): string {
+  switch (scope) {
+    case "BOTH":
+      return "Customer Chats & Internal Notes";
+    case "CUSTOMER_CHAT":
+      return "Customer WhatsApp Replies";
+    case "STAFF_COPILOT":
+      return "Internal @ACRIO Notes";
+    default:
+      return scope;
+  }
+}
+
+export function formatDocCategoryLabel(category: string): string {
+  switch (category) {
+    case "COMPLIANCE":
+      return "Compliance";
+    case "CATALOGUE":
+      return "Catalogue / Price Sheet";
+    case "BANKING":
+      return "Banking";
+    case "COMPANY_PROFILE":
+      return "Company Profile";
+    default:
+      return category;
+  }
+}
+
+export function slugifyDocTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+export function normalizeDocSlugInput(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 80);
+}

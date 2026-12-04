@@ -206,7 +206,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                 onClick={() => onTranslateMessage?.(m.id)}
                 title="Translate note text to English"
                 aria-label="Translate note text to English"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/80 hover:bg-white border border-amber-300/80 text-[10.5px] font-semibold text-[#008069] cursor-pointer transition"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/80 hover:bg-white border border-amber-300/80 text-[11px] font-semibold text-[#008069] cursor-pointer transition"
               >
                 <Languages className="w-3 h-3" />
                 <span>Translate</span>
@@ -303,7 +303,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
               <button
                 type="button"
                 onClick={() => setHideBodyTranslation((v) => !v)}
-                className="text-[10.5px] font-medium text-amber-900/80 hover:text-amber-950 cursor-pointer"
+                className="text-[11px] font-medium text-amber-900/80 hover:text-amber-950 cursor-pointer"
               >
                 {hideBodyTranslation ? "Show" : "Hide"}
               </button>
@@ -347,7 +347,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                   onClick={() =>
                     onStageAttachmentsToReply(attachableFiles.map((a) => a.staged))
                   }
-                  className="cc-press px-2 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold cursor-pointer"
+                  className="cc-press px-2 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
                 >
                   Attach All to Reply ({attachableFiles.length})
                 </button>
@@ -406,7 +406,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                               )}
                               {capTr?.englishText && (
                                 <div className="rounded-md bg-emerald-50/75 border border-emerald-200/80 px-2 py-1 space-y-0.5">
-                                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#008069]">
+                                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#008069]">
                                     <span className="inline-flex items-center gap-1">
                                       <Languages className="w-3 h-3" />
                                       <span>English translation ({capTr.sourceLanguage})</span>
@@ -518,7 +518,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                                       [capKey]: !prev[capKey],
                                     }))
                                   }
-                                  className="text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                                  className="text-[11px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
                                 >
                                   {isHidden ? "Show" : "Hide"}
                                 </button>
@@ -540,7 +540,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                         <button
                           type="button"
                           onClick={() => onStageAttachmentsToReply([att.staged])}
-                          className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-[#e7fce3] border border-[#008069]/35 text-[#008069] text-[10.5px] font-semibold cursor-pointer"
+                          className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-[#e7fce3] border border-[#008069]/35 text-[#008069] text-[11px] font-semibold cursor-pointer"
                         >
                           <Paperclip className="w-3 h-3" />
                           <span>Use in Reply</span>

@@ -14,6 +14,15 @@ import {
   type TemplateCustomerContext,
 } from "@/lib/template-variables";
 
+function formatTemplateCategory(raw: string): string {
+  const upper = String(raw || "").trim().toUpperCase();
+  if (upper === "MARKETING") return "Marketing";
+  if (upper === "UTILITY") return "Utility";
+  if (upper === "AUTHENTICATION") return "Authentication";
+  if (!upper) return "Template";
+  return upper.charAt(0) + upper.slice(1).toLowerCase().replace(/_/g, " ");
+}
+
 export function EmptyChatStarterTemplates({
   templates,
   customer,
@@ -113,8 +122,8 @@ export function EmptyChatStarterTemplates({
                   <span className="text-xs font-semibold text-[#111b21] truncate">
                     {idx + 1}. {tpl.name}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-neutral-200 text-[10px] font-medium text-[#54656f] shrink-0">
-                    {tpl.category}
+                  <span className="px-2 py-0.5 rounded bg-white border border-neutral-200 text-[11px] font-medium text-[#54656f] shrink-0">
+                    {formatTemplateCategory(tpl.category)}
                   </span>
                 </div>
 
@@ -122,13 +131,17 @@ export function EmptyChatStarterTemplates({
                   <div className="space-y-1.5">
                     {headerIdx.map((idx) => (
                       <div key={`h_${tpl.id}_${idx}`} className="space-y-0.5">
-                        <label className="block text-[11px] font-medium text-[#54656f]">
+                        <label
+                          htmlFor={`empty-tpl-h-${tpl.id}-${idx}`}
+                          className="block text-[11px] font-medium text-[#54656f]"
+                        >
                           Header {`{{${idx}}}`}
                           {filled.sources[`h${idx}`]
                             ? ` (auto-filled from ${filled.sources[`h${idx}`]})`
                             : ""}
                         </label>
                         <input
+                          id={`empty-tpl-h-${tpl.id}-${idx}`}
                           type="text"
                           value={filled.headerValues[idx] || ""}
                           onChange={(e) =>
@@ -148,9 +161,13 @@ export function EmptyChatStarterTemplates({
                     {bodyIdx.map((idx) => {
                       const spec = resolveTemplateVariableSpec(tpl, "BODY", idx);
                       const isCustomMsg = spec?.label === "Custom Message";
+                      const fieldId = `empty-tpl-b-${tpl.id}-${idx}`;
                       return (
                         <div key={`b_${tpl.id}_${idx}`} className="space-y-0.5">
-                          <label className="block text-[11px] font-medium text-[#54656f]">
+                          <label
+                            htmlFor={fieldId}
+                            className="block text-[11px] font-medium text-[#54656f]"
+                          >
                             {spec?.label || `Variable {{${idx}}}`}
                             {filled.sources[`b${idx}`]
                               ? ` (auto-filled from ${filled.sources[`b${idx}`]})`
@@ -158,6 +175,7 @@ export function EmptyChatStarterTemplates({
                           </label>
                           {isCustomMsg ? (
                             <textarea
+                              id={fieldId}
                               rows={2}
                               value={filled.bodyValues[idx] || ""}
                               onChange={(e) => {
@@ -177,6 +195,7 @@ export function EmptyChatStarterTemplates({
                             />
                           ) : (
                             <input
+                              id={fieldId}
                               type="text"
                               value={filled.bodyValues[idx] || ""}
                               onChange={(e) =>
@@ -211,7 +230,7 @@ export function EmptyChatStarterTemplates({
                     className="text-xs leading-relaxed"
                   />
                   {filled.renderedFooter && (
-                    <div className="mt-1.5 text-[10.5px] text-[#54656f]">
+                    <div className="mt-1.5 text-[11px] text-[#54656f]">
                       {filled.renderedFooter}
                     </div>
                   )}

@@ -151,7 +151,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
             <button
               type="button"
               onClick={() => setEditingId("")}
-              className="px-2.5 py-1 rounded border border-neutral-300 text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+              className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded border border-neutral-300 text-neutral-700 hover:bg-neutral-50 cursor-pointer"
             >
               Exit Edit Mode (Save as New)
             </button>
@@ -162,9 +162,10 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-semibold text-emerald-950">
               <Bot className="w-4 h-4 text-[#008069]" />
-              <span>Meta-Compliant Template Drafter (AI + Auto Flow Mapping)</span>
+              <span>Meta-Compliant Template Drafter (Smart Draft &amp; Button Flows)</span>
             </div>
             <select
+              aria-label="Select brand for template draft"
               value={aiBrand}
               onChange={(e) =>
                 setAiBrand(
@@ -184,6 +185,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
+              aria-label="Describe your template message goal"
               value={aiGoal}
               onChange={(e) => setAiGoal(e.target.value)}
               placeholder="Describe your message goal (e.g. Order ready for pickup with Track Order and Call Desk buttons)..."
@@ -193,7 +195,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               type="button"
               disabled={draftingAi}
               onClick={() => void onDraftWithMetaAi()}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-[#008069] hover:bg-[#006b57] text-white font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+              className="min-h-11 sm:min-h-9 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-[#008069] hover:bg-[#006b57] text-white font-semibold cursor-pointer disabled:opacity-60 shrink-0"
             >
               <Bot className="w-3.5 h-3.5" />
               <span>{draftingAi ? "Drafting..." : "Draft Compliant Template"}</span>
@@ -209,9 +211,9 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
         </div>
 
         <div className="space-y-1.5">
-          <label className="block font-medium text-neutral-700">
+          <span className="block font-medium text-neutral-700">
             1-Click Starter Templates
-          </label>
+          </span>
           <div className="flex flex-wrap gap-1.5">
             {(
               [
@@ -227,7 +229,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
                 key={p.id}
                 type="button"
                 onClick={() => onApplyPreset(p.id)}
-                className="px-2.5 py-1.5 rounded-md bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-medium cursor-pointer"
+                className="min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded-md bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-medium cursor-pointer"
               >
                 {p.label}
               </button>
@@ -237,10 +239,11 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="tpl-name" className="block font-medium text-neutral-700 mb-1">
               Template Name (lowercase_with_underscores)
             </label>
             <input
+              id="tpl-name"
               type="text"
               value={name}
               onChange={(e) => setName(slugifyName(e.target.value))}
@@ -250,10 +253,11 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
           </div>
 
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="tpl-category" className="block font-medium text-neutral-700 mb-1">
               Message Category
             </label>
             <select
+              id="tpl-category"
               value={category}
               onChange={(e) => setCategory(e.target.value as TemplateCategory)}
               className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white"
@@ -265,10 +269,11 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
           </div>
 
           <div>
-            <label className="block font-medium text-neutral-700 mb-1">
+            <label htmlFor="tpl-language" className="block font-medium text-neutral-700 mb-1">
               Language
             </label>
             <select
+              id="tpl-language"
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
               className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white"
@@ -289,8 +294,9 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2">
-          <label className="inline-flex items-center gap-2 cursor-pointer text-neutral-700">
+          <label htmlFor="tpl-allow-category-change" className="inline-flex items-center gap-2 cursor-pointer text-neutral-700">
             <input
+              id="tpl-allow-category-change"
               type="checkbox"
               checked={allowCategoryChange}
               onChange={(e) => setAllowCategoryChange(e.target.checked)}
@@ -303,8 +309,11 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
 
           {category === "AUTHENTICATION" && (
             <div className="flex items-center gap-2">
-              <span className="text-neutral-600">OTP Expiry (mins):</span>
+              <label htmlFor="tpl-otp-expiry" className="text-neutral-600">
+                OTP Expiry (mins):
+              </label>
               <input
+                id="tpl-otp-expiry"
                 type="number"
                 min={1}
                 max={90}
@@ -334,12 +343,15 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
 
         <div className="p-3.5 rounded-lg border border-neutral-200 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-neutral-900">Message Body</span>
+            <label htmlFor="tpl-body" className="font-semibold text-neutral-900">
+              Message Body
+            </label>
             <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 onClick={() => onWrapBodySelection("*")}
-                className="px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-bold cursor-pointer"
+                aria-label="Bold selected text"
+                className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-bold cursor-pointer"
                 title="Bold"
               >
                 B
@@ -347,7 +359,8 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               <button
                 type="button"
                 onClick={() => onWrapBodySelection("_")}
-                className="px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 italic cursor-pointer"
+                aria-label="Italicize selected text"
+                className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 italic cursor-pointer"
                 title="Italic"
               >
                 I
@@ -355,7 +368,8 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               <button
                 type="button"
                 onClick={() => onWrapBodySelection("~")}
-                className="px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 line-through cursor-pointer"
+                aria-label="Strikethrough selected text"
+                className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 line-through cursor-pointer"
                 title="Strikethrough"
               >
                 S
@@ -363,7 +377,8 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               <button
                 type="button"
                 onClick={() => onWrapBodySelection("`")}
-                className="px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-mono cursor-pointer"
+                aria-label="Monospace selected text"
+                className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 px-2 py-1 rounded bg-neutral-100 hover:bg-neutral-200 font-mono cursor-pointer"
                 title="Monospace"
               >
                 {"</>"}
@@ -371,7 +386,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               <button
                 type="button"
                 onClick={onInsertNextVariable}
-                className="px-2.5 py-1 rounded bg-[#e7fce3] hover:bg-[#d3f8cc] text-[#008069] font-semibold cursor-pointer"
+                className="min-h-11 sm:min-h-7 px-2.5 py-1 rounded bg-[#e7fce3] hover:bg-[#d3f8cc] text-[#008069] font-semibold cursor-pointer"
               >
                 + Add Variable {"{{n}}"}
               </button>
@@ -379,6 +394,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
           </div>
 
           <textarea
+            id="tpl-body"
             ref={bodyRef}
             rows={4}
             maxLength={1024}
@@ -407,6 +423,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
                     {`{{${v.index}}}`}
                   </span>
                   <select
+                    aria-label={`Auto-fill source for variable ${v.index}`}
                     value={v.sourceField}
                     onChange={(e) => {
                       const nextField = e.target
@@ -440,6 +457,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
                   </select>
                   <input
                     type="text"
+                    aria-label={`Sample value for variable ${v.index}`}
                     value={v.sampleValue}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -462,9 +480,9 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
 
         <div className="p-3.5 rounded-lg border border-neutral-200 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-neutral-900">
+            <label htmlFor="tpl-footer" className="font-semibold text-neutral-900">
               Footer (Optional Grey Note)
-            </span>
+            </label>
             <button
               type="button"
               onClick={() =>
@@ -476,6 +494,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
             </button>
           </div>
           <input
+            id="tpl-footer"
             type="text"
             maxLength={60}
             value={footerText}

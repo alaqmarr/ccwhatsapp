@@ -518,6 +518,22 @@ export function useInboxRealtimeAndData({
     [queryClient]
   );
 
+  const removeOptimisticMessage = useCallback(
+    (convId: string, tempId: string) => {
+      queryClient.setQueryData<ConversationDetailBundle>(
+        inboxKeys.detail(convId),
+        (cur) => {
+          if (!cur) return cur;
+          return {
+            ...cur,
+            messages: cur.messages.filter((m) => m.id !== tempId),
+          };
+        }
+      );
+    },
+    [queryClient]
+  );
+
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 15000);
     return () => clearInterval(t);
@@ -831,6 +847,7 @@ export function useInboxRealtimeAndData({
     lastSyncedProfileConvIdRef,
     appendOptimisticMessage,
     patchOptimisticMessage,
+    removeOptimisticMessage,
     refreshThreadsSilently,
     scheduleThreadsRefresh,
     fetchAndCacheDetail,

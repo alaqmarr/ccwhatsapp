@@ -34,6 +34,17 @@ import { UtmAudienceTech } from "./UtmAudienceTech";
 import { UtmLiveEventsTable } from "./UtmLiveEventsTable";
 import { UtmLinkBuilderPanel } from "./UtmLinkBuilderPanel";
 
+const EVENT_TYPE_LABELS: Record<string, string> = {
+  SHORTLINK_CLICK: "Shortlink Click",
+  PAGE_VIEW: "Page View",
+  PRODUCT_VIEW: "Product View",
+  WHATSAPP_CLICK: "WhatsApp Click",
+  CALL_CLICK: "Call Click",
+  ENQUIRY_SUBMIT: "Enquiry Submit",
+  QUOTE_CLICK: "Quote Click",
+  CUSTOM: "Custom Event",
+};
+
 type UtmSubTab =
   | "OVERVIEW"
   | "CAMPAIGNS"
@@ -188,7 +199,7 @@ export function UtmAnalyticsClient({
 
   return (
     <div className="p-4 sm:p-6 w-full space-y-5">
-      <header className="bg-white rounded-xl border border-neutral-200 p-5 space-y-4">
+      <header className="border-b border-neutral-200 pb-4 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -200,7 +211,7 @@ export function UtmAnalyticsClient({
               </h1>
             </div>
             <p className="text-xs text-neutral-600">
-              Tracks every utm_source, utm_medium, utm_campaign, utm_content, utm_term, ad click ID, shortlink click, and website lead across classicconcepts.in and classicedge53.com.
+              Tracks every campaign source, link click, ad click, and website enquiry across classicconcepts.in and classicedge53.com.
             </p>
           </div>
 
@@ -211,7 +222,7 @@ export function UtmAnalyticsClient({
                   key={opt.id}
                   type="button"
                   onClick={() => setBrand(opt.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  className={`min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                     brand === opt.id
                       ? "bg-white text-neutral-900 shadow-2xs"
                       : "text-neutral-600 hover:text-neutral-900"
@@ -228,7 +239,7 @@ export function UtmAnalyticsClient({
                   key={opt.id}
                   type="button"
                   onClick={() => setRange(opt.id)}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  className={`min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                     range === opt.id
                       ? "bg-white text-neutral-900 shadow-2xs"
                       : "text-neutral-600 hover:text-neutral-900"
@@ -242,10 +253,10 @@ export function UtmAnalyticsClient({
             <button
               type="button"
               onClick={() => setIncludeBots((prev) => !prev)}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+              className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 cursor-pointer transition-colors ${
                 includeBots
-                  ? "bg-amber-50 border-amber-300 text-amber-800"
-                  : "bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+                  ? "bg-amber-50 border border-amber-300 text-amber-800"
+                  : "cc-btn-secondary"
               }`}
             >
               {includeBots ? "Including Bots & Previews" : "Real Visitors Only"}
@@ -255,7 +266,7 @@ export function UtmAnalyticsClient({
               type="button"
               onClick={() => fetchData(true)}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 cursor-pointer transition-colors"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -265,7 +276,7 @@ export function UtmAnalyticsClient({
 
             <a
               href={`/api/utm-analytics?${buildQueryString()}&format=csv`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 transition-colors"
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
@@ -274,7 +285,7 @@ export function UtmAnalyticsClient({
             <button
               type="button"
               onClick={() => setActiveTab("BUILDER")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-xs font-semibold text-white cursor-pointer transition-colors"
+              className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
             >
               <Link2 className="w-3.5 h-3.5" />
               <span>Build UTM Link</span>
@@ -284,13 +295,14 @@ export function UtmAnalyticsClient({
 
         <div className="pt-3 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 text-xs">
           <div className="relative lg:col-span-2">
-            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              aria-label="Search UTM analytics"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search URL, product, short code, click ID, city..."
-              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:bg-white focus:outline-none focus:border-[#008069]"
+              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
             />
           </div>
 
@@ -360,7 +372,7 @@ export function UtmAnalyticsClient({
               <option value="">All Events</option>
               {data.facets.eventTypes.map((et) => (
                 <option key={et} value={et}>
-                  {et}
+                  {EVENT_TYPE_LABELS[et] || et}
                 </option>
               ))}
             </select>
@@ -368,8 +380,9 @@ export function UtmAnalyticsClient({
               <button
                 type="button"
                 onClick={resetFilters}
+                aria-label="Reset all filters"
                 title="Reset all filters"
-                className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer shrink-0"
+                className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -377,7 +390,11 @@ export function UtmAnalyticsClient({
           </div>
         </div>
 
-        <nav className="flex flex-wrap gap-1.5 pt-2 border-t border-neutral-100">
+        <nav
+          role="tablist"
+          aria-label="UTM Analytics sections"
+          className="flex flex-wrap gap-1.5 pt-2 border-t border-neutral-100"
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -385,8 +402,10 @@ export function UtmAnalyticsClient({
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                className={`min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   active
                     ? "bg-[#e8f5f0] text-[#008069] border border-[#b7e2d5]"
                     : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 border border-transparent"

@@ -79,14 +79,15 @@ export function EnquiriesKpiAndFilters({
           <button
             key={c.id}
             type="button"
+            aria-pressed={c.active}
             onClick={c.onClick}
             className={`cc-card-surface cc-press text-left p-3.5 rounded-xl cursor-pointer transition-colors ${
               c.active
                 ? "bg-[#e8f5f0] text-[#008069] ring-1 ring-[#008069]"
-                : "bg-white text-slate-800 hover:bg-neutral-50/70"
+                : "bg-white text-neutral-800 hover:bg-neutral-50/70"
             }`}
           >
-            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 truncate">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-neutral-600 truncate">
               {c.id === "CC" && <ClassicConceptsMark size={14} />}
               {c.id === "CE53" && <ClassicEdgeMark size={14} />}
               <span className="truncate">{c.label}</span>
@@ -100,20 +101,21 @@ export function EnquiriesKpiAndFilters({
 
       <div className="bg-white rounded-xl border border-neutral-200 px-3.5 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            aria-label="Search website enquiries"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by customer name, phone, product, or message..."
-            className="w-full pl-9 pr-8 py-1.5 rounded-full bg-[#f0f2f5] text-xs sm:text-[13px] text-slate-900 placeholder:text-slate-500 focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#00a884]/40 transition-colors"
+            className="w-full min-h-[44px] sm:min-h-0 pl-9 pr-11 sm:pr-9 py-1.5 rounded-full bg-[#f0f2f5] text-xs sm:text-[13px] text-neutral-900 placeholder:text-neutral-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear enquiry search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+              className="absolute right-0.5 sm:right-2 top-1/2 -translate-y-1/2 w-11 h-11 sm:w-7 sm:h-7 flex items-center justify-center rounded-full text-neutral-500 hover:text-neutral-800 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -127,7 +129,7 @@ export function EnquiriesKpiAndFilters({
               setBrandFilter("ALL");
               setStatusFilter("ALL");
             }}
-            className="cc-press cc-pill cc-pill-sm bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-slate-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer"
           >
             <span>Reset filter</span>
           </button>

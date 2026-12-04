@@ -79,6 +79,8 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   const [inspectBroadcast, setInspectBroadcast] =
     useState<BroadcastItem | null>(null);
+  const [pendingCancelBroadcast, setPendingCancelBroadcast] =
+    useState<BroadcastItem | null>(null);
   const [pendingDeleteList, setPendingDeleteList] = useState<{
     id: string;
     name: string;
@@ -97,6 +99,14 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
   const [syncingCatalogLinks, setSyncingCatalogLinks] =
     useState<boolean>(false);
 
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
   const flashMessage = useCallback((msg: string, isError = false) => {
     if (isError) {
       setErrorMsg(msg);
@@ -105,7 +115,8 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
       setFeedback(msg);
       setErrorMsg("");
     }
-    setTimeout(() => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => {
       setFeedback("");
       setErrorMsg("");
     }, 4500);
@@ -241,7 +252,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
           }),
         });
         const data = await res.json().catch(() => ({}));
-        if (data.ok) {
+        if (res.ok && data.ok) {
           setBcName("");
           setBcScheduledFor("");
           const skippedNote =
@@ -284,7 +295,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
         | "resume_broadcast"
         | "retry_failed_broadcast"
         | "cancel_broadcast"
-    ) => {
+    ): Promise<boolean> => {
       setBusyCampaignId(broadcastId);
       try {
         const res = await fetch("/api/marketing", {
@@ -293,7 +304,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
           body: JSON.stringify({ action, broadcastId }),
         });
         const data = await res.json().catch(() => ({}));
-        if (data.ok) {
+        if (res.ok && data.ok) {
           const msgMap: Record<typeof action, string> = {
             pause_broadcast: "Broadcast queue paused.",
             resume_broadcast: "Broadcast queue resumed safely.",
@@ -309,15 +320,30 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
               queryKey: ["marketing", "recipients", broadcastId],
             });
           }
-        } else {
-          flashMessage(data.error || "Could not update broadcast queue.", true);
+          return true;
         }
+        flashMessage(data.error || "Could not update broadcast queue.", true);
+        return false;
+      } catch {
+        flashMessage("Network error while updating broadcast queue.", true);
+        return false;
       } finally {
         setBusyCampaignId("");
       }
     },
     [flashMessage, queryClient]
   );
+
+  const confirmCancelBroadcast = useCallback(async () => {
+    if (!pendingCancelBroadcast) return;
+    const ok = await handleCampaignControl(
+      pendingCancelBroadcast.id,
+      "cancel_broadcast"
+    );
+    if (ok) {
+      setPendingCancelBroadcast(null);
+    }
+  }, [pendingCancelBroadcast, handleCampaignControl]);
 
   const handleSaveSafetySettings = useCallback(
     async (e: React.FormEvent): Promise<boolean> => {
@@ -333,7 +359,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
           }),
         });
         const data = await res.json().catch(() => ({}));
-        if (data.ok) {
+        if (res.ok && data.ok) {
           if (data.queueSettings) setSafetyDraft(data.queueSettings);
           flashMessage("Saved anti-spam broadcast protection settings.");
           await queryClient.invalidateQueries({
@@ -342,6 +368,9 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
           return true;
         }
         flashMessage(data.error || "Could not save safety settings.", true);
+        return false;
+      } catch {
+        flashMessage("Network error while saving safety settings.", true);
         return false;
       } finally {
         setSavingSafety(false);
@@ -397,7 +426,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.ok) {
+      if (res.ok && data.ok) {
         flashMessage("Customer list saved.");
         setAcrioPreview(null);
         await queryClient.invalidateQueries({
@@ -406,6 +435,8 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
       } else {
         flashMessage(data.error || "Permission required to save lists.", true);
       }
+    } catch {
+      flashMessage("Network error while saving customer list.", true);
     } finally {
       setSavingList(false);
     }
@@ -431,7 +462,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.ok) {
+      if (res.ok && data.ok) {
         setPendingDeleteList(null);
         flashMessage("Customer list removed.");
         await queryClient.invalidateQueries({
@@ -440,6 +471,8 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
       } else {
         flashMessage(data.error || "Could not delete list.", true);
       }
+    } catch {
+      flashMessage("Network error while removing customer list.", true);
     } finally {
       setDeletingList(false);
     }
@@ -452,28 +485,33 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
       targetUrl: string;
       linkType: string;
     }): Promise<boolean> => {
-      const res = await fetch("/api/marketing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create_custom_link",
-          title: input.title,
-          code: input.code || undefined,
-          targetUrl: input.targetUrl,
-          linkType: input.linkType,
-          utmCampaign: "whatsapp_share",
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (data.ok) {
-        flashMessage(`Created ${formatShortLinkUrl(data.link.code)}`);
-        await queryClient.invalidateQueries({
-          queryKey: ["marketing", "overview"],
+      try {
+        const res = await fetch("/api/marketing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_custom_link",
+            title: input.title,
+            code: input.code || undefined,
+            targetUrl: input.targetUrl,
+            linkType: input.linkType,
+            utmCampaign: "whatsapp_share",
+          }),
         });
-        return true;
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          flashMessage(`Created ${formatShortLinkUrl(data.link.code)}`);
+          await queryClient.invalidateQueries({
+            queryKey: ["marketing", "overview"],
+          });
+          return true;
+        }
+        flashMessage(data.error || "Could not create short link.", true);
+        return false;
+      } catch {
+        flashMessage("Network error while creating short link.", true);
+        return false;
       }
-      flashMessage(data.error || "Could not create short link.", true);
-      return false;
     },
     [flashMessage, queryClient]
   );
@@ -561,6 +599,9 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
     refreshAll,
     handleLaunchBroadcast,
     handleCampaignControl,
+    pendingCancelBroadcast,
+    setPendingCancelBroadcast,
+    confirmCancelBroadcast,
     handleSaveSafetySettings,
     handleAcrioPreview,
     handleSaveAcrioList,

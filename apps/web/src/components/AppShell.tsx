@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Search,
+  UserCircle2,
   X,
 } from "lucide-react";
 import type { AuthenticatedUser } from "@cc/auth";
@@ -74,6 +75,14 @@ export function AppShell({
   const [checkingBridge, setCheckingBridge] = useState(false);
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [liveBadges, setLiveBadges] = useState<LiveSidebarBadges>({});
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasMobileNavOpenRef = useRef(false);
+  const quickJumpOpenRef = useRef(quickJumpOpen);
+  quickJumpOpenRef.current = quickJumpOpen;
 
   useEffect(() => {
     if (user.status !== "ACTIVE" || user.role === "CLIENT") return;
@@ -196,7 +205,11 @@ export function AppShell({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setQuickJumpOpen((prev) => !prev);
+        setQuickJumpOpen((prev) => {
+          const next = !prev;
+          if (next) setMobileNavOpen(false);
+          return next;
+        });
       } else if (e.key === "Escape") {
         setQuickJumpOpen(false);
         setMobileNavOpen(false);
@@ -274,17 +287,83 @@ export function AppShell({
       ? pathname === "/dashboard"
       : pathname === href || (href !== "/onboarding" && pathname.startsWith(href));
 
+  useEffect(() => {
+    if (!mobileNavOpen) {
+      if (wasMobileNavOpenRef.current) {
+        wasMobileNavOpenRef.current = false;
+        if (!quickJumpOpenRef.current) {
+          mobileMenuBtnRef.current?.focus();
+        }
+      }
+      return;
+    }
+
+    wasMobileNavOpenRef.current = true;
+    const rafId = window.requestAnimationFrame(() => {
+      mobileCloseBtnRef.current?.focus();
+    });
+
+    const onDrawerKeyDown = (e: KeyboardEvent) => {
+      if (quickJumpOpenRef.current) return;
+      if (e.key !== "Tab" || !mobileDrawerRef.current) return;
+      const focusables = Array.from(
+        mobileDrawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (e.shiftKey) {
+        if (!active || !mobileDrawerRef.current.contains(active) || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !mobileDrawerRef.current.contains(active) || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", onDrawerKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("keydown", onDrawerKeyDown);
+    };
+  }, [mobileNavOpen]);
+
   const activeNavLabel =
-    (pinnedInbox.visible && isNavActive(pinnedInbox.href)
-      ? pinnedInbox.label
-      : navSections
-          .flatMap((s) => s.items)
-          .find((i) => isNavActive(i.href))?.label) || "Workspace";
+    pathname.startsWith("/dashboard/profile")
+      ? "My Profile"
+      : (pinnedInbox.visible && isNavActive(pinnedInbox.href)
+          ? pinnedInbox.label
+          : navSections
+              .flatMap((s) => s.items)
+              .find((i) => isNavActive(i.href))?.label) || "Workspace";
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError(null);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        const d = await res.json().catch(() => null);
+        throw new Error(d?.error || "Could not sign out. Please try again.");
+      }
+      router.push("/login");
+      router.refresh();
+    } catch (err) {
+      setLogoutError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not sign out. Check your connection and try again."
+      );
+      setLoggingOut(false);
+    }
   }
 
   const renderSidebarContent = (compactRail: boolean) => {
@@ -327,7 +406,7 @@ export function AppShell({
                     : "Shrink to icons"
                 }
                 aria-label={compactRail ? "Expand sidebar" : "Shrink sidebar"}
-                className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer shrink-0"
+                className="hidden lg:inline-flex p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 cursor-pointer shrink-0"
               >
                 {compactRail ? (
                   <PanelLeftOpen className="w-4 h-4" />
@@ -340,25 +419,42 @@ export function AppShell({
                 onClick={toggleSidebarHidden}
                 title="Hide left navigation window"
                 aria-label="Hide navigation sidebar"
-                className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer shrink-0"
+                className="hidden lg:inline-flex p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 cursor-pointer shrink-0"
               >
                 <ChevronsLeft className="w-4 h-4" />
               </button>
               <button
+                ref={mobileCloseBtnRef}
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                className="lg:hidden min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-lg text-neutral-600 hover:bg-neutral-100 cursor-pointer"
                 aria-label="Close menu"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
           </div>
-          {!compactRail && (
+          {compactRail ? (
             <button
               type="button"
-              onClick={() => setQuickJumpOpen(true)}
-              className="cc-press w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-left flex items-center justify-between gap-2 text-xs text-[#54656f] cursor-pointer"
+              onClick={() => {
+                setMobileNavOpen(false);
+                setQuickJumpOpen(true);
+              }}
+              aria-label="Quick jump"
+              title="Quick jump (Ctrl+K)"
+              className="cc-press w-full min-h-9 p-2 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] flex items-center justify-center text-[#54656f] cursor-pointer"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNavOpen(false);
+                setQuickJumpOpen(true);
+              }}
+              className="cc-press w-full min-h-11 lg:min-h-0 px-2.5 py-2 lg:py-1.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-left flex items-center justify-between gap-2 text-xs text-[#54656f] cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5 truncate">
                 <Search className="w-3.5 h-3.5 text-[#54656f] shrink-0" />
@@ -373,17 +469,31 @@ export function AppShell({
 
         <div
           className={`${
-            compactRail ? "px-2 py-2 flex flex-col items-center" : "px-3.5 py-2 space-y-1"
-          } border-b border-neutral-200 bg-slate-50/75 shrink-0`}
+            compactRail ? "px-2 py-2 flex flex-col items-center gap-1" : "px-3.5 py-2 space-y-1"
+          } border-b border-neutral-200 bg-neutral-50/75 shrink-0`}
         >
           {compactRail ? (
-            isActiveAccount &&
-            user.role !== "CLIENT" && (
-              <>
-                <NotificationBell userId={user.id} userName={user.name} />
-                <StaffAvailabilityControl userId={user.id} compactRail />
-              </>
-            )
+            <>
+              <Link
+                href="/dashboard/profile"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="My Profile"
+                title={`My Profile (${user.name})`}
+                className={`min-w-9 min-h-9 p-1.5 rounded-lg flex items-center justify-center transition-colors ${
+                  pathname.startsWith("/dashboard/profile")
+                    ? "bg-[#008069] text-white"
+                    : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
+                }`}
+              >
+                <UserCircle2 className="w-4 h-4" />
+              </Link>
+              {isActiveAccount && user.role !== "CLIENT" && (
+                <>
+                  <NotificationBell userId={user.id} userName={user.name} />
+                  <StaffAvailabilityControl userId={user.id} compactRail />
+                </>
+              )}
+            </>
           ) : (
             <>
               <div className="flex items-start justify-between gap-2">
@@ -393,10 +503,10 @@ export function AppShell({
                   className="min-w-0 block group"
                   title="Edit my profile and email"
                 >
-                  <div className="font-display text-[13px] font-bold tracking-tight text-slate-900 truncate group-hover:text-[#008069]">
+                  <div className="font-display text-[13px] font-bold tracking-tight text-neutral-900 truncate group-hover:text-[#008069]">
                     {user.name}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[11px] text-neutral-500 truncate">
                     {user.email}
                   </div>
                 </Link>
@@ -423,7 +533,11 @@ export function AppShell({
           >
             <Link
               href={pinnedInbox.href}
-              title={pinnedInbox.label}
+              title={
+                compactRail && pinnedInbox.badge
+                  ? `${pinnedInbox.label} (${pinnedInbox.badge})`
+                  : pinnedInbox.label
+              }
               onClick={() => {
                 setMobileNavOpen(false);
                 if (pathname !== pinnedInbox.href) {
@@ -431,18 +545,28 @@ export function AppShell({
                 }
               }}
               className={`cc-press flex items-center ${
-                compactRail ? "justify-center px-2 py-2" : "justify-between px-3 py-2"
+                compactRail ? "justify-center px-2 py-2" : "justify-between min-h-11 lg:min-h-0 px-3 py-2.5 lg:py-2"
               } rounded-[10px] text-[13px] font-semibold transition-colors ${
                 pinnedActive
                   ? "bg-[#008069] text-white shadow-[0_2px_8px_-2px_rgba(0,128,105,0.45)]"
                   : "bg-[#e8f5f0] border border-emerald-200/90 text-[#008069] hover:bg-[#d8efe6]"
               }`}
             >
-              <span className="flex items-center gap-2 min-w-0">
+              <span className="relative flex items-center gap-2 min-w-0">
                 {navigatingTo === pinnedInbox.href && !pinnedActive ? (
                   <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
                 ) : (
                   <PinnedIcon className="w-4 h-4 shrink-0" />
+                )}
+                {compactRail && Boolean(pinnedInbox.badge) && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ${
+                      pinnedActive
+                        ? "bg-white ring-[#008069]"
+                        : "bg-rose-600 ring-[#e8f5f0]"
+                    }`}
+                  />
                 )}
                 {!compactRail && (
                   <span className="truncate">{pinnedInbox.label}</span>
@@ -454,7 +578,7 @@ export function AppShell({
                     pinnedActive
                       ? "bg-white/20 text-white"
                       : pinnedInbox.badge
-                      ? "bg-[#25d366] text-white"
+                      ? "bg-[#008069] text-white"
                       : "bg-white text-[#008069]"
                   }`}
                 >
@@ -487,7 +611,7 @@ export function AppShell({
                     type="button"
                     onClick={() => toggleSection(section.id)}
                     aria-expanded={!isCollapsed}
-                    className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] font-semibold tracking-[0.01em] text-[#54656f] hover:text-[#111b21] hover:bg-neutral-100 cursor-pointer select-none"
+                    className="w-full min-h-11 lg:min-h-0 flex items-center justify-between px-2.5 py-2.5 lg:py-1 rounded-md text-[11px] font-semibold tracking-[0.01em] text-[#54656f] hover:text-[#111b21] hover:bg-neutral-100 cursor-pointer select-none"
                   >
                     <span>{section.heading}</span>
                     {isCollapsed ? (
@@ -506,7 +630,13 @@ export function AppShell({
                       <Link
                         key={item.href}
                         href={item.href}
-                        title={compactRail ? item.label : undefined}
+                        title={
+                          compactRail
+                            ? item.badge
+                              ? `${item.label} (${item.badge})`
+                              : item.label
+                            : undefined
+                        }
                         onClick={() => {
                           setMobileNavOpen(false);
                           if (pathname !== item.href) {
@@ -516,18 +646,28 @@ export function AppShell({
                         className={`cc-press flex items-center ${
                           compactRail
                             ? "justify-center px-2 py-2"
-                            : "justify-between gap-2 px-2.5 py-1.5"
+                            : "justify-between gap-2 min-h-11 lg:min-h-0 px-2.5 py-2.5 lg:py-1.5"
                         } rounded-[10px] text-[13px] tracking-[-0.01em] transition-colors ${
                           active
                             ? "bg-[#008069] text-white font-semibold shadow-[0_2px_8px_-2px_rgba(0,128,105,0.4)]"
-                            : "text-[#111b21] font-medium hover:bg-neutral-100 hover:text-slate-950"
+                            : "text-[#111b21] font-medium hover:bg-neutral-100 hover:text-neutral-950"
                         }`}
                       >
-                        <span className="flex items-center gap-2 truncate">
+                        <span className="relative flex items-center gap-2 min-w-0">
                           {navigatingTo === item.href && !active ? (
                             <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#008069]" />
                           ) : (
                             <Icon className="w-4 h-4 shrink-0" />
+                          )}
+                          {compactRail && item.badge && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ${
+                                active
+                                  ? "bg-white ring-[#008069]"
+                                  : "bg-amber-500 ring-white"
+                              }`}
+                            />
                           )}
                           {!compactRail && (
                             <span className="truncate">{item.label}</span>
@@ -564,7 +704,7 @@ export function AppShell({
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
                     !bridgeSummary.loaded
-                      ? "bg-slate-300"
+                      ? "bg-neutral-300"
                       : bridgeSummary.cc3003
                       ? "bg-emerald-500"
                       : "bg-amber-400"
@@ -581,7 +721,7 @@ export function AppShell({
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
                     !bridgeSummary.loaded
-                      ? "bg-slate-300"
+                      ? "bg-neutral-300"
                       : bridgeSummary.ce3002
                       ? "bg-emerald-500"
                       : "bg-amber-400"
@@ -599,7 +739,7 @@ export function AppShell({
                   type="button"
                   onClick={() => void checkBridgeHealth(true)}
                   disabled={checkingBridge}
-                  className="ml-0.5 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer disabled:opacity-50"
+                  className="ml-0.5 p-0.5 rounded text-neutral-500 hover:text-neutral-700 hover:bg-neutral-200/60 cursor-pointer disabled:opacity-50"
                   title="Check website bridge status"
                   aria-label="Check website bridge status"
                 >
@@ -612,16 +752,25 @@ export function AppShell({
               </span>
             </div>
           )}
+          {logoutError && !compactRail && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] text-rose-800">
+              {logoutError}
+            </div>
+          )}
           <button
             type="button"
-            onClick={handleLogout}
-            title="Sign out"
-            className={`w-full flex items-center justify-center gap-2 ${
-              compactRail ? "px-2 py-2" : "px-3 py-2"
-            } rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-semibold border border-neutral-200 cursor-pointer transition-colors`}
+            onClick={() => void handleLogout()}
+            disabled={loggingOut}
+            title={loggingOut ? "Signing out..." : "Sign out"}
+            aria-label={loggingOut ? "Signing out..." : "Sign out"}
+            className={`w-full min-h-11 lg:min-h-0 flex items-center justify-center gap-2 ${
+              compactRail ? "px-2 py-2" : "px-3 py-2.5 lg:py-2"
+            } rounded-lg bg-white hover:bg-neutral-50 text-neutral-700 hover:text-neutral-900 text-xs font-semibold border border-neutral-200 cursor-pointer transition-colors disabled:opacity-60`}
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
-            {!compactRail && <span>Sign out</span>}
+            {!compactRail && (
+              <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
+            )}
           </button>
         </div>
       </>
@@ -629,7 +778,7 @@ export function AppShell({
   };
 
   return (
-    <div className="h-dvh max-h-dvh overflow-hidden w-full flex flex-col lg:flex-row bg-neutral-50 text-slate-900 relative">
+    <div className="h-dvh max-h-dvh overflow-hidden w-full flex flex-col lg:flex-row bg-neutral-50 text-neutral-900 relative">
       {navigatingTo && (
         <div
           aria-hidden="true"
@@ -637,21 +786,22 @@ export function AppShell({
         />
       )}
       {/* Compact Sticky Mobile Top Bar (< lg) */}
-      <header className="lg:hidden h-12 px-2.5 bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">
+      <header className="lg:hidden h-14 lg:h-12 px-2.5 bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <button
+            ref={mobileMenuBtnRef}
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="p-1.5 rounded-lg text-[#111b21] hover:bg-neutral-100 relative shrink-0"
+            className="min-w-11 min-h-11 inline-flex items-center justify-center p-2 rounded-lg text-[#111b21] hover:bg-neutral-100 relative shrink-0 cursor-pointer"
             aria-label="Open navigation menu"
           >
             <Menu className="w-5 h-5" />
             {pendingApprovalsCount > 0 && (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500" />
+              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-500" />
             )}
           </button>
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <span className="w-5 h-5 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0">
+            <span className="w-5 h-5 rounded-full bg-[#008069] text-white inline-flex items-center justify-center shrink-0">
               <WhatsAppLogoIcon size={12} />
             </span>
             <span className="font-display text-sm font-semibold text-[#111b21] truncate">
@@ -669,7 +819,7 @@ export function AppShell({
             pathname !== "/dashboard/inbox" && (
               <Link
                 href="/dashboard/inbox"
-                className="px-2.5 py-1 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap"
+                className="min-h-11 inline-flex items-center px-3 py-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Chats
               </Link>
@@ -684,10 +834,16 @@ export function AppShell({
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/45 cc-backdrop-in"
+            className="fixed inset-0 bg-neutral-900/45 cc-backdrop-in"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative w-72 max-w-[86vw] h-full bg-white flex flex-col shadow-2xl z-10 overflow-hidden scroll-contain pb-safe cc-drawer-left">
+          <aside
+            ref={mobileDrawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="relative w-72 max-w-[86vw] h-full bg-white flex flex-col shadow-2xl z-10 overflow-hidden scroll-contain pb-safe cc-drawer-left"
+          >
             {renderSidebarContent(false)}
           </aside>
         </div>
@@ -732,6 +888,22 @@ export function AppShell({
 
       {/* Independent Scrollable Main Workspace */}
       <main className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden flex flex-col scroll-contain">
+        {logoutError && (
+          <div
+            role="alert"
+            className="mx-3 mt-3 sm:mx-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800 flex items-center justify-between gap-3 shrink-0"
+          >
+            <span className="min-w-0 flex-1 font-medium">{logoutError}</span>
+            <button
+              type="button"
+              onClick={() => setLogoutError(null)}
+              aria-label="Dismiss sign out error"
+              className="px-2 py-1 rounded-md bg-white border border-rose-200 text-rose-800 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {children}
       </main>
     </div>

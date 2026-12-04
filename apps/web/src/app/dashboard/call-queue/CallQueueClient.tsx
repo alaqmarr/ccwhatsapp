@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Headphones, Plus, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, Headphones, Plus, RefreshCw, Search, X } from "lucide-react";
 import { CardListSkeleton } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import type {
@@ -41,7 +41,9 @@ export function CallQueueClient({
   );
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string>("");
   const [toast, setToast] = useState<string>("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [tab, setTab] = useState<
     "ALL" | "MINE" | "POOL" | "ACTIVE" | "RESOLVED"
@@ -73,21 +75,36 @@ export function CallQueueClient({
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast("");
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const loadQueue = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true);
     else setLoading(true);
+    setLoadError("");
     try {
       const res = await fetch("/api/call-queue", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setCurrentUserId(String(data.currentUserId || ""));
-        setItems(data.items || []);
-        setRankedStaff(data.rankedStaff || []);
-        setStaffList(data.staffList || []);
+      if (!res.ok || !data.ok) {
+        setLoadError(data.error || "Could not load call queue.");
+        return;
       }
+      setCurrentUserId(String(data.currentUserId || ""));
+      setItems(data.items || []);
+      setRankedStaff(data.rankedStaff || []);
+      setStaffList(data.staffList || []);
+    } catch {
+      setLoadError("Network error while loading call queue. Please try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -126,6 +143,8 @@ export function CallQueueClient({
         setAttachmentName(String(data.attachment.fileName || file.name));
         notify("File attached.");
       }
+    } catch {
+      notify("Network error while uploading file. Please try again.");
     } finally {
       setUploadingAudio(false);
       setUploadingFile(false);
@@ -180,6 +199,8 @@ export function CallQueueClient({
       setAttachmentUrl("");
       setAttachmentName("");
       await loadQueue(true);
+    } catch {
+      notify("Network error while saving call query. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -221,6 +242,8 @@ export function CallQueueClient({
           : "Updated teammate assignment."
       );
       await loadQueue(true);
+    } catch {
+      notify("Network error while updating call query. Please try again.");
     } finally {
       setBusyId(null);
     }
@@ -278,46 +301,43 @@ export function CallQueueClient({
   return (
     <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5">
       {toast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-lg bg-neutral-900 text-white text-xs font-semibold shadow-xl text-center sm:text-left [overflow-wrap:anywhere]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-medium shadow-lg text-center sm:text-left [overflow-wrap:anywhere] cc-toast-in"
+        >
           {toast}
         </div>
       )}
 
       {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
-              <Headphones className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="font-display text-xl font-semibold tracking-tight text-[#111b21]">
-                Call & External Lead Queue
-              </h1>
-              <p className="text-xs text-[#54656f]">
-                Log incoming calls, attach recordings, and route queries
-                automatically by performance score or randomly instead of
-                forwarding in WhatsApp groups.
-              </p>
-            </div>
-          </div>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
+            Call &amp; External Lead Queue
+          </h1>
+          <p className="text-sm text-neutral-600 mt-0.5">
+            Log incoming calls, attach recordings, and route queries automatically by performance score or randomly instead of forwarding in WhatsApp groups.
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            disabled={refreshing}
             onClick={() => void loadQueue(true)}
-            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
             />
-            <span>Refresh</span>
+            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
           </button>
           <button
             type="button"
+            aria-expanded={showIntake}
             onClick={() => setShowIntake((v) => !v)}
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{showIntake ? "Hide Call Form" : "Log New Call Query"}</span>
@@ -378,10 +398,10 @@ export function CallQueueClient({
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`cc-segmented-item px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer ${
+              className={`cc-segmented-item px-3 py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold tabular-nums cursor-pointer ${
                 tab === t.key
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-neutral-900 shadow-2xs"
+                  : "text-neutral-600 hover:text-neutral-900"
               }`}
             >
               {t.label}
@@ -390,16 +410,47 @@ export function CallQueueClient({
         </div>
 
         <div className="relative w-full sm:w-72">
-          <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5" />
+          <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search call queue"
             placeholder="Search name, number, source, notes..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-neutral-300 text-xs"
+            className="w-full pl-8 pr-10 py-2 sm:py-1.5 rounded-lg border border-neutral-300 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-7 sm:min-h-7 inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void loadQueue(true)}
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Queue Items */}
       {loading ? (
@@ -409,11 +460,11 @@ export function CallQueueClient({
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-10 text-center space-y-2">
-          <Headphones className="w-8 h-8 text-neutral-300 mx-auto" />
+          <Headphones className="w-8 h-8 text-neutral-400 mx-auto" />
           <div className="text-sm font-semibold text-neutral-800">
             No call queries in this view
           </div>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-neutral-600">
             Use the form above whenever a call comes in so the team can listen,
             claim, open in WhatsApp Inbox, and resolve it cleanly.
           </p>
@@ -442,7 +493,7 @@ export function CallQueueClient({
               <button
                 type="button"
                 onClick={() => setVisibleCount((c) => c + CALL_QUEUE_PAGE_SIZE)}
-                className="px-3.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 font-semibold text-neutral-800 cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
               >
                 Load {Math.min(CALL_QUEUE_PAGE_SIZE, remainingItemsCount)} More ({remainingItemsCount} remaining)
               </button>

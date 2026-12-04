@@ -85,6 +85,7 @@ export function InboxModalsHost({
   onSendPolishedChoice,
   onCancelPolish,
   executeComposerSend,
+  sendingComposer = false,
   showAssignModal,
   setShowAssignModal,
   teams,
@@ -141,7 +142,8 @@ export function InboxModalsHost({
     overrideAttachment?: StagedComposerAttachment | null;
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
+  sendingComposer?: boolean;
   showAssignModal: boolean;
   setShowAssignModal: (v: boolean) => void;
   teams: TeamOption[];
@@ -174,10 +176,11 @@ export function InboxModalsHost({
   showToast: (msg: string) => void;
 }) {
   const activeConv = detail?.conversation || null;
+  void composerMode;
 
   return (
     <>
-      {detail && activeConv && templateDialogOpen && composerMode === "TEMPLATE" && (
+      {detail && activeConv && templateDialogOpen && (
         <TemplateSendDialog
           open
           onClose={() => setTemplateDialogOpen(false)}
@@ -224,8 +227,10 @@ export function InboxModalsHost({
       {pendingSendConfirm && (
         <PreSendFileConfirmModal
           target={pendingSendConfirm}
-          busy={false}
-          onCancel={() => setPendingSendConfirm(null)}
+          busy={sendingComposer}
+          onCancel={() => {
+            if (!sendingComposer) setPendingSendConfirm(null);
+          }}
           onConfirmSend={() =>
             void executeComposerSend({
               overrideAttachment:
@@ -250,7 +255,7 @@ export function InboxModalsHost({
           setAssignStaffId={setAssignStaffId}
           assignTier={assignTier}
           setAssignTier={setAssignTier}
-          onSubmit={(e) => void handleManualAssignSubmit(e)}
+          onSubmit={(e) => handleManualAssignSubmit(e)}
           onClose={() => setShowAssignModal(false)}
         />
       )}
@@ -260,7 +265,7 @@ export function InboxModalsHost({
           open
           resolveSummary={resolveSummary}
           setResolveSummary={setResolveSummary}
-          onResolve={() => void handleSmartResolve()}
+          onResolve={() => handleSmartResolve()}
           onClose={() => setShowResolveModal(false)}
         />
       )}

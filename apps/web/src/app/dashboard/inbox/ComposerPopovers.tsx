@@ -64,17 +64,24 @@ export function TrackOrderPopover({
   onInsertLinkOnly: (url: string) => void;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <form
-      onSubmit={onSubmit}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          onClose();
-        }
-      }}
-      className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-2.5 max-w-2xl max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in"
-    >
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-20" onClick={onClose} />
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="Send order tracking button"
+        onSubmit={onSubmit}
+        className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-2.5 max-w-2xl max-w-[calc(100vw-1rem)] max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in"
+      >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#111b21]">
           <Truck className="w-4 h-4 text-[#008069]" />
@@ -85,7 +92,7 @@ export function TrackOrderPopover({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded hover:bg-neutral-100 text-[#667781] cursor-pointer"
+          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded hover:bg-neutral-100 text-[#667781] inline-flex items-center justify-center cursor-pointer"
           aria-label="Close tracking button creator"
         >
           <X className="w-3.5 h-3.5" />
@@ -107,7 +114,7 @@ export function TrackOrderPopover({
               }
               className={`px-2 py-0.5 rounded text-[11px] font-mono cursor-pointer border ${
                 trackOrderId.trim().toUpperCase() === ord.orderNumber.toUpperCase()
-                  ? "bg-[#00a884] text-white border-[#00a884]"
+                  ? "bg-[#008069] text-white border-[#008069]"
                   : "bg-[#f0f2f5] text-[#111b21] border-[#d1d7db]"
               }`}
             >
@@ -119,10 +126,14 @@ export function TrackOrderPopover({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-order-id"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             Order ID *
           </label>
           <input
+            id="cc-track-order-id"
             type="text"
             required
             value={trackOrderId}
@@ -139,22 +150,26 @@ export function TrackOrderPopover({
               }
             }}
             placeholder="CC-2609 or CE53-1042"
-            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs font-mono text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs font-mono text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           />
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-brand"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             Store / Brand
           </label>
           <select
+            id="cc-track-brand"
             value={trackBrand}
             onChange={(e) =>
               setTrackBrand(
                 e.target.value as "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
               )
             }
-            className="w-full rounded border border-[#d1d7db] bg-white px-2 py-1.5 text-xs text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] bg-white px-2 py-1.5 text-xs text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           >
             <option value="CLASSIC_CONCEPTS">Classic Concepts</option>
             <option value="CLASSIC_EDGE_53">Classic Edge 53</option>
@@ -162,10 +177,14 @@ export function TrackOrderPopover({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-provider"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             Courier Partner
           </label>
           <select
+            id="cc-track-provider"
             value={trackProviderKey}
             onChange={(e) => {
               const nextProv = e.target.value;
@@ -179,7 +198,7 @@ export function TrackOrderPopover({
                 );
               }
             }}
-            className="w-full rounded border border-[#d1d7db] bg-white px-2 py-1.5 text-xs text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] bg-white px-2 py-1.5 text-xs text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           >
             {SHIPPING_PROVIDER_OPTIONS.map((p) => (
               <option key={p.code} value={p.code}>
@@ -192,10 +211,14 @@ export function TrackOrderPopover({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-awb"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             AWB / LR Number
           </label>
           <input
+            id="cc-track-awb"
             type="text"
             value={trackAwbNumber}
             onChange={(e) => {
@@ -211,49 +234,61 @@ export function TrackOrderPopover({
               }
             }}
             placeholder="Courier AWB or LR #"
-            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs font-mono text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs font-mono text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           />
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-url"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             Courier Redirect URL (customer lands here)
           </label>
           <input
+            id="cc-track-url"
             type="url"
             value={trackProviderUrl}
             onChange={(e) => setTrackProviderUrl(e.target.value)}
             placeholder="https://www.delhivery.com/track/package/..."
-            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs font-mono text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs font-mono text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           />
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-label"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             WhatsApp Button Text
           </label>
           <input
+            id="cc-track-label"
             type="text"
             maxLength={20}
             value={trackButtonLabel}
             onChange={(e) => setTrackButtonLabel(e.target.value)}
             placeholder="Track Order"
-            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           />
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-[11px] font-medium text-[#54656f] mb-0.5">
+          <label
+            htmlFor="cc-track-msg"
+            className="block text-[11px] font-medium text-[#54656f] mb-0.5"
+          >
             Optional Custom Message (blank uses clean default)
           </label>
           <input
+            id="cc-track-msg"
             type="text"
             value={trackMessageText}
             onChange={(e) => setTrackMessageText(e.target.value)}
             placeholder="Your order has been dispatched. Tap Track Order below for live status."
-            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs text-[#111b21]"
+            className="w-full rounded border border-[#d1d7db] px-2.5 py-1.5 text-xs text-[#111b21] focus:outline-none focus:ring-2 focus:ring-[#008069]/35"
           />
         </div>
       </div>
@@ -292,6 +327,7 @@ export function TrackOrderPopover({
         </div>
       </div>
     </form>
+    </>
   );
 }
 
@@ -317,7 +353,14 @@ export function LocationPinPopover({
   }, [onClose]);
 
   return (
-    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 space-y-2.5 max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in">
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-20" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Share factory location"
+        className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 space-y-2.5 max-w-[calc(100vw-1rem)] max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in"
+      >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-7 h-7 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
@@ -335,14 +378,14 @@ export function LocationPinPopover({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded hover:bg-neutral-100 text-[#667781] cursor-pointer shrink-0"
+          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded hover:bg-neutral-100 text-[#667781] inline-flex items-center justify-center cursor-pointer shrink-0"
           aria-label="Close location sharing"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="rounded-md bg-[#f0f2f5] border border-[#e2e8f0] p-2.5 text-[11.5px] text-[#111b21] space-y-1">
+      <div className="rounded-md bg-[#f0f2f5] border border-neutral-200 p-2.5 text-[11.5px] text-[#111b21] space-y-1">
         <div>{location.address}</div>
         <div className="text-[#54656f]">
           Hours: {location.businessHours} | Phone: {location.phone}
@@ -376,7 +419,8 @@ export function LocationPinPopover({
           </span>
         </button>
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -401,7 +445,14 @@ export function ShortLinksPopover({
   }, [onClose]);
 
   return (
-    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 space-y-2 max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in">
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-20" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Product short links picker"
+        className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 space-y-2 max-w-[calc(100vw-1rem)] max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in"
+      >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 text-[11px]">
           {(
@@ -428,7 +479,7 @@ export function ShortLinksPopover({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded hover:bg-neutral-100 text-[#667781] cursor-pointer"
+          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded hover:bg-neutral-100 text-[#667781] inline-flex items-center justify-center cursor-pointer"
           aria-label="Close short links picker"
         >
           <X className="w-3.5 h-3.5" />
@@ -438,10 +489,11 @@ export function ShortLinksPopover({
         <Search className="w-3.5 h-3.5 text-[#667781] absolute left-2.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
+          aria-label="Search product short links"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search Classic Concepts or Classic Edge 53 product, SKU, or ccapl.cc code..."
-          className="w-full rounded-md border border-[#d1d7db] pl-8 pr-3 py-1.5 text-xs text-[#111b21] focus:outline-none focus:border-[#00a884]"
+          className="w-full rounded-md border border-[#d1d7db] pl-8 pr-3 py-1.5 text-xs text-[#111b21] focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/30"
         />
       </div>
       <div className="max-h-48 overflow-y-auto divide-y divide-[#f0f2f5]">
@@ -478,6 +530,7 @@ export function ShortLinksPopover({
             </button>
           ))}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

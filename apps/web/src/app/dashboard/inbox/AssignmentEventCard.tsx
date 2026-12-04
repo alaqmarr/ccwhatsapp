@@ -28,6 +28,7 @@ export const AssignmentEventCard = React.memo(function AssignmentEventCard({
             state="breathing"
             size={20}
             theme="light"
+            paused
             label="Auto-reply (ACRIO)"
           />
         ) : (

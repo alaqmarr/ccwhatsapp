@@ -270,7 +270,7 @@ export function formatDateTimeIst(iso: string | null | undefined): string {
 export function formatSourceLabel(src: string): string {
   switch (src) {
     case "INITIAL_SYSTEM":
-      return "Customer Started (System)";
+      return "Customer Started";
     case "ACRIO_HANDOFF":
       return "ACRIO Handoff";
     case "SMART_ASSIGN":
@@ -286,9 +286,71 @@ export function formatSourceLabel(src: string): string {
     case "OUTBOUND_START":
       return "Staff Outbound Start";
     case "RETURN_TO_SYSTEM":
-      return "Returned to System";
+      return "Returned to ACRIO";
     default:
       return src;
+  }
+}
+
+export function formatCategoryLabel(category: string): string {
+  switch (String(category || "").toUpperCase()) {
+    case "MARKETING":
+      return "Marketing";
+    case "UTILITY":
+      return "Utility";
+    case "AUTHENTICATION":
+      return "Authentication";
+    case "ACRIO":
+      return "ACRIO";
+    case "FREE_CHAT":
+      return "Staff Chat";
+    default:
+      return category || "General";
+  }
+}
+
+export function formatApprovalStatusLabel(status: string): string {
+  switch (String(status || "").toUpperCase()) {
+    case "APPROVED":
+      return "Approved";
+    case "PENDING_APPROVAL":
+      return "Pending Review";
+    case "DRAFT":
+      return "Draft";
+    case "PAUSED":
+      return "Paused";
+    case "REJECTED":
+      return "Rejected";
+    default:
+      return status || "Draft";
+  }
+}
+
+export function formatOutcomeLabel(outcome: string): string {
+  switch (String(outcome || "").toUpperCase()) {
+    case "RESPONDED":
+      return "Responded";
+    case "ESCALATED":
+      return "Escalated";
+    case "ACTIVE":
+      return "Active";
+    case "REASSIGNED":
+      return "Reassigned";
+    default:
+      return outcome || "Active";
+  }
+}
+
+export function formatEscalationTierLabel(level: string): string {
+  switch (String(level || "").toUpperCase()) {
+    case "P0":
+      return "First Responder";
+    case "P1":
+      return "Backup";
+    case "P2":
+      return "Team Lead";
+    default:
+      return level;
   }
 }
 
@@ -316,7 +378,7 @@ export function exportAssignmentLogsCsv(
       l.id,
       l.customerName,
       l.customerPhone,
-      l.toStaffId === "ACRIO" ? "System (ACRIO)" : l.toStaffName,
+      l.toStaffId === "ACRIO" ? "ACRIO AI" : l.toStaffName,
       l.toTeamName,
       l.escalationLevel,
       formatSourceLabel(l.assignmentSource),

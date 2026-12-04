@@ -48,68 +48,91 @@ export default function DevAccountsTab({
         </div>
 
         {devFormError && (
-          <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700">
+          <div
+            role="alert"
+            className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700"
+          >
             {devFormError}
           </div>
         )}
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">Full Name</label>
+          <label
+            htmlFor="dev-acc-name"
+            className="block font-medium text-neutral-700 mb-1"
+          >
+            Full Name
+          </label>
           <input
+            id="dev-acc-name"
             type="text"
             required
             value={newDevName}
             onChange={(e) => setNewDevName(e.target.value)}
             placeholder="Developer Name"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2"
+            className="w-full rounded-md border border-neutral-300 px-3 py-2 text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">Email Address</label>
+          <label
+            htmlFor="dev-acc-email"
+            className="block font-medium text-neutral-700 mb-1"
+          >
+            Email Address
+          </label>
           <input
+            id="dev-acc-email"
             type="email"
             required
             value={newDevEmail}
             onChange={(e) => setNewDevEmail(e.target.value)}
             placeholder="name@example.com"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2"
+            className="w-full rounded-md border border-neutral-300 px-3 py-2 text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="dev-acc-phone"
+            className="block font-medium text-neutral-700 mb-1"
+          >
             WhatsApp Number
           </label>
           <input
+            id="dev-acc-phone"
             type="tel"
             required
             value={newDevPhone}
             onChange={(e) => setNewDevPhone(e.target.value)}
             placeholder="+91 98XXXXXXXX"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono"
+            className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
 
         <div>
-          <label className="block font-medium text-neutral-700 mb-1">
+          <label
+            htmlFor="dev-acc-password"
+            className="block font-medium text-neutral-700 mb-1"
+          >
             Password (min 8 characters)
           </label>
           <input
+            id="dev-acc-password"
             type="password"
             required
             minLength={8}
             value={newDevPassword}
             onChange={(e) => setNewDevPassword(e.target.value)}
             placeholder="At least 8 characters"
-            className="w-full rounded-md border border-neutral-300 px-3 py-2"
+            className="w-full rounded-md border border-neutral-300 px-3 py-2 text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
           />
         </div>
 
         <button
           type="submit"
           disabled={creatingDev}
-          className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+          className="cc-btn w-full min-h-11 sm:min-h-9 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white font-semibold cursor-pointer disabled:opacity-60"
         >
           <Plus className="w-4 h-4" />
           <span>{creatingDev ? "Creating Dev..." : "Create Dev Account"}</span>

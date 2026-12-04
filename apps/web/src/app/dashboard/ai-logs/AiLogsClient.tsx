@@ -40,12 +40,20 @@ export function AiLogsClient({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [clearing, setClearing] = useState<boolean>(false);
+  const [clearError, setClearError] = useState<string>("");
   const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string>("");
   const [inspectedEntry, setInspectedEntry] = useState<AiTraceLogEntry | null>(
     null
   );
   const invalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const isDefaultFilters =
     websiteFilter === "ALL" &&
@@ -136,13 +144,19 @@ export function AiLogsClient({
 
   async function handleClearLogs() {
     setClearing(true);
+    setClearError("");
     try {
       const res = await fetch("/api/dev/ai-logs", { method: "DELETE" });
-      if (res.ok) {
-        queryClient.setQueryData(["ai-logs-raw"], "");
-        await queryClient.invalidateQueries({ queryKey: ["ai-logs"] });
-        setConfirmClearOpen(false);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setClearError(json?.error || "Could not clear ai.logs.");
+        return;
       }
+      queryClient.setQueryData(["ai-logs-raw"], "");
+      await queryClient.invalidateQueries({ queryKey: ["ai-logs"] });
+      setConfirmClearOpen(false);
+    } catch {
+      setClearError("Network error while clearing ai.logs.");
     } finally {
       setClearing(false);
     }
@@ -152,7 +166,8 @@ export function AiLogsClient({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      setTimeout(() => setCopiedId(""), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(""), 1800);
     } catch {
       // Ignore clipboard errors
     }
@@ -161,24 +176,24 @@ export function AiLogsClient({
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
       {/* Top Header */}
-      <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 md:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 cc-bubble-surface">
+      <div className="border-b border-neutral-200 pb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="cc-pill cc-pill-sm text-[11px] font-bold bg-slate-900 text-white">
+            <span className="cc-pill cc-pill-sm text-[11px] font-bold bg-neutral-900 text-white">
               <FileCode className="w-3.5 h-3.5" />
               <span>DEV EXCLUSIVE • ai.logs</span>
             </span>
             {data && (
-              <span className="font-mono text-[11.5px] text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+              <span className="font-mono text-[11.5px] text-neutral-600 bg-neutral-100 px-2 py-0.5 rounded border border-neutral-200">
                 {data.filePath} ({formatBytes(data.fileSizeBytes)} •{" "}
                 {data.totalLines.toLocaleString()} lines)
               </span>
             )}
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-neutral-900">
             Unified Ecosystem AI & Product Lookup Flight Logs
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-neutral-600">
             Live telemetry across WhatsApp Hub (ACRIO), classicconcepts.in, and
             classicedge53.com: questions asked, cache hits/misses, exact products
             looked up, step-by-step execution, and responses returned.
@@ -186,12 +201,16 @@ export function AiLogsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+          <label
+            htmlFor="ai-logs-live-tail"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-8 rounded-lg border border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+          >
             <input
+              id="ai-logs-live-tail"
               type="checkbox"
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
-              className="rounded border-slate-300"
+              className="rounded border-neutral-300 accent-[#008069]"
             />
             Live Tail (Realtime)
           </label>
@@ -200,7 +219,7 @@ export function AiLogsClient({
             type="button"
             onClick={() => void handleRefresh()}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             {refreshing || logsQuery.isFetching ? (
               <AiThinkingOrb
@@ -217,7 +236,7 @@ export function AiLogsClient({
 
           <a
             href="/api/dev/ai-logs?download=1"
-            className="cc-btn cc-btn-sm cc-btn-primary"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download ai.logs</span>
@@ -227,7 +246,7 @@ export function AiLogsClient({
             type="button"
             onClick={() => setConfirmClearOpen(true)}
             disabled={clearing}
-            className="cc-btn cc-btn-sm border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
+            className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Clear File</span>
@@ -235,10 +254,13 @@ export function AiLogsClient({
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex items-center gap-2">
+      {(errorMsg || clearError) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex items-center gap-2"
+        >
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
+          <span>{errorMsg || clearError}</span>
         </div>
       )}
 
@@ -262,7 +284,7 @@ export function AiLogsClient({
 
       {loading ? (
         <div className="bg-white rounded-2xl border border-neutral-200/80 p-5 cc-bubble-surface space-y-4">
-          <div className="flex items-center justify-center gap-3 py-2 text-xs font-semibold text-slate-700">
+          <div className="flex items-center justify-center gap-3 py-2 text-xs font-semibold text-neutral-700">
             <AiThinkingOrb
               state="searching"
               size={64}
@@ -274,8 +296,8 @@ export function AiLogsClient({
           <TableRowsSkeleton rows={7} cols={6} />
         </div>
       ) : viewMode === "raw" ? (
-        <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 overflow-hidden">
-          <div className="px-3.5 sm:px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-neutral-950 text-neutral-100 rounded-xl border border-neutral-800 overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-2.5 bg-neutral-900 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs text-emerald-400 break-all min-w-0">
               {data?.filePath || "ai.logs"}
             </span>
@@ -284,7 +306,7 @@ export function AiLogsClient({
               onClick={() =>
                 handleCopyText("raw_file", fullRawFile || data?.rawTail || "")
               }
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1 min-h-11 sm:min-h-8 rounded bg-neutral-800 hover:bg-neutral-700 text-[11px] font-medium text-neutral-200 shrink-0 cursor-pointer"
             >
               <Copy className="w-3 h-3" />
               {copiedId === "raw_file" ? "Copied!" : "Copy Raw Log"}
@@ -296,10 +318,10 @@ export function AiLogsClient({
         </div>
       ) : !data || data.entries.length === 0 ? (
         <div className="bg-white rounded-xl border border-neutral-200 p-10 text-center space-y-2">
-          <div className="text-sm font-semibold text-slate-800">
+          <div className="text-sm font-semibold text-neutral-800">
             No matching AI trace entries yet
           </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
+          <p className="text-xs text-neutral-600 max-w-md mx-auto">
             Trigger any AI concierge chat, smart search, template draft, or
             website enquiry on WhatsApp Hub, classicconcepts.in, or
             classicedge53.com and the complete execution trace will appear here
