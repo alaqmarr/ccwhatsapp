@@ -1,4 +1,9 @@
-import { resolveSharedAnthropicApiKey } from "@cc/database";
+import {
+  buildAiTranslationCacheKey,
+  getSavedAiTranslation,
+  resolveSharedAnthropicApiKey,
+  saveAiTranslation,
+} from "@cc/database";
 import {
   LOCKED_CLAUDE_MODEL,
   callClaudeHaikuMessagesDetailed,
@@ -28,7 +33,7 @@ export interface ReplyTranslationResult {
   targetLanguage: string;
   targetLanguageCode: string;
   translatedText: string;
-  source: "CLAUDE_CACHED" | "MEMORY_CACHE" | "FALLBACK";
+  source: "CLAUDE_CACHED" | "MEMORY_CACHE" | "DB_CACHE" | "FALLBACK";
   durationMs: number;
 }
 
@@ -260,6 +265,25 @@ export async function translateInboundMessageToEnglish(params: {
     return memHit.translation;
   }
 
+  const dbKey = buildAiTranslationCacheKey({
+    direction: "INBOUND_TO_EN",
+    targetLanguageCode: "en",
+    script: "ENGLISH",
+    text: clean,
+  });
+  const dbHit = await getSavedAiTranslation(dbKey).catch(() => null);
+  if (dbHit?.translatedText) {
+    const restored: MessageAiTranslation = {
+      sourceLanguage: dbHit.sourceLanguage || hint.languageName || "Non-English",
+      sourceLanguageCode: dbHit.sourceLanguageCode || hint.languageCode || "und",
+      englishText: dbHit.translatedText,
+      translatedAt: dbHit.createdAt || new Date().toISOString(),
+      direction: "INBOUND_TO_EN",
+    };
+    setCached(inboundTranslationCache, cacheKey, { translation: restored });
+    return restored;
+  }
+
   const adminKey = await resolveSharedAnthropicApiKey("admin").catch(() => ({ apiKey: "" }));
   const clientKey = !adminKey.apiKey
     ? await resolveSharedAnthropicApiKey("client").catch(() => ({ apiKey: "" }))
@@ -313,6 +337,17 @@ export async function translateInboundMessageToEnglish(params: {
   };
 
   setCached(inboundTranslationCache, cacheKey, { translation });
+  await saveAiTranslation({
+    cacheKey: dbKey,
+    direction: "INBOUND_TO_EN",
+    sourceLanguage: translation.sourceLanguage,
+    sourceLanguageCode: translation.sourceLanguageCode,
+    targetLanguage: "English",
+    targetLanguageCode: "en",
+    script: "ENGLISH",
+    sourceText: clean,
+    translatedText: translation.englishText,
+  }).catch(() => {});
   return translation;
 }
 
@@ -346,6 +381,24 @@ export async function translateStaffReplyToLanguage(params: {
       targetLanguageCode: targetCode,
       translatedText: memHit.translatedText,
       source: "MEMORY_CACHE",
+      durationMs: Date.now() - started,
+    };
+  }
+
+  const dbKey = buildAiTranslationCacheKey({
+    direction: "OUTBOUND_NATIVE",
+    targetLanguageCode: targetCode,
+    script: params.script || "NATIVE",
+    text: clean,
+  });
+  const dbHit = await getSavedAiTranslation(dbKey).catch(() => null);
+  if (dbHit?.translatedText) {
+    setCached(replyTranslationCache, cacheKey, { translatedText: dbHit.translatedText });
+    return {
+      targetLanguage: targetLang,
+      targetLanguageCode: targetCode,
+      translatedText: dbHit.translatedText,
+      source: "DB_CACHE",
       durationMs: Date.now() - started,
     };
   }
@@ -400,6 +453,17 @@ export async function translateStaffReplyToLanguage(params: {
       const formatted = formatWhatsAppOutboundText(rawOut);
       if (formatted) {
         setCached(replyTranslationCache, cacheKey, { translatedText: formatted });
+        await saveAiTranslation({
+          cacheKey: dbKey,
+          direction: "OUTBOUND_NATIVE",
+          sourceLanguage: "English",
+          sourceLanguageCode: "en",
+          targetLanguage: targetLang,
+          targetLanguageCode: targetCode,
+          script: params.script || "NATIVE",
+          sourceText: clean,
+          translatedText: formatted,
+        }).catch(() => {});
         return {
           targetLanguage: targetLang,
           targetLanguageCode: targetCode,

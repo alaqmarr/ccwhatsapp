@@ -23,6 +23,7 @@ export * from "./clients/external-orders";
 export * from "./clients/platform-settings";
 export * from "./clients/whatsapp-chat-import";
 export * from "./clients/utm-analytics";
+export * from "./clients/translation-cache";
 
 export {
   authDb,

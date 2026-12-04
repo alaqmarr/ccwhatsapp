@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Search, Upload, X } from "lucide-react";
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
@@ -37,6 +38,7 @@ import {
 } from "./inbox-helpers";
 import { MyLeadsChatWindow } from "./MyLeadsChatWindow";
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
+import { inboxKeys } from "@/lib/inbox-queries";
 
 export function InboxConversationPane({
   mobilePane,
@@ -296,10 +298,38 @@ export function InboxConversationPane({
   const [translatingMsgIds, setTranslatingMsgIds] = useState<Set<string>>(
     () => new Set()
   );
+  const queryClient = useQueryClient();
   const [translatingDraft, setTranslatingDraft] = useState(false);
   const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
   const activeConvIdRef = useRef<string | null>(selectedId);
   activeConvIdRef.current = selectedId;
+
+  const syncTranslationsToQueryCache = useCallback(
+    (convId: string, incoming: Record<string, MessageAiTranslationData>) => {
+      if (!convId || Object.keys(incoming).length === 0) return;
+      queryClient.setQueryData<ConversationDetailBundle>(
+        inboxKeys.detail(convId),
+        (prev) => {
+          if (!prev) return prev;
+          let changed = false;
+          const nextMessages = prev.messages.map((msg) => {
+            const tr = incoming[msg.id];
+            if (!tr) return msg;
+            changed = true;
+            return {
+              ...msg,
+              metadata: {
+                ...(msg.metadata || {}),
+                aiTranslation: tr,
+              },
+            };
+          });
+          return changed ? { ...prev, messages: nextMessages } : prev;
+        }
+      );
+    },
+    [queryClient]
+  );
 
   useEffect(() => {
     setChatSearchOpen(false);
@@ -378,6 +408,7 @@ export function InboxConversationPane({
             ...prev,
             ...incoming,
           }));
+          syncTranslationsToQueryCache(convIdForReq, incoming);
         }
       })
       .catch(() => {})
@@ -390,11 +421,23 @@ export function InboxConversationPane({
           return next;
         });
       });
-  }, [selectedId, messages, translationsByMsgId]);
+  }, [selectedId, messages, translationsByMsgId, syncTranslationsToQueryCache]);
 
   const handleTranslateSingleMessage = useCallback(
     async (msgId: string) => {
       if (!selectedId) return;
+      const existingMsg = messages.find((m) => m.id === msgId);
+      const existingSaved =
+        translationsByMsgId[msgId] ||
+        (existingMsg?.metadata?.aiTranslation as MessageAiTranslationData | undefined);
+      if (existingSaved?.englishText) {
+        setTranslationsByMsgId((prev) => ({
+          ...prev,
+          [msgId]: existingSaved,
+        }));
+        return;
+      }
+
       const convIdForReq = selectedId;
       setTranslatingMsgIds((prev) => {
         const next = new Set(prev);
@@ -411,7 +454,6 @@ export function InboxConversationPane({
           body: JSON.stringify({
             action: "translate_messages",
             messageIds: [msgId],
-            force: true,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -425,6 +467,7 @@ export function InboxConversationPane({
             ...prev,
             ...translatedMap,
           }));
+          syncTranslationsToQueryCache(convIdForReq, translatedMap);
         } else {
           showToast(
             data?.error ||
@@ -446,7 +489,7 @@ export function InboxConversationPane({
         }
       }
     },
-    [selectedId, showToast]
+    [selectedId, messages, translationsByMsgId, showToast, syncTranslationsToQueryCache]
   );
 
   const handleTranslateDraftInComposer = useCallback(async () => {

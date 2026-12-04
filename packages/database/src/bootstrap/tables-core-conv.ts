@@ -124,6 +124,20 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         delivery_status TEXT NOT NULL DEFAULT 'DELIVERED',
         created_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS ai_translation_cache (
+        cache_key TEXT PRIMARY KEY,
+        direction TEXT NOT NULL,
+        source_language TEXT NOT NULL,
+        source_language_code TEXT NOT NULL,
+        target_language TEXT NOT NULL,
+        target_language_code TEXT NOT NULL,
+        script TEXT NOT NULL DEFAULT 'NATIVE',
+        source_text TEXT NOT NULL,
+        translated_text TEXT NOT NULL,
+        hit_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT NOT NULL
+      )`,
       `CREATE TABLE IF NOT EXISTS automations (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,

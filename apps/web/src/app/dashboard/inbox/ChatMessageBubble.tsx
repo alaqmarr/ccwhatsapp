@@ -68,6 +68,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   const hasTranslation = Boolean(savedTranslation?.englishText?.trim());
   const canTranslateManual =
     !isOutbound &&
+    !hasTranslation &&
     Boolean(onTranslateMessage) &&
     String(m.body || "").trim().length >= 3 &&
     !/^\[(?:Image|Video|Document|Audio|Sticker|Location)\]$/i.test(

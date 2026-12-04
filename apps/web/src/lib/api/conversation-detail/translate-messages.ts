@@ -151,7 +151,12 @@ export async function handleTranslateConversationMessages(
         sql: `UPDATE messages SET metadata_json = ? WHERE id = ? AND conversation_id = ?`,
         args: [JSON.stringify(nextMeta), item.id, id],
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn(
+          "[translate-messages] failed to persist translation onto message metadata:",
+          (err as Error)?.message || err
+        );
+      });
   }
 
   const customerLanguage = await detectConversationCustomerLanguage(conv, id);
