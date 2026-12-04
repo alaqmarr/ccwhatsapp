@@ -17,6 +17,8 @@ export interface FilterableConversationSummary {
   assignedStaffId: string | null;
   waitingSince: string | null;
   unreadCount: number;
+  pinnedAt?: string | null;
+  lastMessageAt?: string;
   collaborators?: ReadonlyArray<{ staffId: string }>;
 }
 
@@ -100,4 +102,28 @@ export function pickInitialConversationId(params: {
     isConversationMine(t, currentUserId)
   );
   return mineFirst?.id || threads[0]?.id || null;
+}
+
+function toTimestampMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = Date.parse(String(iso));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Sorts chats cleanly by Pinned first, then strictly newest-first by message date and time.
+ */
+export function sortConversationsByPinnedAndDate<
+  T extends Pick<FilterableConversationSummary, "pinnedAt" | "lastMessageAt">,
+>(threads: ReadonlyArray<T>): T[] {
+  return [...threads].sort((a, b) => {
+    const aPinned = a.pinnedAt ? toTimestampMs(a.pinnedAt) : 0;
+    const bPinned = b.pinnedAt ? toTimestampMs(b.pinnedAt) : 0;
+    if (aPinned !== bPinned) {
+      if (aPinned > 0 && bPinned === 0) return -1;
+      if (bPinned > 0 && aPinned === 0) return 1;
+      return bPinned - aPinned;
+    }
+    return toTimestampMs(b.lastMessageAt) - toTimestampMs(a.lastMessageAt);
+  });
 }

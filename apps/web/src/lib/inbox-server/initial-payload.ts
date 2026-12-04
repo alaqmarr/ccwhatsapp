@@ -71,9 +71,9 @@ export async function getInitialInboxPayload(params: {
         `SELECT c.*
          FROM conversations c
          ORDER BY
-           CASE WHEN c.status != 'RESOLVED' AND c.waiting_since IS NOT NULL THEN 0
-                WHEN c.status != 'RESOLVED' THEN 1
-                ELSE 2 END,
+           CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+           c.pinned_at DESC,
+           datetime(c.last_message_at) DESC,
            c.last_message_at DESC
          LIMIT 400`
       ),
@@ -155,6 +155,7 @@ export async function getInitialInboxPayload(params: {
           return [];
         }
       })(),
+      pinnedAt: r.pinned_at ? String(r.pinned_at) : null,
       collaborators: parseConversationCollaborators(r.collaborators_json),
     };
   });
@@ -219,11 +220,12 @@ export async function getInitialInboxPayload(params: {
     initialFilter: effectiveInitialFilter,
   });
 
+  const explicitlyRequestedChat = Boolean(params.selectedConversationId);
   const initialDetail = preferredId
-    ? await getConversationDetailServer(preferredId, true)
+    ? await getConversationDetailServer(preferredId, explicitlyRequestedChat)
     : null;
 
-  if (preferredId) {
+  if (preferredId && explicitlyRequestedChat) {
     const target = threads.find((t) => t.id === preferredId);
     if (target) target.unreadCount = 0;
   }

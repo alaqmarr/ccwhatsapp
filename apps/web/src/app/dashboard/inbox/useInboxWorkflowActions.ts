@@ -389,6 +389,65 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
     }
   }
 
+  async function handleTogglePinChat(convId: string, nextPinned: boolean) {
+    if (!convId) return;
+    const optimisticPinnedAt = nextPinned ? new Date().toISOString() : null;
+    p.queryClient.setQueryData<ConversationSummary[]>(
+      inboxKeys.threads,
+      (prev) =>
+        prev
+          ? prev.map((t) =>
+              t.id === convId ? { ...t, pinnedAt: optimisticPinnedAt } : t
+            )
+          : prev
+    );
+    const res = await fetch(`/api/conversations/${convId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: nextPinned ? "pin_chat" : "unpin_chat" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      p.showToast(data.error || "Could not update pinned state.");
+      void p.refreshThreadsSilently(false);
+      return;
+    }
+    p.showToast(nextPinned ? "Chat pinned to top." : "Chat unpinned.");
+    await Promise.all([
+      p.refreshThreadsSilently(false),
+      p.selectedId === convId
+        ? p.fetchAndCacheDetail(convId, false)
+        : Promise.resolve(),
+    ]);
+  }
+
+  async function handleMarkUnread(convId: string) {
+    if (!convId) return;
+    p.queryClient.setQueryData<ConversationSummary[]>(
+      inboxKeys.threads,
+      (prev) =>
+        prev
+          ? prev.map((t) =>
+              t.id === convId
+                ? { ...t, unreadCount: t.unreadCount > 0 ? t.unreadCount : 1 }
+                : t
+            )
+          : prev
+    );
+    const res = await fetch(`/api/conversations/${convId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_unread" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      p.showToast(data.error || "Could not mark chat as unread.");
+      return;
+    }
+    p.showToast("Marked chat as unread.");
+    void p.refreshThreadsSilently(false);
+  }
+
   return {
     ...teamAndBulk,
     summarizingChat,
@@ -402,5 +461,7 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
     handleSaveCustomerProfile,
     handleTakeOverChat,
     handleGenerateSummary,
+    handleTogglePinChat,
+    handleMarkUnread,
   };
 }

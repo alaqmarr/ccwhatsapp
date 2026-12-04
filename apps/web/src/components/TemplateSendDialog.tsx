@@ -3,11 +3,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, FileText, Loader2, Search, Send, Sparkles, X } from "lucide-react";
+import { WhatsAppFormattedText } from "@cc/ui";
 import type { ApprovedTemplateOption } from "@/lib/inbox-server-data";
 import {
   fillTemplateText,
   getClientInitiationRank,
   guessTemplateVariableValue,
+  isFirstContactGreetingTemplate,
   isInternalStaffAlertTemplate,
   resolveTemplateVariableSpec,
   sortTemplatesForPicker,
@@ -50,6 +52,7 @@ export function TemplateSendDialog({
   templates,
   customer,
   windowOpen,
+  isExistingChatOrCustomer = false,
   rates,
   onSend,
 }: {
@@ -58,6 +61,7 @@ export function TemplateSendDialog({
   templates: ApprovedTemplateOption[];
   customer: TemplateCustomerContext;
   windowOpen: boolean;
+  isExistingChatOrCustomer?: boolean;
   rates?: { marketingRateInr?: number; otherRateInr?: number };
   onSend: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
 }) {
@@ -206,7 +210,10 @@ export function TemplateSendDialog({
     <div className="rounded-xl bg-[#e7ddd4] p-3">
       <div className="max-w-[92%] rounded-lg rounded-tl-none bg-white shadow-2xs px-3 py-2 text-[13px] text-[#111b21] space-y-1.5">
         {renderedHeader && <div className="font-semibold">{renderedHeader}</div>}
-        <div className="whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">{renderedBody}</div>
+        <WhatsAppFormattedText
+          text={renderedBody}
+          className="text-[13px] leading-relaxed"
+        />
         {tpl?.footerText && <div className="text-[11px] text-[#667781]">{tpl.footerText}</div>}
         {(tpl?.buttons?.length || tpl?.ctaUrl) ? (
           <div className="pt-1.5 border-t border-neutral-200 space-y-1">
@@ -320,6 +327,11 @@ export function TemplateSendDialog({
                   This chat is inside the 24 hour window, so you can also send a normal free reply. Templates are billed.
                 </p>
               )}
+              {isExistingChatOrCustomer && (
+                <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Intro and Greeting templates are disabled for existing customers or chats. Choose an ongoing or follow-up template below.
+                </p>
+              )}
               {filtered.length === 0 ? (
                 <p className="text-center text-xs text-slate-500 py-8">No approved templates match.</p>
               ) : (
@@ -328,21 +340,33 @@ export function TemplateSendDialog({
                     const n = varIndices(t.bodyText).length + varIndices(t.headerText).length;
                     const isInternalAlert = isInternalStaffAlertTemplate(t);
                     const initRank = getClientInitiationRank(t.name);
+                    const blockedByExisting =
+                      isExistingChatOrCustomer && isFirstContactGreetingTemplate(t);
                     return (
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => choose(t)}
-                        className={`text-left rounded-xl border p-3 space-y-1.5 cursor-pointer ${
-                          initRank < 99
-                            ? "border-[#00a884]/60 bg-emerald-50/30 hover:border-[#00a884] hover:bg-emerald-50/60"
-                            : "border-neutral-200 hover:border-[#00a884] hover:bg-emerald-50/40"
+                        disabled={blockedByExisting}
+                        onClick={() => {
+                          if (!blockedByExisting) choose(t);
+                        }}
+                        className={`text-left rounded-xl border p-3 space-y-1.5 ${
+                          blockedByExisting
+                            ? "border-neutral-200 bg-neutral-100/80 opacity-60 cursor-not-allowed"
+                            : initRank < 99
+                            ? "border-[#00a884]/60 bg-emerald-50/30 hover:border-[#00a884] hover:bg-emerald-50/60 cursor-pointer"
+                            : "border-neutral-200 hover:border-[#00a884] hover:bg-emerald-50/40 cursor-pointer"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-slate-900 truncate">{t.name}</span>
                           <div className="flex items-center gap-1 shrink-0">
-                            {initRank < 99 && (
+                            {blockedByExisting && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">
+                                New Contacts Only
+                              </span>
+                            )}
+                            {!blockedByExisting && initRank < 99 && (
                               <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">
                                 {initRank === 0 ? "Start Chat #1" : "Start Chat #2"}
                               </span>

@@ -106,6 +106,7 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         resolved_by_name TEXT,
         resolved_at TEXT,
         tags_json TEXT NOT NULL DEFAULT '[]',
+        pinned_at TEXT,
         created_at TEXT NOT NULL
       )`,
       `CREATE TABLE IF NOT EXISTS messages (
@@ -301,6 +302,7 @@ export async function createConversationsAndContactsTables(): Promise<void> {
     `ALTER TABLE conversations ADD COLUMN collaborators_json TEXT NOT NULL DEFAULT '[]'`,
     `ALTER TABLE conversations ADD COLUMN last_message_direction TEXT`,
     `ALTER TABLE conversations ADD COLUMN last_message_status TEXT`,
+    `ALTER TABLE conversations ADD COLUMN pinned_at TEXT`,
     `ALTER TABLE messages ADD COLUMN sender_staff_id TEXT`,
     `ALTER TABLE automations ADD COLUMN priority_order INTEGER NOT NULL DEFAULT 10`,
     `ALTER TABLE team_members ADD COLUMN email_alerts_enabled INTEGER NOT NULL DEFAULT 1`,

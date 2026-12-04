@@ -18,6 +18,7 @@ import {
   varIndices,
 } from "@/components/new-chat/TemplateSelectorSection";
 import {
+  isFirstContactGreetingTemplate,
   selectClientInitiationTemplates,
   smartFillTemplateForCustomer,
   sortTemplatesForPicker,
@@ -96,24 +97,43 @@ export function NewChatTemplateModal({
     );
   }, [phone, threads]);
 
+  const isExistingCustomer = Boolean(existingMatch);
+
+  const availableStarterTemplates = useMemo(
+    () =>
+      selectClientInitiationTemplates(orderedTemplates, 2, {
+        excludeGreetingTemplates: isExistingCustomer,
+      }),
+    [orderedTemplates, isExistingCustomer]
+  );
+
   const filteredTemplates = useMemo(() => {
     const q = tplSearch.trim().toLowerCase();
-    if (!q) return orderedTemplates;
-    return orderedTemplates.filter(
+    const base = isExistingCustomer
+      ? orderedTemplates.filter((t) => !isFirstContactGreetingTemplate(t))
+      : orderedTemplates;
+    if (!q) return base;
+    return base.filter(
       (t) =>
         t.name.toLowerCase().includes(q) ||
         t.bodyText.toLowerCase().includes(q) ||
         t.category.toLowerCase().includes(q)
     );
-  }, [orderedTemplates, tplSearch]);
+  }, [orderedTemplates, isExistingCustomer, tplSearch]);
 
-  const activeTpl = useMemo(
-    () =>
-      orderedTemplates.find((t) => t.id === selectedTplId) ||
-      filteredTemplates[0] ||
-      null,
-    [orderedTemplates, filteredTemplates, selectedTplId]
-  );
+  const activeTpl = useMemo(() => {
+    const picked = orderedTemplates.find((t) => t.id === selectedTplId);
+    if (picked && !(isExistingCustomer && isFirstContactGreetingTemplate(picked))) {
+      return picked;
+    }
+    return availableStarterTemplates[0] || filteredTemplates[0] || null;
+  }, [
+    orderedTemplates,
+    availableStarterTemplates,
+    filteredTemplates,
+    selectedTplId,
+    isExistingCustomer,
+  ]);
 
   const headerVars = useMemo(
     () => varIndices(activeTpl?.headerText),
@@ -374,9 +394,10 @@ export function NewChatTemplateModal({
 
           {mode === "TEMPLATE" ? (
             <TemplateSelectorSection
-              templates={orderedTemplates}
-              starterTemplates={starterTemplates}
+              templates={filteredTemplates}
+              starterTemplates={availableStarterTemplates}
               filteredTemplates={filteredTemplates}
+              isExistingCustomer={isExistingCustomer}
               activeTpl={activeTpl}
               tplSearch={tplSearch}
               onTplSearchChange={setTplSearch}

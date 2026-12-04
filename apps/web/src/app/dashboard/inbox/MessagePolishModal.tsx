@@ -90,9 +90,9 @@ export function MessagePolishModal({
                   </>
                 )}
               </span>
-              {!state.loading && (
+              {!state.loading && !state.changed && (
                 <span className="cc-pill cc-pill-sm text-[10.5px] font-medium bg-white border border-emerald-200 text-emerald-800">
-                  <span>{state.changed ? "Polished" : "Already clean"}</span>
+                  <span>Already clean</span>
                 </span>
               )}
             </div>

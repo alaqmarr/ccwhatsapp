@@ -294,3 +294,44 @@ export async function handleReopen(ctx: ConversationActionContext) {
   });
   return NextResponse.json({ ok: true });
 }
+
+export async function handleTogglePinChat(
+  ctx: ConversationActionContext,
+  pin: boolean
+) {
+  const { id, conv, nowIso } = ctx;
+  const pinnedAt = pin ? nowIso : null;
+  await conv.execute({
+    sql: `UPDATE conversations SET pinned_at = ? WHERE id = ?`,
+    args: [pinnedAt, id],
+  });
+  socketHub.emit("conversation:updated", {
+    conversationId: id,
+    pinnedAt,
+  });
+  return NextResponse.json({ ok: true, pinnedAt });
+}
+
+export async function handleSetUnreadState(
+  ctx: ConversationActionContext,
+  unread: boolean
+) {
+  const { id, conv } = ctx;
+  const nextUnread = unread ? 1 : 0;
+  await conv.execute({
+    sql: `UPDATE conversations
+          SET unread_count = CASE WHEN ? = 1 THEN CASE WHEN unread_count > 0 THEN unread_count ELSE 1 END ELSE 0 END
+          WHERE id = ?`,
+    args: [nextUnread, id],
+  });
+  const res = await conv.execute({
+    sql: `SELECT unread_count FROM conversations WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const updatedCount = Number(res.rows[0]?.unread_count ?? nextUnread);
+  socketHub.emit("conversation:updated", {
+    conversationId: id,
+    unreadCount: updatedCount,
+  });
+  return NextResponse.json({ ok: true, unreadCount: updatedCount });
+}

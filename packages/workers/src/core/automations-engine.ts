@@ -347,31 +347,57 @@ export async function runAutomationRulesForInbound(params: {
       // Fire auto-reply when either stopFurtherAi is enabled (replaces AI to save credits!) or chat is not on ACRIO
       if (stopFurtherAi || !params.isHandledByAcrio) {
         const replyBody = formatWhatsAppOutboundText(String(payload.replyText));
+        const inlineUrls = Array.from(
+          replyBody.matchAll(/https?:\/\/[^\s<>*_~)\]]+/gi)
+        ).map((m) => m[0].replace(/[.,;:!?)]+$/, ""));
+        const primaryWebsiteUrl =
+          inlineUrls.find((u) => !/whatsapp\.com\/channel\//i.test(u)) ||
+          inlineUrls[0];
+        const resolvedCtaUrl =
+          payload.ctaUrl && /^https?:\/\//i.test(String(payload.ctaUrl))
+            ? String(payload.ctaUrl)
+            : triggerType === "FIRST_CONTACT" && primaryWebsiteUrl
+            ? primaryWebsiteUrl
+            : undefined;
+        const resolvedCtaLabel = String(
+          payload.ctaLabel ||
+            (resolvedCtaUrl && /whatsapp\.com\/channel\//i.test(resolvedCtaUrl)
+              ? "Open Channel"
+              : "Visit Website")
+        ).slice(0, 20);
         const sendRes = await sendWhatsAppCloudMessage({
           toPhone: params.customerPhone,
           bodyText: replyBody,
-          ctaButton:
-            payload.ctaUrl && /^https?:\/\//i.test(String(payload.ctaUrl))
-              ? {
-                  label: String(payload.ctaLabel || "Open Link"),
-                  url: String(payload.ctaUrl),
-                }
-              : undefined,
+          ctaButton: resolvedCtaUrl
+            ? {
+                label: resolvedCtaLabel,
+                url: resolvedCtaUrl,
+              }
+            : undefined,
           simulateAsyncDelivery: true,
         });
         const msgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
+        const msgMetaJson = resolvedCtaUrl
+          ? JSON.stringify({
+              ctaButton: {
+                label: resolvedCtaLabel,
+                url: resolvedCtaUrl,
+              },
+            })
+          : null;
         await conv.batch(
           [
             {
               sql: `INSERT INTO messages (
                 id, conversation_id, direction, sender_type, sender_name, message_type,
-                billing_category, body, wa_message_id, delivery_status, created_at
-              ) VALUES (?, ?, 'OUTBOUND', 'AUTOMATION', ?, 'TEXT', 'FREE_CHAT', ?, ?, ?, ?)`,
+                billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
+              ) VALUES (?, ?, 'OUTBOUND', 'AUTOMATION', ?, 'TEXT', 'FREE_CHAT', ?, ?, ?, ?, ?)`,
               args: [
                 msgId,
                 params.conversationId,
                 String(r.name),
                 replyBody,
+                msgMetaJson,
                 sendRes.waMessageId,
                 sendRes.deliveryStatus,
                 params.nowIso,

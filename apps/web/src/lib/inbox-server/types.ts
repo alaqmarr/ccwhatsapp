@@ -33,6 +33,7 @@ export interface ConversationSummary {
   resolutionSummary: string | null;
   resolvedByName: string | null;
   tags: string[];
+  pinnedAt?: string | null;
   collaborators: ConversationCollaborator[];
 }
 
@@ -229,6 +230,7 @@ export interface ConversationDetailBundle {
     resolutionSummary: string | null;
     resolvedByName: string | null;
     windowExpiresAt: string | null;
+    pinnedAt?: string | null;
     collaborators: ConversationCollaborator[];
   };
   messages: ChatMessage[];

@@ -97,9 +97,9 @@ export async function handleGetConversations(
           FROM conversations c
           ${whereSql}
           ORDER BY
-            CASE WHEN c.status != 'RESOLVED' AND c.waiting_since IS NOT NULL THEN 0
-                 WHEN c.status != 'RESOLVED' THEN 1
-                 ELSE 2 END,
+            CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+            c.pinned_at DESC,
+            datetime(c.last_message_at) DESC,
             c.last_message_at DESC
           LIMIT ?`,
     args,
@@ -156,6 +156,7 @@ export async function handleGetConversations(
           return [];
         }
       })(),
+      pinnedAt: r.pinned_at ? String(r.pinned_at) : null,
       collaborators: parseConversationCollaborators(r.collaborators_json),
     };
   });

@@ -199,6 +199,7 @@ export async function getConversationDetailServer(
       resolutionSummary: cRow.resolution_summary ? String(cRow.resolution_summary) : null,
       resolvedByName: cRow.resolved_by_name ? String(cRow.resolved_by_name) : null,
       windowExpiresAt: cRow.window_expires_at ? String(cRow.window_expires_at) : null,
+      pinnedAt: cRow.pinned_at ? String(cRow.pinned_at) : null,
       collaborators: parseConversationCollaborators(cRow.collaborators_json),
     },
     messages,

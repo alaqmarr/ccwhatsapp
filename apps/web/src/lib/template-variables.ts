@@ -362,6 +362,32 @@ function scoreClientInitiationTemplate(tpl: ApprovedTemplateOption): number {
   return score;
 }
 
+/** True for Intro / Greeting templates meant only for first-time contacts without prior chat/orders. */
+export function isFirstContactGreetingTemplate(tpl: {
+  name?: string | null;
+  headerText?: string | null;
+  bodyText?: string | null;
+}): boolean {
+  const norm = String(tpl.name || "")
+    .trim()
+    .toLowerCase();
+  if (!norm) return false;
+  if (norm === "intro_template" || norm === "hello_world") return true;
+
+  const spaced = norm.replace(/[_-]+/g, " ");
+  if (
+    /\b(?:order|tracking|dispatch|quote|quotation|invoice|payment|status|update|reminder|otp|alert)\b/i.test(
+      spaced
+    )
+  ) {
+    return false;
+  }
+
+  return /\b(?:intro|introduction|greeting|greetings|welcome|first contact|new lead)\b/i.test(
+    spaced
+  );
+}
+
 /**
  * Selects our ready client-facing WhatsApp templates (up to `limit`, default 2)
  * for starting a new conversation in an empty chat window.
@@ -369,10 +395,22 @@ function scoreClientInitiationTemplate(tpl: ApprovedTemplateOption): number {
  */
 export function selectClientInitiationTemplates(
   templates: ApprovedTemplateOption[],
-  limit = 2
+  limit = 2,
+  opts?: { excludeGreetingTemplates?: boolean }
 ): ApprovedTemplateOption[] {
-  const customerFacing = templates.filter((tpl) => !isInternalStaffAlertTemplate(tpl));
-  const pool = customerFacing.length > 0 ? customerFacing : templates.filter((t) => t.category !== "AUTHENTICATION");
+  const customerFacing = templates.filter(
+    (tpl) =>
+      !isInternalStaffAlertTemplate(tpl) &&
+      (!opts?.excludeGreetingTemplates || !isFirstContactGreetingTemplate(tpl))
+  );
+  const pool =
+    customerFacing.length > 0
+      ? customerFacing
+      : templates.filter(
+          (t) =>
+            t.category !== "AUTHENTICATION" &&
+            (!opts?.excludeGreetingTemplates || !isFirstContactGreetingTemplate(t))
+        );
   return [...pool]
     .sort((a, b) => scoreClientInitiationTemplate(b) - scoreClientInitiationTemplate(a))
     .slice(0, limit);

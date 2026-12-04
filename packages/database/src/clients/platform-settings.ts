@@ -219,3 +219,90 @@ export async function resolveAndTrackRatingRedirect(options?: {
     },
   };
 }
+
+/**
+ * True for first-time Intro / Greeting WhatsApp templates meant only for new contacts
+ * with no prior chat messages or orders.
+ */
+export function isFirstContactGreetingTemplate(tpl: {
+  name?: string | null;
+  headerText?: string | null;
+  bodyText?: string | null;
+}): boolean {
+  const norm = String(tpl.name || "")
+    .trim()
+    .toLowerCase();
+  if (!norm) return false;
+  if (norm === "intro_template" || norm === "hello_world") return true;
+
+  const spaced = norm.replace(/[_-]+/g, " ");
+  if (
+    /\b(?:order|tracking|dispatch|quote|quotation|invoice|payment|status|update|reminder|otp|alert)\b/i.test(
+      spaced
+    )
+  ) {
+    return false;
+  }
+
+  return /\b(?:intro|introduction|greeting|greetings|welcome|first contact|new lead)\b/i.test(
+    spaced
+  );
+}
+
+/**
+ * Checks whether a conversation already has non-note message history OR a customer
+ * has existing messages or completed orders on file.
+ */
+export async function hasExistingChatOrCustomerHistory(params: {
+  conversationId?: string | null;
+  customerPhone?: string | null;
+}): Promise<boolean> {
+  await ensureDatabasesBootstrapped();
+  const conv = getRawLibSqlClient("conversations");
+  const crm = getRawLibSqlClient("crm_orders");
+
+  const convId = String(params.conversationId || "").trim();
+  if (convId) {
+    const mRes = await conv.execute({
+      sql: `SELECT COUNT(*) AS cnt FROM messages WHERE conversation_id = ? AND message_type != 'INTERNAL_NOTE' LIMIT 1`,
+      args: [convId],
+    });
+    if (Number(mRes.rows[0]?.cnt ?? 0) > 0) return true;
+  }
+
+  const rawPhone = String(params.customerPhone || "").trim();
+  if (rawPhone) {
+    const digits = rawPhone.replace(/\D/g, "");
+    const suffix = digits.length >= 10 ? digits.slice(-10) : digits;
+    const phoneVariants = Array.from(
+      new Set([rawPhone, digits ? `+${digits}` : "", digits].filter(Boolean))
+    );
+    if (phoneVariants.length > 0) {
+      const phPlaceholders = phoneVariants.map(() => "?").join(",");
+      const [custOrderRes, priorChatMsgRes] = await Promise.all([
+        crm.execute({
+          sql: `SELECT total_orders_count FROM customers WHERE phone IN (${phPlaceholders}) LIMIT 1`,
+          args: phoneVariants,
+        }),
+        conv.execute({
+          sql: `SELECT COUNT(*) AS cnt
+                FROM messages m
+                INNER JOIN conversations c ON c.id = m.conversation_id
+                WHERE (c.customer_phone IN (${phPlaceholders})${
+                  suffix.length === 10 ? ` OR c.customer_phone LIKE ?` : ""
+                })
+                  AND m.message_type != 'INTERNAL_NOTE'
+                LIMIT 1`,
+          args:
+            suffix.length === 10
+              ? [...phoneVariants, `%${suffix}`]
+              : phoneVariants,
+        }),
+      ]);
+      if (Number(custOrderRes.rows[0]?.total_orders_count ?? 0) > 0) return true;
+      if (Number(priorChatMsgRes.rows[0]?.cnt ?? 0) > 0) return true;
+    }
+  }
+
+  return false;
+}

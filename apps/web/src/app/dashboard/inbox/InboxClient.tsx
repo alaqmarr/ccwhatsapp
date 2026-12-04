@@ -496,6 +496,9 @@ export function InboxClient({
           if (ev) ev.stopPropagation();
           toggleBulkThreadId(convId);
         }}
+        onTogglePin={(convId, nextPinned) =>
+          void wfActions.handleTogglePinChat(convId, nextPinned)
+        }
         bulkBusy={wfActions.bulkBusy}
         onBulkAssignToMe={() => void wfActions.handleBulkAssignToMe()}
         onBulkResolveSelected={() => void wfActions.handleBulkResolveSelected()}
@@ -542,6 +545,8 @@ export function InboxClient({
         handleReopen={wfActions.handleReopen}
         handleReturnToAcrio={wfActions.handleReturnToAcrio}
         handleSimulateCustomerRead={msgActions.handleSimulateCustomerRead}
+        handleTogglePinChat={wfActions.handleTogglePinChat}
+        handleMarkUnread={wfActions.handleMarkUnread}
         showToast={showToast}
         loadingOlderMessages={rt.loadingOlderMessages}
         handleLoadOlderMessages={rt.handleLoadOlderMessages}

@@ -520,6 +520,11 @@ export function formatWhatsAppOutboundText(text: string): string {
     .replace(/\r/g, "\n")
     .replace(/\\n/g, "\n")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "*$1* - $2")
+    .replace(/(?:[*_`]+)(https?:\/\/[^\s*_`<>]+)(?:[*_`]+)/g, "$1")
+    .replace(
+      /(?<![a-zA-Z0-9@./:-])(www\.(?:classicconcepts\.in|classicedge53\.com)|(?:classicconcepts\.in|classicedge53\.com|ccapl\.cc|track\.ccapl\.cc|rate\.ccapl\.cc)(?:\/[^\s<>]*)?)/gi,
+      "https://$1"
+    )
     .replace(/^#{1,6}\s+(.+)$/gm, "*$1*")
     .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
     .replace(/^[ \t]*[-*][ \t]+(?![*])/gm, "• ")

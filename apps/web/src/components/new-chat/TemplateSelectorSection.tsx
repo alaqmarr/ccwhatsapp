@@ -27,6 +27,7 @@ export function TemplateSelectorSection({
   templates,
   starterTemplates = [],
   filteredTemplates,
+  isExistingCustomer = false,
   activeTpl,
   tplSearch,
   onTplSearchChange,
@@ -42,6 +43,7 @@ export function TemplateSelectorSection({
   templates: ApprovedTemplateOption[];
   starterTemplates?: ApprovedTemplateOption[];
   filteredTemplates: ApprovedTemplateOption[];
+  isExistingCustomer?: boolean;
   activeTpl: ApprovedTemplateOption | null;
   tplSearch: string;
   onTplSearchChange: (val: string) => void;
@@ -56,6 +58,11 @@ export function TemplateSelectorSection({
 }) {
   return (
     <div className="space-y-3">
+      {isExistingCustomer && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+          This number already has an existing chat or history. Intro and Greeting templates are hidden so only follow-up or update templates are shown.
+        </div>
+      )}
       {starterTemplates.length > 0 && (
         <div className="space-y-1.5">
           <div className="text-xs font-medium text-neutral-700">

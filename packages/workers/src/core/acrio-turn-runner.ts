@@ -218,7 +218,10 @@ export async function executeAcrioAutonomousPipeline(params: {
                 priority = ?,
                 escalation_level = 'P0',
                 waiting_since = NULL,
-                unread_count = ?,
+                unread_count = CASE
+                  WHEN ? = 1 AND unread_count <= 0 THEN 1
+                  ELSE unread_count
+                END,
                 last_message_preview = ?,
                 last_message_at = ?,
                 last_message_direction = 'OUTBOUND',

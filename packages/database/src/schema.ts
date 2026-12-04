@@ -69,6 +69,7 @@ export const conversationsTable = sqliteTable("conversations", {
   resolvedByName: text("resolved_by_name"),
   resolvedAt: text("resolved_at"),
   tagsJson: text("tags_json").notNull().default("[]"),
+  pinnedAt: text("pinned_at"),
   createdAt: text("created_at").notNull(),
 });
 

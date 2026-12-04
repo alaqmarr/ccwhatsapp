@@ -8,9 +8,12 @@ import {
   Download,
   Info,
   Link2,
+  Mail,
   MoreVertical,
   PanelRightClose,
   PanelRightOpen,
+  Pin,
+  PinOff,
   RotateCcw,
   Search,
   Sparkles,
@@ -45,6 +48,8 @@ export function InboxChatHeader({
   onReopen,
   onReturnToAcrio,
   onSimulateCustomerRead,
+  onTogglePinChat,
+  onMarkUnread,
   onToggleSearch,
   onCopyToast,
 }: {
@@ -64,6 +69,8 @@ export function InboxChatHeader({
   onReopen: () => void;
   onReturnToAcrio: () => void;
   onSimulateCustomerRead: () => void;
+  onTogglePinChat?: (nextPinned: boolean) => void;
+  onMarkUnread?: () => void;
   onToggleSearch?: () => void;
   onCopyToast: (msg: string) => void;
 }) {
@@ -184,6 +191,26 @@ export function InboxChatHeader({
               <span className="hidden sm:inline">Done</span>
             </button>
           )
+        )}
+
+        {onTogglePinChat && (
+          <button
+            type="button"
+            onClick={() => onTogglePinChat(!Boolean(activeConv.pinnedAt))}
+            title={activeConv.pinnedAt ? "Unpin chat" : "Pin chat to top"}
+            aria-label={activeConv.pinnedAt ? "Unpin chat" : "Pin chat"}
+            className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+              activeConv.pinnedAt
+                ? "bg-[#e7fce3] text-[#008069]"
+                : "text-[#54656f] hover:bg-[#e9edef]"
+            }`}
+          >
+            {activeConv.pinnedAt ? (
+              <PinOff className="w-4 h-4" />
+            ) : (
+              <Pin className="w-4 h-4" />
+            )}
+          </button>
         )}
 
         {onToggleSearch && (
@@ -317,6 +344,43 @@ export function InboxChatHeader({
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Mark chat done</span>
+                  </button>
+                )}
+
+                {onTogglePinChat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      onTogglePinChat(!Boolean(activeConv.pinnedAt));
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  >
+                    {activeConv.pinnedAt ? (
+                      <>
+                        <PinOff className="w-3.5 h-3.5 text-[#54656f]" />
+                        <span>Unpin chat</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pin className="w-3.5 h-3.5 text-[#008069]" />
+                        <span>Pin chat to top</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {onMarkUnread && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      onMarkUnread();
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[#008069]" />
+                    <span>Mark as unread</span>
                   </button>
                 )}
 

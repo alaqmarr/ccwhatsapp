@@ -196,7 +196,7 @@ export async function handleGetConversationDetail(req: Request, id: string) {
                  assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
                  escalation_level, waiting_since, last_response_seconds, escalated_at,
                  resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
-                 unread_count
+                 unread_count, pinned_at
           FROM conversations WHERE id = ? LIMIT 1`,
     args: [id],
   });
@@ -321,6 +321,7 @@ export async function handleGetConversationDetail(req: Request, id: string) {
       resolutionSummary: cRow.resolution_summary ? String(cRow.resolution_summary) : null,
       resolvedByName: cRow.resolved_by_name ? String(cRow.resolved_by_name) : null,
       windowExpiresAt: cRow.window_expires_at ? String(cRow.window_expires_at) : null,
+      pinnedAt: cRow.pinned_at ? String(cRow.pinned_at) : null,
       collaborators: parseConversationCollaborators(cRow.collaborators_json),
     },
     messages,

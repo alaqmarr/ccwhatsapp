@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
-import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
+import {
+  ensureDatabasesBootstrapped,
+  getRawLibSqlClient,
+  isFirstContactGreetingTemplate,
+} from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import type { BillingMessageCategory } from "./billing-ledger";
 import { processMarketingBroadcastQueue } from "./broadcast-processor";
@@ -157,7 +161,36 @@ export async function enqueueBroadcastIntoSafeQueue(params: {
     }
   }
 
-  // Recent broadcast cooldown lookup
+  // Recent broadcast cooldown & existing-customer check for Intro/Greeting templates
+  const isGreetingTpl = isFirstContactGreetingTemplate({
+    name: String(tplRow.name || ""),
+    headerText: tplRow.header_text ? String(tplRow.header_text) : null,
+    bodyText: tplBody,
+  });
+  const existingCustomerDigits = new Set<string>();
+  if (isGreetingTpl && lookupPhoneVariants.length > 0) {
+    const conv = getRawLibSqlClient("conversations");
+    for (let i = 0; i < lookupPhoneVariants.length; i += CHUNK_SIZE) {
+      const chunk = lookupPhoneVariants.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(",");
+      const exRes = await conv.execute({
+        sql: `SELECT DISTINCT c.customer_phone
+              FROM conversations c
+              INNER JOIN messages m ON m.conversation_id = c.id
+              WHERE c.customer_phone IN (${placeholders})
+                AND m.message_type != 'INTERNAL_NOTE'`,
+        args: chunk,
+      });
+      for (const r of exRes.rows) {
+        const d = String(r.customer_phone || "").replace(/\D/g, "");
+        if (d) existingCustomerDigits.add(d);
+      }
+    }
+    for (const [d] of latestOrderByPhone.entries()) {
+      existingCustomerDigits.add(d);
+    }
+  }
+
   const recentlyMessagedDigits = new Set<string>();
   if (category === "MARKETING" && skipRecentHours > 0) {
     const cutoffIso = new Date(
@@ -207,7 +240,9 @@ export async function enqueueBroadcastIntoSafeQueue(params: {
     const optIn = cust ? Number(cust.opt_in_marketing ?? 1) === 1 : true;
 
     let skipReason: string | null = null;
-    if (!optIn && category === "MARKETING") {
+    if (isGreetingTpl && existingCustomerDigits.has(digits)) {
+      skipReason = "Intro and Greeting templates are for first-time contacts only";
+    } else if (!optIn && category === "MARKETING") {
       skipReason = "Customer opted out of promotions";
     } else if (category === "MARKETING" && recentlyMessagedDigits.has(digits)) {
       skipReason = `Already received a broadcast in the last ${skipRecentHours}h`;

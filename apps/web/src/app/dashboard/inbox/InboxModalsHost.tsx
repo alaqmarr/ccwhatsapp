@@ -178,6 +178,11 @@ export function InboxModalsHost({
           open
           onClose={() => setTemplateDialogOpen(false)}
           templates={templates}
+          isExistingChatOrCustomer={Boolean(
+            detail.messages.some((m) => m.messageType !== "INTERNAL_NOTE") ||
+              (detail.orders?.length ?? 0) > 0 ||
+              (detail.customer?.totalOrdersCount ?? 0) > 0
+          )}
           windowOpen={
             Boolean(activeConv.windowExpiresAt) &&
             new Date(String(activeConv.windowExpiresAt)).getTime() > nowMs

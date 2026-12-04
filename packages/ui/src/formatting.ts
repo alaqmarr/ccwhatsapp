@@ -39,7 +39,7 @@ function renderWhatsAppInline(
 
   const nodes: React.ReactNode[] = [];
   const tokenRegex =
-    /(`[^`\n]+`)|(https?:\/\/[^\s<]+)|(\*\*[^*\n]+\*\*)|((?<![a-zA-Z0-9])\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])_[^\s_\n](?:[^_\n]*[^\s_\n])?_(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])~[^\s~\n](?:[^~\n]*[^\s~\n])?~(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9₹$#/.+-])(?:\+\d{1,3}[\s.-]?(?:\(?\d{2,5}\)?[\s.-]?){2,4}\d{2,5}|(?:0|91[\s.-]?)?[6-9]\d{4}[\s.-]?\d{5}|(?:0|91[\s.-]?)?[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4})(?![a-zA-Z0-9]))/g;
+    /(`[^`\n]+`)|((?<![a-zA-Z0-9@./-])(?:https?:\/\/[^\s<]+|www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:\/[^\s<]*)?|(?:classicconcepts\.in|classicedge53\.com|ccapl\.cc|track\.ccapl\.cc|rate\.ccapl\.cc|whatsapp\.com)(?:\/[^\s<]*)?))|(\*\*[^*\n]+\*\*)|((?<![a-zA-Z0-9])\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])_[^\s_\n](?:[^_\n]*[^\s_\n])?_(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])~[^\s~\n](?:[^~\n]*[^\s~\n])?~(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9₹$#/.+-])(?:\+\d{1,3}[\s.-]?(?:\(?\d{2,5}\)?[\s.-]?){2,4}\d{2,5}|(?:0|91[\s.-]?)?[6-9]\d{4}[\s.-]?\d{5}|(?:0|91[\s.-]?)?[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4})(?![a-zA-Z0-9]))/g;
 
   let lastIdx = 0;
   let match: RegExpExecArray | null;
@@ -69,10 +69,10 @@ function renderWhatsAppInline(
       );
       lastIdx = start + raw.length;
     } else if (match[2]) {
-      // URL: trim trailing punctuation cleanly
+      // URL: trim trailing punctuation or formatting wrappers cleanly
       let cleanUrl = raw;
       let trailing = "";
-      while (/[.,;:!?)]$/.test(cleanUrl)) {
+      while (/[.,;:!?)*_~]$/.test(cleanUrl)) {
         if (
           cleanUrl.endsWith(")") &&
           (cleanUrl.match(/\(/g) || []).length >=
@@ -83,12 +83,15 @@ function renderWhatsAppInline(
         trailing = cleanUrl.slice(-1) + trailing;
         cleanUrl = cleanUrl.slice(0, -1);
       }
+      const hrefUrl = /^https?:\/\//i.test(cleanUrl)
+        ? cleanUrl
+        : `https://${cleanUrl}`;
       nodes.push(
         h(
           "a",
           {
             key: k,
-            href: cleanUrl,
+            href: hrefUrl,
             target: "_blank",
             rel: "noopener noreferrer",
             onClick: (e: React.MouseEvent<HTMLAnchorElement>) =>

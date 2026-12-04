@@ -1,7 +1,12 @@
 import { normalizeWhatsAppPhone, type InternalStaffCallerProfile } from "@cc/database";
 import { ownerDisplayName, suffix10, type LeadItemKind, type ParsedAssignCommand } from "./types";
 
-const DEFAULT_OWNER_NUMBERS = ["919849050752", "9618443558"];
+const DEFAULT_OWNER_NUMBERS = [
+  "919849050752",
+  "9618443558",
+  "918977765660",
+  "917337222874",
+];
 
 export function getOwnerWhatsAppNumbers(): string[] {
   const raw = String(process.env.OWNER_WHATSAPP_NUMBERS || "").trim();

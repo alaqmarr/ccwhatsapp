@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { FileText, Loader2, Send } from "lucide-react";
+import { WhatsAppFormattedText } from "@cc/ui";
 import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
 import type { ApprovedTemplateOption } from "@/lib/inbox-server-data";
 import {
@@ -24,9 +25,13 @@ export function EmptyChatStarterTemplates({
   onSendTemplate: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
   onOpenAllTemplates: () => void;
 }) {
+  const isExistingCustomer = Boolean(customer.latestOrderNumber);
   const readyTemplates = useMemo(
-    () => selectClientInitiationTemplates(templates, 2),
-    [templates]
+    () =>
+      selectClientInitiationTemplates(templates, 2, {
+        excludeGreetingTemplates: isExistingCustomer,
+      }),
+    [templates, isExistingCustomer]
   );
   const [headerEdits, setHeaderEdits] = useState<
     Record<string, Record<number, string>>
@@ -201,7 +206,10 @@ export function EmptyChatStarterTemplates({
                       {filled.renderedHeader}
                     </div>
                   )}
-                  <div>{filled.renderedBody}</div>
+                  <WhatsAppFormattedText
+                    text={filled.renderedBody}
+                    className="text-xs leading-relaxed"
+                  />
                   {filled.renderedFooter && (
                     <div className="mt-1.5 text-[10.5px] text-[#54656f]">
                       {filled.renderedFooter}

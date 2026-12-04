@@ -31,6 +31,7 @@ interface ThreadRowProps {
   onPrefetch: (id: string) => void;
   onSelect: (id: string) => void;
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
+  onTogglePin: (id: string, nextPinned: boolean) => void;
 }
 
 const AVATAR_TONES = [
@@ -61,22 +62,34 @@ const ThreadRow = React.memo(function ThreadRow({
   onPrefetch,
   onSelect,
   onToggleBulk,
+  onTogglePin,
 }: ThreadRowProps) {
   const isAcrio = t.assignedStaffId === "ACRIO";
+  const isPinned = Boolean(t.pinnedAt);
   const assigneeShort = t.assignedStaffName
     ? t.assignedStaffName.split(" ")[0]
     : t.assignedTeamName || "";
 
   return (
     <div className="px-2 py-0.5">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onMouseEnter={() => onPrefetch(t.id)}
         onPointerDown={() => onPrefetch(t.id)}
         onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
-        className={`cc-press w-full text-left px-2.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 cursor-pointer ${
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            if (bulkMode) onToggleBulk(t.id);
+            else onSelect(t.id);
+          }
+        }}
+        className={`group/row cc-press w-full text-left px-2.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 cursor-pointer ${
           active
             ? "bg-[#eff2f5] shadow-[inset_0_0_0_1px_rgba(17,27,33,0.05)]"
+            : t.unreadCount > 0
+            ? "bg-[#f5fbf7] hover:bg-[#edf8f1]"
             : "bg-white hover:bg-[#f6f8f9]"
         }`}
       >
@@ -110,7 +123,11 @@ const ThreadRow = React.memo(function ThreadRow({
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[14.5px] font-semibold tracking-[-0.012em] text-[#111b21] truncate">
+          <span
+            className={`text-[14.5px] tracking-[-0.012em] text-[#111b21] truncate ${
+              t.unreadCount > 0 ? "font-bold" : "font-semibold"
+            }`}
+          >
             {t.customerName}
           </span>
           <span
@@ -126,7 +143,11 @@ const ThreadRow = React.memo(function ThreadRow({
         </div>
 
         <div className="flex items-center justify-between gap-2 mt-0.5">
-          <p className="text-[13px] leading-snug text-[#54656f] truncate flex items-center gap-1 min-w-0">
+          <p
+            className={`text-[13px] leading-snug truncate flex items-center gap-1 min-w-0 ${
+              t.unreadCount > 0 ? "text-[#111b21] font-medium" : "text-[#54656f]"
+            }`}
+          >
             {t.lastMessageDirection === "OUTBOUND" && (
               <WhatsAppMessageTicks
                 status={t.lastMessageStatus || "SENT"}
@@ -138,11 +159,32 @@ const ThreadRow = React.memo(function ThreadRow({
               {stripWhatsAppFormatting(t.lastMessagePreview) || t.customerPhone}
             </span>
           </p>
-          {t.unreadCount > 0 && (
-            <span className="min-w-[19px] h-[19px] px-1.5 rounded-full bg-[#25d366] text-white text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0">
-              {t.unreadCount}
-            </span>
-          )}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onTogglePin(t.id, !isPinned);
+              }}
+              title={isPinned ? "Unpin chat" : "Pin chat"}
+              aria-label={isPinned ? "Unpin chat" : "Pin chat"}
+              className={`w-5 h-5 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
+                isPinned
+                  ? "text-[#008069] bg-[#e7fce3] opacity-100"
+                  : "text-[#667781] hover:bg-neutral-200/70 opacity-0 group-hover/row:opacity-100 focus:opacity-100"
+              }`}
+            >
+              <Pin className="w-3 h-3" />
+            </button>
+            {t.unreadCount > 0 && (
+              <span
+                title={`${t.unreadCount} unread message${t.unreadCount === 1 ? "" : "s"} from customer`}
+                className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#25d366] text-white text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0 shadow-2xs"
+              >
+                {t.unreadCount > 99 ? "99+" : t.unreadCount}
+              </span>
+            )}
+          </div>
         </div>
 
         {(hasThreadCallback ||
@@ -179,7 +221,7 @@ const ThreadRow = React.memo(function ThreadRow({
           </div>
         )}
       </div>
-    </button>
+      </div>
     </div>
   );
 });
@@ -205,6 +247,7 @@ export function ThreadListPane({
   onPrefetch,
   onSelect,
   onToggleBulk,
+  onTogglePin,
 }: {
   filteredThreads: ConversationSummary[];
   selectedId: string | null;
@@ -226,6 +269,7 @@ export function ThreadListPane({
   onPrefetch: (id: string) => void;
   onSelect: (id: string) => void;
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
+  onTogglePin: (id: string, nextPinned: boolean) => void;
 }) {
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const selectedThreadIdSet = React.useMemo(
@@ -357,6 +401,7 @@ export function ThreadListPane({
                   onPrefetch={onPrefetch}
                   onSelect={onSelect}
                   onToggleBulk={onToggleBulk}
+                  onTogglePin={onTogglePin}
                 />
               </div>
             );

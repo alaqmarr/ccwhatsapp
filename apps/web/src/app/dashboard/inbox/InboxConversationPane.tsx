@@ -58,6 +58,8 @@ export function InboxConversationPane({
   handleReopen,
   handleReturnToAcrio,
   handleSimulateCustomerRead,
+  handleTogglePinChat,
+  handleMarkUnread,
   showToast,
   loadingOlderMessages,
   handleLoadOlderMessages,
@@ -184,6 +186,8 @@ export function InboxConversationPane({
   handleReopen: () => Promise<void>;
   handleReturnToAcrio: () => Promise<void>;
   handleSimulateCustomerRead: () => Promise<void>;
+  handleTogglePinChat?: (convId: string, nextPinned: boolean) => Promise<void>;
+  handleMarkUnread?: (convId: string) => Promise<void>;
   showToast: (msg: string) => void;
   loadingOlderMessages: boolean;
   handleLoadOlderMessages: () => Promise<void>;
@@ -533,6 +537,16 @@ export function InboxConversationPane({
             onReopen={() => void handleReopen()}
             onReturnToAcrio={() => void handleReturnToAcrio()}
             onSimulateCustomerRead={() => void handleSimulateCustomerRead()}
+            onTogglePinChat={
+              handleTogglePinChat && activeConv
+                ? (nextPinned) => void handleTogglePinChat(activeConv.id, nextPinned)
+                : undefined
+            }
+            onMarkUnread={
+              handleMarkUnread && activeConv
+                ? () => void handleMarkUnread(activeConv.id)
+                : undefined
+            }
             onToggleSearch={() => {
               setChatSearchOpen((prev) => {
                 const next = !prev;

@@ -287,6 +287,7 @@ export function appendOptimisticMessageToCache(
                     lastMessageDirection: "OUTBOUND",
                     lastMessageStatus: msg.deliveryStatus,
                     waitingSince: null,
+                    unreadCount: 0,
                   }
                 : t
             )
@@ -472,6 +473,7 @@ export function attachInboxRealtimeQuerySync(params: {
     subscribeRealtimeEvent("conversation:resolved", handleRealtimeRefresh),
     subscribeRealtimeEvent("conversation:assigned", handleRealtimeRefresh),
     subscribeRealtimeEvent("conversation:escalated", handleRealtimeRefresh),
+    subscribeRealtimeEvent("conversation:updated", handleRealtimeRefresh),
   ];
 
   return () => {

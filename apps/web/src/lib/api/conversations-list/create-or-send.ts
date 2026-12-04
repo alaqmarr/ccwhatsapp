@@ -5,7 +5,12 @@ import {
   isWhatsAppServiceWindowOpen,
   sendWhatsAppCloudMessage,
 } from "@cc/connections";
-import { getRawLibSqlClient, upsertSyncedContact } from "@cc/database";
+import {
+  getRawLibSqlClient,
+  hasExistingChatOrCustomerHistory,
+  isFirstContactGreetingTemplate,
+  upsertSyncedContact,
+} from "@cc/database";
 import { normalizeWhatsAppNumber } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
 import {
@@ -44,7 +49,7 @@ export async function handleCreateOrSendConversation(
   if (isTemplate && templateName) {
     const mkt = getRawLibSqlClient("marketing");
     const tplCheck = await mkt.execute({
-      sql: `SELECT approval_status, language, header_type, header_media_url, variables_schema_json FROM templates WHERE name = ? LIMIT 1`,
+      sql: `SELECT name, approval_status, language, header_type, header_text, body_text, header_media_url, variables_schema_json FROM templates WHERE name = ? LIMIT 1`,
       args: [templateName],
     });
     if (tplCheck.rows[0]) {
@@ -56,6 +61,27 @@ export async function handleCreateOrSendConversation(
             error: `Only Meta-approved templates can be sent (template "${templateName}" is ${String(
               tplRecord.approval_status
             )}).`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+    if (
+      isFirstContactGreetingTemplate({
+        name: templateName,
+        headerText: tplRecord?.header_text ? String(tplRecord.header_text) : null,
+        bodyText: tplRecord?.body_text ? String(tplRecord.body_text) : null,
+      })
+    ) {
+      const isExisting = await hasExistingChatOrCustomerHistory({
+        customerPhone: phoneCheck.e164,
+      });
+      if (isExisting) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Intro and Greeting templates can only be sent to first-time contacts. Choose an ongoing follow-up or update template for an existing customer or chat.",
           },
           { status: 400 }
         );

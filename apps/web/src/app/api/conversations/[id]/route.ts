@@ -21,8 +21,10 @@ import {
   handleAssignStaff,
   handleReopen,
   handleReturnToAcrio,
+  handleSetUnreadState,
   handleSmartAssign,
   handleSmartResolve,
+  handleTogglePinChat,
 } from "@/lib/api/conversation-detail/assignments-and-resolve";
 import {
   handleAddOrder,
@@ -128,6 +130,14 @@ export async function POST(
       return handleSmartResolve(ctx);
     case "reopen":
       return handleReopen(ctx);
+    case "pin_chat":
+      return handleTogglePinChat(ctx, true);
+    case "unpin_chat":
+      return handleTogglePinChat(ctx, false);
+    case "mark_unread":
+      return handleSetUnreadState(ctx, true);
+    case "mark_read":
+      return handleSetUnreadState(ctx, false);
     case "update_customer_profile":
       return handleUpdateCustomerProfile(ctx);
     case "add_order":

@@ -5,7 +5,12 @@ import {
   isWhatsAppServiceWindowOpen,
   sendWhatsAppCloudMessage,
 } from "@cc/connections";
-import { getRawLibSqlClient, upsertCustomerSharedMedia } from "@cc/database";
+import {
+  getRawLibSqlClient,
+  hasExistingChatOrCustomerHistory,
+  isFirstContactGreetingTemplate,
+  upsertCustomerSharedMedia,
+} from "@cc/database";
 import { isDevRole } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
 import { explainMetaWhatsAppError } from "@cc/ui";
@@ -69,7 +74,7 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
   if (isTemplate && templateName) {
     const mkt = getRawLibSqlClient("marketing");
     const tplCheck = await mkt.execute({
-      sql: `SELECT approval_status, language, header_type, header_media_url, header_location_json, buttons_json, variables_schema_json FROM templates WHERE name = ? LIMIT 1`,
+      sql: `SELECT name, approval_status, language, header_type, header_text, body_text, header_media_url, header_location_json, buttons_json, variables_schema_json FROM templates WHERE name = ? LIMIT 1`,
       args: [templateName],
     });
     if (tplCheck.rows[0]) {
@@ -81,6 +86,28 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
             error: `Only official Meta-APPROVED templates can be sent on WhatsApp ("${templateName}" is ${String(
               tplRecord.approval_status
             )}).`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+    if (
+      isFirstContactGreetingTemplate({
+        name: templateName,
+        headerText: tplRecord?.header_text ? String(tplRecord.header_text) : null,
+        bodyText: tplRecord?.body_text ? String(tplRecord.body_text) : null,
+      })
+    ) {
+      const isExisting = await hasExistingChatOrCustomerHistory({
+        conversationId: id,
+        customerPhone,
+      });
+      if (isExisting) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Intro and Greeting templates can only be sent to first-time contacts. Choose an ongoing follow-up or update template for an existing customer or chat.",
           },
           { status: 400 }
         );
@@ -274,6 +301,7 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
                     ELSE assigned_team_name
                   END,
                   waiting_since = NULL,
+                  unread_count = 0,
                   last_response_seconds = ?,
                   escalation_level = 'P0',
                   last_message_preview = ?,

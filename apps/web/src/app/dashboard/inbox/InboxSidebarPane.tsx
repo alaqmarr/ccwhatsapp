@@ -47,6 +47,7 @@ export function InboxSidebarPane({
   onPrefetch,
   onSelect,
   onToggleBulk,
+  onTogglePin,
   bulkBusy,
   onBulkAssignToMe,
   onBulkResolveSelected,
@@ -80,6 +81,7 @@ export function InboxSidebarPane({
   onPrefetch: (convId: string) => void;
   onSelect: (convId: string) => void;
   onToggleBulk: (convId: string, ev?: React.MouseEvent) => void;
+  onTogglePin: (convId: string, nextPinned: boolean) => void;
   bulkBusy: boolean;
   onBulkAssignToMe: () => void;
   onBulkResolveSelected: () => void;
@@ -182,6 +184,7 @@ export function InboxSidebarPane({
         onPrefetch={onPrefetch}
         onSelect={onSelect}
         onToggleBulk={onToggleBulk}
+        onTogglePin={onTogglePin}
       />
 
       {bulkMode && selectedThreadIds.length > 0 && (

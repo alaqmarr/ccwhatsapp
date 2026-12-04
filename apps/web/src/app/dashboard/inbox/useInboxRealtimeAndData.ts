@@ -10,7 +10,10 @@ import type {
   TeamOption,
 } from "@/lib/inbox-server-data";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
-import { matchesInboxQuickFilter } from "@/lib/inbox-filter-helpers";
+import {
+  matchesInboxQuickFilter,
+  sortConversationsByPinnedAndDate,
+} from "@/lib/inbox-filter-helpers";
 import { MY_LEADS_THREAD_ID, useInboxStore } from "@/lib/inbox-store";
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
 import {
@@ -551,7 +554,7 @@ export function useInboxRealtimeAndData({
   );
 
   const filteredThreads = useMemo(() => {
-    return threads.filter((t) => {
+    const matched = threads.filter((t) => {
       if (!matchesInboxQuickFilter(t, quickFilter, initialData.currentUserId)) {
         return false;
       }
@@ -575,6 +578,7 @@ export function useInboxRealtimeAndData({
       }
       return true;
     });
+    return sortConversationsByPinnedAndDate(matched);
   }, [
     threads,
     quickFilter,
