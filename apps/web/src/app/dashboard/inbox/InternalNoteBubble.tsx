@@ -1,7 +1,14 @@
 "use client";
 
-import React from "react";
-import { Lock } from "lucide-react";
+import React, { useState } from "react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Lock,
+  MapPin,
+  Paperclip,
+} from "lucide-react";
 import {
   WhatsAppFormattedText,
   formatTimeIst,
@@ -10,20 +17,28 @@ import {
 } from "@cc/ui";
 import {
   MessageMediaRenderer,
-  extractMessageMedia,
   type NormalizedMessageMedia,
+  type StagedComposerAttachment,
 } from "@/components/MediaAttachmentTools";
 import type {
   ChatMessage,
+  CustomerSharedMediaRecord,
   QuotedMessageRef,
   StaffOption,
 } from "@/lib/inbox-server-data";
-import { emphasizeMentions, extractQuotedReply } from "./inbox-helpers";
+import {
+  emphasizeMentions,
+  extractNoteAttachments,
+  extractQuotedReply,
+  stripRedundantPanelAttachmentLine,
+} from "./inbox-helpers";
 import { InternalNoteAcrioActions } from "./InternalNoteAcrioActions";
 import { InternalNoteMistakeGuard } from "./InternalNoteMistakeGuard";
 
 export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   message: m,
+  allMessages,
+  sharedMediaVault,
   staffList,
   isHighlighted,
   isAssignedToCurrentUser,
@@ -34,11 +49,15 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   onCopyToast,
   onSendNoteInChat,
   onMoveNoteToReplyBox,
+  onStageAttachmentsToReply,
+  onInsertTextToReply,
   onConfirmAcrioAction,
   onUploadCompanyDocForNote,
   onUseSuggestedReply,
 }: {
   message: ChatMessage;
+  allMessages?: ChatMessage[];
+  sharedMediaVault?: CustomerSharedMediaRecord[];
   staffList: StaffOption[];
   isHighlighted: boolean;
   isAssignedToCurrentUser: boolean;
@@ -53,6 +72,8 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
     dismissOnly?: boolean
   ) => void;
   onMoveNoteToReplyBox: (text: string, quoted?: QuotedMessageRef | null) => void;
+  onStageAttachmentsToReply?: (atts: StagedComposerAttachment[]) => void;
+  onInsertTextToReply?: (text: string) => void;
   onConfirmAcrioAction: (
     noteId: string,
     decision: "CONFIRM" | "CANCEL",
@@ -65,10 +86,33 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   ) => void;
   onUseSuggestedReply: (reply: string) => void;
 }) {
+  const [copiedNote, setCopiedNote] = useState(false);
   const isAcrioNote = m.senderName === "ACRIO";
   const quotedReply = extractQuotedReply(m);
-  const noteMedia = extractMessageMedia(m);
+  const noteAttachments = extractNoteAttachments(m, sharedMediaVault, allMessages);
+  const attachableFiles = noteAttachments.filter(
+    (att): att is Extract<typeof att, { kind: "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" }> =>
+      att.kind !== "LOCATION"
+  );
   const isBusy = acrioActionBusyId === m.id;
+  const rawDisplayBody = isAcrioNote
+    ? sanitizeLeakedAiJsonText(m.body)
+    : noteAttachments.length > 0
+    ? stripRedundantPanelAttachmentLine(m.body)
+    : m.body;
+
+  async function handleCopyNote() {
+    const clean = stripWhatsAppFormatting(rawDisplayBody).trim();
+    if (!clean) return;
+    try {
+      await navigator.clipboard?.writeText(clean);
+      setCopiedNote(true);
+      onCopyToast("Note copied.");
+      setTimeout(() => setCopiedNote(false), 1600);
+    } catch {
+      onCopyToast("Could not copy note text.");
+    }
+  }
 
   return (
     <div id={`chat-msg-${m.id}`} className="flex justify-center my-1">
@@ -96,13 +140,32 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                 : `Internal Team Note • ${m.senderName}`}
             </span>
           </span>
-          <span
-            className={`font-normal text-[11px] tabular-nums shrink-0 ${
-              isAcrioNote ? "text-[#667781]" : "text-amber-800/80"
-            }`}
-          >
-            {formatTimeIst(m.createdAt)}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyNote()}
+              title="Copy note text"
+              aria-label="Copy note text"
+              className={`p-1 rounded transition cursor-pointer ${
+                isAcrioNote
+                  ? "hover:bg-neutral-100 text-[#667781] hover:text-[#111b21]"
+                  : "hover:bg-amber-200/70 text-amber-800/80 hover:text-amber-950"
+              }`}
+            >
+              {copiedNote ? (
+                <Check className="w-3 h-3 text-[#008069]" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+            <span
+              className={`font-normal text-[11px] tabular-nums ${
+                isAcrioNote ? "text-[#667781]" : "text-amber-800/80"
+              }`}
+            >
+              {formatTimeIst(m.createdAt)}
+            </span>
+          </div>
         </div>
 
         {quotedReply && (
@@ -120,21 +183,131 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
           </button>
         )}
 
-        <WhatsAppFormattedText
-          text={emphasizeMentions(
-            isAcrioNote ? sanitizeLeakedAiJsonText(m.body) : m.body,
-            staffList
-          )}
-          className="text-[13px] leading-relaxed"
-          onPhoneClick={onOpenNewChatWithPhone}
-        />
+        {rawDisplayBody.trim().length > 0 && (
+          <WhatsAppFormattedText
+            text={emphasizeMentions(rawDisplayBody, staffList)}
+            className="text-[13px] leading-relaxed"
+            onPhoneClick={onOpenNewChatWithPhone}
+          />
+        )}
 
-        {noteMedia && (
-          <div className="mt-2">
-            <MessageMediaRenderer
-              media={noteMedia}
-              onOpenPreview={onOpenMediaPreview}
-            />
+        {noteAttachments.length > 0 && (
+          <div
+            className={`mt-2.5 rounded-lg border p-2.5 space-y-2.5 ${
+              isAcrioNote
+                ? "bg-[#f7f8fa] border-neutral-200"
+                : "bg-white/75 border-amber-300/80"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
+                  isAcrioNote ? "text-[#111b21]" : "text-amber-950"
+                }`}
+              >
+                <Paperclip className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                <span>
+                  {noteAttachments.length === 1
+                    ? "Attached File"
+                    : `Attachments (${noteAttachments.length})`}
+                </span>
+              </span>
+              {attachableFiles.length > 1 && onStageAttachmentsToReply && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onStageAttachmentsToReply(attachableFiles.map((a) => a.staged))
+                  }
+                  className="cc-press px-2 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold cursor-pointer"
+                >
+                  Attach All to Reply ({attachableFiles.length})
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {noteAttachments.map((att) =>
+                att.kind === "LOCATION" ? (
+                  <div
+                    key={att.id}
+                    className="rounded-lg bg-white border border-black/10 p-2.5 flex flex-wrap items-start justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-md bg-emerald-50 border border-emerald-200 text-[#008069] flex items-center justify-center shrink-0">
+                        <MapPin className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-[#111b21] truncate">
+                          {att.title}
+                        </div>
+                        {att.address && (
+                          <div className="text-[11px] text-[#54656f] leading-snug line-clamp-2">
+                            {att.address}
+                          </div>
+                        )}
+                        {att.caption && (
+                          <div className="text-[11px] text-[#3b4a54] mt-0.5">
+                            {att.caption}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {att.mapsUrl && (
+                        <a
+                          href={att.mapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#008069] text-[11px] font-semibold"
+                        >
+                          <span>Maps</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {att.mapsUrl && onInsertTextToReply && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onInsertTextToReply(
+                              att.address
+                                ? `${att.title}\n${att.address}\n${att.mapsUrl}`
+                                : att.mapsUrl
+                            )
+                          }
+                          className="cc-press px-2 py-1 rounded-md bg-white hover:bg-neutral-50 border border-neutral-300 text-[#111b21] text-[11px] font-medium cursor-pointer"
+                        >
+                          Insert in Reply
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={att.id} className="space-y-1">
+                    <MessageMediaRenderer
+                      media={att.media}
+                      onOpenPreview={onOpenMediaPreview}
+                    />
+                    {att.caption && (
+                      <div className="text-[11.5px] text-[#3b4a54] px-0.5">
+                        {att.caption}
+                      </div>
+                    )}
+                    {onStageAttachmentsToReply && (
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onStageAttachmentsToReply([att.staged])}
+                          className="cc-press inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-[#e7fce3] border border-[#008069]/35 text-[#008069] text-[10.5px] font-semibold cursor-pointer"
+                        >
+                          <Paperclip className="w-3 h-3" />
+                          <span>Use in Reply</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+            </div>
           </div>
         )}
 

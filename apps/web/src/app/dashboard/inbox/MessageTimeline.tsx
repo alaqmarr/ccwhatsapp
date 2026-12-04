@@ -8,11 +8,15 @@ import {
   formatChatDateDividerIst,
   getIstDateKey,
 } from "@cc/ui";
-import type { NormalizedMessageMedia } from "@/components/MediaAttachmentTools";
+import type {
+  NormalizedMessageMedia,
+  StagedComposerAttachment,
+} from "@/components/MediaAttachmentTools";
 import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
 import type {
   ApprovedTemplateOption,
   ChatMessage,
+  CustomerSharedMediaRecord,
   QuotedMessageRef,
   StaffOption,
 } from "@/lib/inbox-server-data";
@@ -53,12 +57,15 @@ export function MessageTimeline({
   onCopyToast,
   onSendNoteInChat,
   onMoveNoteToReplyBox,
+  onStageAttachmentsToReply,
+  onInsertTextToReply,
   onConfirmAcrioAction,
   onUploadCompanyDocForNote,
   onUseSuggestedReply,
   onReopen,
   templates,
   customerContext,
+  sharedMediaVault,
   onSendReadyTemplate,
   onOpenTemplateDialog,
   translationsByMsgId,
@@ -87,6 +94,8 @@ export function MessageTimeline({
   onCopyToast: (msg: string) => void;
   onSendNoteInChat: (noteId: string, customText?: string, dismissOnly?: boolean) => void;
   onMoveNoteToReplyBox: (text: string, quoted?: QuotedMessageRef | null) => void;
+  onStageAttachmentsToReply?: (atts: StagedComposerAttachment[]) => void;
+  onInsertTextToReply?: (text: string) => void;
   onConfirmAcrioAction: (
     noteId: string,
     decision: "CONFIRM" | "CANCEL",
@@ -101,6 +110,7 @@ export function MessageTimeline({
   onReopen: () => void;
   templates: ApprovedTemplateOption[];
   customerContext: TemplateCustomerContext;
+  sharedMediaVault?: CustomerSharedMediaRecord[];
   onSendReadyTemplate: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
   onOpenTemplateDialog: () => void;
   translationsByMsgId?: Record<string, MessageAiTranslationData>;
@@ -357,6 +367,8 @@ export function MessageTimeline({
                   row.message.messageType === "INTERNAL_NOTE" ? (
                   <InternalNoteBubble
                     message={row.message}
+                    allMessages={messages}
+                    sharedMediaVault={sharedMediaVault}
                     staffList={staffList}
                     isHighlighted={highlightedMsgId === row.message.id}
                     isAssignedToCurrentUser={isAssignedToCurrentUser}
@@ -367,6 +379,8 @@ export function MessageTimeline({
                     onCopyToast={onCopyToast}
                     onSendNoteInChat={onSendNoteInChat}
                     onMoveNoteToReplyBox={onMoveNoteToReplyBox}
+                    onStageAttachmentsToReply={onStageAttachmentsToReply}
+                    onInsertTextToReply={onInsertTextToReply}
                     onConfirmAcrioAction={onConfirmAcrioAction}
                     onUploadCompanyDocForNote={onUploadCompanyDocForNote}
                     onUseSuggestedReply={onUseSuggestedReply}

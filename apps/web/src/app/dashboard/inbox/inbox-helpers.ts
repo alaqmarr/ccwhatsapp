@@ -5,7 +5,10 @@ import {
 } from "@cc/ui";
 import {
   extractMessageMedia,
+  inferKindFromMeta,
+  type MediaAttachmentKind,
   type NormalizedMessageMedia,
+  type StagedComposerAttachment,
 } from "@/components/MediaAttachmentTools";
 import type {
   ChatMessage,
@@ -269,6 +272,283 @@ export function getInitials(name: string): string {
   if (parts.length === 0) return "CC";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export type ResolvedNoteAttachment =
+  | {
+      id: string;
+      kind: MediaAttachmentKind;
+      media: NormalizedMessageMedia;
+      staged: StagedComposerAttachment;
+      caption?: string;
+    }
+  | {
+      id: string;
+      kind: "LOCATION";
+      title: string;
+      address: string;
+      latitude: number | null;
+      longitude: number | null;
+      mapsUrl: string;
+      caption?: string;
+    };
+
+export function isSystemIntakeNote(m: ChatMessage): boolean {
+  const meta = (m.metadata || {}) as Record<string, unknown>;
+  if (Boolean(meta.callQueueId || meta.isLeadIntakeNote)) return true;
+  const body = String(m.body || "").trim();
+  return /^(?:\*?Call \/ External Query Intake\b|.+?\bassigned this lead to\b)/i.test(body);
+}
+
+export function stripRedundantPanelAttachmentLine(text: string): string {
+  return String(text || "")
+    .replace(/\n?\((?:Attachments saved to Client Panel|Shared items saved to Client Panel|Attached directly below)[^)]*\)\.?/gi, "")
+    .trim();
+}
+
+function normalizeUrlDedupKey(url: string): string {
+  const clean = url.trim();
+  if (!clean) return "";
+  return clean.startsWith("/api/media/") ? clean.split("?")[0] : clean;
+}
+
+function buildDownloadUrlForMedia(url: string, fileName: string): string {
+  if (url.startsWith("/api/media/")) {
+    return `${url}${url.includes("?") ? "&" : "?"}download=1&filename=${encodeURIComponent(fileName)}`;
+  }
+  return url;
+}
+
+export function extractNoteAttachments(
+  m: ChatMessage,
+  sharedMediaVault?: CustomerSharedMediaRecord[],
+  allMessages?: ChatMessage[]
+): ResolvedNoteAttachment[] {
+  const results: ResolvedNoteAttachment[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUniqueMedia = (
+    id: string,
+    media: NormalizedMessageMedia,
+    staged: StagedComposerAttachment,
+    caption?: string
+  ) => {
+    const key =
+      (staged.waMediaId ? `wa:${staged.waMediaId}` : "") ||
+      (staged.mediaId ? `id:${staged.mediaId}` : "") ||
+      `url:${normalizeUrlDedupKey(media.url)}`;
+    if (!media.url || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    results.push({
+      id,
+      kind: media.mediaType,
+      media,
+      staged,
+      caption: caption?.trim() || undefined,
+    });
+  };
+
+  const pushUniqueLocation = (
+    id: string,
+    loc: {
+      title: string;
+      address: string;
+      latitude: number | null;
+      longitude: number | null;
+      mapsUrl: string;
+      caption?: string;
+    }
+  ) => {
+    const key = loc.mapsUrl
+      ? `map:${loc.mapsUrl}`
+      : `coord:${loc.latitude ?? ""},${loc.longitude ?? ""}:${loc.title}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    results.push({
+      id,
+      kind: "LOCATION",
+      title: loc.title || "Shared Location",
+      address: loc.address || "",
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      mapsUrl:
+        loc.mapsUrl ||
+        (loc.latitude !== null && loc.longitude !== null
+          ? `https://maps.google.com/?q=${loc.latitude},${loc.longitude}`
+          : ""),
+      caption: loc.caption?.trim() || undefined,
+    });
+  };
+
+  const meta = (m.metadata || {}) as Record<string, unknown>;
+  const rawAttList = Array.isArray(meta.attachments) ? meta.attachments : [];
+  rawAttList.forEach((raw, idx) => {
+    if (!raw || typeof raw !== "object") return;
+    const obj = raw as Record<string, unknown>;
+    const rawKind = String(obj.kind || obj.itemKind || obj.mediaType || "").toUpperCase();
+    if (rawKind === "LOCATION") {
+      const lat =
+        obj.latitude !== undefined && obj.latitude !== null && Number.isFinite(Number(obj.latitude))
+          ? Number(obj.latitude)
+          : null;
+      const lng =
+        obj.longitude !== undefined && obj.longitude !== null && Number.isFinite(Number(obj.longitude))
+          ? Number(obj.longitude)
+          : null;
+      const mapsUrl = String(obj.mapsUrl || "").trim();
+      if (!mapsUrl && (lat === null || lng === null)) return;
+      pushUniqueLocation(`${m.id}_att_${idx}`, {
+        title: String(obj.title || "Shared Location").trim(),
+        address: String(obj.address || obj.locationAddress || "").trim(),
+        latitude: lat,
+        longitude: lng,
+        mapsUrl,
+        caption: obj.caption ? String(obj.caption) : undefined,
+      });
+      return;
+    }
+
+    const mediaId = obj.mediaId ? String(obj.mediaId).trim() : undefined;
+    const waMediaId = obj.waMediaId ? String(obj.waMediaId).trim() : undefined;
+    const url = String(
+      obj.url ||
+        obj.mediaUrl ||
+        (mediaId ? `/api/media/${encodeURIComponent(mediaId)}` : "") ||
+        (waMediaId ? `/api/media/${encodeURIComponent(waMediaId)}` : "")
+    ).trim();
+    if (!url) return;
+
+    const fileName = String(
+      obj.fileName ||
+        obj.filename ||
+        obj.title ||
+        url.split("/").pop()?.split("?")[0] ||
+        "attachment"
+    ).trim();
+    const mimeType = String(obj.mimeType || "").trim();
+    const mediaType = inferKindFromMeta(rawKind, mimeType, url, fileName);
+    const sizeBytes =
+      typeof obj.sizeBytes === "number" && obj.sizeBytes > 0 ? obj.sizeBytes : null;
+
+    pushUniqueMedia(
+      `${m.id}_att_${idx}`,
+      {
+        mediaType,
+        url,
+        downloadUrl: buildDownloadUrlForMedia(url, fileName),
+        fileName,
+        mimeType,
+        sizeBytes,
+        productName: null,
+        variantName: null,
+      },
+      {
+        mediaId,
+        waMediaId,
+        mediaType,
+        url,
+        fileName,
+        mimeType: mimeType || undefined,
+        sizeBytes: sizeBytes || undefined,
+      },
+      obj.caption ? String(obj.caption) : undefined
+    );
+  });
+
+  const singleMedia = extractMessageMedia(m);
+  if (singleMedia) {
+    const extractedId = singleMedia.url.startsWith("/api/media/")
+      ? decodeURIComponent(singleMedia.url.replace("/api/media/", "").split("?")[0])
+      : undefined;
+    pushUniqueMedia(`${m.id}_single`, singleMedia, {
+      mediaId: extractedId,
+      waMediaId: extractedId,
+      mediaType: singleMedia.mediaType,
+      url: singleMedia.url,
+      fileName: singleMedia.fileName,
+      mimeType: singleMedia.mimeType || undefined,
+      sizeBytes: singleMedia.sizeBytes || undefined,
+    });
+  }
+
+  // Retroactive resolution for existing intake notes whose attachments live in sharedMediaVault
+  const mentionsSavedPanel = /(?:Attachments saved to Client Panel|Shared items saved to Client Panel)/i.test(
+    String(m.body || "")
+  );
+  if (
+    results.length === 0 &&
+    sharedMediaVault &&
+    sharedMediaVault.length > 0 &&
+    (isSystemIntakeNote(m) || mentionsSavedPanel)
+  ) {
+    const noteMs = new Date(m.createdAt).getTime();
+    const intakeNotes = (allMessages || []).filter(
+      (msg) =>
+        (msg.direction === "INTERNAL" || msg.messageType === "INTERNAL_NOTE") &&
+        (isSystemIntakeNote(msg) ||
+          /(?:Attachments saved to Client Panel|Shared items saved to Client Panel)/i.test(
+            String(msg.body || "")
+          ))
+    );
+    const candidates = sharedMediaVault.filter((v) => v.sourceType === "OWNER_FORWARD");
+    const pool =
+      candidates.length > 0
+        ? candidates
+        : sharedMediaVault.filter((v) => {
+            const vMs = new Date(v.createdAt).getTime();
+            return Number.isFinite(noteMs) && Number.isFinite(vMs) && Math.abs(vMs - noteMs) <= 10 * 60 * 1000;
+          });
+
+    for (const v of pool) {
+      const vMs = new Date(v.createdAt).getTime();
+      if (intakeNotes.length > 1 && Number.isFinite(vMs) && Number.isFinite(noteMs)) {
+        let closestId = m.id;
+        let closestDiff = Math.abs(vMs - noteMs);
+        for (const other of intakeNotes) {
+          const oMs = new Date(other.createdAt).getTime();
+          if (!Number.isFinite(oMs)) continue;
+          const diff = Math.abs(vMs - oMs);
+          if (diff < closestDiff) {
+            closestDiff = diff;
+            closestId = other.id;
+          }
+        }
+        if (closestId !== m.id) continue;
+        if (closestDiff > 2 * 60 * 60 * 1000) continue;
+      }
+
+      if (v.itemKind === "LOCATION") {
+        pushUniqueLocation(`${m.id}_vault_${v.id}`, {
+          title: v.title || "Shared Location",
+          address: v.locationAddress || "",
+          latitude: v.latitude,
+          longitude: v.longitude,
+          mapsUrl: v.mapsUrl || "",
+          caption: v.caption || "",
+        });
+      } else {
+        const preview = vaultItemToPreviewMedia(v);
+        if (preview) {
+          pushUniqueMedia(
+            `${m.id}_vault_${v.id}`,
+            preview,
+            {
+              mediaId: v.localMediaId || undefined,
+              waMediaId: v.waMediaId || undefined,
+              mediaType: preview.mediaType,
+              url: preview.url,
+              fileName: preview.fileName,
+              mimeType: preview.mimeType || undefined,
+              sizeBytes: preview.sizeBytes || undefined,
+            },
+            v.caption || ""
+          );
+        }
+      }
+    }
+  }
+
+  return results;
 }
 
 export function vaultItemToPreviewMedia(

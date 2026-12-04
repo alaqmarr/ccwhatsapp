@@ -188,10 +188,7 @@ export function InboxComposer({
         onShowToast("Take over this chat first to attach files.");
         return;
       }
-      if (!windowOpen && !isAtNote) {
-        onShowToast("24-hour window is closed. Send a template first.");
-        return;
-      }
+      const switchedToNote = !windowOpen && !isAtNote;
       setUploadingFileName(file.name || "file");
       try {
         const res = await uploadChatFileToStage(file);
@@ -200,10 +197,17 @@ export function InboxComposer({
           return;
         }
         setStagedAttachment(res.attachment);
-        if (windowOpen && effectiveMode === "TEMPLATE") {
-          setComposerMode("REPLY");
+        if (switchedToNote) {
+          setComposerMode("NOTE");
+          onShowToast(
+            `Attached ${res.attachment.fileName} to private team note. Press Enter to post.`
+          );
+        } else {
+          if (windowOpen && effectiveMode === "TEMPLATE") {
+            setComposerMode("REPLY");
+          }
+          onShowToast(`Attached ${res.attachment.fileName}. Press Enter to send.`);
         }
-        onShowToast(`Attached ${res.attachment.fileName}. Press Enter to send.`);
         setTimeout(() => composerInputRef.current?.focus(), 20);
       } catch {
         onShowToast("Could not upload file right now.");
@@ -630,19 +634,24 @@ export function InboxComposer({
                       style={{ ["--transform-origin" as string]: "bottom left" }}
                       className="cc-popover-in absolute left-0 bottom-full mb-2 w-60 rounded-2xl bg-white border border-neutral-200/80 p-1.5 z-40 text-xs space-y-0.5"
                     >
-                      {windowOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowToolsMenu(false);
-                            onToggleAttachmentPicker();
-                          }}
-                          className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
-                        >
-                          <Paperclip className="w-4 h-4 text-[#00a884]" />
-                          <span>Attach Photo / PDF</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowToolsMenu(false);
+                          if (!windowOpen && effectiveMode !== "NOTE") {
+                            setComposerMode("NOTE");
+                          }
+                          onToggleAttachmentPicker();
+                        }}
+                        className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                      >
+                        <Paperclip className="w-4 h-4 text-[#00a884]" />
+                        <span>
+                          {windowOpen && effectiveMode !== "NOTE"
+                            ? "Attach Photo / PDF"
+                            : "Attach Photo / PDF to Note"}
+                        </span>
+                      </button>
 
                       <button
                         type="button"

@@ -40,7 +40,9 @@ export function InboxComposerPopoversSlot({
   setReplyText,
   setStagedAttachment,
   addStagedAttachments,
+  composerMode,
   setComposerMode,
+  windowOpen,
   composerInputRef,
   executeComposerSend,
   showToast,
@@ -80,7 +82,9 @@ export function InboxComposerPopoversSlot({
   setReplyText: (next: string | ((prev: string) => string)) => void;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
   addStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
+  composerMode?: "REPLY" | "TEMPLATE" | "NOTE";
   setComposerMode: (m: "REPLY" | "TEMPLATE" | "NOTE") => void;
+  windowOpen?: boolean;
   composerInputRef: React.RefObject<HTMLTextAreaElement | null>;
   executeComposerSend: (opts?: {
     overrideAttachment?: StagedComposerAttachment | null;
@@ -117,6 +121,8 @@ export function InboxComposerPopoversSlot({
   handleSendVerifiedLocationNow: () => Promise<void>;
 }) {
   const activeConv = detail.conversation;
+  const effectiveAttachMode: "REPLY" | "NOTE" =
+    windowOpen === false || composerMode === "NOTE" ? "NOTE" : "REPLY";
   const anyVisible =
     showAttachmentPicker ||
     showTrackPopover ||
@@ -143,7 +149,7 @@ export function InboxComposerPopoversSlot({
             if (att.suggestedCaption && !replyText.trim()) {
               setReplyText(att.suggestedCaption);
             }
-            setComposerMode("REPLY");
+            setComposerMode(effectiveAttachMode);
             setTimeout(() => composerInputRef.current?.focus(), 20);
           }}
           onStageAttachments={(atts) => {
@@ -157,21 +163,21 @@ export function InboxComposerPopoversSlot({
             if (firstCap && !replyText.trim()) {
               setReplyText(firstCap);
             }
-            setComposerMode("REPLY");
+            setComposerMode(effectiveAttachMode);
             setTimeout(() => composerInputRef.current?.focus(), 20);
           }}
           onSendUploadedAttachment={(att) =>
             executeComposerSend({
               overrideAttachment: att,
               overrideCaption: replyText.trim() || att.suggestedCaption || "",
-              modeOverride: "REPLY",
+              modeOverride: effectiveAttachMode,
             })
           }
           onSendUploadedAttachments={(atts) =>
             executeComposerSend({
               overrideAttachments: atts,
               overrideCaption: replyText.trim() || atts[0]?.suggestedCaption || "",
-              modeOverride: "REPLY",
+              modeOverride: effectiveAttachMode,
             })
           }
           onShowToast={showToast}

@@ -821,6 +821,31 @@ export function InboxConversationPane({
               void handleSendNoteInChat(noteId, customText, dismissOnly);
             }}
             onMoveNoteToReplyBox={handleMoveNoteToReplyBox}
+            sharedMediaVault={detail.sharedMediaVault}
+            onStageAttachmentsToReply={(atts) => {
+              if (!atts || atts.length === 0) return;
+              if (addStagedAttachments) {
+                addStagedAttachments(atts);
+              } else {
+                setStagedAttachment(atts[0]);
+              }
+              if (windowOpen) {
+                setComposerMode("REPLY");
+              } else {
+                setComposerMode("NOTE");
+              }
+              showToast(
+                atts.length === 1
+                  ? `Staged ${atts[0].fileName} in reply box.`
+                  : `Staged ${atts.length} attachments in reply box.`
+              );
+              setTimeout(() => composerInputRef.current?.focus(), 20);
+            }}
+            onInsertTextToReply={(snippet) => {
+              appendToComposer(snippet);
+              if (windowOpen) setComposerMode("REPLY");
+              showToast("Inserted into reply box.");
+            }}
             onConfirmAcrioAction={(noteId, decision, selectedOptionId) => {
               void handleConfirmAcrioAction(noteId, decision, selectedOptionId);
             }}
@@ -878,7 +903,9 @@ export function InboxConversationPane({
             setReplyText={setReplyText}
             setStagedAttachment={setStagedAttachment}
             addStagedAttachments={addStagedAttachments}
+            composerMode={composerMode}
             setComposerMode={setComposerMode}
+            windowOpen={windowOpen}
             composerInputRef={composerInputRef}
             executeComposerSend={executeComposerSend}
             showToast={showToast}

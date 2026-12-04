@@ -286,10 +286,12 @@ export function InboxRightDrawer({
         ) : rightTab === "NOTES" ? (
           <RightDrawerNotesTab
             internalNotes={internalNotes}
+            sharedMediaVault={unifiedSharedMedia}
             staffList={staffList}
             summarizingChat={summarizingChat}
             onGenerateSummary={onGenerateSummary}
             onSaveQuickNote={onSaveQuickNote}
+            onOpenPreview={onOpenMediaPreview}
             onPhoneClick={onOpenNewChatWithPhone}
           />
         ) : rightTab === "MEDIA" ? (

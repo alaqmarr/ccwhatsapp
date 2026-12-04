@@ -75,6 +75,7 @@ export function InboxChatHeader({
   onCopyToast: (msg: string) => void;
 }) {
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
   const showRightDrawer = useInboxStore((s) => s.showRightDrawer);
   const setShowRightDrawer = useInboxStore((s) => s.setShowRightDrawer);
@@ -154,6 +155,32 @@ export function InboxChatHeader({
               )}
             </div>
           </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard?.writeText(activeConv.customerPhone);
+              setCopiedPhone(true);
+              onCopyToast("Copied customer phone number.");
+              setTimeout(() => setCopiedPhone(false), 1600);
+            } catch {
+              onCopyToast("Could not copy phone number.");
+            }
+          }}
+          title={`Copy ${activeConv.customerPhone}`}
+          aria-label="Copy customer phone number"
+          className="cc-press hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/80 hover:bg-white border border-[#d1d7db]/80 text-[11px] font-mono text-[#54656f] hover:text-[#111b21] cursor-pointer shrink-0"
+        >
+          {copiedPhone ? (
+            <Check className="w-3 h-3 text-[#008069]" />
+          ) : (
+            <Copy className="w-3 h-3" />
+          )}
+          <span className="hidden md:inline">
+            {copiedPhone ? "Copied" : "Copy Phone"}
+          </span>
         </button>
       </div>
 

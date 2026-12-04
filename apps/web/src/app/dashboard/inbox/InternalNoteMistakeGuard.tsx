@@ -7,7 +7,11 @@ import type {
   QuotedMessageRef,
   StaffOption,
 } from "@/lib/inbox-server-data";
-import { buildClientMergedCorrection, hasTeamMention } from "./inbox-helpers";
+import {
+  buildClientMergedCorrection,
+  hasTeamMention,
+  isSystemIntakeNote,
+} from "./inbox-helpers";
 
 export function InternalNoteMistakeGuard({
   message: m,
@@ -28,6 +32,10 @@ export function InternalNoteMistakeGuard({
   ) => void;
   onMoveNoteToReplyBox: (text: string, quoted?: QuotedMessageRef | null) => void;
 }) {
+  if (isSystemIntakeNote(m)) {
+    return null;
+  }
+
   const rawAcc =
     m.metadata &&
     typeof m.metadata.accidentalCustomerReply === "object" &&

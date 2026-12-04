@@ -32,8 +32,10 @@ import type {
 } from "@/lib/inbox-server-data";
 import {
   emphasizeMentions,
+  extractNoteAttachments,
   formatDateTimeShort,
   formatResponseSpeed,
+  stripRedundantPanelAttachmentLine,
   vaultItemToPreviewMedia,
 } from "./inbox-helpers";
 
@@ -184,17 +186,21 @@ export function RightDrawerOrdersTab({
 
 export function RightDrawerNotesTab({
   internalNotes,
+  sharedMediaVault,
   staffList,
   summarizingChat,
   onGenerateSummary,
   onSaveQuickNote,
+  onOpenPreview,
   onPhoneClick,
 }: {
   internalNotes: ChatMessage[];
+  sharedMediaVault?: CustomerSharedMediaRecord[];
   staffList: StaffOption[];
   summarizingChat: boolean;
   onGenerateSummary: () => void;
   onSaveQuickNote: (noteText: string) => Promise<void>;
+  onOpenPreview?: (media: NormalizedMessageMedia) => void;
   onPhoneClick: (phone: string, rawDisplay: string) => void;
 }) {
   const [quickNoteDraft, setQuickNoteDraft] = useState("");
@@ -260,24 +266,67 @@ export function RightDrawerNotesTab({
         </p>
       ) : (
         <div className="space-y-2">
-          {[...internalNotes].reverse().map((n) => (
-            <div
-              key={n.id}
-              className="p-2.5 rounded-lg bg-[#fef3c7]/70 border border-amber-200 space-y-1"
-            >
-              <div className="flex items-center justify-between text-[11px] font-semibold text-amber-950">
-                <span>{n.senderName}</span>
-                <span className="font-normal text-amber-800">
-                  {formatDateShortIst(n.createdAt)}
-                </span>
+          {[...internalNotes].reverse().map((n) => {
+            const noteAtts = extractNoteAttachments(n, sharedMediaVault, internalNotes);
+            const displayBody =
+              noteAtts.length > 0 ? stripRedundantPanelAttachmentLine(n.body) : n.body;
+            return (
+              <div
+                key={n.id}
+                className="p-2.5 rounded-lg bg-[#fef3c7]/70 border border-amber-200 space-y-1.5"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-amber-950">
+                  <span>{n.senderName}</span>
+                  <span className="font-normal text-amber-800">
+                    {formatDateShortIst(n.createdAt)}
+                  </span>
+                </div>
+                {displayBody.trim().length > 0 && (
+                  <WhatsAppFormattedText
+                    text={emphasizeMentions(displayBody, staffList)}
+                    className="text-xs text-amber-950"
+                    onPhoneClick={onPhoneClick}
+                  />
+                )}
+                {noteAtts.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {noteAtts.map((att) =>
+                      att.kind === "LOCATION" ? (
+                        <a
+                          key={att.id}
+                          href={att.mapsUrl || "#"}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-amber-300 text-[10.5px] font-semibold text-[#008069]"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          <span className="truncate max-w-[160px]">{att.title}</span>
+                        </a>
+                      ) : (
+                        <button
+                          key={att.id}
+                          type="button"
+                          onClick={() => onOpenPreview?.(att.media)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-neutral-50 border border-amber-300 text-[10.5px] font-semibold text-amber-950 cursor-pointer"
+                        >
+                          {att.kind === "AUDIO" ? (
+                            <FileAudio className="w-3 h-3 text-[#008069]" />
+                          ) : att.kind === "IMAGE" ? (
+                            <ImageIcon className="w-3 h-3 text-[#008069]" />
+                          ) : att.kind === "VIDEO" ? (
+                            <Video className="w-3 h-3 text-[#008069]" />
+                          ) : (
+                            <FileText className="w-3 h-3 text-[#008069]" />
+                          )}
+                          <span className="truncate max-w-[160px]">{att.media.fileName}</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
               </div>
-              <WhatsAppFormattedText
-                text={emphasizeMentions(n.body, staffList)}
-                className="text-xs text-amber-950"
-                onPhoneClick={onPhoneClick}
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

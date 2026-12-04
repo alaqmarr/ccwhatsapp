@@ -23,6 +23,7 @@ export type {
 export {
   describeAttachmentType,
   extractMessageMedia,
+  inferKindFromMeta,
 } from "@/components/media-tools/types";
 export {
   MediaPreviewLightbox,

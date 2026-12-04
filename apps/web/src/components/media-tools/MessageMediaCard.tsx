@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -28,6 +28,8 @@ export function MessageMediaRenderer({
   onOpenPreview: (media: NormalizedMessageMedia) => void;
 }) {
   const [copiedImg, setCopiedImg] = useState(false);
+  const [audioRate, setAudioRate] = useState<1 | 1.5 | 2>(1);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   if (media.mediaType === "IMAGE") {
     return (
@@ -147,26 +149,53 @@ export function MessageMediaRenderer({
   }
 
   if (media.mediaType === "AUDIO") {
+    const cycleSpeed = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const next: 1 | 1.5 | 2 = audioRate === 1 ? 1.5 : audioRate === 1.5 ? 2 : 1;
+      setAudioRate(next);
+      if (audioRef.current) {
+        audioRef.current.playbackRate = next;
+      }
+    };
     return (
-      <div className="my-1.5 rounded-lg bg-white/90 border border-black/10 p-2 w-full max-w-[260px] sm:max-w-[290px] space-y-1">
+      <div className="my-1.5 rounded-lg bg-white/90 border border-black/10 p-2 w-full max-w-[260px] sm:max-w-[300px] space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#54656f]">
           <span className="inline-flex items-center gap-1 font-semibold text-[#111b21] truncate">
-            <Music className="w-3.5 h-3.5 text-[#00a884]" />
+            <Music className="w-3.5 h-3.5 text-[#00a884] shrink-0" />
             <span className="truncate">{media.fileName || "Audio message"}</span>
           </span>
-          <a
-            href={media.downloadUrl}
-            download={media.fileName}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="p-1 rounded hover:bg-neutral-100 text-[#008069]"
-            title="Download audio"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </a>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={cycleSpeed}
+              title="Toggle voice note speed (1x, 1.5x, 2x)"
+              className="cc-press px-1.5 py-0.5 rounded bg-[#f0f2f5] hover:bg-[#e2e6ea] text-[10px] font-mono font-bold text-[#111b21] cursor-pointer"
+            >
+              {audioRate}x
+            </button>
+            <a
+              href={media.downloadUrl}
+              download={media.fileName}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="p-1 rounded hover:bg-neutral-100 text-[#008069]"
+              title="Download audio"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
-        <audio src={media.url} controls className="w-full h-8" />
+        <audio
+          ref={audioRef}
+          src={media.url}
+          controls
+          preload="metadata"
+          onPlay={() => {
+            if (audioRef.current) audioRef.current.playbackRate = audioRate;
+          }}
+          className="w-full h-8"
+        />
       </div>
     );
   }

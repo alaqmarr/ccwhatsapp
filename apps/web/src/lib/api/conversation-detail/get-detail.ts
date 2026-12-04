@@ -220,7 +220,7 @@ export async function handleGetConversationDetail(req: Request, id: string) {
 
   const shouldClearUnread = !isPrefetch && Number(cRow.unread_count ?? 0) > 0;
 
-  const [msgRes, assignRes, teamsRes, drawerData] = await Promise.all([
+  const [msgRes, assignRes, teamsRes, drawerData, fastSharedMediaVault] = await Promise.all([
     conv.execute({
       sql: `SELECT * FROM (
               SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 251
@@ -244,6 +244,9 @@ export async function handleGetConversationDetail(req: Request, id: string) {
        ORDER BY priority_rank ASC, name ASC`
     ),
     includeDrawer ? loadConversationDrawerData(customerPhone, id) : Promise.resolve(null),
+    includeDrawer
+      ? Promise.resolve(null)
+      : listCustomerSharedMediaForCustomer({ customerPhone, conversationId: id }).catch(() => []),
     shouldClearUnread
       ? conv.execute({
           sql: `UPDATE conversations SET unread_count = 0 WHERE id = ?`,
@@ -336,7 +339,7 @@ export async function handleGetConversationDetail(req: Request, id: string) {
     websiteEnquiries: drawerData?.websiteEnquiries ?? [],
     acrio: null,
     customLinks: drawerData?.customLinks ?? [],
-    sharedMediaVault: drawerData?.sharedMediaVault ?? [],
+    sharedMediaVault: drawerData?.sharedMediaVault ?? fastSharedMediaVault ?? [],
     verifiedLocation: drawerData?.verifiedLocation,
   });
 }

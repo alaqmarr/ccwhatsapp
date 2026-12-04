@@ -8,6 +8,7 @@ import {
   getRawLibSqlClient,
   listActiveNonClientStaff,
   listCallDispatchQueue,
+  listCustomerSharedMediaForCustomer,
   normalizeWhatsAppPhone,
   updateCallDispatchItem,
   upsertSyncedContact,
@@ -214,17 +215,99 @@ export async function handleOpenCallQueueInInbox(
     });
   }
 
+  const noteAttachments: Record<string, unknown>[] = [];
+  const seenAttachmentKeys = new Set<string>();
+  const pushAttachment = (att: Record<string, unknown>, key: string) => {
+    const cleanKey = key.trim();
+    if (cleanKey && seenAttachmentKeys.has(cleanKey)) return;
+    if (cleanKey) seenAttachmentKeys.add(cleanKey);
+    noteAttachments.push(att);
+  };
+
+  if (item.recordingUrl) {
+    pushAttachment(
+      {
+        kind: "AUDIO",
+        url: item.recordingUrl,
+        fileName: item.recordingFileName || "Call Recording",
+        mimeType: item.recordingMimeType || "audio/mpeg",
+      },
+      `url:${item.recordingUrl}`
+    );
+  }
+  if (item.attachmentUrl) {
+    const lowerAtt = `${item.attachmentName || ""} ${item.attachmentUrl}`.toLowerCase();
+    const inferredKind = /\.(jpe?g|png|webp|gif|bmp|svg)(\?|$)/i.test(lowerAtt)
+      ? "IMAGE"
+      : /\.(mp4|mov|webm|m4v)(\?|$)/i.test(lowerAtt)
+      ? "VIDEO"
+      : /\.(mp3|ogg|opus|wav|m4a|aac)(\?|$)/i.test(lowerAtt)
+      ? "AUDIO"
+      : "DOCUMENT";
+    pushAttachment(
+      {
+        kind: inferredKind,
+        url: item.attachmentUrl,
+        fileName: item.attachmentName || "Attachment",
+        mimeType: "",
+      },
+      `url:${item.attachmentUrl}`
+    );
+  }
+
+  const recentVaultMedia = await listCustomerSharedMediaForCustomer({
+    customerPhone: phone,
+    conversationId: convId,
+  }).catch(() => []);
+  const itemCreatedMs = new Date(item.createdAt || nowIso).getTime();
+  for (const v of recentVaultMedia) {
+    if (v.sourceType !== "OWNER_FORWARD") continue;
+    const vMs = new Date(v.createdAt || 0).getTime();
+    if (
+      Number.isFinite(itemCreatedMs) &&
+      Number.isFinite(vMs) &&
+      Math.abs(vMs - itemCreatedMs) > 2 * 60 * 60 * 1000
+    ) {
+      continue;
+    }
+    if (v.itemKind === "LOCATION") {
+      pushAttachment(
+        {
+          kind: "LOCATION",
+          title: v.title || "Shared Location",
+          address: v.locationAddress || "",
+          latitude: v.latitude,
+          longitude: v.longitude,
+          mapsUrl: v.mapsUrl || "",
+          caption: v.caption || "",
+        },
+        v.mapsUrl ? `map:${v.mapsUrl}` : `id:${v.id}`
+      );
+    } else if (v.mediaUrl) {
+      pushAttachment(
+        {
+          kind: v.itemKind,
+          mediaId: v.localMediaId || undefined,
+          waMediaId: v.waMediaId || undefined,
+          url: v.mediaUrl,
+          fileName: v.title || v.itemKind,
+          mimeType: v.mimeType || "",
+          caption: v.caption || "",
+        },
+        v.waMediaId
+          ? `wa:${v.waMediaId}`
+          : v.localMediaId
+          ? `loc:${v.localMediaId}`
+          : `url:${v.mediaUrl.split("?")[0]}`
+      );
+    }
+  }
+
   const noteLines = [
     `*Call / External Query Intake (${item.source})*`,
     `• *Dropped by:* ${item.submittedByName}`,
     item.productTopic ? `• *Topic / Product:* ${item.productTopic}` : "",
     item.notes ? `• *Notes:* ${item.notes}` : "",
-    item.recordingUrl
-      ? `• *Call Recording (${item.recordingFileName || "Audio"}):* ${item.recordingUrl}`
-      : "",
-    item.attachmentUrl
-      ? `• *Attachment (${item.attachmentName || "File"}):* ${item.attachmentUrl}`
-      : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -240,7 +323,9 @@ export async function handleOpenCallQueueInInbox(
       user.name,
       noteLines,
       JSON.stringify({
+        isLeadIntakeNote: true,
         callQueueId: item.id,
+        ...(noteAttachments.length > 0 ? { attachments: noteAttachments } : {}),
         ...(item.recordingUrl
           ? {
               mediaType: "AUDIO",

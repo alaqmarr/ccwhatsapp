@@ -376,22 +376,73 @@ export async function assignLeadFromOwner(
           })
           .catch(() => {});
       }
+      const mapLinksFromText = extractGoogleMapsLinksFromText(leadText);
+      const noteAttachments: Record<string, unknown>[] = [];
+      for (const m of mediaItems) {
+        if (m.kind === "LOCATION") {
+          noteAttachments.push({
+            kind: "LOCATION",
+            title: m.locationName || "Shared Location",
+            address: m.locationAddress || "",
+            latitude: m.latitude ?? null,
+            longitude: m.longitude ?? null,
+            mapsUrl:
+              m.mapsUrl ||
+              (m.latitude != null && m.longitude != null
+                ? `https://maps.google.com/?q=${m.latitude},${m.longitude}`
+                : ""),
+            caption: m.text || "",
+          });
+        } else if (m.kind !== "TEXT" && m.mediaId) {
+          const mediaUrl = `/api/media/${encodeURIComponent(m.mediaId)}`;
+          noteAttachments.push({
+            kind: m.kind,
+            mediaId: m.mediaId,
+            waMediaId: m.mediaId,
+            url: mediaUrl,
+            fileName: m.fileName || m.kind,
+            mimeType: m.mimeType || "",
+            caption: m.text || "",
+          });
+        }
+      }
+      for (const link of mapLinksFromText) {
+        noteAttachments.push({
+          kind: "LOCATION",
+          title: "Shared Map Link",
+          address: "",
+          latitude: link.latitude,
+          longitude: link.longitude,
+          mapsUrl: link.mapsUrl,
+          caption: "",
+        });
+      }
+
       const noteLines = [
         `${forwarderName} assigned this lead to ${chosen.name} on WhatsApp.`,
         leadText ? `Context: ${leadText.slice(0, 500)}` : "",
-        attachmentSummary
+        noteAttachments.length > 0 && attachmentSummary
+          ? `Attached directly below (${attachmentSummary}).`
+          : attachmentSummary
           ? `Shared items saved to Client Panel (${attachmentSummary}).`
           : "",
       ].filter(Boolean);
+      const noteMetaJson = JSON.stringify({
+        isLeadIntakeNote: true,
+        leadId,
+        ...(callQueueId ? { callQueueId } : {}),
+        ...(noteAttachments.length > 0 ? { attachments: noteAttachments } : {}),
+      });
       await conv
         .execute({
-          sql: `INSERT INTO messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, delivery_status, created_at)
-                VALUES (?, ?, 'INTERNAL', 'STAFF_NOTE', ?, 'INTERNAL_NOTE', 'INTERNAL', ?, 'SAVED', ?)`,
+          sql: `INSERT INTO messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, metadata_json, delivery_status, created_at)
+                VALUES (?, ?, 'INTERNAL', 'STAFF_NOTE', ?, 'INTERNAL_NOTE', 'INTERNAL', ?, ?, 'SAVED', ?)`,
           args: [
             `msg_lead_note_${crypto.randomUUID().slice(0, 8)}`,
             clientConvId,
             forwarderName,
             noteLines.join("\n"),
+            noteMetaJson,
             nowIso,
           ],
         })
