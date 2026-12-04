@@ -79,7 +79,7 @@ export function TeamRosterPanel({
             title: "First Responder",
             subtitle:
               "Receives new handoffs first and gets an instant assignment email.",
-            accentClass: "bg-emerald-600 text-white",
+            accentClass: "bg-[#008069] text-white",
             headerBgClass: "bg-emerald-50/70",
           },
           {
@@ -119,9 +119,9 @@ export function TeamRosterPanel({
                   )}
                   <span className="px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 border border-neutral-200 text-[11px] font-medium">
                     {team.brandScope === "CLASSIC_EDGE_53"
-                      ? "Classic Edge 53 (:3002)"
+                      ? "Classic Edge 53"
                       : team.brandScope === "CLASSIC_CONCEPTS"
-                      ? "Classic Concepts (:3003)"
+                      ? "Classic Concepts"
                       : "Both Websites & WhatsApp"}
                   </span>
                   {team.waitingChatsCount > 0 && (

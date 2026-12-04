@@ -73,45 +73,47 @@ const ThreadRow = React.memo(function ThreadRow({
   return (
     <div className="px-2 py-0.5">
       <div
-        role="button"
-        tabIndex={0}
         onMouseEnter={() => onPrefetch(t.id)}
         onPointerDown={() => onPrefetch(t.id)}
-        onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
-        onKeyDown={(ev) => {
-          if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            if (bulkMode) onToggleBulk(t.id);
-            else onSelect(t.id);
-          }
-        }}
-        className={`group/row cc-press w-full text-left px-2.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 cursor-pointer ${
+        className={`group/row relative w-full text-left px-2.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors duration-150 ${
           active
-            ? "bg-[#eff2f5] shadow-[inset_0_0_0_1px_rgba(17,27,33,0.05)]"
+            ? "bg-[#eff2f5] shadow-[inset_0_0_0_1px_rgba(17,27,33,0.06)]"
             : t.unreadCount > 0
             ? "bg-[#f5fbf7] hover:bg-[#edf8f1]"
             : "bg-white hover:bg-[#f6f8f9]"
         }`}
       >
+        <button
+          type="button"
+          onClick={() => (bulkMode ? onToggleBulk(t.id) : onSelect(t.id))}
+          aria-label={`Open chat with ${t.customerName}`}
+          className="absolute inset-0 z-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]"
+        />
+
       {bulkMode && (
-        <span
-          onClick={(ev) => onToggleBulk(t.id, ev)}
-          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+        <button
+          type="button"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onToggleBulk(t.id, ev);
+          }}
+          aria-label={isBulkChecked ? `Unselect ${t.customerName}` : `Select ${t.customerName}`}
+          className={`relative z-10 w-4 h-4 rounded border flex items-center justify-center shrink-0 cursor-pointer ${
             isBulkChecked
-              ? "bg-[#00a884] border-[#00a884] text-white"
+              ? "bg-[#008069] border-[#008069] text-white"
               : "bg-white border-neutral-400"
           }`}
         >
           {isBulkChecked && <Check className="w-3 h-3" />}
-        </span>
+        </button>
       )}
 
       <div
-        className={`w-11 h-11 rounded-full shrink-0 flex items-center justify-center text-xs font-semibold relative ${
+        className={`relative z-10 pointer-events-none w-11 h-11 rounded-full shrink-0 flex items-center justify-center text-xs font-semibold ${
           t.status === "RESOLVED"
             ? "bg-neutral-200/80 text-neutral-600"
             : isAcrio
-            ? "bg-[#e7fce3] text-[#008069]"
+            ? "bg-[#e8f5f0] text-[#008069]"
             : getSoftAvatarTone(t.customerName || t.id)
         }`}
       >
@@ -121,10 +123,10 @@ const ThreadRow = React.memo(function ThreadRow({
         )}
       </div>
 
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-2">
+      <div className="relative z-10 flex-1 min-w-0 pointer-events-none">
+        <div className="flex items-center justify-between gap-2 min-w-0">
           <span
-            className={`text-[14.5px] tracking-[-0.012em] text-[#111b21] truncate ${
+            className={`text-[14px] tracking-[-0.012em] text-[#111b21] truncate ${
               t.unreadCount > 0 ? "font-bold" : "font-semibold"
             }`}
           >
@@ -134,7 +136,7 @@ const ThreadRow = React.memo(function ThreadRow({
             suppressHydrationWarning
             className={`text-[11px] tabular-nums shrink-0 ${
               t.unreadCount > 0
-                ? "text-[#00a884] font-semibold"
+                ? "text-[#008069] font-semibold"
                 : "text-[#667781] font-normal"
             }`}
           >
@@ -142,9 +144,9 @@ const ThreadRow = React.memo(function ThreadRow({
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2 mt-0.5">
+        <div className="flex items-center justify-between gap-2 mt-0.5 min-w-0">
           <p
-            className={`text-[13px] leading-snug truncate flex items-center gap-1 min-w-0 ${
+            className={`text-[13px] leading-snug truncate flex items-center gap-1 min-w-0 flex-1 ${
               t.unreadCount > 0 ? "text-[#111b21] font-medium" : "text-[#54656f]"
             }`}
           >
@@ -159,7 +161,7 @@ const ThreadRow = React.memo(function ThreadRow({
               {stripWhatsAppFormatting(t.lastMessagePreview) || t.customerPhone}
             </span>
           </p>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="pointer-events-auto flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={(ev) => {
@@ -170,7 +172,7 @@ const ThreadRow = React.memo(function ThreadRow({
               aria-label={isPinned ? "Unpin chat" : "Pin chat"}
               className={`w-5 h-5 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
                 isPinned
-                  ? "text-[#008069] bg-[#e7fce3] opacity-100"
+                  ? "text-[#008069] bg-[#e8f5f0] opacity-100"
                   : "text-[#667781] hover:bg-neutral-200/70 opacity-0 group-hover/row:opacity-100 focus:opacity-100"
               }`}
             >
@@ -194,27 +196,27 @@ const ThreadRow = React.memo(function ThreadRow({
           assigneeShort) && (
           <div className="flex items-center gap-1.5 mt-1 min-w-0">
             {hasThreadCallback && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium inline-flex items-center gap-0.5 shrink-0">
+              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium inline-flex items-center gap-0.5 shrink-0">
                 <PhoneCall className="w-2.5 h-2.5" />
                 <span>Callback</span>
               </span>
             )}
             {hasUnreadMention && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium inline-flex items-center gap-0.5 shrink-0">
+              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium inline-flex items-center gap-0.5 shrink-0">
                 <AtSign className="w-2.5 h-2.5" />
                 <span>Mention</span>
               </span>
             )}
             {t.status === "RESOLVED" ? (
-              <span className="text-[10.5px] text-[#667781] font-medium">
+              <span className="text-[11px] text-[#667781] font-medium">
                 Done
               </span>
             ) : isAcrio ? (
-              <span className="text-[10.5px] text-[#008069] font-medium">
+              <span className="text-[11px] text-[#008069] font-medium">
                 Auto-reply (ACRIO)
               </span>
             ) : assigneeShort ? (
-              <span className="text-[10.5px] text-[#667781] truncate">
+              <span className="text-[11px] text-[#667781] truncate">
                 {assigneeShort}
               </span>
             ) : null}
@@ -314,13 +316,13 @@ export function ThreadListPane({
         onClick={onSelectMyLeads}
         className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors cursor-pointer border-b border-[#d1d7db] border-l-[3.5px] ${
           isMyLeadsSelected
-            ? "bg-[#e7fce3]/70 border-l-[#00a884]"
-            : "bg-[#f8fffb] hover:bg-[#eefaf3] border-l-[#00a884]"
+            ? "bg-[#e8f5f0] border-l-[#008069]"
+            : "bg-[#f6fbf9] hover:bg-[#edf7f2] border-l-[#008069]"
         }`}
       >
-        <div className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center bg-[#00a884] text-white relative">
+        <div className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center bg-[#008069] text-white relative">
           <UserCheck className="w-5 h-5" />
-          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-[#b7ebaf] flex items-center justify-center ring-1 ring-white">
+          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-emerald-200 flex items-center justify-center ring-1 ring-white">
             <Pin className="w-2.5 h-2.5" />
           </span>
         </div>
@@ -328,10 +330,10 @@ export function ThreadListPane({
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[14px] font-bold tracking-[-0.015em] text-[#111b21] truncate">
+              <span className="text-[14px] font-semibold tracking-[-0.015em] text-[#111b21] truncate">
                 MY LEADS
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-[#e7fce3] text-[#008069] text-[9.5px] font-semibold border border-[#b7ebaf] shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold border border-emerald-200 shrink-0">
                 Pinned
               </span>
             </div>
@@ -353,7 +355,7 @@ export function ThreadListPane({
                   : "Tap to view your assigned leads")}
             </p>
             {(myLeadsPendingCount > 0 || myLeadsCount > 0) && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-white text-[10px] font-bold tabular-nums flex items-center justify-center shrink-0">
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0">
                 {myLeadsPendingCount > 0 ? myLeadsPendingCount : myLeadsCount}
               </span>
             )}

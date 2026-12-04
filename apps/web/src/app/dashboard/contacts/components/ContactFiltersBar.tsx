@@ -128,7 +128,7 @@ export function ContactFiltersBar({
       {selectedIds.length > 0 && data && (
         <div className="px-4 py-2.5 bg-emerald-50/90 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-emerald-950">
-            <span className="px-2 py-0.5 rounded-md bg-[#00a884] text-white tabular-nums">
+            <span className="px-2 py-0.5 rounded-md bg-[#008069] text-white tabular-nums">
               {selectedIds.length}
             </span>
             <span>selected</span>
@@ -232,7 +232,7 @@ export function ContactFiltersBar({
               <button
                 type="button"
                 onClick={onOpenBroadcastListModal}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
               >
                 <Megaphone className="w-3.5 h-3.5" />
                 <span>Add to Broadcast List</span>

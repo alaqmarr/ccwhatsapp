@@ -449,7 +449,7 @@ export function InboxClient({
         <div
           role="status"
           aria-live="polite"
-          className="cc-toast-in fixed bottom-20 sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-medium shadow-xl text-center sm:text-left [overflow-wrap:anywhere]"
+          className="cc-toast-in fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] sm:w-auto sm:max-w-md z-[60] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl text-center [overflow-wrap:anywhere]"
         >
           {toast}
         </div>
@@ -689,7 +689,7 @@ export function InboxClient({
           onClick={() => setShowRightDrawer(true)}
           title="Slide open customer panel (Alt+D)"
           aria-label="Show customer details panel"
-          className="cc-press hidden lg:flex absolute right-0 top-1/2 -translate-y-1/2 z-30 h-14 w-5 rounded-l-lg bg-white border border-r-0 border-[#d1d7db] shadow-md hover:w-7 hover:bg-[#e7fce3] hover:text-[#008069] text-[#54656f] items-center justify-center cursor-pointer transition-[width,background-color,color] duration-150"
+          className="cc-press hidden lg:flex absolute right-0 top-1/2 -translate-y-1/2 z-30 h-14 w-7 rounded-l-lg bg-white border border-r-0 border-[#d1d7db] shadow-md hover:bg-[#e8f5f0] hover:text-[#008069] text-[#54656f] items-center justify-center cursor-pointer transition-colors duration-150"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>

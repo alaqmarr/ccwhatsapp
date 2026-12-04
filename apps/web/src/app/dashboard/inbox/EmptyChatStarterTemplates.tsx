@@ -259,7 +259,7 @@ export function EmptyChatStarterTemplates({
                     setSendingTplId(null);
                   }
                 }}
-                className="w-full h-9 px-3 rounded-lg bg-[#00a884] hover:bg-[#008f6f] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="cc-btn cc-btn-primary w-full justify-center disabled:opacity-50 cursor-pointer"
               >
                 {isSending ? (
                   <>

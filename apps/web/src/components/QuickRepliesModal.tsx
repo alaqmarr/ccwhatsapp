@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Pencil, Plus, Trash2, Users, X, Zap } from "lucide-react";
+import { ConfirmDialog } from "@cc/ui";
 import type { QuickReplyItem } from "@/lib/inbox-server-data";
 
 export function QuickRepliesModal({
@@ -24,6 +26,19 @@ export function QuickRepliesModal({
   const [isShared, setIsShared] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<QuickReplyItem | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving && !pendingDelete) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, pendingDelete, onClose]);
 
   if (!open) return null;
 
@@ -106,19 +121,30 @@ export function QuickRepliesModal({
   const myReplies = customReplies.filter((r) => r.isMine);
   const sharedByOthers = customReplies.filter((r) => !r.isMine && r.isShared);
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5]">
+  const modalTree = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick Replies"
+      onClick={() => {
+        if (!saving && !pendingDelete) onClose();
+      }}
+      className="fixed inset-0 z-[900] bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden cc-modal-in pb-safe"
+      >
+        <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
               <Zap className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-neutral-900 truncate">
+              <h3 className="font-display text-sm font-semibold text-[#111b21] truncate">
                 Your Quick Replies (/)
               </h3>
-              <p className="text-[11px] text-neutral-500 [overflow-wrap:anywhere]">
+              <p className="text-[11px] text-[#54656f] [overflow-wrap:anywhere]">
                 Type a slash command like /price in any chat reply to insert it right away.
               </p>
             </div>
@@ -126,13 +152,14 @@ export function QuickRepliesModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-md text-neutral-500 hover:text-neutral-800 hover:bg-neutral-200/70 cursor-pointer shrink-0"
+            className="p-1.5 rounded-md text-[#54656f] hover:text-[#111b21] hover:bg-neutral-200/70 cursor-pointer shrink-0"
+            aria-label="Close modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto scroll-contain p-4 sm:p-5 space-y-5">
           <form
             onSubmit={handleSave}
             className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-4 space-y-3"
@@ -220,15 +247,13 @@ export function QuickRepliesModal({
               <button
                 type="submit"
                 disabled={saving}
-                className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
               >
-                <span>
-                  {saving
-                    ? "Saving..."
-                    : editingId
-                    ? "Update Quick Reply"
-                    : "Save Quick Reply"}
-                </span>
+                {saving
+                  ? "Saving..."
+                  : editingId
+                  ? "Update Quick Reply"
+                  : "Save Quick Reply"}
               </button>
             </div>
           </form>
@@ -246,24 +271,24 @@ export function QuickRepliesModal({
                 {myReplies.map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-xl border border-neutral-200/80 p-3 flex items-start justify-between gap-3 bg-white cc-card-surface"
+                    className="rounded-xl border border-[#d1d7db] p-3 flex items-start justify-between gap-3 bg-white"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#008069] bg-[#e7fce3] px-1.5 py-0.5 rounded-md">
+                        <span className="font-mono text-xs font-semibold text-[#008069] bg-[#e8f5f0] px-1.5 py-0.5 rounded-md">
                           {item.cmd}
                         </span>
-                        <span className="text-xs font-semibold text-neutral-900">
+                        <span className="text-xs font-semibold text-[#111b21]">
                           {item.title}
                         </span>
                         {item.isShared && (
-                          <span className="cc-pill cc-pill-sm text-[10px] bg-blue-50 text-blue-700 font-medium">
-                            <Users className="w-2.5 h-2.5" />
+                          <span className="cc-pill cc-pill-sm text-[11px] bg-sky-50 text-sky-700 font-medium">
+                            <Users className="w-3 h-3" />
                             <span>Shared</span>
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-neutral-600 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      <p className="text-xs text-[#54656f] whitespace-pre-wrap [overflow-wrap:anywhere]">
                         {item.body}
                       </p>
                     </div>
@@ -272,14 +297,16 @@ export function QuickRepliesModal({
                         type="button"
                         onClick={() => startEdit(item)}
                         title="Edit quick reply"
+                        aria-label="Edit quick reply"
                         className="p-1.5 rounded hover:bg-neutral-100 text-neutral-600 cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDelete(item.id)}
+                        onClick={() => setPendingDelete(item)}
                         title="Delete quick reply"
+                        aria-label="Delete quick reply"
                         className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -345,6 +372,28 @@ export function QuickRepliesModal({
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        destructive
+        busy={saving}
+        title="Delete Quick Reply"
+        description={
+          pendingDelete
+            ? `Remove "${pendingDelete.cmd}" (${pendingDelete.title}) from your saved quick replies?`
+            : ""
+        }
+        confirmLabel="Delete"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          const id = pendingDelete.id;
+          setPendingDelete(null);
+          await handleDelete(id);
+        }}
+      />
     </div>
   );
+
+  if (typeof document === "undefined") return modalTree;
+  return createPortal(modalTree, document.body);
 }

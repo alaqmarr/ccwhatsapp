@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowRight, X } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
 import type {
@@ -186,6 +187,18 @@ export function NewChatTemplateModal({
     return parts.join("\n\n");
   }, [activeTpl, headerVals, bodyVals]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, submitting, onClose]);
+
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
@@ -308,14 +321,23 @@ export function NewChatTemplateModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+  const modalTree = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Open new WhatsApp chat"
+      onClick={() => {
+        if (!submitting) onClose();
+      }}
+      className="fixed inset-0 z-[900] bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+    >
       <form
         onSubmit={handleSubmit}
-        className="w-full sm:max-w-lg max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-lg max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden cc-modal-in pb-safe"
       >
-        <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5]">
-          <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 min-w-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-2 bg-[#f0f2f5] shrink-0">
+          <h3 className="font-display text-sm font-semibold text-[#111b21] flex items-center gap-2 min-w-0">
             <span className="w-6 h-6 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0">
               <WhatsAppLogoIcon size={13} />
             </span>
@@ -323,14 +345,16 @@ export function NewChatTemplateModal({
           </h3>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-700 cursor-pointer shrink-0 p-1"
+            className="text-[#54656f] hover:text-[#111b21] cursor-pointer shrink-0 p-1 rounded-md hover:bg-neutral-200/60"
+            aria-label="Close modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto scroll-contain p-4 sm:p-5 space-y-4">
           <NewChatModeSelector mode={mode} onChange={setMode} />
 
           {error && (
@@ -384,7 +408,7 @@ export function NewChatTemplateModal({
                   onOpenExistingChat(existingMatch.id);
                   onClose();
                 }}
-                className="shrink-0 cc-pill cc-pill-sm bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer"
+                className="shrink-0 cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006b57] text-white cursor-pointer"
               >
                 <span>Open Chat</span>
                 <ArrowRight className="w-3 h-3" />
@@ -427,18 +451,19 @@ export function NewChatTemplateModal({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50 flex justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50 flex flex-wrap justify-end gap-2 shrink-0">
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-btn cc-btn-secondary cursor-pointer disabled:opacity-50"
           >
-            <span>Cancel</span>
+            Cancel
           </button>
           <button
             type="submit"
             disabled={submitting || (mode === "TEMPLATE" && !activeTpl)}
-            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
           >
             <WhatsAppLogoIcon size={13} />
             <span>
@@ -453,4 +478,7 @@ export function NewChatTemplateModal({
       </form>
     </div>
   );
+
+  if (typeof document === "undefined") return modalTree;
+  return createPortal(modalTree, document.body);
 }

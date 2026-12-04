@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, Bot, FileText, FlaskConical, RefreshCw, ShieldAlert } from "lucide-react";
-import { CardListSkeleton } from "@cc/ui";
+import { CardListSkeleton, ConfirmDialog } from "@cc/ui";
 import { AiTrainingExamplesTab } from "./AiTrainingExamplesTab";
 import type {
   AiTrainingInitialData,
@@ -74,6 +74,11 @@ export function AiTrainingClient({
   const [simInput, setSimInput] = useState("");
   const [simState, setSimState] = useState<Record<string, unknown> | undefined>(undefined);
   const [simBusy, setSimBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: "example" | "rule";
+    id: string;
+  } | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -187,14 +192,7 @@ export function AiTrainingClient({
   }
 
   async function removeExample(id: string) {
-    await fetch("/api/ai-training", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "delete_example", id }),
-    });
-    notify("Training example removed.");
-    if (editExId === id) resetExampleForm();
-    await loadData();
+    setPendingDelete({ kind: "example", id });
   }
 
   function resetRuleForm() {
@@ -243,14 +241,32 @@ export function AiTrainingClient({
   }
 
   async function removeRule(id: string) {
-    await fetch("/api/ai-training", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "delete_rule", id }),
-    });
-    notify("Rule removed.");
-    if (editRuleId === id) resetRuleForm();
-    await loadData();
+    setPendingDelete({ kind: "rule", id });
+  }
+
+  async function confirmDeleteItem() {
+    if (!pendingDelete || deletingItem) return;
+    setDeletingItem(true);
+    try {
+      const action =
+        pendingDelete.kind === "example" ? "delete_example" : "delete_rule";
+      await fetch("/api/ai-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, id: pendingDelete.id }),
+      });
+      if (pendingDelete.kind === "example") {
+        notify("Training example removed.");
+        if (editExId === pendingDelete.id) resetExampleForm();
+      } else {
+        notify("Rule removed.");
+        if (editRuleId === pendingDelete.id) resetRuleForm();
+      }
+      setPendingDelete(null);
+      await loadData();
+    } finally {
+      setDeletingItem(false);
+    }
   }
 
   async function sendSimulatorTurn(e: React.FormEvent) {
@@ -370,8 +386,8 @@ export function AiTrainingClient({
           onClick={() => setTab("SIMULATOR")}
           className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "SIMULATOR"
-              ? "bg-violet-700 text-white"
-              : "bg-violet-50 border border-violet-200 text-violet-900 hover:bg-violet-100"
+              ? "bg-[#008069] text-white"
+              : "bg-[#e8f5f0] border border-[#a7dfd0] text-[#005c4b] hover:bg-[#d7efe6]"
           }`}
         >
           <FlaskConical className="w-3.5 h-3.5" />
@@ -490,6 +506,21 @@ export function AiTrainingClient({
           onReload={loadData}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={
+          pendingDelete?.kind === "example"
+            ? "Delete training instruction?"
+            : "Delete AI rule?"
+        }
+        description="This removes the item from ACRIO training memory and cannot be undone."
+        confirmLabel="Delete"
+        destructive
+        busy={deletingItem}
+        onConfirm={() => void confirmDeleteItem()}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

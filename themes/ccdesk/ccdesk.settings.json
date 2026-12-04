@@ -1,0 +1,56 @@
+{
+  "name": "ccdesk",
+  "like": "neutral",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "accent",
+      "value": "#008069",
+      "source": "dial"
+    },
+    {
+      "thing": "corners",
+      "value": "medium",
+      "source": "dial"
+    },
+    {
+      "thing": "info",
+      "value": "#00859c",
+      "source": "dial"
+    },
+    {
+      "thing": "font",
+      "value": "Geist, ui-sans-serif, system-ui, sans-serif",
+      "source": "dial"
+    },
+    {
+      "thing": "font",
+      "value": "Geist Mono, ui-monospace, monospace",
+      "source": "dial",
+      "on": "code"
+    },
+    {
+      "thing": "background-color",
+      "value": "#5eafa1",
+      "source": "property",
+      "on": "progress-bar-fill",
+      "mode": "dark"
+    },
+    {
+      "thing": "background-color",
+      "value": "var(--color-accent-muted)",
+      "source": "property",
+      "on": "side-nav-item",
+      "state": "selected"
+    },
+    {
+      "thing": "background-color",
+      "value": "var(--color-accent-muted)",
+      "source": "property",
+      "on": "segmented-control-item",
+      "state": "selected"
+    }
+  ],
+  "lifted": [],
+  "palette": "d6ce8cb041bcf201f0ebd070419e44cdc25030d9f36f9eb7b8b781a2ca22b314"
+}

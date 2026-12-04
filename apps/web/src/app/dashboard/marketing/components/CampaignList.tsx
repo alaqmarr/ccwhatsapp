@@ -143,14 +143,16 @@ export function CampaignList({
                 <div className="space-y-1.5">
                   <div className="w-full h-2 rounded-full bg-neutral-200 overflow-hidden">
                     <div
-                      className={`h-full transition-[width] duration-300 ${
+                      className={`h-full w-full origin-left transition-transform duration-300 ${
                         isPaused
                           ? "bg-amber-500"
                           : b.failedCount > 0 && b.queuedCount === 0
                           ? "bg-amber-600"
-                          : "bg-[#00a884]"
+                          : "bg-[#008069]"
                       }`}
-                      style={{ width: `${pct}%` }}
+                      style={{
+                        transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`,
+                      }}
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-600">
@@ -224,7 +226,7 @@ export function CampaignList({
                           onClick={() =>
                             void onCampaignControl(b.id, "resume_broadcast")
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-medium cursor-pointer"
+                          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                         >
                           <Play className="w-3 h-3" />
                           <span>Resume Queue</span>

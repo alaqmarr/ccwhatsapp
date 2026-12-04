@@ -287,14 +287,14 @@ export function CallQueueClient({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#e7fce3] text-[#008069] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
               <Headphones className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-xl font-bold text-neutral-900">
+              <h1 className="font-display text-xl font-semibold tracking-tight text-[#111b21]">
                 Call & External Lead Queue
               </h1>
-              <p className="text-xs text-neutral-600">
+              <p className="text-xs text-[#54656f]">
                 Log incoming calls, attach recordings, and route queries
                 automatically by performance score or randomly instead of
                 forwarding in WhatsApp groups.
@@ -307,7 +307,7 @@ export function CallQueueClient({
           <button
             type="button"
             onClick={() => void loadQueue(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -317,7 +317,7 @@ export function CallQueueClient({
           <button
             type="button"
             onClick={() => setShowIntake((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{showIntake ? "Hide Call Form" : "Log New Call Query"}</span>

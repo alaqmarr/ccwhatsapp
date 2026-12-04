@@ -48,7 +48,7 @@ export default function ClaudeUsageConfigDrawer({
       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-indigo-600" />
+            <KeyRound className="w-4 h-4 text-[#008069]" />
             <span>Anthropic Admin API &amp; Workspace / API Key Attribution Settings</span>
           </h2>
           <p className="text-[11px] text-slate-500">
@@ -166,7 +166,7 @@ export default function ClaudeUsageConfigDrawer({
         <button
           type="submit"
           disabled={savingConfig}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+          className="cc-btn cc-btn-primary cursor-pointer"
         >
           <Save className="w-3.5 h-3.5" />
           <span>{savingConfig ? "Saving & Fetching..." : "Save Attribution Config & Refresh"}</span>

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Loader2, Sparkles } from "lucide-react";
+import { Bot, Loader2 } from "lucide-react";
 import {
   QUICK_DIAGNOSTIC_PROMPTS,
   type EcosystemIssuesAuditReport,
@@ -24,7 +24,7 @@ export function IssuesAcrioConsole({
     <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-3.5">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-indigo-600" />
+          <Bot className="w-4 h-4 text-[#008069]" />
           <h2 className="text-sm font-bold text-slate-900">
             Run ACRIO Deep Diagnostic Analysis (claude-haiku-5-5)
           </h2>
@@ -42,7 +42,7 @@ export function IssuesAcrioConsole({
             type="button"
             disabled={askingAcrio}
             onClick={() => onAskAcrio(preset)}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-xs font-medium transition-colors text-left cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-[#e8f5f0] text-slate-700 hover:text-[#008069] border border-slate-200 hover:border-[#a7dfd0] text-xs font-medium transition-colors text-left cursor-pointer"
           >
             {preset}
           </button>
@@ -61,17 +61,17 @@ export function IssuesAcrioConsole({
           value={acrioPrompt}
           onChange={(e) => setAcrioPrompt(e.target.value)}
           placeholder="Ask ACRIO to inspect specific discrepancies, broken links, missing variant photos, or SKU conflicts..."
-          className="flex-1 px-3.5 py-2 rounded-lg border border-slate-300 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          className="flex-1 px-3.5 py-2 rounded-lg border border-slate-300 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008069]"
         />
         <button
           type="submit"
           disabled={askingAcrio || !acrioPrompt.trim()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold disabled:opacity-50 shrink-0 cursor-pointer"
+          className="cc-btn cc-btn-primary text-xs sm:text-sm disabled:opacity-50 shrink-0 cursor-pointer"
         >
           {askingAcrio ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
-            <Sparkles className="w-4 h-4" />
+            <Bot className="w-4 h-4" />
           )}
           <span>{askingAcrio ? "Analyzing..." : "Analyze with ACRIO"}</span>
         </button>
@@ -79,7 +79,7 @@ export function IssuesAcrioConsole({
 
       {report?.acrioAnalysis && (
         <div className="p-3.5 sm:p-4 rounded-xl bg-slate-900 text-slate-100 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] border border-slate-800">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800 text-[11px] text-indigo-300 font-bold uppercase tracking-wider">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800 text-xs text-emerald-300 font-semibold">
             <span>ACRIO Ecosystem Diagnostic Report</span>
             <span>Model: {report.acrioModel || "claude-haiku-5-5"}</span>
           </div>

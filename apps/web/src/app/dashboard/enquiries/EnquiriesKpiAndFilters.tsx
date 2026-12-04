@@ -81,11 +81,11 @@ export function EnquiriesKpiAndFilters({
             onClick={c.onClick}
             className={`cc-card-surface cc-press text-left p-3.5 rounded-xl cursor-pointer transition-colors ${
               c.active
-                ? "bg-[#e7fce3] text-[#008069] ring-1 ring-[#00a884]"
-                : "bg-white text-slate-800"
+                ? "bg-[#e8f5f0] text-[#008069] ring-1 ring-[#008069]"
+                : "bg-white text-slate-800 hover:bg-neutral-50/70"
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80 truncate">
+            <div className="text-xs font-medium text-slate-500 truncate">
               {c.label}
             </div>
             <div className="metric-value text-2xl font-bold mt-1 tabular-nums">

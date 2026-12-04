@@ -74,9 +74,9 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
       <div
         className={`w-full max-w-[94%] sm:max-w-[82%] lg:max-w-[70%] rounded-xl px-3.5 sm:px-4 py-2.5 shadow-2xs transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isAcrioNote
-            ? "bg-white/95 border border-[#00a884]/35 text-[#111b21]"
+            ? "bg-white/95 border border-[#008069]/35 text-[#111b21]"
             : "bg-[#fef7d6] border border-[#f0d878] text-[#5c4300]"
-        } ${isHighlighted ? "ring-2 ring-[#00a884]" : ""}`}
+        } ${isHighlighted ? "ring-2 ring-[#008069]" : ""}`}
       >
         <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold mb-1.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 min-w-0">

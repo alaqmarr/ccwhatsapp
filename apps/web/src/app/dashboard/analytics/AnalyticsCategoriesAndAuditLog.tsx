@@ -55,7 +55,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                   <div className="h-2 rounded-full bg-neutral-100 overflow-hidden">
                     <div
                       style={{ width: `${Math.max(4, pct)}%` }}
-                      className="h-full bg-[#00a884] rounded-full"
+                      className="h-full bg-[#008069] rounded-full"
                     />
                   </div>
                 </div>
@@ -222,7 +222,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                           <span>{isSys ? "System (ACRIO)" : log.toStaffName}</span>
                           {!isSys && (
                             <span
-                              className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                              className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold ${
                                 log.escalationLevel === "P2"
                                   ? "bg-red-600 text-white"
                                   : log.escalationLevel === "P1"

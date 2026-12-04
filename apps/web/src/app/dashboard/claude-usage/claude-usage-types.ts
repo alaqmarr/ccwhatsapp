@@ -153,7 +153,7 @@ export function statusBadgeMeta(status: ReportDataStatus): {
     case "UNAVAILABLE_ATTRIBUTION":
       return {
         label: "Attribution Unavailable",
-        className: "bg-purple-50 text-purple-800 border-purple-200",
+        className: "bg-sky-50 text-sky-800 border-sky-200",
       };
     case "STALE_DATA":
       return {

@@ -60,7 +60,7 @@ export default function DevBackupsTab({
               type="checkbox"
               checked={backupForm.enabled}
               onChange={(e) => backupForm.setEnabled(e.target.checked)}
-              className="rounded accent-[#1da851]"
+              className="rounded accent-[#008069]"
             />
             <span>Run every night automatically</span>
           </label>
@@ -192,7 +192,7 @@ export default function DevBackupsTab({
             type="checkbox"
             checked={backupForm.includeMainWebsiteDb}
             onChange={(e) => backupForm.setIncludeMainWebsiteDb(e.target.checked)}
-            className="rounded accent-[#1da851]"
+            className="rounded accent-[#008069]"
           />
           <span>Include main Classic Concepts website database in nightly backup</span>
         </label>

@@ -346,7 +346,7 @@ export function SettingsClient({
       </div>
 
       {/* Main Rating Redirect Settings Card */}
-      <section className="cc-glass rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-5">
+      <section className="rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-5 shadow-2xs">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-100 pb-4">
           <div className="space-y-1">
             <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
@@ -410,7 +410,7 @@ export function SettingsClient({
                 if (error) setError("");
               }}
               placeholder="https://g.page/r/your-google-review-link/review"
-              className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#00a884] focus:ring-2 focus:ring-[#00a884]/15"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
             />
             <p className="text-xs text-neutral-500">
               Paste your Google Review link, feedback form link, or survey link starting with https://. You can change it anytime without editing WhatsApp templates.
@@ -456,7 +456,7 @@ export function SettingsClient({
               <button
                 type="submit"
                 disabled={saving}
-                className="cc-press cc-pill bg-[#008069] hover:bg-[#006e5a] text-white text-xs font-semibold px-4 py-2 cursor-pointer disabled:opacity-60"
+                className="cc-press cc-btn cc-btn-primary px-4 py-2 cursor-pointer disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{saving ? "Saving..." : "Save Rating Link"}</span>
@@ -484,7 +484,7 @@ export function SettingsClient({
 
       {/* Whitelisted Numbers & WhatsApp Export Chat Importer */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <section className="xl:col-span-5 cc-glass rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4">
+        <section className="xl:col-span-5 rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4 shadow-2xs">
           <div className="space-y-1 border-b border-neutral-100 pb-3.5">
             <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#008069]" />
@@ -512,7 +512,7 @@ export function SettingsClient({
                   </div>
                   <div className="text-[11px] text-neutral-500">{entry.label}</div>
                 </div>
-                <span className="cc-pill cc-pill-sm bg-[#e7fce3] text-[#008069] border border-emerald-200 text-[10.5px] font-semibold">
+                <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] border border-[#a7dfd0] text-[10.5px] font-semibold">
                   Whitelisted
                 </span>
               </div>
@@ -524,7 +524,7 @@ export function SettingsClient({
           </p>
         </section>
 
-        <section className="xl:col-span-7 cc-glass rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4">
+        <section className="xl:col-span-7 rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4 shadow-2xs">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3.5">
             <div className="space-y-1 max-w-xl">
               <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
@@ -594,7 +594,7 @@ export function SettingsClient({
                   value={importPhone}
                   onChange={(e) => setImportPhone(e.target.value)}
                   placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#00a884]"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#008069]"
                 />
               </div>
 
@@ -611,7 +611,7 @@ export function SettingsClient({
                   value={importName}
                   onChange={(e) => setImportName(e.target.value)}
                   placeholder="Detected from export if empty"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#00a884]"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#008069]"
                 />
               </div>
             </div>
@@ -630,7 +630,7 @@ export function SettingsClient({
                   value={importBizSenders}
                   onChange={(e) => setImportBizSenders(e.target.value)}
                   placeholder="Classic Concepts, You"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#00a884]"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:border-[#008069]"
                 />
               </div>
 

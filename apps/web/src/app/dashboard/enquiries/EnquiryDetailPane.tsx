@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import {
+  Bot,
   Check,
   CheckCircle2,
   Clock,
@@ -13,7 +14,6 @@ import {
   Package,
   Phone,
   Send,
-  Sparkles,
   Wand2,
   X,
 } from "lucide-react";
@@ -125,7 +125,7 @@ export default function EnquiryDetailPane({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-xs">
             <div>
-              <div className="text-[10.5px] font-bold uppercase text-slate-400">
+              <div className="text-[11px] font-semibold text-[#54656f]">
                 Email Address
               </div>
               <div className="font-semibold text-slate-800 mt-0.5 truncate">
@@ -144,7 +144,7 @@ export default function EnquiryDetailPane({
             </div>
 
             <div>
-              <div className="text-[10.5px] font-bold uppercase text-slate-400">
+              <div className="text-[11px] font-semibold text-[#54656f]">
                 Phone / WhatsApp
               </div>
               <div className="font-semibold text-slate-800 mt-0.5">
@@ -219,8 +219,8 @@ export default function EnquiryDetailPane({
           <div className="bg-emerald-50/50 border border-emerald-200/80 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-[#00a884] text-white flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
+                <span className="w-7 h-7 rounded-lg bg-[#008069] text-white flex items-center justify-center">
+                  <Bot className="w-4 h-4" />
                 </span>
                 <div>
                   <div className="text-xs font-extrabold text-slate-800">
@@ -245,12 +245,12 @@ export default function EnquiryDetailPane({
                       "Friendly helpful quote reply recommending matching products/machines, pricing if known, and asking quantity plus delivery city."
                     )
                   }
-                  className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                  className="cc-btn cc-btn-sm cc-btn-primary transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {aiDrafting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Bot className="w-3.5 h-3.5" />
                   )}
                   <span>Draft Quote &amp; Options</span>
                 </button>
@@ -262,7 +262,7 @@ export default function EnquiryDetailPane({
                       "Short, crisp WhatsApp & email follow-up (under 70 words) with clear next steps."
                     )
                   }
-                  className="cc-pill cc-pill-sm bg-white hover:bg-emerald-50 text-[#008069] border border-emerald-200 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                  className="cc-btn cc-btn-sm bg-white hover:bg-[#e8f5f0] text-[#008069] border border-emerald-200 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <Wand2 className="w-3.5 h-3.5" />
                   <span>Short Crisp Note</span>
@@ -276,14 +276,14 @@ export default function EnquiryDetailPane({
                 value={customTone}
                 onChange={(e) => setCustomTone(e.target.value)}
                 placeholder="Optional custom instruction (e.g. 'Offer 10% bulk discount for 5+ units, dispatch in 4 days')..."
-                className="flex-1 px-3 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00a884]/30"
+                className="flex-1 px-3 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#008069]/30"
               />
               {customTone.trim() && (
                 <button
                   type="button"
                   disabled={aiDrafting}
                   onClick={() => onDraftWithAcrio(customTone)}
-                  className="cc-pill cc-pill-sm bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold justify-center disabled:opacity-50 cursor-pointer"
+                  className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white justify-center disabled:opacity-50 cursor-pointer"
                 >
                   <span>Draft Custom</span>
                 </button>
@@ -294,15 +294,15 @@ export default function EnquiryDetailPane({
           {pendingAiDraft !== null && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#008069]" />
+                <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                  <Bot className="w-3.5 h-3.5 text-[#008069]" />
                   Review ACRIO Draft (Confirm to place in Reply Box)
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setPendingAiDraft(null)}
-                    className="cc-pill cc-pill-sm bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                    className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                     <span>Discard</span>
@@ -313,7 +313,7 @@ export default function EnquiryDetailPane({
                       setReplyText(pendingAiDraft);
                       setPendingAiDraft(null);
                     }}
-                    className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-bold cursor-pointer"
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Confirm &amp; Use Draft</span>

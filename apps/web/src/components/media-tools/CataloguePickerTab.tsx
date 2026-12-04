@@ -73,7 +73,7 @@ export function CataloguePickerTab({
             }}
             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 transition-colors ${
               multiSelectMode
-                ? "bg-[#e7fce3] text-[#008069] border-[#00a884]"
+                ? "bg-[#e8f5f0] text-[#008069] border-[#008069]"
                 : "bg-white text-[#54656f] border-[#d1d7db] hover:bg-neutral-50"
             }`}
           >
@@ -82,10 +82,10 @@ export function CataloguePickerTab({
         )}
       </div>
 
-      <div className="max-h-72 overflow-y-auto space-y-3 pr-1">
+      <div className="space-y-3 pr-1">
         {catalogLoading && (
           <div className="py-6 text-center text-xs text-[#667781] flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#00a884]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#008069]" />
             <span>Loading catalog media & PDF brochures...</span>
           </div>
         )}
@@ -97,9 +97,28 @@ export function CataloguePickerTab({
           />
         )}
 
+        {!catalogLoading && resources.length === 0 && products.length === 0 && (
+          <div className="py-8 text-center rounded-lg border border-dashed border-[#d1d7db] bg-neutral-50/70 px-4">
+            <p className="text-xs font-medium text-[#111b21]">
+              {searchQuery.trim()
+                ? `No catalog media matches "${searchQuery.trim()}".`
+                : "No catalog photos or brochures available right now."}
+            </p>
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => onSearchChange("")}
+                className="mt-2 text-xs font-semibold text-[#008069] hover:underline cursor-pointer"
+              >
+                Clear search
+              </button>
+            )}
+          </div>
+        )}
+
         {!catalogLoading && products.length > 0 && (
           <div className="space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#54656f]">
+            <div className="text-xs font-semibold text-[#54656f]">
               Product & Variant Photos ({products.length})
             </div>
             {products.map((prod) => {
@@ -142,10 +161,10 @@ export function CataloguePickerTab({
                               suggestedCaption: `*${prod.name}*${priceLabel ? ` (${priceLabel})` : ""}\n${prod.shortUrl}`,
                             })
                           }
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer shrink-0 ${
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer shrink-0 ${
                             checked
-                              ? "bg-[#006e56] text-white ring-2 ring-[#00a884]/40"
-                              : "bg-[#00a884] hover:bg-[#008f6f] text-white"
+                              ? "bg-[#006b57] text-white ring-2 ring-[#008069]/35"
+                              : "bg-[#008069] hover:bg-[#006b57] text-white"
                           }`}
                         >
                           {multiSelectMode && checked && <Check className="w-3 h-3" />}
@@ -262,17 +281,17 @@ export function CataloguePickerTab({
           <span className="text-xs font-semibold text-[#008069]">
             {selectedItems.length} item{selectedItems.length === 1 ? "" : "s"} selected
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              onStageManyAndClose(selectedItems);
-              setSelectedMap({});
-              setMultiSelectMode(false);
-            }}
-            className="px-3.5 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
-          >
-            Attach Selected ({selectedItems.length})
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                onStageManyAndClose(selectedItems);
+                setSelectedMap({});
+                setMultiSelectMode(false);
+              }}
+              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+            >
+              Attach Selected ({selectedItems.length})
+            </button>
         </div>
       )}
     </div>

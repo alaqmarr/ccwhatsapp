@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, Contact2, IndianRupee, Sparkles } from "lucide-react";
+import { CheckCircle2, Contact2, IndianRupee, Repeat2 } from "lucide-react";
 import { StatCardsSkeleton } from "@cc/ui";
 import type { ContactsPayload } from "@/app/dashboard/contacts/types";
 
@@ -57,16 +57,16 @@ export function ContactsKpiRow({
       </div>
 
       <div className="bg-white rounded-xl border border-neutral-200/90 p-4 space-y-1.5 shadow-2xs">
-        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-          <span>Buyers & Repeat Accounts</span>
-          <Sparkles className="w-4 h-4 text-purple-600" />
+        <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+          <span>Buyers &amp; Repeat Accounts</span>
+          <Repeat2 className="w-4 h-4 text-[#008069]" />
         </div>
         <div className="metric-value text-[28px] font-bold text-slate-900">
           {data.kpis.customersCount}
         </div>
         <div className="text-xs text-slate-500 flex items-center justify-between tabular-nums">
           <span>Ordering customers</span>
-          <span className="text-purple-700 font-semibold">
+          <span className="text-[#008069] font-semibold">
             {data.kpis.repeatAndVipCount} Repeat / VIP
           </span>
         </div>

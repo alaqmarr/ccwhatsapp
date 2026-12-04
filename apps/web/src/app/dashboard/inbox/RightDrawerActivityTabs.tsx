@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
+  Bot,
   Copy,
   Download,
   ExternalLink,
@@ -12,7 +13,6 @@ import {
   Lock,
   MapPin,
   Plus,
-  Sparkles,
   Truck,
   Video,
 } from "lucide-react";
@@ -108,7 +108,7 @@ export function RightDrawerOrdersTab({
         </div>
         <button
           type="submit"
-          className="w-full py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-medium cursor-pointer"
+          className="cc-btn cc-btn-sm cc-btn-primary w-full justify-center cursor-pointer"
         >
           Save Order
         </button>
@@ -167,7 +167,7 @@ export function RightDrawerOrdersTab({
                         itemsSummary: o.itemsSummary,
                       })
                     }
-                    className="cc-pill cc-pill-sm bg-[#e7fce3] hover:bg-[#d9fdd3] text-[#008069] text-[11px] font-semibold cursor-pointer shrink-0"
+                    className="cc-pill cc-pill-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] text-[11px] font-semibold cursor-pointer shrink-0"
                   >
                     <Truck className="w-3 h-3" />
                     <span>Track Button</span>
@@ -217,9 +217,9 @@ export function RightDrawerNotesTab({
           type="button"
           disabled={summarizingChat}
           onClick={onGenerateSummary}
-          className="shrink-0 cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+          className="shrink-0 cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
         >
-          <Sparkles className="w-3 h-3" />
+          <Bot className="w-3 h-3" />
           <span>{summarizingChat ? "Working..." : "Generate Summary"}</span>
         </button>
       </div>
@@ -234,6 +234,7 @@ export function RightDrawerNotesTab({
         </div>
         <MentionTextarea
           rows={2}
+          placement="bottom"
           people={staffList.map((s) => ({
             id: s.id,
             name: s.name,

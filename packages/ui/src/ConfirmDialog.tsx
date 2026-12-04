@@ -80,79 +80,81 @@ export function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cc-confirm-title"
-      className="fixed inset-0 z-[950] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[950] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
     >
       <div
         className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in"
         onClick={() => !busy && onCancel()}
       />
-      <div className="relative z-10 w-full sm:max-w-md bg-white border border-neutral-200/80 rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl space-y-4 my-auto cc-modal-in pb-safe">
-        <div className="space-y-1.5">
-          <h3
-            id="cc-confirm-title"
-            className="font-display text-base font-bold text-slate-900"
-          >
-            {title}
-          </h3>
-          <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
-            {description}
-          </p>
-        </div>
+      <div className="relative z-10 w-full sm:max-w-md max-h-[90dvh] flex flex-col bg-white border border-[#d1d7db] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden cc-modal-in pb-safe">
+        <div className="p-5 overflow-y-auto scroll-contain space-y-4">
+          <div className="space-y-1.5">
+            <h3
+              id="cc-confirm-title"
+              className="font-display text-base font-semibold tracking-tight text-[#111b21]"
+            >
+              {title}
+            </h3>
+            <p className="text-[13px] leading-relaxed text-[#54656f] [overflow-wrap:anywhere]">
+              {description}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
-          >
-            <span>{cancelLabel}</span>
-          </button>
-
-          {holdToConfirm ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
               type="button"
               disabled={busy}
-              onPointerDown={startHold}
-              onPointerUp={cancelHold}
-              onPointerLeave={cancelHold}
-              onPointerCancel={cancelHold}
-              onKeyDown={(e) => {
-                if ((e.key === "Enter" || e.key === " ") && !holding && !busy) {
-                  e.preventDefault();
-                  void onConfirm();
-                }
-              }}
-              className="cc-press cc-pill relative overflow-hidden bg-rose-100 text-rose-900 border border-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              onClick={onCancel}
+              className="cc-btn cc-btn-secondary cursor-pointer disabled:opacity-50"
             >
-              <span
-                aria-hidden="true"
-                style={{
-                  clipPath: holding ? "inset(0 0% 0 0)" : "inset(0 100% 0 0)",
-                  transition: holding
-                    ? "clip-path 650ms linear"
-                    : "clip-path 180ms cubic-bezier(0.23, 1, 0.32, 1)",
+              {cancelLabel}
+            </button>
+
+            {holdToConfirm ? (
+              <button
+                type="button"
+                disabled={busy}
+                onPointerDown={startHold}
+                onPointerUp={cancelHold}
+                onPointerLeave={cancelHold}
+                onPointerCancel={cancelHold}
+                onKeyDown={(e) => {
+                  if ((e.key === "Enter" || e.key === " ") && !holding && !busy) {
+                    e.preventDefault();
+                    void onConfirm();
+                  }
                 }}
-                className="absolute inset-0 bg-rose-600 text-white flex items-center justify-center pointer-events-none"
+                className="cc-btn relative overflow-hidden bg-rose-50 text-rose-900 border border-rose-300 cursor-pointer disabled:opacity-50"
               >
-                Hold...
-              </span>
-              <span>{busy ? "Working..." : `Hold to ${confirmLabel}`}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void onConfirm()}
-              className={`cc-press cc-pill text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                destructive
-                  ? "bg-rose-600 hover:bg-rose-700"
-                  : "bg-[#00a884] hover:bg-[#008f6f]"
-              }`}
-            >
-              <span>{busy ? "Working..." : confirmLabel}</span>
-            </button>
-          )}
+                <span
+                  aria-hidden="true"
+                  style={{
+                    clipPath: holding ? "inset(0 0% 0 0)" : "inset(0 100% 0 0)",
+                    transition: holding
+                      ? "clip-path 650ms linear"
+                      : "clip-path 180ms cubic-bezier(0.23, 1, 0.32, 1)",
+                  }}
+                  className="absolute inset-0 bg-rose-600 text-white flex items-center justify-center pointer-events-none"
+                >
+                  Hold...
+                </span>
+                <span className="relative">{busy ? "Working..." : `Hold to ${confirmLabel}`}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onConfirm()}
+                className={`cc-btn text-white cursor-pointer disabled:opacity-50 ${
+                  destructive
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-[#008069] hover:bg-[#006b57]"
+                }`}
+              >
+                {busy ? "Working..." : confirmLabel}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

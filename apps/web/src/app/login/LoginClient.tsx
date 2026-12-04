@@ -53,10 +53,10 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
       overviewSubtitle="Sign in to view live WhatsApp conversations, assigned leads, shared customer media, and order tracking across Classic Concepts and Classic Edge 53."
     >
       <div className="space-y-1">
-        <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+        <h2 className="font-display text-xl font-semibold tracking-tight text-[#111b21]">
           Welcome back
         </h2>
-        <p className="text-xs leading-relaxed text-slate-500">
+        <p className="text-xs leading-relaxed text-[#54656f]">
           Enter your work email and password to open your desk.
         </p>
       </div>
@@ -88,7 +88,7 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@classicconcepts.in"
-              className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#00a884]"
+              className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069]"
             />
           </div>
         </div>
@@ -110,7 +110,7 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#00a884]"
+              className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069]"
             />
             <button
               type="button"
@@ -130,7 +130,7 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-2xs"
+          className="w-full py-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-2xs transition-colors"
         >
           {loading && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>{loading ? "Signing in..." : "Sign In to Staff Desk"}</span>

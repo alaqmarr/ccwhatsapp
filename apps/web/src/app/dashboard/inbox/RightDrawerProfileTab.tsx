@@ -450,10 +450,10 @@ export function RightDrawerProfileTab({
                         : [...prev, preset]
                     )
                   }
-                  className={`cc-pill cc-pill-sm text-[10.5px] font-medium border cursor-pointer ${
+                  className={`cc-pill cc-pill-sm text-[11px] font-medium border cursor-pointer ${
                     on
-                      ? "bg-[#e7fce3] border-[#00a884] text-[#008069]"
-                      : "bg-white border-neutral-200 text-neutral-600 hover:bg-neutral-50"
+                      ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
+                      : "bg-white border-neutral-200 text-[#54656f] hover:bg-neutral-50"
                   }`}
                 >
                   <span>{preset}</span>
@@ -533,7 +533,7 @@ export function RightDrawerProfileTab({
         <button
           type="submit"
           disabled={saving}
-          className="w-full py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+          className="cc-btn cc-btn-primary w-full justify-center cursor-pointer disabled:opacity-60"
         >
           {saving ? "Saving..." : "Save Customer Details"}
         </button>

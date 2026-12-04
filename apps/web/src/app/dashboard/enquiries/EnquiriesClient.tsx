@@ -287,7 +287,7 @@ export function EnquiriesClient({
                 bridgeHealth.ccOnline ? "bg-emerald-500" : "bg-amber-500"
               }`}
             />
-            Classic Concepts (:3003)
+            Classic Concepts website
           </div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
             <span
@@ -295,13 +295,13 @@ export function EnquiriesClient({
                 bridgeHealth.ceOnline ? "bg-emerald-500" : "bg-amber-500"
               }`}
             />
-            Classic Edge 53 (:3002)
+            Classic Edge 53 website
           </div>
           <button
             type="button"
             onClick={() => void loadEnquiries(true)}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+            className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
             {syncing ? "Syncing..." : "Sync Both Sites"}

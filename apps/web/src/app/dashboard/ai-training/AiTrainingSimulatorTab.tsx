@@ -125,7 +125,7 @@ export default function AiTrainingSimulatorTab({
           <button
             type="submit"
             disabled={simBusy || !simInput.trim()}
-            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Test</span>

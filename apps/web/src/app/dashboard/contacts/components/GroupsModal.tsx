@@ -163,7 +163,7 @@ export function ContactGroupsSidebar({
                 <button
                   type="submit"
                   disabled={savingGroup}
-                  className="px-2.5 py-1 rounded-md bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+                  className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                 >
                   Save Group
                 </button>
@@ -185,7 +185,7 @@ export function ContactGroupsSidebar({
                   key={g.id}
                   className={`group flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg transition-colors ${
                     active
-                      ? "bg-[#00a884] text-white font-semibold"
+                      ? "bg-[#008069] text-white font-semibold"
                       : "text-slate-700 hover:bg-slate-100 font-medium"
                   }`}
                 >
@@ -370,14 +370,14 @@ export function GroupsModal({
             <button
               type="button"
               onClick={onClose}
-              className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >
               <span>Cancel</span>
             </button>
             <button
               type="submit"
               disabled={pushingToList}
-              className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
             >
               <span>{pushingToList ? "Saving..." : "Save to Broadcast List"}</span>
             </button>

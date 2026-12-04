@@ -220,7 +220,7 @@ export function MessageMediaRenderer({
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="cc-press h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-[11.5px] font-semibold"
+              className="cc-press h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11.5px] font-semibold"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download</span>
@@ -248,9 +248,9 @@ export function StagedAttachmentBar({
 
   if (list.length > 1) {
     return (
-      <div className="rounded-xl bg-white px-3 py-2 border border-[#00a884] shadow-2xs space-y-2">
+      <div className="rounded-xl bg-white px-3 py-2 border border-[#008069]/60 shadow-2xs space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#008069] text-[10.5px] font-bold uppercase">
+          <span className="px-2 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold">
             Ready to send • {list.length} selected items
           </span>
           <button
@@ -329,7 +329,7 @@ export function StagedAttachmentBar({
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#008069] text-[10px] font-bold uppercase">
+            <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold">
               Ready to send • {attachment.mediaType}
             </span>
             {attachment.variantName && (

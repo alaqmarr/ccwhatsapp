@@ -149,33 +149,33 @@ export function DashboardClient({
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin text-[#00a884]" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin text-[#008069]" : ""}`} />
             <span>{isFetching ? "Refreshing..." : "Refresh"}</span>
           </button>
           <Link
             href="/dashboard/enquiries"
-            className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="cc-btn cc-btn-sm cc-btn-secondary"
           >
             <Mail className="w-3.5 h-3.5 text-[#008069]" />
             <span>Website enquiries</span>
             {(snapshot.websiteEnquiriesNew ?? 0) > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold tabular-nums">
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-semibold tabular-nums">
                 {snapshot.websiteEnquiriesNew}
               </span>
             )}
           </Link>
           <Link
             href="/dashboard/orders"
-            className="cc-press cc-pill cc-pill-sm border border-neutral-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="cc-btn cc-btn-sm cc-btn-secondary"
           >
             <ClipboardList className="w-3.5 h-3.5 text-[#008069]" />
             <span>Orders</span>
           </Link>
           <Link
             href="/dashboard/inbox"
-            className="cc-press cc-pill cc-pill-sm bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008f6f]"
+            className="cc-btn cc-btn-sm cc-btn-primary"
           >
             <WhatsAppLogoIcon className="w-3.5 h-3.5" />
             <span>Open chats</span>

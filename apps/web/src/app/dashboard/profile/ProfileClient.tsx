@@ -138,7 +138,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
       <div>
         <h1 className="font-display text-xl md:text-2xl font-bold text-slate-900 flex items-center gap-2">
-          <UserCircle2 className="w-6 h-6 text-[#00a884]" /> My profile
+          <UserCircle2 className="w-6 h-6 text-[#008069]" /> My profile
         </h1>
         <p className="text-xs text-slate-500">Update your details and change the email you sign in with.</p>
       </div>
@@ -148,11 +148,11 @@ export function ProfileClient({ initial }: { initial: Profile }) {
       <form onSubmit={saveProfile} className="rounded-xl bg-white border border-neutral-200 shadow-2xs p-4 md:p-5 space-y-4">
         <h2 className="text-sm font-semibold text-slate-900">Your details</h2>
         <div className="grid md:grid-cols-2 gap-4">
-          <label className="space-y-1 text-xs font-medium text-slate-600">
+          <label className="block space-y-1.5 text-xs font-medium text-slate-600">
             Full name
             <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </label>
-          <label className="space-y-1 text-xs font-medium text-slate-600">
+          <label className="block space-y-1.5 text-xs font-medium text-slate-600">
             WhatsApp number
             <input
               className={inputCls}
@@ -161,11 +161,11 @@ export function ProfileClient({ initial }: { initial: Profile }) {
               placeholder="+91 98480 22102"
             />
           </label>
-          <label className="space-y-1 text-xs font-medium text-slate-600">
+          <label className="block space-y-1.5 text-xs font-medium text-slate-600">
             Department
             <input className={inputCls} value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
           </label>
-          <div className="space-y-1 text-xs font-medium text-slate-600">
+          <div className="space-y-1.5 text-xs font-medium text-slate-600">
             Role
             <div className="px-3 py-2 rounded-lg bg-slate-50 border border-neutral-200 text-sm text-slate-700">{profile.role}</div>
           </div>
@@ -174,7 +174,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+            className="cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save changes"}
           </button>
@@ -223,14 +223,14 @@ export function ProfileClient({ initial }: { initial: Profile }) {
                 className={inputCls}
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="you@classiconcepts.in"
+                placeholder="you@classicconcepts.in"
               />
             </label>
             <div className="flex items-center gap-2">
               <button
                 type="submit"
                 disabled={busy || !newEmail.trim()}
-                className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {busy ? "Sending..." : "Send codes to both emails"}
               </button>
@@ -259,7 +259,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
               </span>
             </div>
             <div className="grid md:grid-cols-2 gap-3">
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="block space-y-1.5 text-xs font-medium text-slate-600">
                 Code from your current email
                 <input
                   className={`${inputCls} tracking-[0.3em] text-center font-mono`}
@@ -270,7 +270,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
                   placeholder="000000"
                 />
               </label>
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="block space-y-1.5 text-xs font-medium text-slate-600">
                 Code from your new email
                 <input
                   className={`${inputCls} tracking-[0.3em] text-center font-mono`}
@@ -286,7 +286,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
               <button
                 type="submit"
                 disabled={busy || oldOtp.length !== 6 || newOtp.length !== 6 || secondsLeft === 0}
-                className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {busy ? "Checking..." : "Verify and change email"}
               </button>

@@ -90,9 +90,13 @@ export function QuickJumpPalette({
             placeholder="Jump to page... (Esc to close)"
             className="w-full text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none bg-transparent"
           />
-          <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-neutral-100 border border-neutral-200 rounded text-slate-500 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="hidden sm:inline-flex px-1.5 py-0.5 text-[11px] font-mono bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 rounded text-[#54656f] cursor-pointer shrink-0"
+          >
             Esc
-          </kbd>
+          </button>
         </div>
 
         <div className="max-h-72 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
@@ -103,7 +107,8 @@ export function QuickJumpPalette({
           ) : (
             filtered.map((item, idx) => {
               const Icon = item.icon;
-              const selected = idx === activeIdx;
+              const safeIdx = Math.min(activeIdx, Math.max(0, filtered.length - 1));
+              const selected = idx === safeIdx;
               return (
                 <button
                   key={item.href}
@@ -112,7 +117,7 @@ export function QuickJumpPalette({
                   onClick={() => choose(item)}
                   className={`cc-press w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
                     selected
-                      ? "bg-[#e7fce3] text-[#008069] font-semibold"
+                      ? "bg-[#e8f5f0] text-[#008069] font-semibold"
                       : "text-[#111b21] hover:bg-neutral-50"
                   }`}
                 >
@@ -120,7 +125,14 @@ export function QuickJumpPalette({
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{item.label}</span>
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                  <span className="flex items-center gap-2 shrink-0">
+                    {item.badge && (
+                      <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                        <span>{item.badge}</span>
+                      </span>
+                    )}
+                    <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                  </span>
                 </button>
               );
             })

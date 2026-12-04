@@ -4,9 +4,9 @@ import React from "react";
 import {
   Activity,
   AlertTriangle,
+  Bot,
   Database,
   PackageSearch,
-  Sparkles,
 } from "lucide-react";
 import type { AiLogsResponse } from "./ai-logs-types";
 
@@ -19,12 +19,12 @@ export function AiLogsKpiStrip({
 }) {
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+          <div className="text-xs font-medium text-slate-500">
             Total Logged Traces
           </div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">
+          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
             {data.totalEntries}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
@@ -34,11 +34,11 @@ export function AiLogsKpiStrip({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-indigo-200 bg-indigo-50/30 p-3.5">
-          <div className="text-[11px] font-semibold text-indigo-700 uppercase">
+        <div className="bg-sky-50/40 rounded-xl border border-sky-200 p-3.5">
+          <div className="text-xs font-medium text-sky-700">
             Total Tokens In
           </div>
-          <div className="text-2xl font-bold text-indigo-950 mt-1 font-mono tabular-nums">
+          <div className="text-2xl font-bold text-sky-950 mt-1 font-mono tabular-nums">
             {(data.totalInputTokens ?? 0).toLocaleString("en-IN")}
           </div>
           <div className="text-[11px] text-slate-600 mt-0.5 font-mono">
@@ -47,11 +47,11 @@ export function AiLogsKpiStrip({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-purple-200 bg-purple-50/30 p-3.5">
-          <div className="text-[11px] font-semibold text-purple-700 uppercase">
+        <div className="bg-[#e8f5f0]/40 rounded-xl border border-[#a7dfd0] p-3.5">
+          <div className="text-xs font-medium text-[#008069]">
             Total Tokens Out
           </div>
-          <div className="text-2xl font-bold text-purple-950 mt-1 font-mono tabular-nums">
+          <div className="text-2xl font-bold text-[#005c4b] mt-1 font-mono tabular-nums">
             {(data.totalOutputTokens ?? 0).toLocaleString("en-IN")}
           </div>
           <div className="text-[11px] text-slate-600 mt-0.5 font-mono">
@@ -61,11 +61,11 @@ export function AiLogsKpiStrip({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-[11px] font-semibold text-violet-700 uppercase flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5" />
+          <div className="text-xs font-medium text-[#008069] flex items-center gap-1">
+            <Bot className="w-3.5 h-3.5" />
             Live Claude Haiku 5.5
           </div>
-          <div className="text-2xl font-bold text-violet-900 mt-1">
+          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
             {data.liveAiCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
@@ -74,24 +74,24 @@ export function AiLogsKpiStrip({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-[11px] font-semibold text-emerald-700 uppercase flex items-center gap-1">
+          <div className="text-xs font-medium text-emerald-700 flex items-center gap-1">
             <Database className="w-3.5 h-3.5" />
             Cache Hits
           </div>
-          <div className="text-2xl font-bold text-emerald-800 mt-1">
+          <div className="text-2xl font-bold text-emerald-800 mt-1 tabular-nums">
             {data.cacheHitCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            Response & catalog cache
+            Response &amp; catalog cache
           </div>
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-[11px] font-semibold text-blue-700 uppercase flex items-center gap-1">
+          <div className="text-xs font-medium text-sky-700 flex items-center gap-1">
             <PackageSearch className="w-3.5 h-3.5" />
             Product Lookups
           </div>
-          <div className="text-2xl font-bold text-blue-900 mt-1">
+          <div className="text-2xl font-bold text-sky-900 mt-1 tabular-nums">
             {data.productLookupCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
@@ -100,11 +100,11 @@ export function AiLogsKpiStrip({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-[11px] font-semibold text-slate-600 uppercase flex items-center gap-1">
+          <div className="text-xs font-medium text-slate-600 flex items-center gap-1">
             <Activity className="w-3.5 h-3.5" />
             Local / 0-Credit
           </div>
-          <div className="text-2xl font-bold text-slate-800 mt-1">
+          <div className="text-2xl font-bold text-slate-800 mt-1 tabular-nums">
             {data.localFallbackCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
@@ -113,11 +113,11 @@ export function AiLogsKpiStrip({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-3.5">
-          <div className="text-[11px] font-semibold text-red-700 uppercase flex items-center gap-1">
+          <div className="text-xs font-medium text-red-700 flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5" />
             Warnings / Errors
           </div>
-          <div className="text-2xl font-bold text-red-700 mt-1">
+          <div className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
             {data.errorCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">

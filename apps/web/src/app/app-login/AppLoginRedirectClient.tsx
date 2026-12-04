@@ -22,21 +22,21 @@ export function AppLoginRedirectClient({
 
   return (
     <div className="min-h-screen w-full bg-[#f0f2f5] flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 shadow-sm p-8 text-center">
-        <div className="w-12 h-12 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center mx-auto mb-4">
+      <div className="w-full max-w-md bg-white rounded-2xl border border-[#d1d7db] shadow-sm p-8 text-center">
+        <div className="w-12 h-12 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center mx-auto mb-4">
           <CheckCircle2 className="w-6 h-6" />
         </div>
-        <h1 className="text-lg font-semibold text-neutral-900">
+        <h1 className="font-display text-lg font-semibold text-[#111b21]">
           Signing you into Classic Concepts App
         </h1>
-        <p className="text-xs text-neutral-500 mt-1.5">
-          Signed in as <span className="font-medium text-neutral-800">{userName}</span> ({userEmail}).
+        <p className="text-xs text-[#54656f] mt-1.5">
+          Signed in as <span className="font-medium text-[#111b21]">{userName}</span> ({userEmail}).
           Returning you to the app now.
         </p>
 
         <a
           href={targetUrl}
-          className="cc-press cc-pill cc-pill-lg mt-6 w-full bg-[#00a884] hover:bg-[#008f70] text-white font-semibold text-sm transition-colors"
+          className="cc-btn cc-btn-primary mt-6 w-full justify-center py-2.5 text-sm"
         >
           <ExternalLink className="w-4 h-4" />
           <span>Open Classic Concepts App</span>
@@ -45,7 +45,7 @@ export function AppLoginRedirectClient({
         <div className="mt-4">
           <Link
             href="/dashboard/inbox"
-            className="text-xs text-neutral-500 hover:text-neutral-800"
+            className="text-xs text-[#54656f] hover:text-[#111b21]"
           >
             Stay on web desk instead
           </Link>

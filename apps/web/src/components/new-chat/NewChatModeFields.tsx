@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { FileText, Sparkles } from "lucide-react";
+import { FileText, MessageSquare } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
 
 export type NewChatModalMode = "TEMPLATE" | "OUTBOUND" | "INBOUND";
@@ -18,10 +18,10 @@ export function NewChatModeSelector({
       <button
         type="button"
         onClick={() => onChange("TEMPLATE")}
-        className={`py-2 px-2 rounded-md border font-medium cursor-pointer flex items-center justify-center gap-1 ${
+        className={`py-2 px-2.5 rounded-lg border font-semibold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
           mode === "TEMPLATE"
-            ? "bg-[#00a884] text-white border-[#00a884]"
-            : "bg-white text-neutral-700 border-neutral-300"
+            ? "bg-[#008069] text-white border-[#008069]"
+            : "bg-white text-[#111b21] border-[#d1d7db] hover:bg-neutral-50"
         }`}
       >
         <FileText className="w-3.5 h-3.5" />
@@ -30,10 +30,10 @@ export function NewChatModeSelector({
       <button
         type="button"
         onClick={() => onChange("OUTBOUND")}
-        className={`py-2 px-2 rounded-md border font-medium cursor-pointer flex items-center justify-center gap-1 ${
+        className={`py-2 px-2.5 rounded-lg border font-semibold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
           mode === "OUTBOUND"
-            ? "bg-neutral-900 text-white border-neutral-900"
-            : "bg-white text-neutral-700 border-neutral-300"
+            ? "bg-slate-900 text-white border-slate-900"
+            : "bg-white text-[#111b21] border-[#d1d7db] hover:bg-neutral-50"
         }`}
       >
         <WhatsAppLogoIcon size={12} />
@@ -42,13 +42,13 @@ export function NewChatModeSelector({
       <button
         type="button"
         onClick={() => onChange("INBOUND")}
-        className={`py-2 px-2 rounded-md border font-medium cursor-pointer flex items-center justify-center gap-1 ${
+        className={`py-2 px-2.5 rounded-lg border font-semibold cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
           mode === "INBOUND"
-            ? "bg-indigo-700 text-white border-indigo-700"
-            : "bg-white text-neutral-700 border-neutral-300"
+            ? "bg-sky-700 text-white border-sky-700"
+            : "bg-white text-[#111b21] border-[#d1d7db] hover:bg-neutral-50"
         }`}
       >
-        <Sparkles className="w-3.5 h-3.5" />
+        <MessageSquare className="w-3.5 h-3.5" />
         <span>Test Inbound</span>
       </button>
     </div>

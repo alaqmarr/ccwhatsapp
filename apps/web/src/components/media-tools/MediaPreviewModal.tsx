@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   Download,
@@ -34,6 +34,18 @@ export function PreSendFileConfirmModal({
   onConfirmUploadAndSend?: () => void;
   onConfirmSend?: () => void;
 }) {
+  useEffect(() => {
+    if (!target) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [target, busy, onCancel]);
+
   if (!target || typeof document === "undefined") return null;
 
   const fileCount =
@@ -60,7 +72,7 @@ export function PreSendFileConfirmModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in"
+        className="w-full sm:max-w-lg max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden cc-modal-in pb-safe"
       >
         <div className="px-4 py-3 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -160,7 +172,7 @@ export function PreSendFileConfirmModal({
                 </div>
               )}
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#008069]">
+                <div className="text-[11px] font-semibold text-[#008069]">
                   {target.fileTypeLabel}
                 </div>
                 <div className="text-xs font-bold text-slate-900 break-all [overflow-wrap:anywhere]">
@@ -225,14 +237,14 @@ export function PreSendFileConfirmModal({
           </div>
         </div>
 
-        <div className="px-4 py-3 border-t border-neutral-200 bg-neutral-50 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 shrink-0">
+        <div className="px-4 py-3 border-t border-neutral-200 bg-neutral-50 flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-2 shrink-0">
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="w-full sm:w-auto cc-pill justify-center border border-neutral-300 bg-white hover:bg-neutral-100 text-xs font-semibold text-neutral-700 cursor-pointer disabled:opacity-50"
+            className="w-full sm:w-auto cc-btn cc-btn-secondary justify-center cursor-pointer disabled:opacity-50"
           >
-            <span>Cancel</span>
+            Cancel
           </button>
           {target.mode === "UPLOAD" ? (
             <>
@@ -241,7 +253,7 @@ export function PreSendFileConfirmModal({
                   type="button"
                   disabled={busy}
                   onClick={onConfirmUploadAttach}
-                  className="w-full sm:w-auto cc-pill justify-center border border-[#00a884] bg-white hover:bg-[#e7fce3] text-[#008069] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto cc-btn justify-center border border-[#008069] bg-white hover:bg-[#e8f5f0] text-[#008069] cursor-pointer disabled:opacity-50"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>
@@ -254,7 +266,7 @@ export function PreSendFileConfirmModal({
                   type="button"
                   disabled={busy}
                   onClick={onConfirmUploadAndSend}
-                  className="w-full sm:w-auto cc-pill justify-center bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto cc-btn cc-btn-primary justify-center cursor-pointer disabled:opacity-50"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>
@@ -271,7 +283,7 @@ export function PreSendFileConfirmModal({
                 type="button"
                 disabled={busy}
                 onClick={onConfirmSend}
-                className="w-full sm:w-auto cc-pill justify-center bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="w-full sm:w-auto cc-btn cc-btn-primary justify-center cursor-pointer disabled:opacity-50"
               >
                 {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Confirm & Send to Customer</span>
@@ -292,6 +304,18 @@ export function MediaPreviewLightbox({
   media: NormalizedMessageMedia | null;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    if (!media) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [media, onClose]);
+
   if (!media || typeof document === "undefined") return null;
 
   const badge = getFileExtensionBadge(media.fileName, media.mimeType);
@@ -304,11 +328,14 @@ export function MediaPreviewLightbox({
   return createPortal(
     <div
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Media preview"
       className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-[2px] cc-backdrop-in flex flex-col items-center justify-center p-2 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white rounded-2xl overflow-hidden shadow-2xl border border-neutral-200/80 flex flex-col max-h-[92dvh] cc-modal-in"
+        className="w-full max-w-4xl bg-white rounded-2xl overflow-hidden shadow-2xl border border-neutral-200/80 flex flex-col max-h-[92dvh] cc-modal-in pb-safe"
       >
         <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-neutral-900 text-white flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -336,7 +363,7 @@ export function MediaPreviewLightbox({
               download={media.fileName}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download</span>
@@ -352,7 +379,7 @@ export function MediaPreviewLightbox({
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto bg-neutral-100 flex items-center justify-center p-2.5 sm:p-4 min-h-[220px] sm:min-h-[360px]">
+        <div className="flex-1 overflow-auto scroll-contain bg-neutral-100 flex items-center justify-center p-2.5 sm:p-4 min-h-[220px] sm:min-h-[360px]">
           {media.mediaType === "IMAGE" ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -365,6 +392,7 @@ export function MediaPreviewLightbox({
               src={media.url}
               controls
               autoPlay
+              muted
               className="max-w-full max-h-[70dvh] sm:max-h-[76vh] rounded-lg bg-black shadow"
             />
           ) : media.mediaType === "AUDIO" ? (

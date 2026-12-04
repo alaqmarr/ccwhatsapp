@@ -340,7 +340,7 @@ export function ApprovalsClient({
                     type="button"
                     disabled={busyId === acc.id}
                     onClick={() => void handleDecision(acc.id, "APPROVE")}
-                    className="px-4 py-2 rounded-lg bg-[#1da851] hover:bg-[#178c43] text-white font-semibold cursor-pointer"
+                    className="cc-btn cc-btn-primary px-4 py-2 cursor-pointer"
                   >
                     Approve
                   </button>

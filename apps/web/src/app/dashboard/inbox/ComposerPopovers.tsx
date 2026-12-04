@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Loader2, MapPin, Search, Truck, X } from "lucide-react";
 import {
   SHIPPING_PROVIDER_OPTIONS,
@@ -67,11 +67,17 @@ export function TrackOrderPopover({
   return (
     <form
       onSubmit={onSubmit}
-      className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-2.5 max-w-2xl max-h-[68dvh] overflow-y-auto"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+      className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-2.5 max-w-2xl max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#111b21]">
-          <Truck className="w-4 h-4 text-[#00a884]" />
+          <Truck className="w-4 h-4 text-[#008069]" />
           <span>
             Create &amp; Send Dynamic Order Track Button (track.ccapl.cc/{"{id}"})
           </span>
@@ -272,7 +278,7 @@ export function TrackOrderPopover({
           <button
             type="submit"
             disabled={sendingTrackBtn || !trackOrderId.trim()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
           >
             {sendingTrackBtn ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -302,11 +308,19 @@ export function LocationPinPopover({
   onSendNow: () => void;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-lg bg-white border border-[#d1d7db] shadow-lg p-3 space-y-2.5 max-h-[68dvh] overflow-y-auto">
+    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 space-y-2.5 max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in">
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-7 h-7 rounded-full bg-emerald-100 text-[#008069] flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
             <MapPin className="w-4 h-4" />
           </span>
           <div className="min-w-0">
@@ -350,7 +364,7 @@ export function LocationPinPopover({
           type="button"
           disabled={sendingLocationPin}
           onClick={onSendNow}
-          className="px-3.5 py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
         >
           {sendingLocationPin ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -378,8 +392,16 @@ export function ShortLinksPopover({
   const [query, setQuery] = useState("");
   const [brandFilter, setBrandFilter] = useState<"ALL" | "CC" | "CE53">("ALL");
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-lg bg-white border border-[#d1d7db] shadow-lg p-3 space-y-2 max-h-[68dvh] overflow-y-auto">
+    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 space-y-2 max-h-[68dvh] overflow-y-auto scroll-contain cc-popover-in">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 text-[11px]">
           {(
@@ -393,9 +415,9 @@ export function ShortLinksPopover({
               key={tb.key}
               type="button"
               onClick={() => setBrandFilter(tb.key)}
-              className={`px-2 py-0.5 rounded font-medium cursor-pointer ${
+              className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
                 brandFilter === tb.key
-                  ? "bg-[#00a884] text-white"
+                  ? "bg-[#008069] text-white"
                   : "bg-[#f0f2f5] text-[#54656f] hover:text-[#111b21]"
               }`}
             >

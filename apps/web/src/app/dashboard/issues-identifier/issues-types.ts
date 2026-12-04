@@ -86,7 +86,7 @@ export function siteBadgeStyle(site: EcosystemSiteKey): string {
     case "CLASSIC_EDGE_53":
       return "bg-amber-50 text-amber-800 border-amber-200";
     case "SHORTLINK_ROUTER":
-      return "bg-purple-50 text-purple-800 border-purple-200";
+      return "bg-sky-50 text-sky-800 border-sky-200";
     default:
       return "bg-emerald-50 text-emerald-800 border-emerald-200";
   }

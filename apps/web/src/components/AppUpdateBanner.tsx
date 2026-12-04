@@ -121,7 +121,7 @@ export function AppUpdateBanner() {
           type="button"
           onClick={handleRefreshPage}
           disabled={reloading}
-          className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-lg cursor-pointer disabled:opacity-70"
+          className="cc-btn bg-[#008069] hover:bg-[#006b57] text-white shadow-lg cursor-pointer disabled:opacity-70"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} />
           <span>{reloading ? "Refreshing..." : "New update released · Refresh Page"}</span>
@@ -136,16 +136,16 @@ export function AppUpdateBanner() {
       aria-live="assertive"
       className="fixed top-3 left-1/2 -translate-x-1/2 z-[1200] w-[calc(100%-1.5rem)] max-w-2xl"
     >
-      <div className="cc-toast-in bg-white border border-[#00a884]/70 rounded-2xl px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+      <div className="cc-toast-in bg-white border border-[#00a884]/70 rounded-2xl px-4 py-3 shadow-lg flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
             <RefreshCw className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`} />
           </div>
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-bold text-slate-900">
+            <div className="text-xs sm:text-sm font-semibold text-[#111b21]">
               New update released
             </div>
-            <p className="text-xs text-slate-600 leading-snug">
+            <p className="text-xs text-[#54656f] leading-snug">
               A new update has been released. Please refresh the page to load the latest changes.
             </p>
           </div>
@@ -156,7 +156,7 @@ export function AppUpdateBanner() {
             type="button"
             onClick={handleRefreshPage}
             disabled={reloading}
-            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-70 whitespace-nowrap"
+            className="cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006b57] text-white cursor-pointer disabled:opacity-70 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} />
             <span>{reloading ? "Refreshing..." : "Refresh Page"}</span>
@@ -166,7 +166,7 @@ export function AppUpdateBanner() {
             onClick={() => setMinimized(true)}
             aria-label="Minimize update alert"
             title="Minimize for a moment"
-            className="cc-press w-8 h-8 rounded-full inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+            className="cc-press w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#54656f] hover:bg-neutral-100 hover:text-[#111b21] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

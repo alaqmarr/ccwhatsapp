@@ -60,11 +60,11 @@ export function AiLogEntryCard({
           >
             Catalog Cache: {entry.catalogCacheStatus}
           </span>
-          <span className="font-mono text-[10.5px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-900 border border-indigo-200 font-semibold">
+          <span className="font-mono text-[10.5px] px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-semibold">
             Tokens In:{" "}
             {(entry.tokenUsage?.inputTokens ?? 0).toLocaleString("en-IN")}
           </span>
-          <span className="font-mono text-[10.5px] px-2 py-0.5 rounded bg-purple-50 text-purple-900 border border-purple-200 font-semibold">
+          <span className="font-mono text-[10.5px] px-2 py-0.5 rounded bg-[#e8f5f0] text-[#005c4b] border border-[#a7dfd0] font-semibold">
             Tokens Out:{" "}
             {(entry.tokenUsage?.outputTokens ?? 0).toLocaleString("en-IN")}
           </span>
@@ -92,7 +92,7 @@ export function AiLogEntryCard({
       <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 space-y-3.5">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+            <div className="text-xs font-semibold text-slate-600 mb-1">
               Question / Input • Actor: {entry.actor || "Visitor"}
             </div>
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-900 whitespace-pre-wrap [overflow-wrap:anywhere] font-medium">
@@ -128,7 +128,7 @@ export function AiLogEntryCard({
           </div>
 
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1 flex items-center justify-between">
+            <div className="text-xs font-semibold text-slate-600 mb-1 flex items-center justify-between">
               <span>
                 Products Looked Up (
                 {entry.productLookupTriggered
@@ -205,7 +205,7 @@ export function AiLogEntryCard({
           </div>
 
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+            <div className="text-xs font-semibold text-slate-600 mb-1">
               Execution Steps Followed ({entry.steps.length})
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 space-y-1.5">
@@ -245,7 +245,7 @@ export function AiLogEntryCard({
         <div className="lg:col-span-5 flex flex-col justify-between space-y-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold text-slate-600">
                 Response Followed / Sent
               </span>
               <button

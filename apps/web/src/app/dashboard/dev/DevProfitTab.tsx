@@ -142,7 +142,7 @@ export default function DevProfitTab({
             </div>
             <Link
               href="/dashboard/claude-usage"
-              className="text-xs font-semibold text-indigo-700 hover:underline"
+              className="text-xs font-semibold text-[#008069] hover:underline"
             >
               Compare with Anthropic Live Billing API
             </Link>
@@ -174,15 +174,15 @@ export default function DevProfitTab({
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3.5 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-1">
-              <div className="font-semibold text-indigo-950">WhatsApp Hub (ACRIO)</div>
-              <div className="text-base font-bold text-indigo-950 font-mono">
+            <div className="p-3.5 rounded-lg bg-[#e8f5f0]/70 border border-[#a7dfd0] space-y-1">
+              <div className="font-semibold text-[#005c4b]">WhatsApp Hub (ACRIO)</div>
+              <div className="text-base font-bold text-[#005c4b] font-mono">
                 ₹{(aiWa?.totalWithGstInr ?? 0).toFixed(2)}{" "}
-                <span className="text-[11px] font-normal text-indigo-800">
+                <span className="text-[11px] font-normal text-[#008069]">
                   (Base ₹{(aiWa?.baseInr ?? 0).toFixed(2)} + GST ₹{(aiWa?.gstInr ?? 0).toFixed(2)} | ${(aiWa?.totalUsd ?? 0).toFixed(4)})
                 </span>
               </div>
-              <div className="text-[11px] text-indigo-800">
+              <div className="text-[11px] text-[#008069]">
                 {aiWa?.billedCalls ?? 0} calls • In {(aiWa?.inputTokens ?? 0).toLocaleString("en-IN")} • Cache W {(aiWa?.cacheWriteTokens ?? 0).toLocaleString("en-IN")} • R {(aiWa?.cacheReadTokens ?? 0).toLocaleString("en-IN")} • Out {(aiWa?.outputTokens ?? 0).toLocaleString("en-IN")}
               </div>
             </div>
@@ -249,7 +249,7 @@ export default function DevProfitTab({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200">
               <div className="text-neutral-500">Period Client Billed</div>
               <div className="text-base font-bold text-neutral-900 mt-1 font-mono">
@@ -262,9 +262,9 @@ export default function DevProfitTab({
                 ₹{(analytics.kpis.metaWholesaleWithGstInr ?? 0).toFixed(2)}
               </div>
             </div>
-            <div className="p-3 rounded-lg bg-indigo-50/60 border border-indigo-200">
-              <div className="text-indigo-800 font-medium">WA AI + {activeGstPct}% GST</div>
-              <div className="text-base font-bold text-indigo-950 mt-1 font-mono">
+            <div className="p-3 rounded-lg bg-sky-50/60 border border-sky-200">
+              <div className="text-sky-800 font-medium">WA AI + {activeGstPct}% GST</div>
+              <div className="text-base font-bold text-sky-950 mt-1 font-mono">
                 ₹{(analytics.kpis.whatsappAiCostWithGstInr ?? 0).toFixed(2)}
               </div>
             </div>
@@ -297,9 +297,9 @@ export default function DevProfitTab({
                 {Math.abs(analytics.kpis.netMarginInr ?? 0).toFixed(2)}
               </div>
             </div>
-            <div className="p-3 rounded-lg bg-indigo-50/40 border border-indigo-200">
-              <div className="text-indigo-800 font-medium">AI Tokens In / Out</div>
-              <div className="text-sm font-bold text-indigo-950 mt-1 font-mono">
+            <div className="p-3 rounded-lg bg-sky-50/40 border border-sky-200">
+              <div className="text-sky-800 font-medium">AI Tokens In / Out</div>
+              <div className="text-sm font-bold text-sky-950 mt-1 font-mono">
                 {(analytics.kpis.aiTokensIn ?? 0).toLocaleString("en-IN")} /{" "}
                 {(analytics.kpis.aiTokensOut ?? 0).toLocaleString("en-IN")}
               </div>
@@ -356,7 +356,7 @@ export default function DevProfitTab({
                       <td className="py-3 pr-3 font-medium text-neutral-900">
                         {friendlyCategoryName(c.category)}
                         {c.category === "ACRIO" && (
-                          <span className="block text-[10.5px] font-normal text-indigo-700">
+                          <span className="block text-[10.5px] font-normal text-[#008069]">
                             Meta 24h fee ₹0 + Real WhatsApp Claude Haiku tokens
                           </span>
                         )}

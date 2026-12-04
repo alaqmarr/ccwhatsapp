@@ -400,7 +400,7 @@ export function DevClient({
     <div className="w-full px-6 py-5 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10.5px] font-semibold uppercase tracking-wider mb-1.5">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-semibold mb-1.5">
             Reserved Strictly for DEV
           </div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
@@ -414,14 +414,14 @@ export function DevClient({
         <div className="flex items-center gap-2">
           <Link
             href="/dashboard/claude-usage"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+            className="cc-btn cc-btn-sm cc-btn-secondary"
           >
-            <IndianRupee className="w-3.5 h-3.5" />
+            <IndianRupee className="w-3.5 h-3.5 text-[#008069]" />
             <span>Claude API Usage &amp; Spend</span>
           </Link>
           <Link
             href="/dashboard/ai-logs"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
+            className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white"
           >
             <FileCode className="w-3.5 h-3.5" />
             <span>Open AI Logs (ai.logs)</span>
@@ -430,7 +430,7 @@ export function DevClient({
             type="button"
             onClick={() => void loadAllDevData(range)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white border border-neutral-300 text-xs font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -439,7 +439,7 @@ export function DevClient({
             type="button"
             disabled={runningBackup}
             onClick={() => void handleRunBackupNow()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#1da851] hover:bg-[#178c43] text-white text-xs font-medium cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{runningBackup ? "Backing up..." : "Back Up Now"}</span>

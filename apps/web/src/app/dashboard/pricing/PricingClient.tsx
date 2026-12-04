@@ -178,8 +178,8 @@ export function PricingClient({
       {/* Three Rate Boxes */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-5">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-emerald-800">
-            Staff Chat Replies & Internal Notes
+          <div className="text-xs font-medium text-emerald-800">
+            Staff Chat Replies &amp; Internal Notes
           </div>
           <div className="metric-value text-[30px] font-bold text-emerald-950 mt-1.5">
             ₹0.00{" "}
@@ -193,8 +193,8 @@ export function PricingClient({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-5 shadow-2xs">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-            ACRIO & Utility / Auth Templates
+          <div className="text-xs font-medium text-slate-500">
+            ACRIO &amp; Utility / Auth Templates
           </div>
           <div className="metric-value text-[30px] font-bold text-slate-900 mt-1.5">
             ₹{data.rates.otherMessagesRateInr.toFixed(2)}{" "}
@@ -208,7 +208,7 @@ export function PricingClient({
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200 p-5 shadow-2xs">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+          <div className="text-xs font-medium text-slate-500">
             Marketing Templates
           </div>
           <div className="metric-value text-[30px] font-bold text-slate-900 mt-1.5">

@@ -504,7 +504,7 @@ export function TemplateButtonsEditor({
 
                     {btn.flowAction?.actionType === "SEND_ORDER_TRACKING" && (
                       <p className="text-emerald-800">
-                        Automatically looks up the customer&apos;s latest order across Classic Concepts (:3003), Classic Edge 53 (:3002), and WhatsApp CRM (:3007) and sends a live <strong>track.ccapl.cc</strong> status card without invoking AI.
+                        Automatically looks up the customer&apos;s latest order across Classic Concepts, Classic Edge 53, and WhatsApp CRM and sends a live <strong>track.ccapl.cc</strong> status card without invoking AI.
                       </p>
                     )}
 

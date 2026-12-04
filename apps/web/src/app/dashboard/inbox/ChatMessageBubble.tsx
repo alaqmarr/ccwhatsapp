@@ -148,9 +148,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             title="Jump to original message"
             className={`w-full text-left my-1 rounded-md px-2.5 py-1.5 border-l-[3.5px] transition cursor-pointer ${
               quotedIsAcrio
-                ? "border-indigo-600"
+                ? "border-sky-600"
                 : quotedIsOutbound
-                ? "border-[#00a884]"
+                ? "border-[#008069]"
                 : "border-[#e31837]"
             } ${
               isOutbound
@@ -161,7 +161,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             <div
               className={`text-[11px] font-semibold truncate ${
                 quotedIsAcrio
-                  ? "text-indigo-800"
+                  ? "text-sky-800"
                   : quotedIsOutbound
                   ? "text-[#008069]"
                   : "text-[#e31837]"
@@ -183,9 +183,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
         )}
 
         {locationPin ? (
-          <div className="mb-1 rounded-md border border-[#00a884]/35 bg-[#f0fdf4] p-2.5 space-y-1.5">
+          <div className="mb-1 rounded-md border border-[#008069]/30 bg-[#e8f5f0]/50 p-2.5 space-y-1.5">
             <div className="flex items-start gap-2">
-              <span className="w-7 h-7 rounded-full bg-[#00a884] text-white flex items-center justify-center shrink-0 mt-0.5">
+              <span className="w-7 h-7 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 mt-0.5">
                 <MapPin className="w-3.5 h-3.5" />
               </span>
               <div className="min-w-0 flex-1">

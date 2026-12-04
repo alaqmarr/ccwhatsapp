@@ -25,6 +25,7 @@ import {
   WhatsAppLogoIcon,
 } from "@cc/ui";
 import { NotificationBell } from "@/components/NotificationBell";
+import { QuickJumpPalette } from "@/components/shell/QuickJumpPalette";
 import {
   buildNavSections,
   buildPinnedInboxNavItem,
@@ -68,7 +69,6 @@ export function AppShell({
   const [navigatingTo, setNavigatingTo] = useState<string | null>(null);
   const [checkingBridge, setCheckingBridge] = useState(false);
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
-  const [quickJumpQuery, setQuickJumpQuery] = useState("");
 
   useEffect(() => {
     try {
@@ -144,7 +144,6 @@ export function AppShell({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setQuickJumpQuery("");
         setQuickJumpOpen((prev) => !prev);
       } else if (e.key === "Escape") {
         setQuickJumpOpen(false);
@@ -206,6 +205,13 @@ export function AppShell({
   const navSections = useMemo(
     () => buildNavSections(user, pendingApprovalsCount),
     [user, pendingApprovalsCount]
+  );
+  const quickJumpItems = useMemo(
+    () => [
+      ...(pinnedInbox.visible ? [pinnedInbox] : []),
+      ...navSections.flatMap((s) => s.items.filter((i) => i.visible)),
+    ],
+    [pinnedInbox, navSections]
   );
 
   const isNavActive = (href: string) =>
@@ -291,17 +297,14 @@ export function AppShell({
           {!compactRail && (
             <button
               type="button"
-              onClick={() => {
-                setQuickJumpQuery("");
-                setQuickJumpOpen(true);
-              }}
-              className="cc-press w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-left flex items-center justify-between gap-2 text-[11.5px] text-slate-600 cursor-pointer"
+              onClick={() => setQuickJumpOpen(true)}
+              className="cc-press w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] hover:bg-[#e9edef] text-left flex items-center justify-between gap-2 text-xs text-[#54656f] cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5 truncate">
-                <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <Search className="w-3.5 h-3.5 text-[#54656f] shrink-0" />
                 <span className="truncate">Quick jump...</span>
               </span>
-              <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 font-mono shrink-0">
+              <kbd className="text-[11px] px-1.5 py-0.5 rounded bg-white border border-neutral-200 text-[#54656f] font-mono shrink-0">
                 Ctrl K
               </kbd>
             </button>
@@ -365,8 +368,8 @@ export function AppShell({
                 compactRail ? "justify-center px-2 py-2" : "justify-between px-3 py-2"
               } rounded-[10px] text-[13px] font-semibold transition-colors ${
                 pinnedActive
-                  ? "bg-[#00a884] text-white shadow-[0_2px_8px_-2px_rgba(0,168,132,0.45)]"
-                  : "bg-[#e7fce3]/70 border border-emerald-200 text-[#008069] hover:bg-[#d8f8d2]"
+                  ? "bg-[#008069] text-white shadow-[0_2px_8px_-2px_rgba(0,128,105,0.45)]"
+                  : "bg-[#e8f5f0] border border-emerald-200/90 text-[#008069] hover:bg-[#d8efe6]"
               }`}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -381,7 +384,7 @@ export function AppShell({
               </span>
               {!compactRail && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                  className={`text-[11px] px-1.5 py-0.5 rounded font-semibold ${
                     pinnedActive
                       ? "bg-white/20 text-white"
                       : "bg-white text-[#008069]"
@@ -416,7 +419,7 @@ export function AppShell({
                     type="button"
                     onClick={() => toggleSection(section.id)}
                     aria-expanded={!isCollapsed}
-                    className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[10.5px] font-bold uppercase tracking-[0.07em] text-slate-500 hover:text-slate-800 hover:bg-slate-100/70 cursor-pointer select-none"
+                    className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] font-semibold tracking-[0.01em] text-[#54656f] hover:text-[#111b21] hover:bg-neutral-100 cursor-pointer select-none"
                   >
                     <span>{section.heading}</span>
                     {isCollapsed ? (
@@ -446,15 +449,15 @@ export function AppShell({
                           compactRail
                             ? "justify-center px-2 py-2"
                             : "justify-between gap-2 px-2.5 py-1.5"
-                        } rounded-[10px] text-[12.5px] tracking-[-0.01em] transition-colors ${
+                        } rounded-[10px] text-[13px] tracking-[-0.01em] transition-colors ${
                           active
-                            ? "bg-[#00a884] text-white font-semibold shadow-[0_2px_8px_-2px_rgba(0,168,132,0.4)]"
-                            : "text-slate-700 font-medium hover:bg-slate-100/90 hover:text-slate-950"
+                            ? "bg-[#008069] text-white font-semibold shadow-[0_2px_8px_-2px_rgba(0,128,105,0.4)]"
+                            : "text-[#111b21] font-medium hover:bg-neutral-100 hover:text-slate-950"
                         }`}
                       >
                         <span className="flex items-center gap-2 truncate">
                           {navigatingTo === item.href && !active ? (
-                            <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#00a884]" />
+                            <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#008069]" />
                           ) : (
                             <Icon className="w-4 h-4 shrink-0" />
                           )}
@@ -464,7 +467,7 @@ export function AppShell({
                         </span>
                         {!compactRail && item.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold uppercase tracking-[0.05em] tabular-nums ${
+                            className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold tabular-nums ${
                               active
                                 ? "bg-white/20 text-white"
                                 : "bg-amber-100 text-amber-900"
@@ -487,8 +490,8 @@ export function AppShell({
           } border-t border-neutral-200 shrink-0 bg-white space-y-1.5`}
         >
           {!compactRail && user.role === "DEV" && (
-            <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between text-[10.5px] text-slate-600">
-              <span className="font-medium">Ecosystem Sync</span>
+            <div className="px-2.5 py-1.5 rounded-lg bg-neutral-50 border border-neutral-200/80 flex items-center justify-between text-[11px] text-[#54656f]">
+              <span className="font-medium">Website sync</span>
               <span className="inline-flex items-center gap-1.5 font-mono">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
@@ -500,10 +503,10 @@ export function AppShell({
                   }`}
                   title={
                     bridgeSummary.loaded
-                      ? `Classic Concepts (:3003) ${
+                      ? `Classic Concepts website ${
                           bridgeSummary.cc3003 ? "online" : "offline"
                         }`
-                      : "Classic Concepts (:3003) standby"
+                      : "Classic Concepts website standby"
                   }
                 />
                 <span>CC</span>
@@ -517,10 +520,10 @@ export function AppShell({
                   }`}
                   title={
                     bridgeSummary.loaded
-                      ? `Classic Edge 53 (:3002) ${
+                      ? `Classic Edge 53 website ${
                           bridgeSummary.ce3002 ? "online" : "offline"
                         }`
-                      : "Classic Edge 53 (:3002) standby"
+                      : "Classic Edge 53 website standby"
                   }
                 />
                 <span>CE53</span>
@@ -566,12 +569,12 @@ export function AppShell({
         />
       )}
       {/* Compact Sticky Mobile Top Bar (< lg) */}
-      <header className="lg:hidden h-11 px-2.5 bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">
+      <header className="lg:hidden h-12 px-2.5 bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 relative shrink-0"
+            className="p-1.5 rounded-lg text-[#111b21] hover:bg-neutral-100 relative shrink-0"
             aria-label="Open navigation menu"
           >
             <Menu className="w-5 h-5" />
@@ -583,19 +586,22 @@ export function AppShell({
             <span className="w-5 h-5 rounded-full bg-[#25d366] text-white inline-flex items-center justify-center shrink-0">
               <WhatsAppLogoIcon size={12} />
             </span>
-            <span className="font-display text-sm font-bold text-slate-900 truncate">
+            <span className="font-display text-sm font-semibold text-[#111b21] truncate">
               {activeNavLabel}
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isActiveAccount && user.role !== "CLIENT" && (
+            <NotificationBell userId={user.id} userName={user.name} />
+          )}
           {isActiveAccount &&
             user.role !== "CLIENT" &&
             pathname !== "/dashboard/inbox" && (
               <Link
                 href="/dashboard/inbox"
-                className="px-2.5 py-1 rounded-lg bg-[#00a884] text-white text-xs font-semibold whitespace-nowrap"
+                className="px-2.5 py-1 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Chats
               </Link>
@@ -627,7 +633,7 @@ export function AppShell({
             : sidebarCollapsed
             ? "lg:w-[68px] border-r border-neutral-200 opacity-100"
             : "lg:w-60 border-r border-neutral-200 opacity-100"
-        } lg:h-dvh lg:max-h-dvh lg:sticky lg:top-0 bg-white flex-col shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-[var(--ease-drawer)]`}
+        } lg:h-dvh lg:max-h-dvh lg:sticky lg:top-0 bg-white flex-col shrink-0 overflow-hidden transition-opacity duration-150`}
       >
         <div
           className={`${
@@ -644,103 +650,17 @@ export function AppShell({
           onClick={toggleSidebarHidden}
           title="Slide out navigation sidebar"
           aria-label="Show navigation sidebar"
-          className="cc-press hidden lg:flex fixed left-0 top-1/2 -translate-y-1/2 z-40 h-14 w-5 rounded-r-lg bg-white border border-l-0 border-neutral-300 shadow-md hover:w-7 hover:bg-[#e7fce3] hover:text-[#008069] text-slate-600 items-center justify-center cursor-pointer transition-[width,background-color,color] duration-150"
+          className="cc-press hidden lg:flex fixed left-0 top-1/2 -translate-y-1/2 z-40 h-14 w-7 rounded-r-lg bg-white border border-l-0 border-[#d1d7db] shadow-md hover:bg-[#e8f5f0] hover:text-[#008069] text-[#54656f] items-center justify-center cursor-pointer transition-colors duration-150"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
       )}
 
-      {/* Instant 0ms Keyboard Quick Jump (Ctrl/Cmd + K) */}
-      {quickJumpOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Quick navigation"
-          className="fixed inset-0 z-[75] flex items-start justify-center pt-16 sm:pt-24 px-3"
-        >
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]"
-            onClick={() => setQuickJumpOpen(false)}
-          />
-          <div className="relative z-10 w-full max-w-md bg-white border border-neutral-200/80 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-3.5 py-2.5 border-b border-neutral-200 flex items-center gap-2">
-              <Search className="w-4 h-4 text-[#00a884] shrink-0" />
-              <input
-                type="text"
-                autoFocus
-                value={quickJumpQuery}
-                onChange={(e) => setQuickJumpQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    setQuickJumpOpen(false);
-                  } else if (e.key === "Enter") {
-                    const allItems = [
-                      ...(pinnedInbox.visible ? [pinnedInbox] : []),
-                      ...navSections.flatMap((s) => s.items.filter((i) => i.visible)),
-                    ];
-                    const q = quickJumpQuery.trim().toLowerCase();
-                    const firstMatch = allItems.find(
-                      (item) => !q || item.label.toLowerCase().includes(q)
-                    );
-                    if (firstMatch) {
-                      setQuickJumpOpen(false);
-                      router.push(firstMatch.href);
-                    }
-                  }
-                }}
-                placeholder="Jump to Chats, Overview, Orders, Contacts..."
-                className="w-full text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
-              />
-              <button
-                type="button"
-                onClick={() => setQuickJumpOpen(false)}
-                className="px-1.5 py-0.5 rounded bg-neutral-100 text-[10px] font-mono text-slate-500 cursor-pointer"
-              >
-                Esc
-              </button>
-            </div>
-            <div className="max-h-72 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
-              {[
-                ...(pinnedInbox.visible ? [pinnedInbox] : []),
-                ...navSections.flatMap((s) => s.items.filter((i) => i.visible)),
-              ]
-                .filter((item) => {
-                  const q = quickJumpQuery.trim().toLowerCase();
-                  return !q || item.label.toLowerCase().includes(q);
-                })
-                .map((item) => {
-                  const Icon = item.icon;
-                  const active = isNavActive(item.href);
-                  return (
-                    <button
-                      key={item.href}
-                      type="button"
-                      onClick={() => {
-                        setQuickJumpOpen(false);
-                        router.push(item.href);
-                      }}
-                      className={`cc-press w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] text-xs font-medium cursor-pointer transition-colors ${
-                        active
-                          ? "bg-[#e7fce3] text-[#008069] font-semibold"
-                          : "text-slate-700 hover:bg-neutral-100"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.badge && (
-                        <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[10px] font-bold">
-                          <span>{item.badge}</span>
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-        </div>
-      )}
+      <QuickJumpPalette
+        open={quickJumpOpen}
+        items={quickJumpItems}
+        onClose={() => setQuickJumpOpen(false)}
+      />
 
       {/* Independent Scrollable Main Workspace */}
       <main className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden flex flex-col scroll-contain">

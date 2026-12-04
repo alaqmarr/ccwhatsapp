@@ -63,25 +63,25 @@ export function FacebookChecklistStep({
   aiKeys?: SetupStateResponse["aiKeys"];
 }) {
   return (
-    <section className="xl:col-span-7 p-5 rounded-lg bg-white border border-neutral-200 space-y-5">
+    <section className="xl:col-span-7 p-5 rounded-xl bg-white border border-[#d1d7db]/80 space-y-5 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
         <div>
-          <h2 className="text-sm font-semibold text-neutral-900">
+          <h2 className="font-display text-sm font-semibold text-[#111b21]">
             2. Facebook WhatsApp Connection Steps
           </h2>
-          <p className="text-xs text-neutral-500 mt-0.5">
+          <p className="text-xs text-[#54656f] mt-0.5">
             Keep Test Mode on while testing locally, and switch to Live Mode once
             your Facebook token is ready.
           </p>
         </div>
-        <div className="inline-flex rounded-md bg-neutral-100 p-1 border border-neutral-200">
+        <div className="inline-flex rounded-lg bg-neutral-100 p-1 border border-neutral-200">
           <button
             type="button"
             onClick={() => onModeChange("SANDBOX_SIMULATOR")}
-            className={`px-3 py-1.5 rounded text-xs font-medium cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
               mode === "SANDBOX_SIMULATOR"
-                ? "bg-white text-neutral-900 shadow-2xs"
-                : "text-neutral-600 hover:text-neutral-900"
+                ? "bg-white text-[#111b21] shadow-2xs"
+                : "text-[#54656f] hover:text-[#111b21]"
             }`}
           >
             Test Mode
@@ -89,10 +89,10 @@ export function FacebookChecklistStep({
           <button
             type="button"
             onClick={() => onModeChange("LIVE_META_CLOUD")}
-            className={`px-3 py-1.5 rounded text-xs font-medium cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
               mode === "LIVE_META_CLOUD"
-                ? "bg-[#1da851] text-white"
-                : "text-neutral-600 hover:text-neutral-900"
+                ? "bg-[#008069] text-white"
+                : "text-[#54656f] hover:text-[#111b21]"
             }`}
           >
             Live Facebook API
@@ -101,19 +101,19 @@ export function FacebookChecklistStep({
       </div>
 
       <div className="space-y-2">
-        <div className="text-xs font-medium text-neutral-700">
+        <div className="text-xs font-medium text-[#111b21]">
           Facebook Setup Checklist
         </div>
         {FACEBOOK_CHECKLIST_ITEMS.map((item) => (
           <label
             key={item.key}
-            className="flex items-start gap-3 p-3 rounded-md bg-neutral-50 border border-neutral-200 hover:border-neutral-300 cursor-pointer"
+            className="flex items-start gap-3 p-3 rounded-lg bg-neutral-50 border border-neutral-200 hover:border-neutral-300 cursor-pointer"
           >
             <input
               type="checkbox"
               checked={steps[item.key]}
               onChange={(e) => onToggleStep(item.key, e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#1da851]"
+              className="mt-0.5 w-4 h-4 accent-[#008069]"
             />
             <div>
               <div className="text-xs font-medium text-neutral-900">
@@ -246,7 +246,7 @@ export function FacebookChecklistStep({
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#1da851] hover:bg-[#178c43] text-white text-sm font-medium cursor-pointer disabled:opacity-50"
+          className="cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>

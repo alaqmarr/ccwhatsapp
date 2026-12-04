@@ -93,7 +93,7 @@ export function InternalNoteMistakeGuard({
               type="button"
               disabled={isBusy}
               onClick={() => onSendNoteInChat(m.id, mergedText)}
-              className="px-2.5 py-1 rounded bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              className="px-2.5 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
               {isBusy ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -109,10 +109,10 @@ export function InternalNoteMistakeGuard({
             type="button"
             disabled={isBusy}
             onClick={() => onSendNoteInChat(m.id, bodyTrimmed)}
-            className={`px-2.5 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
               mergedText
                 ? "bg-amber-700 hover:bg-amber-800 text-white"
-                : "bg-[#00a884] hover:bg-[#008f6f] text-white"
+                : "bg-[#008069] hover:bg-[#006b57] text-white"
             }`}
           >
             {isBusy ? (

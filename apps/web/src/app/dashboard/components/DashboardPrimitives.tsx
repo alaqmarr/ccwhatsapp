@@ -5,10 +5,10 @@ import Link from "next/link";
 
 const kpiTones: Record<string, string> = {
   slate: "bg-slate-100 text-slate-700",
-  emerald: "bg-emerald-100 text-emerald-700",
+  emerald: "bg-[#e8f5f0] text-[#008069]",
   amber: "bg-amber-100 text-amber-800",
   rose: "bg-rose-100 text-rose-700",
-  violet: "bg-violet-100 text-violet-700",
+  violet: "bg-teal-50 text-teal-800",
   sky: "bg-sky-100 text-sky-700",
 };
 
@@ -29,20 +29,20 @@ export function Kpi({
 }) {
   const card = (
     <div
-      className={`cc-card-surface rounded-xl bg-white px-3.5 py-3 h-full ${
-        href ? "cursor-pointer" : ""
+      className={`rounded-xl bg-white border border-[#d1d7db]/80 px-3.5 py-3 h-full shadow-2xs ${
+        href ? "cc-card-interactive cursor-pointer" : ""
       }`}
     >
       <div className="flex items-center justify-between gap-1.5">
-        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500 truncate">
+        <span className="text-xs font-medium text-[#54656f] truncate">
           {label}
         </span>
         <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${kpiTones[tone]}`}>
           {icon}
         </span>
       </div>
-      <div className="mt-1.5 metric-value text-xl font-bold text-slate-900 tabular-nums leading-tight">{value}</div>
-      {hint && <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">{hint}</div>}
+      <div className="mt-1.5 metric-value text-xl font-semibold text-[#111b21] tabular-nums leading-tight">{value}</div>
+      {hint && <div className="text-[11px] text-[#54656f] mt-0.5 truncate">{hint}</div>}
     </div>
   );
   return href ? <Link href={href}>{card}</Link> : card;

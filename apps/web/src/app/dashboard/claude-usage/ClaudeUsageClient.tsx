@@ -192,11 +192,11 @@ export function ClaudeUsageClient({
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold uppercase tracking-wider">
+            <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-semibold">
               DEV ONLY
             </span>
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-              <DollarSign className="w-5 h-5 text-emerald-600" />
+              <DollarSign className="w-5 h-5 text-[#008069]" />
               <span>Claude API Usage &amp; Spend (Acrio vs Acro)</span>
             </h1>
           </div>
@@ -251,7 +251,7 @@ export function ClaudeUsageClient({
             type="button"
             disabled={refreshing}
             onClick={() => void fetchReport(preset, customStart, customEnd, true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs disabled:opacity-50 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Refreshing..." : "Refresh Live"}</span>
@@ -262,7 +262,7 @@ export function ClaudeUsageClient({
       {preset === "custom" && (
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3 shadow-2xs">
           <div>
-            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
               Start Date (UTC 00:00:00Z)
             </label>
             <input
@@ -273,7 +273,7 @@ export function ClaudeUsageClient({
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
               End Date (Inclusive UTC Day)
             </label>
             <input
@@ -324,7 +324,7 @@ export function ClaudeUsageClient({
               </span>
             </span>
             {report.cacheHit && (
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold uppercase">
+              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10.5px] font-semibold">
                 {report.isStale ? "Stale Cache Fallback" : "5m Server Cache Hit"}
               </span>
             )}

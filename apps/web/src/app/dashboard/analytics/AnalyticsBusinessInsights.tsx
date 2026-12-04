@@ -24,41 +24,41 @@ export default function AnalyticsBusinessInsights({
     <div className="space-y-6">
       {/* Follow-Up Opportunities & SLA Gap Snapshot */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
-          <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
+        <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-1.5 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-medium text-[#54656f]">
             <span>24h Free Window Closing Soon</span>
             <Clock className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900 tabular-nums">
+          <div className="text-2xl font-semibold text-[#111b21] tabular-nums">
             {followUpInsights.expiringWindowCount}
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-[#54656f]">
             Active chats expiring within 2 hours. Reply now without paying for a template.
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
-          <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
+        <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-1.5 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-medium text-[#54656f]">
             <span>Hot Leads Needing Follow-Up</span>
             <AlertTriangle className="w-4 h-4 text-rose-600" />
           </div>
-          <div className="text-2xl font-bold text-slate-900 tabular-nums">
+          <div className="text-2xl font-semibold text-[#111b21] tabular-nums">
             {followUpInsights.staleHotLeadsCount}
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-[#54656f]">
             Open prospects untouched for 3+ days across Contacts Database.
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
-          <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
+        <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-1.5 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-medium text-[#54656f]">
             <span>Contacts Missing Preferred Staff</span>
             <UserCheck className="w-4 h-4 text-[#008069]" />
           </div>
-          <div className="text-2xl font-bold text-slate-900 tabular-nums">
+          <div className="text-2xl font-semibold text-[#111b21] tabular-nums">
             {followUpInsights.missingPreferredStaffCount}
           </div>
-          <div className="text-[11px] text-slate-500 flex items-center justify-between gap-2">
+          <div className="text-[11px] text-[#54656f] flex items-center justify-between gap-2">
             <span>Assign owners for sticky routing.</span>
             <Link
               href="/dashboard/contacts"
@@ -69,7 +69,7 @@ export default function AnalyticsBusinessInsights({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-1.5 cc-card-surface">
+        <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-1.5 shadow-2xs">
           <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
             <span>Top Delayed Response Hours (IST)</span>
             <TrendingUp className="w-4 h-4 text-sky-600" />
@@ -136,7 +136,7 @@ export default function AnalyticsBusinessInsights({
                         href={`/dashboard/inbox?chat=${encodeURIComponent(
                           chat.conversationId
                         )}`}
-                        className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold text-[11px]"
+                        className="cc-btn cc-btn-sm cc-btn-primary text-[11px]"
                       >
                         <span>Reply</span>
                         <ExternalLink className="w-3 h-3" />

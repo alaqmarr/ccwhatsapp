@@ -22,14 +22,14 @@ export function ClaudeUsageIntegrationCard({
     <div className="bg-white border border-slate-200 rounded-xl shadow-2xs flex flex-col overflow-hidden">
       <div
         className={`px-4 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 ${
-          isAcrio ? "bg-emerald-50/60" : "bg-indigo-50/60"
+          isAcrio ? "bg-[#e8f5f0]/60" : "bg-sky-50/60"
         }`}
       >
         <div>
           <div className="flex items-center gap-2">
             <span
-              className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider ${
-                isAcrio ? "bg-emerald-600 text-white" : "bg-indigo-600 text-white"
+              className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide ${
+                isAcrio ? "bg-[#008069] text-white" : "bg-sky-700 text-white"
               }`}
             >
               {side.integration}
@@ -54,7 +54,7 @@ export function ClaudeUsageIntegrationCard({
       <div className="p-4 space-y-4 flex-1 flex flex-col">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-xs">
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+            <span className="text-[11px] font-semibold text-slate-500 block">
               Anthropic Organization
             </span>
             <span className="font-mono font-semibold text-slate-800 break-all">
@@ -64,7 +64,7 @@ export function ClaudeUsageIntegrationCard({
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+            <span className="text-[11px] font-semibold text-slate-500 block">
               Runtime Inference Key
             </span>
             <span className="font-mono font-semibold text-slate-800">
@@ -75,7 +75,7 @@ export function ClaudeUsageIntegrationCard({
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+            <span className="text-[11px] font-semibold text-slate-500 block">
               Spend Attribution Workspace ID
             </span>
             <span className="font-mono font-semibold text-slate-800">
@@ -85,7 +85,7 @@ export function ClaudeUsageIntegrationCard({
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+            <span className="text-[11px] font-semibold text-slate-500 block">
               Usage Attribution API Key ID
             </span>
             <span className="font-mono font-semibold text-slate-800">
@@ -98,7 +98,7 @@ export function ClaudeUsageIntegrationCard({
 
         <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-semibold text-slate-600">
               {side.spendLabel}
             </span>
             <span className="text-[11px] font-mono text-slate-400">Currency: USD</span>
@@ -129,8 +129,8 @@ export function ClaudeUsageIntegrationCard({
             </div>
           ) : (
             <div className="py-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-purple-900 text-xs font-bold">
-                <AlertTriangle className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                 <span>Per-Key Spend Unavailable</span>
               </span>
             </div>
@@ -151,7 +151,7 @@ export function ClaudeUsageIntegrationCard({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block">
+              <span className="text-[11px] font-semibold text-slate-500 block">
                 Uncached Input
               </span>
               <span className="text-sm font-extrabold text-slate-900 font-mono">
@@ -159,23 +159,23 @@ export function ClaudeUsageIntegrationCard({
               </span>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block">
+              <span className="text-[11px] font-semibold text-slate-500 block">
                 Output Tokens
               </span>
               <span className="text-sm font-extrabold text-slate-900 font-mono">
                 {formatInt(side.tokens.outputTokens)}
               </span>
             </div>
-            <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200/80">
-              <span className="text-[10px] font-bold uppercase text-emerald-700 block">
+            <div className="p-2.5 rounded-lg bg-[#e8f5f0]/50 border border-[#a7dfd0]/80">
+              <span className="text-[11px] font-semibold text-[#008069] block">
                 Cache Read
               </span>
-              <span className="text-sm font-extrabold text-emerald-900 font-mono">
+              <span className="text-sm font-extrabold text-[#005c4b] font-mono">
                 {formatInt(side.tokens.cacheReadTokens)}
               </span>
             </div>
             <div className="p-2.5 rounded-lg bg-sky-50/50 border border-sky-200/80">
-              <span className="text-[10px] font-bold uppercase text-sky-700 block">
+              <span className="text-[11px] font-semibold text-sky-700 block">
                 Cache Write
               </span>
               <span className="text-sm font-extrabold text-sky-900 font-mono">
@@ -198,7 +198,7 @@ export function ClaudeUsageIntegrationCard({
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
               <table className="w-full text-left border-collapse text-xs min-w-[560px]">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
                     <th className="py-2 px-2.5">API Key ID</th>
                     <th className="py-2 px-2.5">Model</th>
                     <th className="py-2 px-2.5 text-right">Input</th>
@@ -211,7 +211,7 @@ export function ClaudeUsageIntegrationCard({
                   {side.byKeyAndModel.map((row) => (
                     <tr key={`${row.apiKeyId}-${row.model}`}>
                       <td className="py-1.5 px-2.5 text-slate-800">{row.apiKeyId}</td>
-                      <td className="py-1.5 px-2.5 text-indigo-700 font-semibold">{row.model}</td>
+                      <td className="py-1.5 px-2.5 text-[#008069] font-semibold">{row.model}</td>
                       <td className="py-1.5 px-2.5 text-right">{formatInt(row.inputTokens)}</td>
                       <td className="py-1.5 px-2.5 text-right">{formatInt(row.outputTokens)}</td>
                       <td className="py-1.5 px-2.5 text-right text-emerald-700">

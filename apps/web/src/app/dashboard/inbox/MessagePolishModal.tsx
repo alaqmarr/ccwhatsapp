@@ -48,12 +48,16 @@ export function MessagePolishModal({
 
   return (
     <div
-      className="fixed inset-0 z-[910] flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4"
+      className="fixed inset-0 z-[910] flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] cc-backdrop-in p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Review and format reply"
+      onClick={onCancel}
     >
-      <div className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto scroll-contain rounded-t-2xl sm:rounded-2xl bg-white border border-[#d1d7db] shadow-2xl cc-modal-in pb-safe"
+      >
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 bg-neutral-50">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-neutral-900 truncate">
@@ -122,7 +126,7 @@ export function MessagePolishModal({
                 type="button"
                 disabled={state.loading || !trimmedEnhanced}
                 onClick={() => onSendChosen(trimmedEnhanced)}
-                className="cc-pill bg-[#00a884] hover:bg-[#008f6f] disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-45 cursor-pointer"
               >
                 <WhatsAppLogoIcon size={13} />
                 <span>Send Enhanced</span>
@@ -151,7 +155,7 @@ export function MessagePolishModal({
               <button
                 type="button"
                 onClick={() => onSendChosen(state.originalText)}
-                className="cc-pill bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-800 text-xs font-semibold cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
               >
                 <Send className="w-3 h-3" />
                 <span>Send Original</span>

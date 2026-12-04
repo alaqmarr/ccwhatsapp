@@ -71,7 +71,7 @@ export function ContactDetailDrawer({
                     conversationId: drawerDetail.conversation?.id,
                   })
                 }
-                className="cc-pill cc-pill-sm bg-[#25d366] hover:bg-[#1ebe5d] text-white text-xs font-semibold cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
               >
                 <WhatsAppLogoIcon size={13} />
                 <span>Open Chat</span>
@@ -81,6 +81,7 @@ export function ContactDetailDrawer({
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              aria-label="Close contact drawer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -99,27 +100,27 @@ export function ContactDetailDrawer({
           ) : drawerDetail ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200/80 cc-card-surface">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#d1d7db]/80">
+                  <div className="text-xs font-medium text-[#54656f]">
                     Total Orders
                   </div>
-                  <div className="metric-value text-xl font-bold text-slate-900 mt-1">
+                  <div className="metric-value text-xl font-semibold text-[#111b21] mt-1">
                     {drawerDetail.totalOrdersCount}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200/80 cc-card-surface">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#d1d7db]/80">
+                  <div className="text-xs font-medium text-[#54656f]">
                     Order Value
                   </div>
-                  <div className="metric-value text-xl font-bold text-slate-900 mt-1">
+                  <div className="metric-value text-xl font-semibold text-[#111b21] mt-1">
                     ₹{drawerDetail.lifetimeValueInr.toLocaleString("en-IN")}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-neutral-200/80 cc-card-surface">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+                <div className="p-3 rounded-xl bg-slate-50 border border-[#d1d7db]/80">
+                  <div className="text-xs font-medium text-[#54656f]">
                     Chat Status
                   </div>
-                  <div className="text-xs font-bold text-slate-800 mt-1.5 truncate">
+                  <div className="text-xs font-semibold text-[#111b21] mt-1.5 truncate">
                     {drawerDetail.conversation
                       ? `${drawerDetail.conversation.status} (${drawerDetail.conversation.assignedTo})`
                       : "No thread yet"}
@@ -365,7 +366,7 @@ export function ContactDetailDrawer({
                             }
                             className={`cc-pill cc-pill-sm text-xs font-semibold border cursor-pointer ${
                               active
-                                ? "bg-[#00a884] text-white border-[#00a884]"
+                                ? "bg-[#008069] text-white border-[#008069]"
                                 : "bg-slate-50 text-slate-700 border-neutral-300"
                             }`}
                           >
@@ -413,7 +414,7 @@ export function ContactDetailDrawer({
                   <button
                     type="submit"
                     disabled={savingDrawer}
-                    className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-60"
                   >
                     <span>{savingDrawer ? "Saving..." : "Save Changes"}</span>
                   </button>

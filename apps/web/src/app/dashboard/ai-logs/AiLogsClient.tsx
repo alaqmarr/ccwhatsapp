@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { TableRowsSkeleton } from "@cc/ui";
+import { ConfirmDialog, TableRowsSkeleton } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
   formatBytes,
@@ -40,6 +40,7 @@ export function AiLogsClient({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [clearing, setClearing] = useState<boolean>(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string>("");
   const [inspectedEntry, setInspectedEntry] = useState<AiTraceLogEntry | null>(
     null
@@ -134,19 +135,13 @@ export function AiLogsClient({
   }
 
   async function handleClearLogs() {
-    if (
-      !window.confirm(
-        "Clear all entries in ai.logs across the workspace? This cannot be undone."
-      )
-    ) {
-      return;
-    }
     setClearing(true);
     try {
       const res = await fetch("/api/dev/ai-logs", { method: "DELETE" });
       if (res.ok) {
         queryClient.setQueryData(["ai-logs-raw"], "");
         await queryClient.invalidateQueries({ queryKey: ["ai-logs"] });
+        setConfirmClearOpen(false);
       }
     } finally {
       setClearing(false);
@@ -215,20 +210,20 @@ export function AiLogsClient({
 
           <a
             href="/api/dev/ai-logs?download=1"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white"
+            className="cc-btn cc-btn-sm cc-btn-primary"
           >
             <Download className="w-3.5 h-3.5" />
-            Download ai.logs
+            <span>Download ai.logs</span>
           </a>
 
           <button
             type="button"
-            onClick={handleClearLogs}
+            onClick={() => setConfirmClearOpen(true)}
             disabled={clearing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-700"
+            className="cc-btn cc-btn-sm border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Clear File
+            <span>Clear File</span>
           </button>
         </div>
       </div>
@@ -324,6 +319,18 @@ export function AiLogsClient({
           onClose={() => setInspectedEntry(null)}
         />
       )}
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="Clear all workspace AI logs?"
+        description="This permanently erases all entries in ai.logs across the workspace and cannot be undone."
+        confirmLabel="Clear ai.logs"
+        destructive
+        holdToConfirm
+        busy={clearing}
+        onConfirm={() => void handleClearLogs()}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </div>
   );
 }

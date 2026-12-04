@@ -48,30 +48,34 @@ export function ContactsClient({
     useState<boolean>(false);
 
   return (
-    <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5 bg-neutral-50 text-slate-900">
+    <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5 bg-neutral-50 text-[#111b21]">
+      {ws.toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="cc-toast-in fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] max-w-md px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl text-center [overflow-wrap:anywhere]"
+        >
+          {ws.toast}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
-            <Contact2 className="w-6 h-6 text-[#00a884] shrink-0" />
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#111b21] flex items-center gap-2.5">
+            <Contact2 className="w-6 h-6 text-[#008069] shrink-0" />
             <span>Contacts</span>
           </h1>
-          <p className="text-[13.5px] leading-relaxed text-slate-500 mt-1">
+          <p className="text-[13.5px] leading-relaxed text-[#54656f] mt-1">
             All your WhatsApp customers, orders, and website enquiries in one place.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {ws.toast && (
-            <div className="cc-toast-in px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
-              {ws.toast}
-            </div>
-          )}
-
           <a
             href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
             target="_blank"
             rel="noreferrer"
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700"
+            className="cc-btn cc-btn-sm cc-btn-secondary"
           >
             <BookOpen className="w-3.5 h-3.5 text-[#008069]" />
             <span>Import/Export Guide (PDF)</span>
@@ -81,10 +85,10 @@ export function ContactsClient({
             type="button"
             onClick={() => void ws.handleSyncSources()}
             disabled={ws.syncingSources}
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-60"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 text-[#00a884] ${
+              className={`w-3.5 h-3.5 text-[#008069] ${
                 ws.syncingSources ? "animate-spin" : ""
               }`}
             />
@@ -97,7 +101,7 @@ export function ContactsClient({
             type="button"
             onClick={ws.handleExportCsv}
             disabled={!ws.data || ws.data.contacts.length === 0}
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             <span>
@@ -110,7 +114,7 @@ export function ContactsClient({
           <button
             type="button"
             onClick={() => setShowImportModal(true)}
-            className="cc-press inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-neutral-300 text-xs font-semibold text-slate-800 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-[#008069]" />
             <span>Import CSV / Paste</span>
@@ -119,7 +123,7 @@ export function ContactsClient({
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="cc-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold shadow-2xs cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add Contact</span>

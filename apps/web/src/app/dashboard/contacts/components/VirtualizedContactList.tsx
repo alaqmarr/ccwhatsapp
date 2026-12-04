@@ -98,7 +98,7 @@ export function VirtualizedContactList({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
             <span>Add First Contact</span>
           </button>
@@ -184,7 +184,7 @@ export function VirtualizedContactList({
                     <div className="font-semibold text-slate-900 group-hover:text-[#008069] flex items-center gap-1.5">
                       <span className="truncate">{c.name}</span>
                       {c.unreadCount > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-[#25d366] text-white text-[10px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#25d366] text-white text-[10.5px] font-semibold shrink-0">
                           {c.unreadCount} new
                         </span>
                       )}
@@ -193,7 +193,7 @@ export function VirtualizedContactList({
 
                   <div className="flex flex-wrap items-center gap-1 mt-1">
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-[0.04em] border ${st.badge}`}
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${st.badge}`}
                     >
                       {st.label}
                     </span>

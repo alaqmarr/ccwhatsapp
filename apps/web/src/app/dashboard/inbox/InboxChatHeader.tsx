@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  Bot,
   Check,
   Copy,
   Download,
@@ -16,7 +17,6 @@ import {
   PinOff,
   RotateCcw,
   Search,
-  Sparkles,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -163,7 +163,7 @@ export function InboxChatHeader({
             type="button"
             onClick={onTakeOverChat}
             disabled={takingOver}
-            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <UserCheck className="w-4 h-4" />
             <span>{takingOver ? "Joining..." : "Take Over"}</span>
@@ -174,7 +174,7 @@ export function InboxChatHeader({
           <button
             type="button"
             onClick={onReopen}
-            className="cc-press cc-pill border border-[#d1d7db] bg-white hover:bg-neutral-50 text-xs font-semibold text-[#111b21] cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Reopen</span>
@@ -185,9 +185,9 @@ export function InboxChatHeader({
               type="button"
               onClick={onOpenResolveModal}
               title="Mark chat as done"
-              className="cc-press cc-pill bg-white border border-[#d1d7db] hover:border-[#00a884] hover:text-[#008069] text-[#111b21] text-xs font-semibold cursor-pointer"
+              className="cc-btn cc-btn-sm bg-white border border-[#d1d7db] hover:border-[#008069] hover:text-[#008069] text-[#111b21] cursor-pointer"
             >
-              <Check className="w-4 h-4 text-[#00a884]" />
+              <Check className="w-4 h-4 text-[#008069]" />
               <span className="hidden sm:inline">Done</span>
             </button>
           )
@@ -201,7 +201,7 @@ export function InboxChatHeader({
             aria-label={activeConv.pinnedAt ? "Unpin chat" : "Pin chat"}
             className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
               activeConv.pinnedAt
-                ? "bg-[#e7fce3] text-[#008069]"
+                ? "bg-[#e8f5f0] text-[#008069]"
                 : "text-[#54656f] hover:bg-[#e9edef]"
             }`}
           >
@@ -246,7 +246,7 @@ export function InboxChatHeader({
           aria-label="Toggle contact info panel"
           className={`cc-press hidden lg:inline-flex w-9 h-9 rounded-full items-center justify-center cursor-pointer transition-colors ${
             showRightDrawer
-              ? "bg-[#e7fce3] text-[#008069]"
+              ? "bg-[#e8f5f0] text-[#008069]"
               : "hover:bg-[#e9edef] text-[#54656f]"
           }`}
         >
@@ -315,7 +315,7 @@ export function InboxChatHeader({
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer disabled:opacity-50"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#008069]" />
+                  <Bot className="w-3.5 h-3.5 text-[#008069]" />
                   <span>{summarizingChat ? "Summarizing..." : "Create AI summary note"}</span>
                 </button>
 
@@ -328,7 +328,7 @@ export function InboxChatHeader({
                     }}
                     className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#54656f]" />
+                    <RotateCcw className="w-3.5 h-3.5 text-[#54656f]" />
                     <span>Turn auto-reply back on</span>
                   </button>
                 )}

@@ -108,11 +108,11 @@ export function TrackingFormCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Plus className="w-4 h-4 text-[#00a884]" />
-          <h2 className="text-sm font-bold text-neutral-900">
+          <Plus className="w-4 h-4 text-[#008069]" />
+          <h2 className="font-display text-sm font-semibold text-[#111b21]">
             {editingOrderId
               ? `Update Order Tracking: ${editingOrderId}`
-              : "Create or Update Order Tracking (Aligned with Order Schema)"}
+              : "Create or Update Order Tracking"}
           </h2>
         </div>
         {editingOrderId && (
@@ -131,8 +131,8 @@ export function TrackingFormCard({
       <div className="rounded-xl border border-neutral-200/80 bg-slate-50/75 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-slate-800 inline-flex items-center gap-2">
-            <span>Order Status (orderstatus)</span>
-            <span className="text-[10.5px] font-mono font-bold text-[#008069] bg-[#e7fce3] px-2 py-0.5 rounded-full tabular-nums">
+            <span>Order Status</span>
+            <span className="text-[11px] font-mono font-semibold text-[#008069] bg-[#e8f5f0] px-2 py-0.5 rounded-full tabular-nums">
               Step {activeStepIdx + 1} / {ORDER_TRACKING_STAGES.length} ({progressPct}%)
             </span>
           </span>
@@ -141,7 +141,12 @@ export function TrackingFormCard({
           </span>
         </div>
         <div className="cc-progress-rail">
-          <div className="cc-progress-fill" style={{ width: `${progressPct}%` }} />
+          <div
+            className="cc-progress-fill"
+            style={{
+              transform: `scaleX(${(activeStepIdx + 1) / ORDER_TRACKING_STAGES.length})`,
+            }}
+          />
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
           {ORDER_TRACKING_STAGES.map((st, idx) => {
@@ -155,9 +160,9 @@ export function TrackingFormCard({
                 title={st.hint}
                 className={`cc-press rounded-[10px] px-2.5 py-2 text-left border cursor-pointer transition-colors ${
                   isSelected
-                    ? "bg-[#00a884] text-white border-[#00a884] font-semibold ring-2 ring-[#00a884]/25 shadow-2xs"
+                    ? "bg-[#008069] text-white border-[#008069] font-semibold ring-2 ring-[#008069]/25 shadow-2xs"
                     : isCompleted
-                    ? "bg-[#e7fce3] text-[#008069] border-[#00a884]/35 font-medium"
+                    ? "bg-[#e8f5f0] text-[#008069] border-[#008069]/35 font-medium"
                     : "bg-white text-slate-600 border-neutral-200 hover:bg-slate-100"
                 }`}
               >
@@ -178,7 +183,7 @@ export function TrackingFormCard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Order No. (orderno) *
+            Order No. *
           </label>
           <input
             type="text"
@@ -207,7 +212,7 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Customer Name (custname)
+            Customer Name
           </label>
           <input
             type="text"
@@ -220,7 +225,7 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Customer Mobile (custmobile)
+            Customer Mobile
           </label>
           <input
             type="text"
@@ -456,7 +461,7 @@ export function TrackingFormCard({
         <button
           type="submit"
           disabled={saving || !orderIdInput.trim()}
-          className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
         >
           <Truck className="w-3.5 h-3.5" />
           <span>

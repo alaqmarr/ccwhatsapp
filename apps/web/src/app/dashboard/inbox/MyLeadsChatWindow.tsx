@@ -122,19 +122,19 @@ export function MyLeadsChatWindow({
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <div className="w-10 h-10 rounded-full bg-[#00a884] text-white flex items-center justify-center shrink-0 relative">
+          <div className="w-10 h-10 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 relative">
             <UserCheck className="w-5 h-5" />
-            <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-[#b7ebaf] flex items-center justify-center">
+            <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-emerald-200 flex items-center justify-center">
               <Pin className="w-2.5 h-2.5" />
             </span>
           </div>
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-[15px] font-bold text-[#111b21] truncate">
+              <h2 className="font-display text-[15px] font-semibold text-[#111b21] truncate">
                 MY LEADS
               </h2>
-              <span className="cc-pill cc-pill-sm bg-[#e7fce3] text-[#008069] text-[10px] font-semibold border border-[#b7ebaf]">
+              <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold border border-emerald-200">
                 <span>Pinned</span>
               </span>
             </div>

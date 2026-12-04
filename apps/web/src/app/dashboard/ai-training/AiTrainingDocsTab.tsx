@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { Trash2, Upload } from "lucide-react";
-import { formatDateTimeIst } from "@cc/ui";
+import { ConfirmDialog, formatDateTimeIst } from "@cc/ui";
 import type { CompanyDoc, WebsiteDoc } from "./ai-training-types";
 
 export default function AiTrainingDocsTab({
@@ -40,6 +40,23 @@ export default function AiTrainingDocsTab({
   notify: (msg: string) => void;
   onReload: () => Promise<void>;
 }) {
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState<CompanyDoc | null>(null);
+  const [deletingDoc, setDeletingDoc] = useState<boolean>(false);
+
+  async function confirmDeleteDoc() {
+    if (!pendingDeleteDoc || deletingDoc) return;
+    setDeletingDoc(true);
+    try {
+      await fetch(`/api/company-documents?id=${encodeURIComponent(pendingDeleteDoc.id)}`, {
+        method: "DELETE",
+      });
+      notify(`Removed ${pendingDeleteDoc.title}.`);
+      setPendingDeleteDoc(null);
+      await onReload();
+    } finally {
+      setDeletingDoc(false);
+    }
+  }
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
       <div className="lg:col-span-1 rounded-xl border border-neutral-200 bg-white p-5 space-y-4 shadow-2xs h-fit">
@@ -130,7 +147,7 @@ export default function AiTrainingDocsTab({
             />
           </div>
           <label
-            className={`w-full py-2.5 px-4 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer ${
+            className={`w-full cc-btn cc-btn-primary py-2.5 px-4 cursor-pointer ${
               docUploading || !docTitle.trim() ? "opacity-50 pointer-events-none" : ""
             }`}
           >
@@ -236,13 +253,7 @@ export default function AiTrainingDocsTab({
                   </a>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await fetch(`/api/company-documents?id=${encodeURIComponent(d.id)}`, {
-                        method: "DELETE",
-                      });
-                      notify(`Removed ${d.title}.`);
-                      await onReload();
-                    }}
+                    onClick={() => setPendingDeleteDoc(d)}
                     className="p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
                     title="Delete document"
                   >
@@ -277,7 +288,7 @@ export default function AiTrainingDocsTab({
                       <span className="text-[11.5px] font-semibold text-neutral-900 truncate">
                         {wd.title}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-900 text-[9.5px] font-medium shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[9.5px] font-medium shrink-0">
                         {wd.sourceLabel}
                       </span>
                     </div>
@@ -299,6 +310,17 @@ export default function AiTrainingDocsTab({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteDoc)}
+        title={`Remove "${pendingDeleteDoc?.title ?? ""}"?`}
+        description="This removes the uploaded company document from ACRIO knowledge and cannot be undone."
+        confirmLabel="Remove Document"
+        destructive
+        busy={deletingDoc}
+        onConfirm={() => void confirmDeleteDoc()}
+        onCancel={() => setPendingDeleteDoc(null)}
+      />
     </div>
   );
 }

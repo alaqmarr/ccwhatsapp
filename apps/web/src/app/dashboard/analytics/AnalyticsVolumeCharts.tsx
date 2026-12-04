@@ -38,7 +38,7 @@ export default function AnalyticsVolumeCharts({
           </div>
           <div className="flex items-center gap-3 text-[11px] text-neutral-600">
             <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#00a884]" />
+              <span className="w-2.5 h-2.5 rounded-xs bg-[#008069]" />
               <span>Customer Inbound</span>
             </span>
             <span className="inline-flex items-center gap-1">
@@ -68,7 +68,7 @@ export default function AnalyticsVolumeCharts({
                 )}
                 <div className="w-full max-w-[18px] flex flex-col justify-end rounded-t overflow-hidden bg-neutral-100 h-[145px]">
                   <div style={{ height: `${outPct}%` }} className="w-full bg-sky-500 transition-opacity duration-200" />
-                  <div style={{ height: `${inPct}%` }} className="w-full bg-[#00a884] transition-opacity duration-200" />
+                  <div style={{ height: `${inPct}%` }} className="w-full bg-[#008069] transition-opacity duration-200" />
                 </div>
                 <span className="text-[9px] text-neutral-500 mt-1.5 truncate max-w-full">
                   {day.label}
@@ -96,9 +96,9 @@ export default function AnalyticsVolumeCharts({
               hr.inboundCount === 0
                 ? "bg-neutral-50 border-neutral-200 text-neutral-400"
                 : ratio >= 0.65
-                ? "bg-[#00a884] border-[#008f6f] text-white"
+                ? "bg-[#008069] border-[#006b57] text-white"
                 : ratio >= 0.3
-                ? "bg-[#d9fdd3] border-[#a9e5a0] text-[#005c4b]"
+                ? "bg-[#e8f5f0] border-[#a7dfd0] text-[#005c4b]"
                 : "bg-emerald-50/70 border-emerald-200 text-emerald-900";
             return (
               <div

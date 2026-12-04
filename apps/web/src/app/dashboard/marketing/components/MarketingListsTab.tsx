@@ -137,7 +137,7 @@ export function MarketingListsTab({
               type="button"
               onClick={() => void onSaveAcrioList()}
               disabled={savingList}
-              className="w-full py-2 rounded-md bg-[#1da851] hover:bg-[#178c43] text-white font-medium cursor-pointer"
+              className="cc-btn cc-btn-primary w-full py-2 cursor-pointer"
             >
               {savingList ? "Saving..." : "Save Customer List"}
             </button>

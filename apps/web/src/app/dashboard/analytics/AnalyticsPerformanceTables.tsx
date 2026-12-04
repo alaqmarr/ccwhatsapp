@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Sparkles, Users } from "lucide-react";
+import { Bot, Users } from "lucide-react";
 import { WhatsAppMessageTicks } from "@cc/ui";
 import { formatDuration, type AnalyticsResponse } from "./analytics-types";
 
@@ -55,8 +55,8 @@ export default function AnalyticsPerformanceTables({
                   <td className="py-3 px-4 font-semibold text-neutral-900">
                     <div className="flex items-center gap-2">
                       {ag.isSystem ? (
-                        <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 inline-flex items-center justify-center shrink-0">
-                          <Sparkles className="w-3.5 h-3.5" />
+                        <span className="w-6 h-6 rounded-full bg-[#e8f5f0] text-[#008069] inline-flex items-center justify-center shrink-0">
+                          <Bot className="w-3.5 h-3.5" />
                         </span>
                       ) : (
                         <span className="w-6 h-6 rounded-full bg-[#e7fce3] text-[#008069] inline-flex items-center justify-center text-[10px] font-bold shrink-0">

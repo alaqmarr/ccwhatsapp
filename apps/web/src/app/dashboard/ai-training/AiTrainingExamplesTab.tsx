@@ -268,7 +268,7 @@ export function AiTrainingExamplesTab({
             <button
               type="submit"
               disabled={form.saving}
-              className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
             >
               <span>
                 {form.saving
@@ -286,7 +286,7 @@ export function AiTrainingExamplesTab({
         </form>
 
         <div className="space-y-3">
-          <h3 className="text-xs font-bold text-neutral-800 uppercase tracking-wide">
+          <h3 className="text-xs font-bold text-neutral-800">
             Active &amp; Saved Instructions and Q&amp;A ({examples.length})
           </h3>
           {examples.length === 0 ? (

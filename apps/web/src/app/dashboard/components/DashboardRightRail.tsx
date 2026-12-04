@@ -89,12 +89,14 @@ export function DashboardRightRail({
                 </span>
                 <div className="w-full flex-1 flex items-end">
                   <div
-                    className={`w-full rounded-t-md transition-[height,background-color] duration-500 ease-[var(--ease-out)] ${
+                    className={`w-full h-full origin-bottom rounded-t-md transition-colors ${
                       isToday
-                        ? "bg-[#00a884] group-hover/bar:bg-[#008069]"
-                        : "bg-[#00a884]/65 group-hover/bar:bg-[#00a884]"
+                        ? "bg-[#008069] group-hover/bar:bg-[#006b57]"
+                        : "bg-[#008069]/65 group-hover/bar:bg-[#008069]"
                     }`}
-                    style={{ height: `${pct}%` }}
+                    style={{
+                      transform: `scaleY(${Math.max(0.06, Math.min(1, pct / 100))})`,
+                    }}
                   />
                 </div>
                 <span className={`text-[10px] tabular-nums ${isToday ? "font-bold text-slate-900" : "text-slate-500"}`}>

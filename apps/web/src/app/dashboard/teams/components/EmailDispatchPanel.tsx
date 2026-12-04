@@ -61,11 +61,11 @@ export function EmailDispatchPanel({
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
-                <Mail className="w-4 h-4 text-[#00a884]" />
+                <Mail className="w-4 h-4 text-[#008069]" />
                 <span>Assignment Email Mailer (SMTP)</span>
               </h2>
               <p className="text-xs text-neutral-600 mt-1">
-                Whenever a chat is assigned or escalated to a staff member, we send an instant email with customer details and a 1-click Inbox link. If local SMTP is blank, we automatically relay through Classic Concepts (:3003) or Classic Edge (:3002) SMTP.
+                Whenever a chat is assigned or escalated to a staff member, we send an instant email with customer details and a 1-click Inbox link. If local SMTP is blank, we automatically relay through Classic Concepts or Classic Edge SMTP.
               </p>
             </div>
             <span
@@ -191,7 +191,7 @@ export function EmailDispatchPanel({
               <button
                 type="submit"
                 disabled={sendingTestEmail}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer shrink-0"
+                className="cc-btn cc-btn-primary cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{sendingTestEmail ? "Sending..." : "Send Test"}</span>
@@ -305,8 +305,8 @@ export function EcosystemBridgesPanel({
       <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-[#00a884]" />
-            <span>Classic Concepts (:3003)</span>
+            <Activity className="w-4 h-4 text-[#008069]" />
+            <span>Classic Concepts</span>
           </span>
           <span
             className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
@@ -327,8 +327,8 @@ export function EcosystemBridgesPanel({
         <p className="text-xs text-neutral-600">
           Syncs acrylic product short links (ccapl.cc), live customer orders, contact form enquiries (evaluated by Claude Haiku 5.5), and shared SMTP relay.
         </p>
-        <div className="text-[11px] font-mono text-neutral-500">
-          {ecosystemHealth?.classicConcepts3003.url || "http://127.0.0.1:3003"} • {syncInfo.classicConceptsCount} products cached
+        <div className="text-[11px] text-neutral-500">
+          classicconcepts.in • {syncInfo.classicConceptsCount} products cached
         </div>
       </div>
 
@@ -336,7 +336,7 @@ export function EcosystemBridgesPanel({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
             <Activity className="w-4 h-4 text-sky-600" />
-            <span>Classic Edge 53 (:3002)</span>
+            <span>Classic Edge 53</span>
           </span>
           <span
             className={`cc-pill cc-pill-sm text-[11px] font-semibold ${
@@ -357,26 +357,26 @@ export function EcosystemBridgesPanel({
         <p className="text-xs text-neutral-600">
           Syncs diamond polishing machines, consumables, machine order status lookups, and quote form enquiries into Sales Team Inbox.
         </p>
-        <div className="text-[11px] font-mono text-neutral-500">
-          {ecosystemHealth?.classicEdge3002.url || "http://127.0.0.1:3002"} • {syncInfo.classicEdgeMachinesCount} machines cached
+        <div className="text-[11px] text-neutral-500">
+          classicedge53.com • {syncInfo.classicEdgeMachinesCount} machines cached
         </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-neutral-200/80 p-4 space-y-2.5 cc-card-surface">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>WhatsApp Hub (:3007)</span>
+            <ShieldCheck className="w-4 h-4 text-[#008069]" />
+            <span>WhatsApp Hub</span>
           </span>
-          <span className="cc-pill cc-pill-sm bg-emerald-100 text-emerald-900 text-[11px] font-semibold">
-            <span>Online (:3007)</span>
+          <span className="cc-pill cc-pill-sm bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold">
+            <span>Online</span>
           </span>
         </div>
         <p className="text-xs text-neutral-600">
           Powers chat.ccapl.cc, track.ccapl.cc/{"{id}"} live order redirects, and ultra-short ccapl.cc/{"{6-char}"} shareable links.
         </p>
-        <div className="text-[11px] font-mono text-neutral-500">
-          Port 3007 • Bridge endpoint: /api/internal/website-enquiry
+        <div className="text-[11px] text-neutral-500">
+          Website enquiry bridge active • Live chat sync enabled
         </div>
       </div>
     </div>

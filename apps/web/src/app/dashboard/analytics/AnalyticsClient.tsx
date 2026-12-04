@@ -119,16 +119,16 @@ export function AnalyticsClient({
 
   return (
     <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 sm:space-y-6 bg-neutral-50 text-neutral-900">
-      <div className="bg-white rounded-lg border border-neutral-200 p-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-[#e7fce3] text-[#008069] flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#111b21] flex items-center gap-2">
               <span>Reports &amp; Team Performance</span>
             </h1>
-            <p className="text-[13px] leading-relaxed text-slate-500 mt-0.5">
+            <p className="text-[13px] leading-relaxed text-[#54656f] mt-0.5">
               Review reply speeds, team assignments, ACRIO auto-replies, message delivery, and order revenue.
             </p>
           </div>
@@ -189,7 +189,7 @@ export function AnalyticsClient({
             type="button"
             onClick={() => data && exportAssignmentLogsCsv(filteredLogs, range)}
             disabled={!data}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>

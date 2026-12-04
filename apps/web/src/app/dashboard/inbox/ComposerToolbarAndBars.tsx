@@ -82,9 +82,9 @@ export function ComposerToolbarAndBars({
           className={`flex items-start justify-between gap-2.5 rounded-lg bg-white px-3 py-2 border border-[#d1d7db] border-l-4 shadow-2xs ${
             replyingTo.senderType === "ACRIO" ||
             replyingTo.senderName === "ACRIO"
-              ? "border-l-indigo-600"
+              ? "border-l-sky-600"
               : replyingTo.direction === "OUTBOUND"
-              ? "border-l-[#00a884]"
+              ? "border-l-[#008069]"
               : "border-l-[#e31837]"
           }`}
         >
@@ -98,7 +98,7 @@ export function ComposerToolbarAndBars({
                 className={`w-3.5 h-3.5 shrink-0 ${
                   replyingTo.senderType === "ACRIO" ||
                   replyingTo.senderName === "ACRIO"
-                    ? "text-indigo-700"
+                    ? "text-sky-700"
                     : replyingTo.direction === "OUTBOUND"
                     ? "text-[#008069]"
                     : "text-[#e31837]"
@@ -108,7 +108,7 @@ export function ComposerToolbarAndBars({
                 className={`truncate ${
                   replyingTo.senderType === "ACRIO" ||
                   replyingTo.senderName === "ACRIO"
-                    ? "text-indigo-800"
+                    ? "text-sky-800"
                     : replyingTo.direction === "OUTBOUND"
                     ? "text-[#008069]"
                     : "text-[#e31837]"
@@ -189,7 +189,7 @@ export function ComposerToolbarAndBars({
                   <span className="font-mono text-[#008069]">{qr.cmd}</span>
                   <span>{qr.title}</span>
                   {qr.isCustom && qr.staffName && (
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 font-medium">
+                    <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] font-medium">
                       {qr.staffName}
                     </span>
                   )}

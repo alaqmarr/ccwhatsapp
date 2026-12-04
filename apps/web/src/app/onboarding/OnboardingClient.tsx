@@ -161,14 +161,14 @@ export function OnboardingClient({
   const ActiveIcon = activeModule.icon;
 
   return (
-    <div className="w-full px-6 py-6 space-y-5">
+    <div className="w-full px-4 sm:px-6 py-5 sm:py-6 space-y-5">
       {/* Top Bar / Approval Notice */}
       {initialUser.status === "PENDING_APPROVAL" ? (
-        <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-4">
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div>
-              <h1 className="text-sm font-semibold text-amber-950">
+              <h1 className="font-display text-sm font-semibold text-amber-950">
                 Waiting for Superadmin or Dev Approval
               </h1>
               <p className="text-xs text-amber-900 mt-0.5">
@@ -181,29 +181,29 @@ export function OnboardingClient({
           <button
             type="button"
             onClick={() => router.refresh()}
-            className="px-3.5 py-2 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-medium cursor-pointer shrink-0"
+            className="cc-btn cc-btn-sm bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 cursor-pointer shrink-0"
           >
             Refresh Status
           </button>
         </div>
       ) : (
-        <div className="p-5 rounded-xl bg-white border border-neutral-200 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+        <div className="p-5 rounded-xl bg-white border border-[#d1d7db]/80 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
           <div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#111b21]">
               How to Use the Classic Concepts WhatsApp Desk
             </h1>
-            <p className="text-[13.5px] leading-relaxed text-slate-500 mt-0.5">
+            <p className="text-[13.5px] leading-relaxed text-[#54656f] mt-0.5">
               Go through each short topic below, or open Customer Chats whenever you are ready.
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium tabular-nums text-slate-500">
+            <span className="text-xs font-medium tabular-nums text-[#54656f]">
               {completedSteps.length} of {ONBOARDING_MODULES.length} read
             </span>
             <button
               type="button"
               onClick={() => markStepAndNext(activeModule.id, true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#1da851] hover:bg-[#178c43] text-white text-xs font-medium cursor-pointer"
+              className="cc-btn cc-btn-primary cursor-pointer"
             >
               <WhatsAppLogoIcon size={14} />
               <span>Open Customer Chats</span>
@@ -214,7 +214,7 @@ export function OnboardingClient({
 
       {/* Full-Width Split Guide */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-4 bg-white rounded-lg border border-neutral-200 divide-y divide-neutral-200">
+        <div className="lg:col-span-4 bg-white rounded-xl border border-[#d1d7db]/80 divide-y divide-neutral-200 overflow-hidden shadow-2xs">
           {ONBOARDING_MODULES.map((mod, idx) => {
             const Icon = mod.icon;
             const done = completedSteps.includes(mod.id);
@@ -225,17 +225,17 @@ export function OnboardingClient({
                 type="button"
                 onClick={() => setActiveIdx(idx)}
                 className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                  isCurrent ? "bg-neutral-100" : "hover:bg-neutral-50"
+                  isCurrent ? "bg-[#e8f5f0]/60" : "hover:bg-neutral-50"
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className={`w-7 h-7 rounded flex items-center justify-center shrink-0 ${
+                    className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
                       done
-                        ? "bg-emerald-100 text-emerald-700"
+                        ? "bg-[#e8f5f0] text-[#008069]"
                         : isCurrent
-                        ? "bg-neutral-900 text-white"
-                        : "bg-neutral-100 text-neutral-600"
+                        ? "bg-[#008069] text-white"
+                        : "bg-neutral-100 text-[#54656f]"
                     }`}
                   >
                     {done ? (
@@ -259,37 +259,37 @@ export function OnboardingClient({
           })}
         </div>
 
-        <div className="lg:col-span-8 bg-white rounded-lg border border-neutral-200 p-4 sm:p-6 flex flex-col justify-between space-y-5 sm:space-y-6 min-w-0">
+        <div className="lg:col-span-8 bg-white rounded-xl border border-[#d1d7db]/80 p-4 sm:p-6 flex flex-col justify-between space-y-5 sm:space-y-6 min-w-0 shadow-2xs">
           <div className="space-y-4">
             <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
-              <div className="w-9 h-9 rounded-md bg-neutral-100 text-neutral-800 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
                 <ActiveIcon className="w-5 h-5" />
               </div>
               <div>
-                <div className="text-xs text-neutral-500">
+                <div className="text-xs text-[#54656f]">
                   Step {activeIdx + 1} of {ONBOARDING_MODULES.length}
                 </div>
-                <h2 className="text-base font-semibold text-neutral-900">
+                <h2 className="font-display text-base font-semibold text-[#111b21]">
                   {activeModule.title}
                 </h2>
               </div>
             </div>
 
-            <p className="text-sm text-neutral-700">{activeModule.summary}</p>
+            <p className="text-sm text-[#111b21]">{activeModule.summary}</p>
 
             <ul className="space-y-2.5">
               {activeModule.points.map((pt, i) => (
                 <li
                   key={i}
-                  className="p-3 rounded-md bg-neutral-50 border border-neutral-200 flex items-start gap-2.5 text-sm text-neutral-800"
+                  className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 flex items-start gap-2.5 text-sm text-[#111b21]"
                 >
-                  <Check className="w-4 h-4 text-[#1da851] shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-[#008069] shrink-0 mt-0.5" />
                   <span>{pt}</span>
                 </li>
               ))}
             </ul>
 
-            <div className="p-3.5 rounded-md bg-blue-50/70 border border-blue-200 text-xs text-blue-950">
+            <div className="p-3.5 rounded-lg bg-sky-50/70 border border-sky-200 text-xs text-sky-950">
               <strong>Helpful tip:</strong> {activeModule.tip}
             </div>
           </div>
@@ -299,7 +299,7 @@ export function OnboardingClient({
               type="button"
               disabled={activeIdx === 0}
               onClick={() => setActiveIdx((p) => Math.max(0, p - 1))}
-              className="px-3.5 py-2 rounded-md border border-neutral-300 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 cursor-pointer"
+              className="cc-btn cc-btn-secondary disabled:opacity-40 cursor-pointer"
             >
               Previous
             </button>
@@ -309,7 +309,7 @@ export function OnboardingClient({
                 type="button"
                 disabled={saving}
                 onClick={() => markStepAndNext(activeModule.id, false)}
-                className="px-4 py-2 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium cursor-pointer"
+                className="cc-btn bg-slate-900 hover:bg-slate-800 text-white cursor-pointer"
               >
                 Next Step
               </button>
@@ -318,7 +318,7 @@ export function OnboardingClient({
                 type="button"
                 disabled={saving}
                 onClick={() => markStepAndNext(activeModule.id, true)}
-                className="px-4 py-2 rounded-md bg-[#1da851] hover:bg-[#178c43] text-white text-xs font-medium cursor-pointer"
+                className="cc-btn cc-btn-primary cursor-pointer"
               >
                 {initialUser.status === "ACTIVE"
                   ? "Finish & Open Customer Chats"

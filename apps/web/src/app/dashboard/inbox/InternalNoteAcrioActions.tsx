@@ -129,9 +129,9 @@ export function InternalNoteAcrioActions({
                   : pa.title || "Confirm client action"}
               </span>
               {!hasChoices && pa.attachment?.fileName && (
-                <span className="cc-pill cc-pill-sm bg-emerald-50 text-[#008069] border border-emerald-200/80 text-[10.5px] font-medium">
-                  <FileText className="w-3 h-3" />
-                  <span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] border border-emerald-200/80 text-[11px] font-medium max-w-full">
+                  <FileText className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
                     {pa.attachment.fileName}
                     {pa.sourceLabel ? ` (${pa.sourceLabel})` : ""}
                   </span>
@@ -160,15 +160,15 @@ export function InternalNoteAcrioActions({
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {opt.mediaUrl && (
                         <a
                           href={opt.mediaUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[10.5px] font-medium text-neutral-700"
+                          className="cc-btn cc-btn-sm cc-btn-secondary"
                         >
-                          <span>View</span>
+                          View
                         </a>
                       )}
                       {opt.messageText && !opt.mediaUrl && (
@@ -181,9 +181,9 @@ export function InternalNoteAcrioActions({
                               quotedReply
                             )
                           }
-                          className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[10.5px] font-medium text-neutral-700 cursor-pointer"
+                          className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
                         >
-                          <span>Edit in Reply Box</span>
+                          Edit in Reply Box
                         </button>
                       )}
                       <button
@@ -192,7 +192,7 @@ export function InternalNoteAcrioActions({
                         onClick={() =>
                           onConfirmAcrioAction(m.id, "CONFIRM", opt.id)
                         }
-                        className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
                       >
                         {isBusy ? (
                           <Loader2 className="w-3 h-3 animate-spin" />
@@ -230,7 +230,7 @@ export function InternalNoteAcrioActions({
                   type="button"
                   disabled={isBusy}
                   onClick={() => onConfirmAcrioAction(m.id, "CONFIRM")}
-                  className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                  className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
                 >
                   {isBusy ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -249,18 +249,18 @@ export function InternalNoteAcrioActions({
                   href={pa.attachment.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="cc-pill cc-pill-sm bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-700 text-[11px] font-medium"
+                  className="cc-btn cc-btn-sm cc-btn-secondary"
                 >
-                  <span>View File</span>
+                  View File
                 </a>
               )}
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => onConfirmAcrioAction(m.id, "CANCEL")}
-                className="cc-pill cc-pill-sm bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-700 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-50"
               >
-                <span>Cancel</span>
+                Cancel
               </button>
             </div>
           </div>
@@ -272,7 +272,7 @@ export function InternalNoteAcrioActions({
             Upload once to save permanently &amp; confirm sharing:
           </span>
           <label
-            className={`cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11.5px] font-semibold cursor-pointer ${
+            className={`cc-btn cc-btn-sm cc-btn-primary cursor-pointer ${
               isBusy ? "opacity-50 pointer-events-none" : ""
             }`}
           >
@@ -308,10 +308,10 @@ export function InternalNoteAcrioActions({
           {actionsExecuted.map((act, idx) => (
             <span
               key={`${m.id}_act_${idx}`}
-              className="cc-pill cc-pill-sm bg-emerald-100 text-emerald-900 border border-emerald-200 text-[10.5px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] border border-emerald-200 text-[11px] font-semibold max-w-full"
             >
-              <Check className="w-3 h-3" />
-              <span>
+              <Check className="w-3 h-3 shrink-0" />
+              <span className="truncate">
                 {typeof act === "string"
                   ? act
                   : String(act.detail || act.type || "Action done")}

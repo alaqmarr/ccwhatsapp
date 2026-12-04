@@ -134,7 +134,7 @@ export function StaffListSection({
       {canManage && isQuickAddOpen && (
         <div className="p-3 bg-white border-b border-neutral-200 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+            <span className="text-xs font-semibold text-slate-700">
               Select staff for {tier} ({quickAddSelectedIds.length} chosen)
             </span>
             <div className="flex items-center gap-2 text-[11px]">
@@ -164,7 +164,7 @@ export function StaffListSection({
               value={quickAddQuery}
               onChange={(e) => setQuickAddQuery(e.target.value)}
               placeholder="Search name or email..."
-              className="w-full rounded-md border border-neutral-300 px-2.5 py-1 text-xs focus:outline-none focus:border-[#00a884]"
+              className="w-full rounded-md border border-neutral-300 px-2.5 py-1 text-xs focus:outline-none focus:border-[#008069]"
             />
           )}
 
@@ -197,7 +197,7 @@ export function StaffListSection({
                             );
                           }
                         }}
-                        className="rounded border-neutral-300 accent-[#00a884]"
+                        className="rounded border-neutral-300 accent-[#008069]"
                       />
                       <div className="min-w-0">
                         <div className="font-semibold text-neutral-900 truncate">
@@ -247,7 +247,7 @@ export function StaffListSection({
                 type="button"
                 disabled={savingQuickAdd || quickAddSelectedIds.length === 0}
                 onClick={() => void submitQuickAdd()}
-                className="px-3 py-1 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-40 cursor-pointer"
               >
                 {savingQuickAdd
                   ? "Adding..."
@@ -328,14 +328,16 @@ export function StaffListSection({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-[width] duration-300 ${
+                      className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
                         pct >= 85
                           ? "bg-red-500"
                           : pct >= 55
                           ? "bg-amber-500"
                           : "bg-emerald-500"
                       }`}
-                      style={{ width: `${Math.max(4, pct)}%` }}
+                      style={{
+                        transform: `scaleX(${Math.max(0.04, Math.min(1, pct / 100))})`,
+                      }}
                     />
                   </div>
                 </div>

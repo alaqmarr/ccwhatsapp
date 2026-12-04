@@ -272,7 +272,7 @@ export function AddContactModal({
                       }
                       className={`cc-pill cc-pill-sm text-xs font-semibold border cursor-pointer ${
                         active
-                          ? "bg-[#00a884] text-white border-[#00a884]"
+                          ? "bg-[#008069] text-white border-[#008069]"
                           : "bg-slate-50 text-slate-700 border-neutral-300"
                       }`}
                     >
@@ -337,14 +337,14 @@ export function AddContactModal({
             <button
               type="button"
               onClick={onClose}
-              className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >
               <span>Cancel</span>
             </button>
             <button
               type="submit"
               disabled={savingContact}
-              className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-60"
             >
               <span>{savingContact ? "Saving..." : "Save Contact"}</span>
             </button>

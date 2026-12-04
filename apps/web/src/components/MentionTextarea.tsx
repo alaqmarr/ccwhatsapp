@@ -26,6 +26,7 @@ export function MentionTextarea({
   onPaste,
   autoGrow = false,
   enabled = true,
+  placement = "top",
   onPickMention,
 }: {
   value: string;
@@ -40,6 +41,8 @@ export function MentionTextarea({
   autoGrow?: boolean;
   /** Turn mention suggestions on or off. */
   enabled?: boolean;
+  /** Where the mention menu opens relative to the textarea. */
+  placement?: "top" | "bottom";
   /** Called when someone picks a name from the list (used to switch a reply box into note mode). */
   onPickMention?: (nextText: string) => void;
 }) {
@@ -108,8 +111,12 @@ export function MentionTextarea({
   return (
     <div className="relative flex-1 min-w-0 flex">
       {open && (
-        <div className="absolute bottom-full left-0 mb-2 w-64 max-w-full rounded-xl bg-white border border-neutral-200 shadow-xl overflow-hidden z-40">
-          <div className="px-3 py-1.5 text-[10.5px] font-semibold text-slate-500 bg-slate-50 border-b border-neutral-100">
+        <div
+          className={`absolute left-0 w-64 max-w-full rounded-xl bg-white border border-[#d1d7db] shadow-xl overflow-hidden z-40 cc-popover-in ${
+            placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2"
+          }`}
+        >
+          <div className="px-3 py-1.5 text-[11px] font-semibold text-[#54656f] bg-neutral-50 border-b border-neutral-100">
             Mention a teammate or ACRIO
           </div>
           {options.map((p, i) => (
@@ -122,19 +129,19 @@ export function MentionTextarea({
               }}
               onMouseEnter={() => setActive(i)}
               className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer transition-colors ${
-                i === active ? "bg-emerald-50" : "bg-white hover:bg-neutral-50"
+                i === active ? "bg-[#e8f5f0]" : "bg-white hover:bg-neutral-50"
               }`}
             >
               <span
-                className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[10px] font-bold ${
-                  p.id === "ACRIO" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-semibold ${
+                  p.id === "ACRIO" ? "bg-[#e8f5f0] text-[#008069]" : "bg-amber-100 text-amber-800"
                 }`}
               >
                 {p.id === "ACRIO" ? <Bot className="w-3.5 h-3.5" /> : p.name.charAt(0).toUpperCase()}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-slate-900 truncate">{p.name}</span>
-                {p.role && <span className="block text-[10.5px] text-slate-500 truncate">{p.role}</span>}
+                <span className="block font-semibold text-[#111b21] truncate">{p.name}</span>
+                {p.role && <span className="block text-[11px] text-[#54656f] truncate">{p.role}</span>}
               </span>
             </button>
           ))}

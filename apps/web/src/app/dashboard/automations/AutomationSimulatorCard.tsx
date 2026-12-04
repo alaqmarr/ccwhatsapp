@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Play, ShieldCheck, Sparkles } from "lucide-react";
+import { Bot, Play, ShieldCheck } from "lucide-react";
 import { ACTION_LABELS, type DryRunResult } from "./automations-types";
 
 export function AutomationSimulatorCard({
@@ -30,8 +30,8 @@ export function AutomationSimulatorCard({
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
-            <Play className="w-4 h-4 text-[#00a884]" />
-            <span>Live Rule & Order Lookup Simulator (Zero Credits Used)</span>
+            <Play className="w-4 h-4 text-[#008069]" />
+            <span>Live Rule &amp; Order Lookup Simulator (Zero Credits Used)</span>
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
             Test what happens when a customer sends a message or taps a button
@@ -70,7 +70,7 @@ export function AutomationSimulatorCard({
           <button
             type="submit"
             disabled={simLoading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{simLoading ? "Testing..." : "Test Pipeline"}</span>
@@ -96,7 +96,7 @@ export function AutomationSimulatorCard({
                 simResult.matchedRules.some((m) => m.stopFurtherAi) ||
                 simResult.orderLookupDetected.explicitOrderId
                   ? "bg-emerald-100 text-emerald-900"
-                  : "bg-indigo-100 text-indigo-900"
+                  : "bg-[#e8f5f0] text-[#005c4b]"
               }`}
             >
               {simResult.matchedRules.some((m) => m.stopFurtherAi) ||
@@ -107,7 +107,7 @@ export function AutomationSimulatorCard({
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Bot className="w-3.5 h-3.5" />
                   <span>Continues to ACRIO AI (Claude Haiku 5.5)</span>
                 </>
               )}

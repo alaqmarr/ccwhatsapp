@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, ExternalLink, RefreshCw, Truck } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw, Truck } from "lucide-react";
 import {
   ConfirmDialog,
   MetricStatCard,
@@ -69,6 +69,7 @@ export function TrackingClient({
   const [salespersonInput, setSalespersonInput] = useState<string>("");
   const [dispatchDateInput, setDispatchDateInput] = useState<string>("");
   const [saving, setSaving] = useState<boolean>(false);
+  const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -147,6 +148,7 @@ export function TrackingClient({
     setDueAmtInput(row.dueamt || "0");
     setSalespersonInput(row.salesperson || "");
     setDispatchDateInput(row.dispatchdate || "");
+    setShowCreateForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -308,26 +310,35 @@ export function TrackingClient({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="cc-pill cc-pill-sm text-xs font-semibold text-[#008069] bg-[#e7fce3] mb-2">
+          <div className="cc-pill cc-pill-sm text-xs font-semibold text-[#008069] bg-[#e8f5f0] mb-2">
             <Truck className="w-3.5 h-3.5" />
             <span>
               {TRACKING_PUBLIC_DOMAIN} &amp; {TRACKING_SECONDARY_DOMAIN}
             </span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#111b21]">
             Order Trackings
           </h1>
-          <p className="text-sm text-neutral-600 mt-1">
+          <p className="text-sm text-[#54656f] mt-1">
             Live dynamic tracking links synced with every order across{" "}
             <strong>Pending to Delivered</strong>, complete with courier redirect and 6-stage status page.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCreateForm((v) => !v)}
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{showCreateForm || editingOrderId ? "Hide Tracking Form" : "Add Tracking Link"}</span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showCreateForm || editingOrderId ? "rotate-180" : ""}`} />
+          </button>
           <Link
             href="/tracking"
             target="_blank"
-            className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800"
+            className="cc-btn cc-btn-sm cc-btn-secondary"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#008069]" />
             <span>Open Public Portal</span>
@@ -336,7 +347,7 @@ export function TrackingClient({
             type="button"
             onClick={() => void fetchTrackings(true)}
             disabled={refreshing}
-            className="cc-press cc-pill bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-60"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -347,27 +358,27 @@ export function TrackingClient({
       </div>
 
       {/* Dynamic Link Quick Reference */}
-      <div className="rounded-2xl border border-emerald-200/85 bg-emerald-50/55 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="rounded-xl border border-emerald-200/85 bg-[#e8f5f0]/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="space-y-0.5 min-w-0">
-          <div className="font-bold text-emerald-950">
+          <div className="font-semibold text-[#111b21]">
             Dynamic Tracking Link Pattern
           </div>
-          <div className="text-emerald-900 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="text-[#008069] flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
               By Order No:{" "}
-              <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
+              <code className="font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
                 {trackingOrigin}/&#123;orderno&#125;
               </code>
             </span>
             <span>
               By AWB:{" "}
-              <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
+              <code className="font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
                 {trackingOrigin}/&#123;awbNo&#125;
               </code>
             </span>
             <span>
               Status Card Only:{" "}
-              <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
+              <code className="font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
                 {trackingOrigin}/&#123;orderno&#125;?status=1
               </code>
             </span>
@@ -380,7 +391,7 @@ export function TrackingClient({
             void navigator.clipboard?.writeText(tplUrl);
             showToast(`Copied WhatsApp template URL: ${tplUrl}`);
           }}
-          className="cc-press cc-pill cc-pill-sm bg-white border border-emerald-300 text-[#008069] font-semibold cursor-pointer shrink-0"
+          className="cc-btn cc-btn-sm bg-white border border-emerald-300 text-[#008069] hover:bg-white/80 cursor-pointer shrink-0"
         >
           <Copy className="w-3.5 h-3.5" />
           <span>Copy WhatsApp Template URL</span>
@@ -395,7 +406,7 @@ export function TrackingClient({
           <MetricStatCard
             label="Tracked Orders"
             value={String(stats.total)}
-            subtext={`${TRACKING_PUBLIC_DOMAIN}/{orderno}`}
+            subtext={`${TRACKING_PUBLIC_DOMAIN}/order-id`}
           />
           <MetricStatCard
             label="Under Cutting & Ready"
@@ -415,47 +426,52 @@ export function TrackingClient({
         </div>
       )}
 
-      <TrackingFormCard
-        editingOrderId={editingOrderId}
-        resetForm={resetForm}
-        orderIdInput={orderIdInput}
-        setOrderIdInput={setOrderIdInput}
-        brandInput={brandInput}
-        setBrandInput={setBrandInput}
-        providerKeyInput={providerKeyInput}
-        setProviderKeyInput={setProviderKeyInput}
-        courierNameInput={courierNameInput}
-        setCourierNameInput={setCourierNameInput}
-        awbInput={awbInput}
-        setAwbInput={setAwbInput}
-        providerUrlInput={providerUrlInput}
-        setProviderUrlInput={setProviderUrlInput}
-        orderStatusInput={orderStatusInput}
-        setOrderStatusInput={setOrderStatusInput}
-        msgStatusInput={msgStatusInput}
-        setMsgStatusInput={setMsgStatusInput}
-        customerNameInput={customerNameInput}
-        setCustomerNameInput={setCustomerNameInput}
-        customerPhoneInput={customerPhoneInput}
-        setCustomerPhoneInput={setCustomerPhoneInput}
-        itemsInput={itemsInput}
-        setItemsInput={setItemsInput}
-        qtyInput={qtyInput}
-        setQtyInput={setQtyInput}
-        ordAmtInput={ordAmtInput}
-        setOrdAmtInput={setOrdAmtInput}
-        paidAmtInput={paidAmtInput}
-        setPaidAmtInput={setPaidAmtInput}
-        dueAmtInput={dueAmtInput}
-        setDueAmtInput={setDueAmtInput}
-        salespersonInput={salespersonInput}
-        setSalespersonInput={setSalespersonInput}
-        dispatchDateInput={dispatchDateInput}
-        setDispatchDateInput={setDispatchDateInput}
-        trackingOrigin={trackingOrigin}
-        saving={saving}
-        onSubmit={handleSave}
-      />
+      {(showCreateForm || editingOrderId) && (
+        <TrackingFormCard
+          editingOrderId={editingOrderId}
+          resetForm={() => {
+            resetForm();
+            setShowCreateForm(false);
+          }}
+          orderIdInput={orderIdInput}
+          setOrderIdInput={setOrderIdInput}
+          brandInput={brandInput}
+          setBrandInput={setBrandInput}
+          providerKeyInput={providerKeyInput}
+          setProviderKeyInput={setProviderKeyInput}
+          courierNameInput={courierNameInput}
+          setCourierNameInput={setCourierNameInput}
+          awbInput={awbInput}
+          setAwbInput={setAwbInput}
+          providerUrlInput={providerUrlInput}
+          setProviderUrlInput={setProviderUrlInput}
+          orderStatusInput={orderStatusInput}
+          setOrderStatusInput={setOrderStatusInput}
+          msgStatusInput={msgStatusInput}
+          setMsgStatusInput={setMsgStatusInput}
+          customerNameInput={customerNameInput}
+          setCustomerNameInput={setCustomerNameInput}
+          customerPhoneInput={customerPhoneInput}
+          setCustomerPhoneInput={setCustomerPhoneInput}
+          itemsInput={itemsInput}
+          setItemsInput={setItemsInput}
+          qtyInput={qtyInput}
+          setQtyInput={setQtyInput}
+          ordAmtInput={ordAmtInput}
+          setOrdAmtInput={setOrdAmtInput}
+          paidAmtInput={paidAmtInput}
+          setPaidAmtInput={setPaidAmtInput}
+          dueAmtInput={dueAmtInput}
+          setDueAmtInput={setDueAmtInput}
+          salespersonInput={salespersonInput}
+          setSalespersonInput={setSalespersonInput}
+          dispatchDateInput={dispatchDateInput}
+          setDispatchDateInput={setDispatchDateInput}
+          trackingOrigin={trackingOrigin}
+          saving={saving}
+          onSubmit={handleSave}
+        />
+      )}
 
       <TrackingTableCard
         brandFilter={brandFilter}

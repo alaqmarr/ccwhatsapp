@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Sparkles, Workflow } from "lucide-react";
+import { Bot, Workflow } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
 import {
   LANGUAGE_OPTIONS,
@@ -161,7 +161,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
         <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-semibold text-emerald-950">
-              <Sparkles className="w-4 h-4 text-[#008069]" />
+              <Bot className="w-4 h-4 text-[#008069]" />
               <span>Meta-Compliant Template Drafter (AI + Auto Flow Mapping)</span>
             </div>
             <select
@@ -195,7 +195,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               onClick={() => void onDraftWithMetaAi()}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-[#008069] hover:bg-[#006b57] text-white font-semibold cursor-pointer disabled:opacity-60 shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Bot className="w-3.5 h-3.5" />
               <span>{draftingAi ? "Drafting..." : "Draft Compliant Template"}</span>
             </button>
           </div>
@@ -554,7 +554,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               type="button"
               disabled={savingAction !== "" || liveChecks.issues.length > 0}
               onClick={() => void onSaveOrSubmit("submit_to_meta")}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
+              className="cc-btn cc-btn-primary px-5 py-2.5 cursor-pointer disabled:opacity-50"
             >
               <WhatsAppLogoIcon size={14} />
               <span>

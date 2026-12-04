@@ -49,16 +49,16 @@ export function DashboardEnquiriesAndTeam({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                         eq.brand === "CLASSIC_EDGE_53"
-                          ? "bg-indigo-100 text-indigo-800"
-                          : "bg-emerald-100 text-emerald-800"
+                          ? "bg-sky-100 text-sky-800"
+                          : "bg-[#e8f5f0] text-[#008069]"
                       }`}
                     >
                       {eq.brand === "CLASSIC_EDGE_53" ? "CE53" : "CC"}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                         eq.status === "Replied"
                           ? "bg-slate-100 text-slate-600"
                           : "bg-amber-100 text-amber-800"
@@ -90,7 +90,7 @@ export function DashboardEnquiriesAndTeam({
           <div className="overflow-x-auto">
             <table className="w-full text-xs min-w-[540px]">
               <thead>
-                <tr className="text-left text-[10.5px] uppercase tracking-wide text-slate-500 bg-slate-50">
+                <tr className="text-left text-xs text-slate-600 bg-slate-50">
                   <th className="px-3.5 py-2 font-semibold">Teammate</th>
                   <th className="px-2 py-2 font-semibold text-right">Open</th>
                   <th className="px-2 py-2 font-semibold text-right">Today</th>

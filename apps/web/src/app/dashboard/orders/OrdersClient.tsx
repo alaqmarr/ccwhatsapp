@@ -481,21 +481,21 @@ export function OrdersClient({
       {
         key: "actions",
         header: "Actions",
-        width: pixel(195),
+        width: pixel(225),
         align: "end",
         renderCell: (o) => (
-          <div className="flex items-center justify-end gap-1.5">
+          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
             <button
               type="button"
               onClick={() => setSelectedOrder(o)}
-              className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >
-              <span>Details</span>
+              Details
             </button>
             <button
               type="button"
               onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-              className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
             >
               <WhatsAppLogoIcon className="w-3 h-3" />
               <span>Template</span>
@@ -505,7 +505,7 @@ export function OrdersClient({
                 href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
                 title="Open WhatsApp Chat"
                 aria-label={`Open WhatsApp chat for ${o.custname}`}
-                className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-[#e7fce3] text-[#008069] shrink-0"
+                className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069] shrink-0"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />
               </Link>
@@ -621,7 +621,7 @@ export function OrdersClient({
             <button
               type="button"
               onClick={() => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
-              className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-primary text-[11px] cursor-pointer"
             >
               <WhatsAppLogoIcon className="w-3 h-3" />
               <span>Template</span>
@@ -673,9 +673,9 @@ export function OrdersClient({
           <button
             type="button"
             onClick={() => setShowApiPanel((v) => !v)}
-            className={`cc-press cc-pill border text-xs font-semibold cursor-pointer ${
+            className={`cc-press cc-btn cc-btn-sm border cursor-pointer ${
               showApiPanel
-                ? "border-[#00a884] bg-[#e7fce3] text-[#008069]"
+                ? "border-[#008069] bg-[#e8f5f0] text-[#008069]"
                 : "border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700"
             }`}
           >
@@ -686,7 +686,7 @@ export function OrdersClient({
           <button
             type="button"
             onClick={() => setShowAddOrder(true)}
-            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+            className="cc-press cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Order</span>
@@ -696,7 +696,7 @@ export function OrdersClient({
             type="button"
             onClick={() => void refreshData()}
             disabled={refreshing}
-            className="cc-press cc-pill bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
@@ -784,7 +784,7 @@ export function OrdersClient({
                   title={st.hint}
                   className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
                     statusFilter === st.key
-                      ? "bg-[#00a884] text-white shadow-2xs"
+                      ? "bg-[#008069] text-white shadow-2xs"
                       : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
                   }`}
                 >
@@ -825,7 +825,7 @@ export function OrdersClient({
                       <button
                         type="button"
                         onClick={() => setShowAddOrder(true)}
-                        className="cc-pill cc-pill-sm bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+                        className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Test Order</span>
@@ -865,7 +865,7 @@ export function OrdersClient({
                       <button
                         type="button"
                         onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                         <span>Template</span>
@@ -886,7 +886,8 @@ export function OrdersClient({
             </div>
 
             {/* Desktop Astryx Fixed-Column Table (md+) */}
-            <div className="hidden md:block">
+            <div className="hidden md:block overflow-x-auto">
+              <div className="min-w-[1040px]">
               <Table
                 data={filteredOrders as OrderTableRow[]}
                 columns={orderColumns}
@@ -906,7 +907,7 @@ export function OrdersClient({
                         <a
                           href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
                           download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                          className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700"
+                          className="cc-btn cc-btn-sm cc-btn-secondary"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Download Setup PDF</span>
@@ -914,7 +915,7 @@ export function OrdersClient({
                         <button
                           type="button"
                           onClick={() => setShowAddOrder(true)}
-                          className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+                          className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Add Test Order</span>
@@ -924,6 +925,7 @@ export function OrdersClient({
                   />
                 }
               />
+              </div>
             </div>
           </>
         ) : (
@@ -962,7 +964,7 @@ export function OrdersClient({
                       <button
                         type="button"
                         onClick={() => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                         <span>Send Template</span>
@@ -983,7 +985,8 @@ export function OrdersClient({
             </div>
 
             {/* Desktop Astryx Fixed-Column Quotations Table (md+) */}
-            <div className="hidden md:block">
+            <div className="hidden md:block overflow-x-auto">
+              <div className="min-w-[980px]">
               <Table
                 data={filteredQuotations as QuotationTableRow[]}
                 columns={quotationColumns}
@@ -1001,6 +1004,7 @@ export function OrdersClient({
                   />
                 }
               />
+              </div>
             </div>
           </>
         )}
@@ -1064,9 +1068,9 @@ export function OrdersClient({
                 className="w-full sm:max-w-xl max-h-[88dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in text-xs"
               >
                 <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between shrink-0">
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <h3 className="font-display text-sm font-semibold text-[#111b21] flex items-center gap-2">
                     <Truck className="w-4 h-4 text-[#008069]" />
-                    <span>Add Order (Matching Third-Party Schema)</span>
+                    <span>Add New Order</span>
                   </h3>
                   <button
                     type="button"
@@ -1082,7 +1086,7 @@ export function OrdersClient({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Order Number (orderno) *
+                  Order Number *
                 </label>
                 <input
                   type="text"
@@ -1095,7 +1099,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  External ID (id, optional number)
+                  External Reference ID (optional number)
                 </label>
                 <input
                   type="number"
@@ -1107,7 +1111,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Customer Name (custname) *
+                  Customer Name *
                 </label>
                 <input
                   type="text"
@@ -1119,7 +1123,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Customer Mobile (custmobile) *
+                  Customer Mobile *
                 </label>
                 <input
                   type="text"
@@ -1132,7 +1136,7 @@ export function OrdersClient({
               </div>
               <div className="sm:col-span-2">
                 <label className="block font-medium text-slate-700 mb-1">
-                  Item Name (itemname) *
+                  Item Name *
                 </label>
                 <input
                   type="text"
@@ -1145,7 +1149,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Qty (qty)
+                  Quantity
                 </label>
                 <input
                   type="text"
@@ -1156,7 +1160,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Order Amount (ordamt)
+                  Order Amount (₹)
                 </label>
                 <input
                   type="text"
@@ -1167,7 +1171,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Paid Amount (paidamt)
+                  Paid Amount (₹)
                 </label>
                 <input
                   type="text"
@@ -1178,7 +1182,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Due Amount (dueamt)
+                  Due Amount (₹)
                 </label>
                 <input
                   type="text"
@@ -1212,7 +1216,7 @@ export function OrdersClient({
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Courier Name (courierName)
+                  Courier Name
                 </label>
                 <input
                   type="text"
@@ -1224,7 +1228,7 @@ export function OrdersClient({
               </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">
-                      AWB Number (awbNo)
+                      AWB Number
                     </label>
                     <input
                       type="text"
@@ -1237,20 +1241,20 @@ export function OrdersClient({
 
                 </div>
 
-                <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0">
+                <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0 pb-safe">
                   <button
                     type="button"
                     onClick={() => setShowAddOrder(false)}
-                    className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 font-semibold text-slate-700 cursor-pointer"
+                    className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
                   >
-                    <span>Cancel</span>
+                    Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={savingOrder}
-                    className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
                   >
-                    <span>{savingOrder ? "Saving..." : "Save Order"}</span>
+                    {savingOrder ? "Saving..." : "Save Order"}
                   </button>
                 </div>
               </form>

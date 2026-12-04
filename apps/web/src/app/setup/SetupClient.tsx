@@ -280,19 +280,19 @@ export function SetupClient({
         </div>
       </header>
 
-      <div className="w-full px-6 py-6 space-y-6">
+      <div className="w-full px-4 sm:px-6 py-5 sm:py-6 space-y-6">
         {error && (
-          <div className="p-3.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
             {error}
           </div>
         )}
 
         {successMsg && (
-          <div className="p-3.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between">
+          <div className="p-3.5 rounded-lg bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-xs font-medium flex flex-wrap items-center justify-between gap-3">
             <span>{successMsg}</span>
             <Link
               href="/dashboard/inbox"
-              className="px-3 py-1.5 rounded bg-emerald-700 text-white text-xs font-medium"
+              className="cc-btn cc-btn-sm cc-btn-primary"
             >
               Open Customer Chats
             </Link>

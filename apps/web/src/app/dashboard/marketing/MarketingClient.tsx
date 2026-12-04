@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { FileText, RefreshCw, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { ConfirmDialog } from "@cc/ui";
 import type { MarketingInitialPayload } from "./types";
 import { useMarketingWorkspace } from "./hooks/useMarketingWorkspace";
 import { CampaignStats } from "./components/CampaignStats";
@@ -205,6 +206,17 @@ export function MarketingClient({
           onClose={() => ws.setInspectBroadcast(null)}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(ws.pendingDeleteList)}
+        title={`Remove customer list "${ws.pendingDeleteList?.name ?? ""}"?`}
+        description="This removes the saved customer list. Existing customer contacts remain safely in your directory."
+        confirmLabel="Remove List"
+        destructive
+        busy={ws.deletingList}
+        onConfirm={() => void ws.confirmDeleteList()}
+        onCancel={() => ws.setPendingDeleteList(null)}
+      />
     </div>
   );
 }

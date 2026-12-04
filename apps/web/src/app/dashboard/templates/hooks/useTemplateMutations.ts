@@ -87,6 +87,9 @@ export function useTemplateMutations(params: {
   const [aiComplianceNotes, setAiComplianceNotes] = useState<string[]>([]);
   const [sendingTest, setSendingTest] = useState<boolean>(false);
   const [testSendError, setTestSendError] = useState<string>("");
+  const [pendingDeleteTemplate, setPendingDeleteTemplate] =
+    useState<TemplateRecord | null>(null);
+  const [deletingTemplate, setDeletingTemplate] = useState<boolean>(false);
 
   const handleSaveOrSubmit = useCallback(
     async (mode: "save_draft" | "submit_to_meta") => {
@@ -197,10 +200,8 @@ export function useTemplateMutations(params: {
       action: "duplicate_template" | "toggle_pause" | "delete_template",
       tpl: TemplateRecord
     ) => {
-      if (
-        action === "delete_template" &&
-        !window.confirm(`Delete template "${tpl.name}"?`)
-      ) {
+      if (action === "delete_template") {
+        setPendingDeleteTemplate(tpl);
         return;
       }
       const res = await fetch("/api/templates", {
@@ -213,14 +214,47 @@ export function useTemplateMutations(params: {
         setActionError(data.error || "Action failed.");
         return;
       }
-      if (editingId === tpl.id && action === "delete_template") {
-        setEditingId("");
-      }
       notifySuccess(data.message || "Updated template.");
       await loadTemplatesData();
     },
-    [editingId, setEditingId, setActionError, notifySuccess, loadTemplatesData]
+    [setActionError, notifySuccess, loadTemplatesData]
   );
+
+  const confirmDeleteTemplate = useCallback(async () => {
+    if (!pendingDeleteTemplate || deletingTemplate) return;
+    setDeletingTemplate(true);
+    try {
+      const res = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete_template",
+          templateId: pendingDeleteTemplate.id,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setActionError(data.error || "Action failed.");
+        return;
+      }
+      if (editingId === pendingDeleteTemplate.id) {
+        setEditingId("");
+      }
+      setPendingDeleteTemplate(null);
+      notifySuccess(data.message || "Deleted template.");
+      await loadTemplatesData();
+    } finally {
+      setDeletingTemplate(false);
+    }
+  }, [
+    pendingDeleteTemplate,
+    deletingTemplate,
+    editingId,
+    setEditingId,
+    setActionError,
+    notifySuccess,
+    loadTemplatesData,
+  ]);
 
   const handleDraftWithMetaAi = useCallback(async () => {
     if (!aiGoal.trim()) {
@@ -371,6 +405,10 @@ export function useTemplateMutations(params: {
     handleSaveOrSubmit,
     handleSyncFromMeta,
     handleRowAction,
+    pendingDeleteTemplate,
+    setPendingDeleteTemplate,
+    deletingTemplate,
+    confirmDeleteTemplate,
     handleDraftWithMetaAi,
     handleSaveButtonFlowsOnly,
     handleSendTestMessage,

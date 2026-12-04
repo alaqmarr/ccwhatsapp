@@ -241,7 +241,7 @@ export function BroadcastComposer({
                 Safe queue duration ({estCount} contacts):
               </span>
               <span className="font-semibold text-neutral-900 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-[#00a884]" />
+                <Clock className="w-3.5 h-3.5 text-[#008069]" />
                 <span>{formatDurationLabel(estSeconds)}</span>
               </span>
             </div>
@@ -253,7 +253,7 @@ export function BroadcastComposer({
           <button
             type="submit"
             disabled={launching || !canSendBroadcasts || !bcTemplateId}
-            className="w-full py-2.5 rounded-md bg-[#1da851] hover:bg-[#178c43] disabled:opacity-50 text-white font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full cc-btn cc-btn-primary py-2.5 disabled:opacity-50 cursor-pointer"
           >
             <WhatsAppLogoIcon size={14} />
             <span>

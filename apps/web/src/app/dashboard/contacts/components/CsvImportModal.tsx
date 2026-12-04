@@ -348,14 +348,14 @@ export function CsvImportModal({
             <button
               type="button"
               onClick={onClose}
-              className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >
               <span>Cancel</span>
             </button>
             <button
               type="submit"
               disabled={importing}
-              className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-60"
             >
               <span>{importing ? "Importing Contacts..." : "Import Contacts"}</span>
             </button>

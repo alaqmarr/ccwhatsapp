@@ -264,7 +264,7 @@ export function TrackingPortalClient({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 px-4 rounded-xl bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full py-3 px-4 rounded-xl bg-[#008069] hover:bg-[#006b57] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
               >
                 <span>{loading ? "Looking up your shipment..." : "Track Order Now"}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -273,10 +273,10 @@ export function TrackingPortalClient({
 
             {/* Redirecting Banner */}
             {redirectingTo && tracking && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
+              <div className="rounded-xl bg-[#e8f5f0] border border-emerald-200 p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-0.5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                    <div className="text-xs font-semibold text-[#008069]">
                       Shipment Found • {tracking.providerName}
                     </div>
                     <p className="text-sm font-medium text-emerald-950">
@@ -324,7 +324,7 @@ export function TrackingPortalClient({
                     <div
                       className="cc-progress-fill"
                       style={{
-                        width: `${Math.round(((activeStep + 1) / STATUS_STEPS.length) * 100)}%`,
+                        transform: `scaleX(${(activeStep + 1) / STATUS_STEPS.length})`,
                       }}
                     />
                   </div>
@@ -404,7 +404,7 @@ export function TrackingPortalClient({
                   href={waSupportUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold"
+                  className="cc-btn cc-btn-sm cc-btn-primary"
                 >
                   <WhatsAppLogoIcon size={13} />
                   <span>Ask Dispatch Desk on WhatsApp</span>

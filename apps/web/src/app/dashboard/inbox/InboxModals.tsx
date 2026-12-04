@@ -36,10 +36,17 @@ export function AssignTeamModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Assign team and escalation priority"
+      onClick={onClose}
+      className="fixed inset-0 z-[900] bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+    >
       <form
         onSubmit={onSubmit}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
@@ -134,15 +141,15 @@ export function AssignTeamModal({
             <button
               type="button"
               onClick={onClose}
-              className="cc-press cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >
-              <span>Cancel</span>
+              Cancel
             </button>
             <button
               type="submit"
-              className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
             >
-              <span>Save Assignment</span>
+              Save Assignment
             </button>
           </div>
         </div>
@@ -167,8 +174,17 @@ export function ResolveChatModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Mark chat resolved"
+      onClick={onClose}
+      className="fixed inset-0 z-[900] bg-slate-900/40 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto scroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] p-4 sm:p-5 pb-safe space-y-4 shadow-2xl cc-modal-in"
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-neutral-900">
             Mark Chat Resolved
@@ -195,16 +211,16 @@ export function ResolveChatModal({
           <button
             type="button"
             onClick={onClose}
-            className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
           >
-            <span>Cancel</span>
+            Cancel
           </button>
           <button
             type="button"
             onClick={onResolve}
-            className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
-            <span>Save &amp; Close Chat</span>
+            Save &amp; Close Chat
           </button>
         </div>
       </div>

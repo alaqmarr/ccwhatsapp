@@ -100,7 +100,7 @@ export function OrderDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in"
+        className="w-full sm:max-w-2xl max-h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden cc-modal-in pb-safe"
       >
         <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -142,7 +142,7 @@ export function OrderDetailModal({
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-800 inline-flex items-center gap-2">
                 <span>Order Progress Stage</span>
-                <span className="text-[10.5px] font-mono font-bold text-[#008069] bg-[#e7fce3] px-2 py-0.5 rounded-full tabular-nums">
+                <span className="text-[11px] font-mono font-semibold text-[#008069] bg-[#e8f5f0] px-2 py-0.5 rounded-full tabular-nums">
                   {activeStepIdx + 1} / {ORDER_PROCESS_STEPS.length} ({Math.round(((activeStepIdx + 1) / ORDER_PROCESS_STEPS.length) * 100)}%)
                 </span>
               </span>
@@ -154,7 +154,7 @@ export function OrderDetailModal({
               <div
                 className="cc-progress-fill"
                 style={{
-                  width: `${Math.round(((activeStepIdx + 1) / ORDER_PROCESS_STEPS.length) * 100)}%`,
+                  transform: `scaleX(${(activeStepIdx + 1) / ORDER_PROCESS_STEPS.length})`,
                 }}
               />
             </div>
@@ -170,9 +170,9 @@ export function OrderDetailModal({
                     title={st.hint}
                     className={`cc-press rounded-[10px] px-2.5 py-2 text-left border cursor-pointer transition-colors ${
                       isSelected
-                        ? "bg-[#00a884] text-white border-[#00a884] font-semibold ring-2 ring-[#00a884]/25 shadow-xs"
+                        ? "bg-[#008069] text-white border-[#008069] font-semibold ring-2 ring-[#008069]/25 shadow-xs"
                         : isCompleted
-                        ? "bg-[#e7fce3] text-[#008069] border-[#00a884]/35 font-medium"
+                        ? "bg-[#e8f5f0] text-[#008069] border-[#008069]/35 font-medium"
                         : "bg-white text-slate-600 border-neutral-200 hover:bg-slate-100"
                     }`}
                   >
@@ -210,7 +210,7 @@ export function OrderDetailModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                Courier Name (courierName)
+                Courier Name
               </label>
               <input
                 type="text"
@@ -223,7 +223,7 @@ export function OrderDetailModal({
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                AWB / LR Number (awbNo)
+                AWB / LR Number
               </label>
               <input
                 type="text"
@@ -236,7 +236,7 @@ export function OrderDetailModal({
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                Dispatch Date (dispatchdate)
+                Dispatch Date
               </label>
               <input
                 type="text"
@@ -249,7 +249,7 @@ export function OrderDetailModal({
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                WhatsApp Message Status (msgstatus)
+                WhatsApp Message Status
               </label>
               <select
                 value={msgstatus}
@@ -264,7 +264,7 @@ export function OrderDetailModal({
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                Paid Amount (paidamt)
+                Paid Amount (₹)
               </label>
               <input
                 type="text"
@@ -276,7 +276,7 @@ export function OrderDetailModal({
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                Due Amount (dueamt)
+                Due Amount (₹)
               </label>
               <input
                 type="text"
@@ -294,7 +294,7 @@ export function OrderDetailModal({
               <button
                 type="button"
                 onClick={() => onOpenSendTemplate(order)}
-                className="cc-pill bg-[#25d366]/15 hover:bg-[#25d366]/25 text-[#008069] font-semibold cursor-pointer"
+                className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 cursor-pointer"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                 <span>Send Template Message</span>
@@ -302,7 +302,7 @@ export function OrderDetailModal({
               {order.conversationId && (
                 <Link
                   href={`/dashboard/inbox?chat=${encodeURIComponent(order.conversationId)}`}
-                  className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700 font-semibold"
+                  className="cc-btn cc-btn-sm cc-btn-secondary"
                 >
                   <WhatsAppLogoIcon className="w-3.5 h-3.5 text-[#008069]" />
                   <span>Open Chat</span>
@@ -312,7 +312,7 @@ export function OrderDetailModal({
                 <Link
                   href={`/tracking/${encodeURIComponent(order.orderno)}`}
                   target="_blank"
-                  className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700 font-semibold"
+                  className="cc-btn cc-btn-sm cc-btn-secondary"
                 >
                   <Truck className="w-3.5 h-3.5 text-[#008069]" />
                   <span>Tracking Link</span>
@@ -325,14 +325,14 @@ export function OrderDetailModal({
                 type="button"
                 disabled={saving}
                 onClick={onClose}
-                className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700 font-semibold cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
               >
-                <span>Close</span>
+                Close
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer disabled:opacity-50"
+                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Save Changes</span>

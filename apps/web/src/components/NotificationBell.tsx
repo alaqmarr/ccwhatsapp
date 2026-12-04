@@ -311,8 +311,18 @@ export function NotificationBell({
       }
       setOpen(false);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
 
   async function markAllRead() {
@@ -386,7 +396,7 @@ export function NotificationBell({
       >
         <Bell className="w-4.5 h-4.5" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+          <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-600 text-white text-[10.5px] font-semibold flex items-center justify-center tabular-nums">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -398,29 +408,29 @@ export function NotificationBell({
           <div
             ref={dropRef}
             style={{ top: pos.top, left: pos.left, width: pos.width }}
-            className="fixed z-[1000] rounded-xl bg-white border border-neutral-200 shadow-2xl overflow-hidden"
+            className="fixed z-[1000] rounded-2xl bg-white border border-[#d1d7db] shadow-2xl overflow-hidden cc-popover-in"
           >
-            <div className="px-3.5 py-2.5 border-b border-neutral-200 flex items-center justify-between bg-slate-50">
-              <span className="text-sm font-semibold text-slate-900">
+            <div className="px-3.5 py-2.5 border-b border-neutral-200 flex items-center justify-between bg-neutral-50">
+              <span className="text-sm font-semibold text-[#111b21]">
                 Notifications
               </span>
               <button
                 type="button"
                 onClick={markAllRead}
                 disabled={unread === 0}
-                className="text-[11px] font-medium text-[#008069] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-medium text-[#008069] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" /> Mark all read
               </button>
             </div>
 
             {chromePrefs.supported && (
-              <div className="px-3.5 py-2 border-b border-neutral-200 bg-neutral-50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-medium text-slate-700">
-                  Chrome alerts:{" "}
-                  <strong className="text-slate-900">
+              <div className="px-3.5 py-2 border-b border-neutral-200 bg-neutral-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[#54656f]">
+                  Desktop alerts:{" "}
+                  <strong className="text-[#111b21]">
                     {chromePrefs.permission === "denied"
-                      ? "Blocked in Chrome"
+                      ? "Blocked in browser"
                       : chromePrefs.permission !== "granted"
                       ? "Not enabled"
                       : chromePrefs.enabled
@@ -433,7 +443,7 @@ export function NotificationBell({
                     <button
                       type="button"
                       onClick={() => void handleEnableChromeAlerts()}
-                      className="px-2 py-1 rounded bg-[#00a884] hover:bg-[#008f6f] text-white font-semibold cursor-pointer"
+                      className="px-2.5 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white font-semibold cursor-pointer"
                     >
                       Enable
                     </button>
@@ -446,10 +456,10 @@ export function NotificationBell({
                           setChromeNotificationsEnabled(!chromePrefs.enabled);
                           syncPrefs();
                         }}
-                        className={`px-2 py-1 rounded border font-medium cursor-pointer ${
+                        className={`px-2 py-1 rounded-md border font-medium cursor-pointer ${
                           chromePrefs.enabled
-                            ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                            : "bg-white border-neutral-300 text-slate-600"
+                            ? "bg-[#e8f5f0] border-emerald-200 text-[#008069]"
+                            : "bg-white border-neutral-300 text-[#54656f]"
                         }`}
                       >
                         {chromePrefs.enabled ? "Pause" : "Turn on"}
@@ -467,7 +477,7 @@ export function NotificationBell({
                             ? "Mute notification chime"
                             : "Unmute notification chime"
                         }
-                        className="p-1 rounded border border-neutral-300 bg-white text-slate-700 hover:bg-neutral-100 cursor-pointer"
+                        className="p-1 rounded-md border border-neutral-300 bg-white text-[#54656f] hover:bg-neutral-100 cursor-pointer"
                       >
                         {chromePrefs.soundEnabled ? (
                           <Volume2 className="w-3.5 h-3.5 text-[#008069]" />
@@ -478,7 +488,7 @@ export function NotificationBell({
                       <button
                         type="button"
                         onClick={() => void handleSendTestAlert()}
-                        className="px-2 py-1 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-slate-700 font-medium cursor-pointer"
+                        className="px-2 py-1 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-[#111b21] font-medium cursor-pointer"
                       >
                         Test
                       </button>
@@ -488,9 +498,9 @@ export function NotificationBell({
               </div>
             )}
 
-            <div className="max-h-[65dvh] overflow-y-auto divide-y divide-neutral-100">
+            <div className="max-h-[65dvh] overflow-y-auto scroll-contain divide-y divide-neutral-100">
               {items.length === 0 ? (
-                <p className="p-5 text-center text-xs text-neutral-500">
+                <p className="p-5 text-center text-xs text-[#667781]">
                   Nothing yet. When a teammate writes @{"{your name}"} in a chat
                   note, or ACRIO answers your question, it shows up here.
                 </p>
@@ -502,14 +512,14 @@ export function NotificationBell({
                       n.conversationId
                     )}`}
                     onClick={() => openItem(n)}
-                    className={`flex gap-2.5 px-3.5 py-2.5 hover:bg-slate-50 ${
-                      n.isRead ? "" : "bg-emerald-50/50"
+                    className={`flex gap-2.5 px-3.5 py-2.5 hover:bg-neutral-50 ${
+                      n.isRead ? "" : "bg-[#e8f5f0]/60"
                     }`}
                   >
                     <span
                       className={`mt-0.5 w-6 h-6 rounded-full shrink-0 flex items-center justify-center ${
                         n.type === "ACRIO_REPLY"
-                          ? "bg-[#e7fce3] text-[#008069]"
+                          ? "bg-[#e8f5f0] text-[#008069]"
                           : n.type === "CALLBACK"
                           ? "bg-rose-100 text-rose-700"
                           : "bg-amber-100 text-amber-800"
@@ -524,22 +534,22 @@ export function NotificationBell({
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2 text-[11.5px]">
-                        <span className="font-semibold text-slate-900 truncate">
+                      <span className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#111b21] truncate">
                           {n.type === "ACRIO_REPLY"
                             ? "ACRIO answered you"
                             : n.type === "CALLBACK"
                             ? "New callback request"
                             : `${n.fromName} mentioned you`}
                         </span>
-                        <span className="text-slate-400 shrink-0">
+                        <span className="text-[11px] text-[#667781] tabular-nums shrink-0">
                           {timeAgo(n.createdAt)}
                         </span>
                       </span>
-                      <span className="block text-[11px] text-slate-500 truncate">
+                      <span className="block text-[11px] text-[#54656f] truncate">
                         Chat with {n.customerName}
                       </span>
-                      <span className="block text-xs text-slate-700 line-clamp-2 mt-0.5 [overflow-wrap:anywhere]">
+                      <span className="block text-xs text-[#111b21] line-clamp-2 mt-0.5 [overflow-wrap:anywhere]">
                         {n.text}
                       </span>
                     </span>

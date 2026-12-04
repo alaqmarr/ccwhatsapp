@@ -199,7 +199,7 @@ export function AttachmentPickerPopover({
   }
 
   return (
-    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-3 max-w-3xl max-h-[70dvh] overflow-y-auto">
+    <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-4 mb-1.5 z-30 rounded-xl bg-white border border-[#d1d7db] shadow-2xl p-3 sm:p-3.5 space-y-3 max-w-3xl max-h-[75dvh] flex flex-col overflow-hidden scroll-contain cc-popover-in">
       <PreSendFileConfirmModal
         target={pendingConfirm}
         busy={uploading}
@@ -211,14 +211,14 @@ export function AttachmentPickerPopover({
             : undefined
         }
       />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f2f5] pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f2f5] pb-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={() => setTab("UPLOAD")}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               tab === "UPLOAD"
-                ? "bg-[#00a884] text-white"
+                ? "bg-[#008069] text-white"
                 : "bg-[#f0f2f5] text-[#54656f] hover:text-[#111b21]"
             }`}
           >
@@ -231,9 +231,9 @@ export function AttachmentPickerPopover({
           <button
             type="button"
             onClick={() => setTab("CATALOG")}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               tab === "CATALOG"
-                ? "bg-[#00a884] text-white"
+                ? "bg-[#008069] text-white"
                 : "bg-[#f0f2f5] text-[#54656f] hover:text-[#111b21]"
             }`}
           >
@@ -247,39 +247,41 @@ export function AttachmentPickerPopover({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded hover:bg-neutral-100 text-[#667781] cursor-pointer shrink-0"
+          className="p-1 rounded-md hover:bg-neutral-100 text-[#667781] cursor-pointer shrink-0"
           aria-label="Close attachment picker"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {tab === "UPLOAD" ? (
-        <CustomUploadTab
-          uploading={uploading}
-          onFilesSelected={(files) => openPreUploadConfirmation(files)}
-        />
-      ) : (
-        <CataloguePickerTab
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          catalogLoading={catalogLoading}
-          products={products}
-          resources={resources}
-          onStageAndClose={(att) => {
-            onStageAttachment(att);
-            onClose();
-          }}
-          onStageManyAndClose={(atts) => {
-            if (onStageAttachments) {
-              onStageAttachments(atts);
-            } else if (atts[0]) {
-              onStageAttachment(atts[0]);
-            }
-            onClose();
-          }}
-        />
-      )}
+      <div className="min-h-0 flex-1 overflow-y-auto scroll-contain">
+        {tab === "UPLOAD" ? (
+          <CustomUploadTab
+            uploading={uploading}
+            onFilesSelected={(files) => openPreUploadConfirmation(files)}
+          />
+        ) : (
+          <CataloguePickerTab
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            catalogLoading={catalogLoading}
+            products={products}
+            resources={resources}
+            onStageAndClose={(att) => {
+              onStageAttachment(att);
+              onClose();
+            }}
+            onStageManyAndClose={(atts) => {
+              if (onStageAttachments) {
+                onStageAttachments(atts);
+              } else if (atts[0]) {
+                onStageAttachment(atts[0]);
+              }
+              onClose();
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

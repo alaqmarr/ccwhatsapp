@@ -107,7 +107,7 @@ export function TrackingTableCard({
               title={st.hint}
               className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
                 stageFilter === st.key
-                  ? "bg-[#00a884] text-white"
+                  ? "bg-[#008069] text-white"
                   : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
               }`}
             >
@@ -145,18 +145,18 @@ export function TrackingTableCard({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full table-fixed text-left text-xs min-w-[980px]">
+          <table className="w-full table-fixed text-left text-xs min-w-[1060px]">
             <colgroup>
+              <col className="w-[14%]" />
               <col className="w-[15%]" />
-              <col className="w-[16%]" />
-              <col className="w-[18%]" />
-              <col className="w-[12%]" />
+              <col className="w-[17%]" />
+              <col className="w-[11%]" />
               <col className="w-[14%]" />
               <col className="w-[13%]" />
-              <col className="w-[5%]" />
-              <col className="w-[7%]" />
+              <col className="w-[6%]" />
+              <col className="w-[10%]" />
             </colgroup>
-            <thead className="bg-slate-50 border-b border-neutral-200 text-slate-600 uppercase text-[11px]">
+            <thead className="bg-slate-50 border-b border-neutral-200 text-[#54656f] text-xs">
               <tr>
                 <th className="px-4 py-3 font-semibold">Order No &amp; Link</th>
                 <th className="px-4 py-3 font-semibold">Customer</th>

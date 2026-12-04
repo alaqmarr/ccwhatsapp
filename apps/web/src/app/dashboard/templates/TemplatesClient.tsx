@@ -4,7 +4,7 @@ import React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Plus, RefreshCw } from "lucide-react";
-import { CardListSkeleton, ElementErrorState } from "@cc/ui";
+import { CardListSkeleton, ConfirmDialog, ElementErrorState } from "@cc/ui";
 import type { TemplatesInitialData } from "./types";
 import { useTemplatesWorkspace } from "./hooks/useTemplatesWorkspace";
 import { TemplateStatsRow } from "./components/TemplateStatsRow";
@@ -76,7 +76,7 @@ export function TemplatesClient({
               <button
                 type="button"
                 onClick={() => ws.applyStarterPreset("HOSPITALITY")}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-medium cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Reset New Blank / Preset</span>
@@ -202,6 +202,17 @@ export function TemplatesClient({
           onSubmit={ws.handleSendTestMessage}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(ws.pendingDeleteTemplate)}
+        title={`Delete template "${ws.pendingDeleteTemplate?.name ?? ""}"?`}
+        description="This removes the template from your workspace library and cannot be undone."
+        confirmLabel="Delete Template"
+        destructive
+        busy={ws.deletingTemplate}
+        onConfirm={() => void ws.confirmDeleteTemplate()}
+        onCancel={() => ws.setPendingDeleteTemplate(null)}
+      />
     </div>
   );
 }

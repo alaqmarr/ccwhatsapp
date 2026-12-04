@@ -78,19 +78,19 @@ export function TemplateSelectorSection({
                   onClick={() => onSelectTemplate(tpl.id)}
                   className={`text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer ${
                     selected
-                      ? "border-[#00a884] bg-emerald-50/70"
-                      : "border-neutral-200 bg-white hover:border-[#00a884]/70 hover:bg-neutral-50"
+                      ? "border-[#008069] bg-[#e8f5f0]"
+                      : "border-[#d1d7db] bg-white hover:border-[#008069]/70 hover:bg-neutral-50"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-neutral-900 truncate">
+                    <span className="text-xs font-semibold text-[#111b21] truncate">
                       {tpl.name}
                     </span>
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0">
+                    <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] shrink-0">
                       {idx === 0 ? "#1 First" : `#${idx + 1}`}
                     </span>
                   </div>
-                  <p className="text-[11px] text-neutral-600 line-clamp-2 mt-1">
+                  <p className="text-[11px] text-[#54656f] line-clamp-2 mt-1">
                     {tpl.bodyText}
                   </p>
                 </button>
@@ -101,18 +101,18 @@ export function TemplateSelectorSection({
       )}
 
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-neutral-700">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-xs font-medium text-[#111b21]">
             Approved WhatsApp Template ({templates.length})
           </label>
-          <div className="relative w-44">
+          <div className="relative w-full sm:w-44">
             <Search className="w-3 h-3 text-neutral-400 absolute left-2 top-2" />
             <input
               type="text"
               value={tplSearch}
               onChange={(e) => onTplSearchChange(e.target.value)}
               placeholder="Filter templates"
-              className="w-full pl-6 pr-2 py-1 rounded border border-neutral-300 text-[11px]"
+              className="w-full pl-6 pr-2 py-1 rounded-md border border-[#d1d7db] text-xs"
             />
           </div>
         </div>
@@ -193,8 +193,8 @@ export function TemplateSelectorSection({
 
       {activeTpl && (
         <div className="rounded-lg border border-[#b7ebaf] bg-[#efeae2] p-3 space-y-1.5">
-          <div className="text-[10.5px] font-semibold text-[#008069] uppercase tracking-wide">
-            WhatsApp Template Preview
+          <div className="text-xs font-semibold text-[#008069]">
+            WhatsApp template preview
           </div>
           <div className="rounded-lg bg-[#d9fdd3] px-3 py-2 text-xs text-[#111b21] whitespace-pre-wrap shadow-2xs">
             {renderedPreview}

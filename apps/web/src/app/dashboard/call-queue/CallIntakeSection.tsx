@@ -311,7 +311,7 @@ export function CallIntakeSection({
           <button
             type="submit"
             disabled={submitting || uploadingAudio || uploadingFile}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="cc-btn cc-btn-primary px-5 py-2.5 cursor-pointer disabled:opacity-50"
           >
             {submitting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

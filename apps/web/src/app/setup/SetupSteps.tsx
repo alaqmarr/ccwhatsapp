@@ -28,8 +28,8 @@ export function DevAccountStepCard({
 }) {
   if (hasDevAccount) {
     return (
-      <div className="p-4 rounded-lg bg-white border border-neutral-200 flex items-center gap-2.5 text-xs text-neutral-700">
-        <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+      <div className="p-4 rounded-xl bg-white border border-[#d1d7db]/80 flex items-center gap-2.5 text-xs text-[#111b21] shadow-2xs">
+        <Check className="w-4 h-4 text-[#008069] shrink-0" />
         <span>
           Developer account is active.{" "}
           {currentUserRole === "DEV"
@@ -41,7 +41,7 @@ export function DevAccountStepCard({
   }
 
   return (
-    <section className="p-5 rounded-lg bg-white border border-neutral-200 space-y-4">
+    <section className="p-5 rounded-xl bg-white border border-[#d1d7db]/80 space-y-4 shadow-2xs">
       <div>
         <h2 className="text-sm font-semibold text-neutral-900">
           1. Create Developer Account
@@ -121,7 +121,7 @@ export function WebhookDetailsCard({
   onCopy: (label: string, val: string) => void;
 }) {
   return (
-    <section className="p-5 rounded-lg bg-white border border-neutral-200 space-y-4">
+    <section className="p-5 rounded-xl bg-white border border-[#d1d7db]/80 space-y-4 shadow-2xs">
       <div>
         <h2 className="text-sm font-semibold text-neutral-900">
           Webhook Details for Meta Dashboard

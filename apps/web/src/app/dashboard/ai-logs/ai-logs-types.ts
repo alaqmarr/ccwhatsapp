@@ -117,7 +117,7 @@ export function outcomeBadgeStyle(
 ): string {
   switch (outcome) {
     case "LIVE_AI":
-      return "bg-violet-50 text-violet-800 border-violet-200";
+      return "bg-[#e8f5f0] text-[#005c4b] border-[#a7dfd0]";
     case "RESPONSE_CACHE":
       return "bg-emerald-50 text-emerald-800 border-emerald-200";
     case "LOCAL_FALLBACK":

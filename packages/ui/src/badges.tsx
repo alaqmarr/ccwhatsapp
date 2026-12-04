@@ -6,13 +6,13 @@ export function RoleBadge({ role }: { role: UserRole }) {
   const styles: Record<UserRole, string> = {
     DEV: "bg-slate-900 text-white border-slate-900",
     SUPERADMIN: "bg-amber-50 text-amber-900 border-amber-200/90",
-    MANAGER: "bg-purple-50 text-purple-900 border-purple-200/90",
-    ADMIN: "bg-blue-50 text-blue-800 border-blue-200/90",
-    STAFF: "bg-emerald-50 text-emerald-800 border-emerald-200/90",
+    MANAGER: "bg-teal-50 text-teal-900 border-teal-200/90",
+    ADMIN: "bg-sky-50 text-sky-800 border-sky-200/90",
+    STAFF: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
     CLIENT: "bg-slate-100 text-slate-700 border-slate-300",
   };
   const label: Record<UserRole, string> = {
-    DEV: "Dev • Superadmin",
+    DEV: "Dev · Superadmin",
     SUPERADMIN: "Superadmin",
     MANAGER: "Manager",
     ADMIN: "Admin",
@@ -21,7 +21,7 @@ export function RoleBadge({ role }: { role: UserRole }) {
   };
   return (
     <span
-      className={`cc-pill cc-pill-sm text-[10px] font-bold uppercase tracking-[0.06em] border ${
+      className={`cc-pill cc-pill-sm text-[11px] font-semibold border ${
         styles[role] || styles.STAFF
       }`}
     >
@@ -32,7 +32,7 @@ export function RoleBadge({ role }: { role: UserRole }) {
 
 export function AccountStatusBadge({ status }: { status: AccountStatus }) {
   const styles: Record<AccountStatus, string> = {
-    ACTIVE: "bg-emerald-50 text-emerald-700 border-emerald-200/90",
+    ACTIVE: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
     PENDING_APPROVAL: "bg-amber-50 text-amber-800 border-amber-200/90",
     UNVERIFIED_EMAIL: "bg-slate-100 text-slate-700 border-slate-300",
     REJECTED: "bg-red-50 text-red-700 border-red-200/90",
@@ -47,7 +47,7 @@ export function AccountStatusBadge({ status }: { status: AccountStatus }) {
   };
   return (
     <span
-      className={`cc-pill cc-pill-sm text-[10px] font-bold uppercase tracking-[0.055em] border ${styles[status]}`}
+      className={`cc-pill cc-pill-sm text-[11px] font-semibold border ${styles[status]}`}
     >
       <span>{labels[status]}</span>
     </span>
@@ -65,15 +65,15 @@ export function MetricStatCard({
   accent?: "blue" | "emerald" | "purple" | "amber";
 }) {
   return (
-    <div className="cc-card-surface bg-white rounded-xl p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+    <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 shadow-2xs">
+      <p className="text-xs font-medium text-[#54656f]">
         {label}
       </p>
-      <p className="metric-value text-[28px] font-bold text-slate-900 mt-1.5">
+      <p className="metric-value text-2xl sm:text-[26px] font-semibold tracking-tight text-[#111b21] mt-1.5">
         {value}
       </p>
       {subtext && (
-        <p className="text-xs leading-relaxed text-slate-500 mt-1.5">{subtext}</p>
+        <p className="text-xs leading-relaxed text-[#54656f] mt-1.5">{subtext}</p>
       )}
     </div>
   );
@@ -111,10 +111,10 @@ export function StatCardsSkeleton({
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="bg-white rounded-xl border border-neutral-200/85 p-4 space-y-2.5 shadow-2xs"
+          className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-2.5 shadow-2xs"
         >
-          <SkeletonBlock className="h-3 w-24" delayMs={idx * 45} />
-          <SkeletonBlock className="h-7 w-16" delayMs={idx * 45 + 30} />
+          <SkeletonBlock className="h-3.5 w-24" delayMs={idx * 45} />
+          <SkeletonBlock className="h-7 w-20" delayMs={idx * 45 + 30} />
           <SkeletonBlock className="h-3 w-36" delayMs={idx * 45 + 60} />
         </div>
       ))}
@@ -137,7 +137,7 @@ export function CardListSkeleton({
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className={`rounded-xl border border-neutral-200/85 bg-white shadow-2xs ${
+          className={`rounded-xl border border-[#d1d7db]/80 bg-white shadow-2xs ${
             compact ? "p-3 space-y-2" : "p-4 space-y-2.5"
           }`}
         >
@@ -164,7 +164,7 @@ export function TableRowsSkeleton({
 }) {
   const colCount = columns ?? cols ?? 5;
   return (
-    <div className="w-full divide-y divide-neutral-200" aria-busy="true">
+    <div className="w-full overflow-hidden divide-y divide-neutral-200" aria-busy="true">
       {Array.from({ length: rows }).map((_, rIdx) => (
         <div
           key={rIdx}
@@ -307,9 +307,9 @@ export function ElementErrorState({
           type="button"
           disabled={retrying}
           onClick={onRetry}
-          className="cc-press cc-pill cc-pill-sm bg-white hover:bg-red-100/70 border border-red-300 text-red-900 text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+          className="cc-btn cc-btn-sm bg-white hover:bg-red-100/70 border border-red-300 text-red-900 cursor-pointer disabled:opacity-60 shrink-0"
         >
-          <span>{retrying ? "Retrying..." : "Try Again"}</span>
+          {retrying ? "Retrying..." : "Try Again"}
         </button>
       )}
     </div>

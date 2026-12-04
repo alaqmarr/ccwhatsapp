@@ -44,10 +44,10 @@ export default function RootLayout({
         />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"
         />
       </head>
-      <body className="min-h-dvh w-full font-sans antialiased bg-slate-50 text-slate-900">
+      <body className="min-h-dvh w-full font-sans antialiased bg-neutral-50 text-neutral-900">
         <Theme theme={themes[defaultThemeSlug]} mode="light">
           <QueryProvider>
             <AppUpdateBanner />

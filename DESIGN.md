@@ -10,9 +10,10 @@ Built around the familiar speed and calm clarity of WhatsApp Web so staff member
 ## 2. Color Tokens
 | Token | Value | Usage |
 | --- | --- | --- |
-| `--cc-brand` | `#00a884` | Primary WhatsApp teal-green actions, active states, send button |
-| `--cc-brand-hover` | `#008069` | Hover/pressed teal-green & accessible link text |
-| `--cc-brand-tint` | `#e7fce3` | Soft active pills, subtle selection highlight |
+| `--cc-brand` | `#008069` | Primary accessible WhatsApp teal-green for buttons, active accents, links (`>= 4.5:1` on white) |
+| `--cc-brand-hover` | `#006b57` | Hover/pressed primary teal-green |
+| `--cc-brand-ring` | `#00a884` | Focus rings, live status dots, borders (non-text accents) |
+| `--cc-brand-tint` | `#e8f5f0` | Soft active pills, selected nav items, subtle highlights |
 | `--cc-wa-unread` | `#25d366` | Unread count dot & live WhatsApp badge |
 | `--cc-canvas` | `#efeae2` | Chat conversation background |
 | `--cc-bubble-out` | `#d9fdd3` | Outgoing staff & system bubbles |
@@ -23,30 +24,27 @@ Built around the familiar speed and calm clarity of WhatsApp Web so staff member
 | `--cc-muted` | `#54656f` | Secondary metadata & timestamps |
 
 ## 3. Typography & Hierarchy
-- **UI Body & Inputs:** `Plus Jakarta Sans`, minimum `16px` on coarse touch inputs to prevent iOS Safari zoom.
-- **Headings & Metric Numerals:** `Outfit` with `tabular-nums lining-nums` on timestamps, counts, and currency values (`₹`).
-- **Codes & IDs:** `JetBrains Mono` strictly for phones, tracking numbers, and short links (`ccapl.cc`).
+- **UI Body, Headings & Inputs:** `Geist` (`--font-geist-sans`), clean neo-grotesque hierarchy with tight negative tracking (`-0.025em`) on page titles and `tabular-nums lining-nums` on timestamps, KPI numerals, counts, and currency values (`₹`). Minimum `16px` on coarse touch inputs via unlayered `@media (pointer: coarse)` to prevent iOS Safari zoom.
+- **Codes & IDs:** `Geist Mono` (`--font-geist-mono`) strictly for phone numbers, order numbers, tracking numbers, and short links (`ccapl.cc`).
 
-## 4. Motion, Spring Physics & Concentric Geometry
+## 4. Motion, Corner System & Surface Rules
 - **Damped harmonic-oscillator spring curves (GPU-composited CSS `linear()`):**
   - `--spring-snappy`: critically damped spring (`240ms`) for tactile press release, popovers, and menus
-  - `--spring-fluid`: gentle under-damped spring (`280-300ms`) for modals, toasts, and card lifts
+  - `--spring-fluid`: gentle under-damped spring (`280-300ms`) for modals, toasts, and transform progress bars
   - `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)` & `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` for sheets and fast press compression (`90ms`)
-- **Optical pill math (`.cc-pill`, `.cc-pill-sm`, `.cc-pill-lg`):**
-  - Uses true semicircular cap radius `--pill: calc(var(--py) + 0.5lh)` instead of `999px`
-  - Pulls leading/trailing icons concentrically into the cap via `--edge: calc(var(--py) - var(--px))`
-  - Compensates text label corner loss via `--edge: calc(var(--r) * (1 - pi / 4) * var(--r) / var(--pill))`
-  - Adapts automatically for icon-left, icon-right, text-only, and icon-only pills
+- **Crisp button & card geometry (Hallmark modern-minimal + Astryx medium corners):**
+  - Buttons (`.cc-btn`, `.cc-btn-sm`, `.cc-btn-primary`, `.cc-btn-secondary`): `rounded-lg` (`8px` radius), `40px` / `34px` comfortable height, high-contrast `#008069` primary fill or crisp `#ffffff` secondary border.
+  - True pills (`.cc-pill`, `.cc-pill-sm`, `.cc-pill-lg`): reserved for filter chips, segmented tabs, and status tags with positive balanced padding and semicircular `--pill` cap radius.
+  - Static cards (`.cc-card-surface`) stay flat without hover lift; only clickable cards add `.cc-card-interactive`.
+  - Popovers separate `.cc-popover-surface` (glass panel) from `.cc-popover-in` (entrance animation).
 - **Concentric corner-radius math (`R_outer = R_inner + padding`):**
   - `16px` popovers (`rounded-2xl`) with `6px` padding (`p-1.5`) contain `10px` inner rows (`rounded-[10px]`)
   - `12px` cards (`rounded-xl`) with `4px` inset contain `8px` inner chips (`rounded-lg`)
-- **Optical elevation:** Layered `0.5px` contact ring + soft ambient shadow (`--shadow-bubble`, `--shadow-popover`, `--shadow-float`) paired with translucent glass headers (`.cc-chrome-glass`).
-- **Strict GPU-composited properties only:** Animate `transform`, `opacity`, and `clip-path`. Never `transition-all` or layout properties (`width`, `height`, `top`, `left`).
-- **Zero delay for high-frequency actions:** Keyboard palette (`Cmd/Ctrl + K`), in-chat search (`Ctrl + F`), filter switching, and virtualized thread selection respond at `0ms`.
+- **Strict GPU-composited properties only:** Animate `transform`, `opacity`, and `clip-path`. Progress bars animate `transform: scaleX(...)` via `.cc-progress-fill`. Never `transition-all` or layout properties (`width`, `height`, `top`, `left`).
 - **Accessibility:** Honor `@media (prefers-reduced-motion: reduce)` and `@media (prefers-reduced-transparency: reduce)`.
 
 ## 5. Meta Astryx Integration (`github.com/meta/astryx`)
-- **Packages:** `@astryxdesign/core`, `@astryxdesign/theme-neutral`, `@stylexjs/stylex`, and `@astryxdesign/cli`.
-- **Cascade Layer Order:** `@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;` declared at the very top of `apps/web/src/app/globals.css` before Tailwind CSS, `@astryxdesign/core/reset.css`, `@astryxdesign/core/astryx.css`, and `@astryxdesign/theme-neutral/theme.css`.
-- **Root Theme Provider:** `apps/web/src/app/layout.tsx` wraps the app in Astryx `<Theme theme={themes[defaultThemeSlug]}>` (`apps/web/src/lib/astryx-themes.ts`) paired with Classic Concepts brand variables (`--cc-brand: #00a884`) inherited via CSS cascade.
+- **Packages & Theme:** `@astryxdesign/core`, `@stylexjs/stylex`, and compiled custom theme `ccdesk` (`apps/web/src/themes/ccdesk/`, source specs in `themes/ccdesk/`).
+- **Cascade Layer Order:** `@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;` declared at the very top of `apps/web/src/app/globals.css` before Tailwind CSS, `@astryxdesign/core/reset.css`, `@astryxdesign/core/astryx.css`, and `../themes/ccdesk/ccdesk.css`.
+- **Root Theme Provider:** `apps/web/src/app/layout.tsx` wraps the app in Astryx `<Theme theme={themes[defaultThemeSlug]} mode="light">` (`apps/web/src/lib/astryx-themes.ts`).
 - **Shared Astryx Primitives (`packages/ui` & `apps/web`):** Use Astryx `Button`, `Banner`, `Badge`, `Card`, `EmptyState`, `Skeleton`, and `Tooltip` where appropriate while keeping WhatsApp-native ergonomics and zero em-dashes.

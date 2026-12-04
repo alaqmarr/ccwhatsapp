@@ -745,7 +745,7 @@ export function InboxComposer({
                     onClick={() => void startVoiceRecording()}
                     title="Record voice note"
                     aria-label="Record voice note"
-                    className="cc-press w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008f6f] text-white flex items-center justify-center cursor-pointer shrink-0"
+                    className="cc-press w-10 h-10 rounded-full bg-[#008069] hover:bg-[#006b57] text-white flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <Mic className="w-[18px] h-[18px]" />
                   </button>
@@ -758,7 +758,7 @@ export function InboxComposer({
                     className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 ${
                       isAtNote
                         ? "bg-amber-600 hover:bg-amber-700"
-                        : "bg-[#00a884] hover:bg-[#008f6f]"
+                        : "bg-[#008069] hover:bg-[#006b57]"
                     }`}
                   >
                     {isAtNote ? (

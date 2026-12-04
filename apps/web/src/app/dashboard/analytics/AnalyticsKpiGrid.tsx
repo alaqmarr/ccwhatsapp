@@ -3,11 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import {
+  Bot,
   CheckCircle2,
   Clock,
   ExternalLink,
   IndianRupee,
-  Sparkles,
   TrendingUp,
   UserCheck,
 } from "lucide-react";
@@ -19,9 +19,9 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-neutral-200/90 p-4 space-y-2 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Avg Human First Response</span>
-            <Clock className="w-4 h-4 text-[#00a884]" />
+            <Clock className="w-4 h-4 text-[#008069]" />
           </div>
           <div className="metric-value text-[28px] font-bold text-slate-900">
             {formatDuration(data.kpis.avgHumanFirstResponseSeconds)}
@@ -86,9 +86,9 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
         </div>
 
         <div className="bg-white rounded-xl border border-neutral-200/90 p-4 space-y-2 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Auto-Reply (ACRIO)</span>
-            <Sparkles className="w-4 h-4 text-[#00a884]" />
+            <Bot className="w-4 h-4 text-[#008069]" />
           </div>
           <div className="metric-value text-[28px] font-bold text-slate-900">
             {data.kpis.acrioAutonomousRatePct}%{" "}
@@ -207,7 +207,7 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
         <div className="bg-white rounded-xl border border-neutral-200 p-4 md:p-5 space-y-3 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
+              <Bot className="w-4 h-4 text-[#008069]" />
               <h2 className="text-sm font-semibold text-slate-900">
                 AI Token Usage Summary (Claude Haiku 5.5 • Selected Period)
               </h2>
@@ -221,28 +221,28 @@ export function AnalyticsKpiGrid({ data }: { data: AnalyticsResponse }) {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-            <div className="p-3 rounded-lg bg-indigo-50/50 border border-indigo-200">
-              <div className="text-indigo-800 font-semibold uppercase text-[10.5px]">
+            <div className="p-3 rounded-lg bg-sky-50/70 border border-sky-200">
+              <div className="text-sky-800 font-semibold text-[11px]">
                 Total Tokens In
               </div>
-              <div className="text-xl font-bold text-indigo-950 mt-1 font-mono tabular-nums">
+              <div className="text-xl font-bold text-sky-950 mt-1 font-mono tabular-nums">
                 {(data.aiTokenSummary.periodTokensIn ?? 0).toLocaleString("en-IN")}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">Prompt + catalog input</div>
             </div>
 
-            <div className="p-3 rounded-lg bg-purple-50/50 border border-purple-200">
-              <div className="text-purple-800 font-semibold uppercase text-[10.5px]">
+            <div className="p-3 rounded-lg bg-[#e8f5f0]/70 border border-[#a7dfd0]">
+              <div className="text-[#008069] font-semibold text-[11px]">
                 Total Tokens Out
               </div>
-              <div className="text-xl font-bold text-purple-950 mt-1 font-mono tabular-nums">
+              <div className="text-xl font-bold text-[#005c4b] mt-1 font-mono tabular-nums">
                 {(data.aiTokenSummary.periodTokensOut ?? 0).toLocaleString("en-IN")}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">Generated AI output</div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-              <div className="text-slate-600 font-semibold uppercase text-[10.5px]">
+              <div className="text-slate-600 font-semibold text-[11px]">
                 Combined In + Out
               </div>
               <div className="text-xl font-bold text-slate-900 mt-1 font-mono tabular-nums">

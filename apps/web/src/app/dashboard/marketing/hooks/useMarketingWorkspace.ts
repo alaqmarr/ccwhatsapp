@@ -79,6 +79,11 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   const [inspectBroadcast, setInspectBroadcast] =
     useState<BroadcastItem | null>(null);
+  const [pendingDeleteList, setPendingDeleteList] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingList, setDeletingList] = useState<boolean>(false);
 
   const [acrioPrompt, setAcrioPrompt] = useState<string>(
     "Hotels, banquets, and repeat buyers with orders over Rs 20000"
@@ -408,14 +413,26 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   const handleDeleteList = useCallback(
     async (listId: string, name: string) => {
-      if (!window.confirm(`Remove customer list "${name}"?`)) return;
+      setPendingDeleteList({ id: listId, name });
+    },
+    []
+  );
+
+  const confirmDeleteList = useCallback(async () => {
+    if (!pendingDeleteList || deletingList) return;
+    setDeletingList(true);
+    try {
       const res = await fetch("/api/marketing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "delete_list", listId }),
+        body: JSON.stringify({
+          action: "delete_list",
+          listId: pendingDeleteList.id,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
+        setPendingDeleteList(null);
         flashMessage("Customer list removed.");
         await queryClient.invalidateQueries({
           queryKey: ["marketing", "overview"],
@@ -423,9 +440,10 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
       } else {
         flashMessage(data.error || "Could not delete list.", true);
       }
-    },
-    [flashMessage, queryClient]
-  );
+    } finally {
+      setDeletingList(false);
+    }
+  }, [pendingDeleteList, deletingList, flashMessage, queryClient]);
 
   const handleCreateLink = useCallback(
     async (input: {
@@ -547,6 +565,10 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
     handleAcrioPreview,
     handleSaveAcrioList,
     handleDeleteList,
+    pendingDeleteList,
+    setPendingDeleteList,
+    deletingList,
+    confirmDeleteList,
     handleCreateLink,
     handleSyncProductLinks,
   };

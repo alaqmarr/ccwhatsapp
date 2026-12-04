@@ -32,12 +32,12 @@ export function CallQueueItemCard({
 }) {
   return (
     <div
-      className={`cc-card-surface rounded-xl border bg-white p-4 space-y-3 ${
+      className={`rounded-xl border bg-white p-4 space-y-3 shadow-2xs ${
         item.priority === "URGENT"
           ? "border-red-300"
           : item.status === "RESOLVED"
           ? "border-emerald-200 opacity-85"
-          : "border-neutral-200/80"
+          : "border-[#d1d7db]/80"
       }`}
     >
       <div className="flex items-start justify-between gap-2">

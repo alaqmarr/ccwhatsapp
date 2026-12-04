@@ -100,14 +100,14 @@ export function IssuesFindingsList({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter by SKU, product name, slug, or URL..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008069]"
           />
         </div>
       </div>
 
       {loading ? (
         <div className="p-12 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
-          <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+          <Loader2 className="w-6 h-6 animate-spin text-[#008069]" />
           <span>
             Scanning Classic Concepts, Classic Edge 53, ccapl.cc shortlinks, and
             R2 media...
@@ -162,7 +162,7 @@ export function IssuesFindingsList({
                 <p className="text-xs text-slate-600 leading-relaxed break-words">
                   {iss.detail}
                 </p>
-                <div className="text-[11px] text-indigo-700 font-medium flex items-center gap-1">
+                <div className="text-[11px] text-[#008069] font-medium flex items-center gap-1">
                   <Info className="w-3.5 h-3.5 shrink-0" />
                   <span>Recommended Fix: {iss.suggestion}</span>
                 </div>
@@ -185,7 +185,7 @@ export function IssuesFindingsList({
                     href={iss.adminEditUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-semibold"
                   >
                     <ExternalLink className="w-3 h-3" />
                     <span>Edit in Admin</span>
@@ -207,7 +207,7 @@ export function IssuesFindingsList({
                     type="button"
                     disabled={Boolean(fixing)}
                     onClick={() => onAutoFix(iss.autoFixAction!)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                   >
                     <Wrench className="w-3 h-3" />
                     <span>Auto-Fix</span>

@@ -65,7 +65,7 @@ export function CustomUploadTab({
         type="button"
         disabled={uploading}
         onClick={() => fileInputRef.current?.click()}
-        className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+        className="mt-3 cc-btn cc-btn-primary cursor-pointer disabled:opacity-50"
       >
         {uploading ? (
           <>

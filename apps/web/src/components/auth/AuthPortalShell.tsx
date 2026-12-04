@@ -55,14 +55,14 @@ export function AuthPortalShell({
           <ClassicConceptsWordmark height={34} variant="light" />
           <div className="hidden sm:block h-6 w-px bg-neutral-200" />
           <div className="hidden sm:flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-[#e7fce3] border border-[#b7ebaf] text-[#008069] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-[#e8f5f0] border border-emerald-200 text-[#008069] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="font-display text-sm font-bold tracking-tight text-slate-900 truncate">
+              <div className="font-display text-sm font-semibold tracking-tight text-[#111b21] truncate">
                 Customer &amp; Order Desk
               </div>
-              <div className="text-[11px] text-slate-500 truncate">
+              <div className="text-[11px] text-[#54656f] truncate">
                 classicconcepts.in • classicedge53.com
               </div>
             </div>
@@ -72,24 +72,24 @@ export function AuthPortalShell({
         <div className="flex items-center gap-2.5 text-xs">
           {mode === "login" ? (
             <>
-              <span className="hidden sm:inline text-slate-500">
+              <span className="hidden sm:inline text-[#54656f]">
                 New team member?
               </span>
               <Link
                 href="/register"
-                className="px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 font-semibold text-slate-800 transition-colors"
+                className="cc-btn cc-btn-sm cc-btn-secondary"
               >
                 Register Account
               </Link>
             </>
           ) : (
             <>
-              <span className="hidden sm:inline text-slate-500">
+              <span className="hidden sm:inline text-[#54656f]">
                 Already have an account?
               </span>
               <Link
                 href="/login"
-                className="px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 font-semibold text-slate-800 transition-colors"
+                className="cc-btn cc-btn-sm cc-btn-secondary"
               >
                 Sign In
               </Link>
@@ -106,10 +106,10 @@ export function AuthPortalShell({
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Authorized Classic Concepts Staff Portal</span>
               </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 leading-snug">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#111b21] leading-snug">
                 {overviewTitle}
               </h1>
-              <p className="text-sm text-slate-600 leading-relaxed max-w-2xl">
+              <p className="text-sm text-[#54656f] leading-relaxed max-w-2xl">
                 {overviewSubtitle}
               </p>
             </div>
@@ -120,17 +120,17 @@ export function AuthPortalShell({
                 return (
                   <div
                     key={item.title}
-                    className="bg-white rounded-xl border border-neutral-200 p-4 space-y-2 shadow-2xs"
+                    className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-2 shadow-2xs"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-[#e7fce3] text-[#008069] flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
                         <Icon className="w-4 h-4" />
                       </div>
-                      <h2 className="text-sm font-semibold text-slate-900">
+                      <h2 className="text-sm font-semibold text-[#111b21]">
                         {item.title}
                       </h2>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">
+                    <p className="text-xs text-[#54656f] leading-relaxed">
                       {item.description}
                     </p>
                   </div>

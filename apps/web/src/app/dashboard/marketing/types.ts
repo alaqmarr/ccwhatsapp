@@ -158,7 +158,7 @@ export function getStatusBadgeStyle(status: string): string {
     case "QUEUED":
       return "bg-blue-50 text-blue-800 border-blue-200";
     case "SCHEDULED":
-      return "bg-indigo-50 text-indigo-800 border-indigo-200";
+      return "bg-sky-50 text-sky-800 border-sky-200";
     case "PAUSED":
       return "bg-amber-50 text-amber-900 border-amber-200";
     case "COMPLETED":

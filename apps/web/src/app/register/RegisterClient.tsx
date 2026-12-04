@@ -88,10 +88,10 @@ export function RegisterClient() {
       overviewSubtitle="Register with your work phone number and email address. Once you verify your email code, a manager approves your role so you can start handling leads and orders."
     >
       <div className="space-y-1">
-        <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+        <h2 className="font-display text-xl font-semibold tracking-tight text-[#111b21]">
           Staff Registration
         </h2>
-        <p className="text-xs leading-relaxed text-slate-500">
+        <p className="text-xs leading-relaxed text-[#54656f]">
           Your WhatsApp phone number links your My Leads notifications and forwarded attachments.
         </p>
       </div>
@@ -101,7 +101,7 @@ export function RegisterClient() {
           className={`px-2 py-1.5 rounded-md border text-center font-semibold ${
             step === "FORM"
               ? "bg-slate-900 text-white border-slate-900"
-              : "bg-emerald-50 text-emerald-800 border-emerald-200"
+              : "bg-[#e8f5f0] text-[#008069] border-emerald-200"
           }`}
         >
           1. Your Details
@@ -248,7 +248,7 @@ export function RegisterClient() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Choose a strong password"
-                className="w-full pl-3 pr-10 py-2 rounded-lg border border-neutral-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#00a884]"
+                className="w-full pl-3 pr-10 py-2 rounded-lg border border-neutral-300 bg-white text-sm text-[#111b21] focus:outline-none focus:border-[#008069]"
               />
               <button
                 type="button"
@@ -268,7 +268,7 @@ export function RegisterClient() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-2xs"
+            className="w-full py-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-2xs transition-colors"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>
@@ -310,7 +310,7 @@ export function RegisterClient() {
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value)}
               placeholder="123456"
-              className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 bg-white text-center text-base font-mono font-semibold tracking-widest focus:outline-none focus:border-[#00a884]"
+              className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 bg-white text-center text-base font-mono font-semibold tracking-widest focus:outline-none focus:border-[#008069]"
             />
           </div>
 
@@ -318,7 +318,7 @@ export function RegisterClient() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="w-full py-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>

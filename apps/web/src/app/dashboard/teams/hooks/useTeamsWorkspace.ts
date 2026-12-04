@@ -51,6 +51,10 @@ export function useTeamsWorkspace({
   const [runningEscalation, setRunningEscalation] = useState<boolean>(false);
   const [savingAiKey, setSavingAiKey] = useState<boolean>(false);
   const [creatingTeam, setCreatingTeam] = useState<boolean>(false);
+  const [pendingDeleteTeam, setPendingDeleteTeam] = useState<TeamItem | null>(
+    null
+  );
+  const [deletingTeam, setDeletingTeam] = useState<boolean>(false);
 
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
@@ -353,24 +357,31 @@ export function useTeamsWorkspace({
         showNotice("Sales Team is the default handoff team and cannot be deleted.");
         return;
       }
-      if (
-        !window.confirm(`Delete "${team.name}"? Existing chats will remain safe.`)
-      ) {
-        return;
-      }
+      setPendingDeleteTeam(team);
+    },
+    [showNotice]
+  );
+
+  const confirmDeleteTeam = useCallback(async () => {
+    if (!pendingDeleteTeam || deletingTeam) return;
+    setDeletingTeam(true);
+    try {
       await fetch("/api/teams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "delete_team",
-          teamId: team.id,
+          teamId: pendingDeleteTeam.id,
         }),
       });
+      const removedName = pendingDeleteTeam.name;
+      setPendingDeleteTeam(null);
       await reloadSilently();
-      showNotice(`Removed ${team.name}.`);
-    },
-    [reloadSilently, showNotice]
-  );
+      showNotice(`Removed ${removedName}.`);
+    } finally {
+      setDeletingTeam(false);
+    }
+  }, [pendingDeleteTeam, deletingTeam, reloadSilently, showNotice]);
 
   const handleSaveSmtpConfig = useCallback(
     async (e: React.FormEvent) => {
@@ -466,6 +477,10 @@ export function useTeamsWorkspace({
     handleUpdateCapacity,
     handleRemoveMember,
     handleDeleteTeam,
+    pendingDeleteTeam,
+    setPendingDeleteTeam,
+    deletingTeam,
+    confirmDeleteTeam,
     handleSaveSmtpConfig,
     handleSendTestEmail,
   };

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowLeft, ChevronsRight, Copy, FileText, Plus, Sparkles } from "lucide-react";
+import { ArrowLeft, Bot, ChevronsRight, Copy, FileText, Plus } from "lucide-react";
 import { ElementErrorState, RightDrawerSkeleton } from "@cc/ui";
 import type { NormalizedMessageMedia } from "@/components/MediaAttachmentTools";
 import type {
@@ -99,13 +99,13 @@ export function InboxRightDrawer({
           : "hidden"
       } ${
         showRightDrawer
-          ? "lg:flex lg:w-[330px] xl:w-[360px] lg:border-l lg:border-[#d1d7db] lg:opacity-100"
-          : "lg:flex lg:w-0 lg:border-l-0 lg:opacity-0 lg:pointer-events-none"
-      } shrink-0 bg-white flex-col overflow-hidden transition-[width,opacity] duration-200`}
+          ? "lg:flex lg:w-[320px] xl:w-[355px] lg:border-l lg:border-[#d1d7db]"
+          : "lg:hidden"
+      } shrink-0 bg-white flex-col overflow-hidden`}
     >
-      <div className="w-full lg:min-w-[330px] xl:min-w-[360px] flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="w-full lg:min-w-[320px] xl:min-w-[355px] flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="hidden lg:flex h-[60px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] items-center justify-between shrink-0">
-          <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#54656f]">
+          <span className="text-xs font-semibold text-[#54656f]">
             Customer details
           </span>
           <button
@@ -186,15 +186,15 @@ export function InboxRightDrawer({
               type="button"
               disabled={summarizingChat}
               onClick={onGenerateSummary}
-              className="px-2 py-1 rounded bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              className="px-2 py-1 rounded-md bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
-              <Sparkles className="w-3 h-3" />
+              <Bot className="w-3 h-3" />
               <span>{summarizingChat ? "..." : "Summary"}</span>
             </button>
             <button
               type="button"
               onClick={() => setRightTab("ORDERS")}
-              className="px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-800 border border-neutral-200 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              className="px-2 py-1 rounded-md bg-white hover:bg-neutral-50 text-[#111b21] border border-neutral-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-3 h-3 text-[#008069]" />
               <span>Order</span>
@@ -203,7 +203,7 @@ export function InboxRightDrawer({
               <button
                 type="button"
                 onClick={onOpenTemplateDialog}
-                className="px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-800 border border-neutral-200 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="px-2 py-1 rounded-md bg-white hover:bg-neutral-50 text-[#111b21] border border-neutral-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
                 <FileText className="w-3 h-3 text-[#008069]" />
                 <span>Template</span>
@@ -214,9 +214,9 @@ export function InboxRightDrawer({
                 type="button"
                 onClick={() => onUseAiDraft(detail.acrio!.suggestedReplies[0])}
                 title="Insert ACRIO's suggested reply into the composer"
-                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
-                <Sparkles className="w-3 h-3" />
+                <Bot className="w-3 h-3" />
                 <span>AI Draft</span>
               </button>
             )}
@@ -224,7 +224,7 @@ export function InboxRightDrawer({
         </div>
       )}
 
-      <div className="grid grid-cols-5 border-b border-[#e9edef] text-[10.5px] font-semibold shrink-0 bg-[#f0f2f5]">
+      <div className="flex items-center overflow-x-auto border-b border-[#e9edef] text-[11px] font-semibold shrink-0 bg-[#f0f2f5]">
         {(
           [
             { key: "PROFILE", label: "Details" },
@@ -238,9 +238,9 @@ export function InboxRightDrawer({
             key={tb.key}
             type="button"
             onClick={() => setRightTab(tb.key)}
-            className={`py-2.5 text-center border-b-2 cursor-pointer transition-colors truncate px-1 ${
+            className={`flex-1 min-w-[60px] py-2.5 text-center border-b-2 cursor-pointer transition-colors whitespace-nowrap px-2 ${
               rightTab === tb.key
-                ? "border-[#00a884] text-[#008069] bg-white"
+                ? "border-[#008069] text-[#008069] bg-white"
                 : "border-transparent text-[#54656f] hover:text-[#111b21]"
             }`}
           >

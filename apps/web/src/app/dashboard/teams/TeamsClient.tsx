@@ -4,17 +4,17 @@ import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import {
   ArrowRight,
+  Bot,
   Globe,
   KeyRound,
   Mail,
   Plus,
   RefreshCw,
-  Sparkles,
   Users,
   X,
   Zap,
 } from "lucide-react";
-import { ElementErrorState } from "@cc/ui";
+import { ConfirmDialog, ElementErrorState } from "@cc/ui";
 import type {
   StaffOption,
   SyncInfo,
@@ -125,7 +125,7 @@ export function TeamsClient({
                 onClick={() => setShowAiPanel((v) => !v)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-300 text-xs font-medium cursor-pointer"
               >
-                <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                <KeyRound className="w-3.5 h-3.5 text-[#008069]" />
                 <span>
                   {ws.syncInfo?.aiConnected
                     ? "Claude Haiku 5.5 Ready"
@@ -138,7 +138,7 @@ export function TeamsClient({
               <button
                 type="button"
                 onClick={() => setShowNewTeamModal(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
+                className="cc-btn cc-btn-primary cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create Team</span>
@@ -177,7 +177,7 @@ export function TeamsClient({
                   onClick={() => setActiveView(tab.key)}
                   className={`cc-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                     active
-                      ? "bg-[#00a884] text-white"
+                      ? "bg-[#008069] text-white"
                       : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
                   }`}
                 >
@@ -245,8 +245,8 @@ export function TeamsClient({
             2. Button Flow & Order Lookup (0 AI Credits)
           </span>
           <ArrowRight className="w-3.5 h-3.5 text-neutral-400" />
-          <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-900 border border-indigo-200 font-semibold inline-flex items-center gap-1">
-            <Sparkles className="w-3 h-3" />
+          <span className="px-2.5 py-1 rounded-md bg-[#e8f5f0] text-[#005c4b] border border-[#a7dfd0] font-semibold inline-flex items-center gap-1">
+            <Bot className="w-3 h-3 text-[#008069]" />
             <span>3. ACRIO AI (Claude Haiku 5.5)</span>
           </span>
           <ArrowRight className="w-3.5 h-3.5 text-neutral-400" />
@@ -287,7 +287,7 @@ export function TeamsClient({
               value={aiKeyInput}
               onChange={(e) => setAiKeyInput(e.target.value)}
               placeholder="sk-ant-api03-..."
-              className="flex-1 px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#00a884]"
+              className="flex-1 px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#008069]"
             />
             <button
               type="submit"
@@ -355,6 +355,17 @@ export function TeamsClient({
           onCreateTeam={ws.handleCreateTeam}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(ws.pendingDeleteTeam)}
+        title={`Delete "${ws.pendingDeleteTeam?.name ?? ""}"?`}
+        description="Existing customer chats and history will remain safe and unassigned."
+        confirmLabel="Delete Team"
+        destructive
+        busy={ws.deletingTeam}
+        onConfirm={() => void ws.confirmDeleteTeam()}
+        onCancel={() => ws.setPendingDeleteTeam(null)}
+      />
     </div>
   );
 }

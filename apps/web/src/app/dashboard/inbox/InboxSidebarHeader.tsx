@@ -6,7 +6,6 @@ import {
   BarChart3,
   CheckSquare,
   MoreVertical,
-  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -73,7 +72,7 @@ export function InboxSidebarHeader({
   return (
     <>
       <div className="h-[60px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
-        <h1 className="font-display text-[19px] font-bold tracking-[-0.025em] text-[#111b21] truncate">
+        <h1 className="font-display text-[19px] font-semibold tracking-[-0.025em] text-[#111b21] truncate">
           Chats
         </h1>
 
@@ -82,10 +81,9 @@ export function InboxSidebarHeader({
             type="button"
             onClick={onOpenNewChat}
             title="Start a new WhatsApp chat"
-            className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer whitespace-nowrap"
           >
             <WhatsAppLogoIcon className="w-3.5 h-3.5" />
-            <Plus className="w-3 h-3 -ml-0.5" />
             <span>New</span>
           </button>
 
@@ -97,13 +95,13 @@ export function InboxSidebarHeader({
               aria-label="Filter chats"
               className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors ${
                 showFiltersPanel || hasExtraFilterActive
-                  ? "bg-[#e7fce3] text-[#008069]"
+                  ? "bg-[#e8f5f0] text-[#008069]"
                   : "hover:bg-[#e9edef] text-[#54656f]"
               }`}
             >
               <SlidersHorizontal className="w-4 h-4" />
               {hasExtraFilterActive && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00a884]" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#008069]" />
               )}
             </button>
           )}
@@ -191,7 +189,7 @@ export function InboxSidebarHeader({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search name, phone, or message"
-            className="w-full pl-9 pr-8 py-2 rounded-full bg-[#f0f2f5] text-[13px] text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#00a884]/40 transition-colors"
+            className="w-full pl-9 pr-8 py-2 rounded-full bg-[#f0f2f5] text-[13px] text-[#111b21] placeholder:text-[#667781] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#008069]/35 transition-colors"
           />
           {searchQuery && (
             <button
@@ -225,7 +223,7 @@ export function InboxSidebarHeader({
                   onClick={() => setQuickFilter(pill.key)}
                   className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                     active
-                      ? "bg-[#e7fce3] text-[#008069] font-semibold"
+                      ? "bg-[#e8f5f0] text-[#008069] font-semibold"
                       : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
                   }`}
                 >
@@ -237,7 +235,7 @@ export function InboxSidebarHeader({
         )}
 
         {canUseChatFilters && showFiltersPanel && (
-          <div className="rounded-xl bg-[#f7f8fa] border border-[#e5e9ec] p-2.5 space-y-2 cc-page-in">
+          <div className="rounded-xl bg-neutral-50 border border-[#d1d7db]/80 p-2.5 space-y-2 cc-page-in">
             {(canUseChatFilters || isAdminOrSuperadmin || teams.length > 0) && (
               <div className="grid grid-cols-2 gap-2">
                 {(canUseChatFilters || isAdminOrSuperadmin) && (
@@ -250,7 +248,7 @@ export function InboxSidebarHeader({
                         setQuickFilter("ACTIVE");
                       }
                     }}
-                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#00a884] focus:outline-none ${
+                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#008069] focus:outline-none ${
                       teams.length === 0 ? "col-span-2" : ""
                     }`}
                   >
@@ -268,7 +266,7 @@ export function InboxSidebarHeader({
                   <select
                     value={teamFilter}
                     onChange={(e) => setTeamFilter(e.target.value)}
-                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#00a884] focus:outline-none ${
+                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#008069] focus:outline-none ${
                       !canUseChatFilters && !isAdminOrSuperadmin ? "col-span-2" : ""
                     }`}
                   >
@@ -317,7 +315,7 @@ export function InboxSidebarHeader({
                     onClick={() => setQuickFilter(pill.key)}
                     className={`cc-press cc-pill cc-pill-sm text-[11px] font-medium cursor-pointer transition-colors ${
                       active
-                        ? "bg-[#e7fce3] text-[#008069] border border-[#00a884]/30 font-semibold"
+                        ? "bg-[#e8f5f0] text-[#008069] border border-[#008069]/30 font-semibold"
                         : "bg-white text-[#54656f] border border-[#e5e9ec] hover:bg-[#f0f2f5]"
                     }`}
                   >

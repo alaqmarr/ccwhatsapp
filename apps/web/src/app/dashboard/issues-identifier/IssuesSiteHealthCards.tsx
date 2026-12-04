@@ -16,7 +16,7 @@ export function IssuesSiteHealthCards({
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
       <div className="bg-slate-900 text-white rounded-xl p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <span className="text-xs font-semibold text-slate-300">
             Ecosystem Health
           </span>
           <span className="text-[11px] font-mono text-slate-400">
@@ -59,7 +59,7 @@ export function IssuesSiteHealthCards({
           onClick={() => onToggleSite(s.site)}
           className={`text-left bg-white rounded-xl p-4 border transition-colors cursor-pointer cc-card-surface ${
             siteFilter === s.site
-              ? "border-[#00a884] ring-2 ring-[#00a884]/15"
+              ? "border-[#008069] ring-2 ring-[#008069]/15"
               : "border-slate-200/80 hover:border-slate-300"
           }`}
         >
