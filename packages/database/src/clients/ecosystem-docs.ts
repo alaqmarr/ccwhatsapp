@@ -115,10 +115,19 @@ export async function fetchLiveEcosystemDocuments(opts?: {
   const hubDocs = await listCompanyDocuments({ enabledOnly: true }).catch(() => []);
   const out: VerifiedEcosystemDocument[] = [];
   const seenUrls = new Set<string>();
+  const seenTitles = new Set<string>();
+  const normalizeTitleKey = (t: string) =>
+    String(t || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
 
   for (const d of hubDocs) {
     if (!d.mediaUrl || seenUrls.has(d.mediaUrl)) continue;
+    const tKey = normalizeTitleKey(d.title);
+    if (tKey && seenTitles.has(tKey)) continue;
     seenUrls.add(d.mediaUrl);
+    if (tKey) seenTitles.add(tKey);
     out.push({
       id: d.id,
       slug: d.slug,
@@ -389,10 +398,73 @@ export async function fetchLiveEcosystemDocuments(opts?: {
 
   for (const rd of remoteDocs) {
     if (seenUrls.has(rd.mediaUrl)) continue;
+    const tKey = normalizeTitleKey(rd.title);
+    if (tKey && seenTitles.has(tKey)) continue;
     seenUrls.add(rd.mediaUrl);
+    if (tKey) seenTitles.add(tKey);
     out.push(rd);
   }
   return out;
+}
+
+const GENERIC_DOC_TYPE_TOKENS = new Set([
+  "catalogue",
+  "catalog",
+  "catalogues",
+  "catalogs",
+  "brochure",
+  "brochures",
+  "pdf",
+  "pdfs",
+  "document",
+  "documents",
+  "doc",
+  "docs",
+  "file",
+  "files",
+  "certificate",
+  "certificates",
+  "cert",
+  "certs",
+  "licence",
+  "license",
+  "licences",
+  "licenses",
+  "acrylic",
+  "acylic",
+  "classic",
+  "concepts",
+  "company",
+  "official",
+  "product",
+  "products",
+]);
+
+function normalizeDocToken(raw: string): string {
+  const t = raw.toLowerCase().trim();
+  const singularMap: Record<string, string> = {
+    podiums: "podium",
+    pulpits: "pulpit",
+    lecterns: "lectern",
+    machines: "machine",
+    machinery: "machine",
+    mementos: "memento",
+    momentos: "momento",
+    awards: "award",
+    trophies: "trophy",
+    chairs: "chair",
+    tables: "table",
+    catalogues: "catalogue",
+    catalogs: "catalog",
+    brochures: "brochure",
+    certificates: "certificate",
+    documents: "document",
+    files: "file",
+    licences: "licence",
+    licenses: "license",
+    acylic: "acrylic",
+  };
+  return singularMap[t] || t;
 }
 
 export async function findMatchingEcosystemDocuments(
@@ -403,10 +475,14 @@ export async function findMatchingEcosystemDocuments(
   if (!q.trim()) return docs;
 
   if (
-    /\b(all\s+certificates|company\s+certificates|company\s+documents|compliance\s+docs)\b/i.test(
+    /\b(all\s+certificates|company\s+certificates|company\s+documents|compliance\s+docs|all\s+catalogues|all\s+catalogs)\b/i.test(
       q
     )
   ) {
+    if (/\b(catalog|catalogue)\b/i.test(q)) {
+      const cats = docs.filter((d) => d.category === "CATALOGUE");
+      return cats.length > 0 ? cats : docs;
+    }
     const certs = docs.filter(
       (d) => d.category === "CERTIFICATE" || d.category === "COMPLIANCE"
     );
@@ -420,58 +496,100 @@ export async function findMatchingEcosystemDocuments(
     [/\bincorporation\b|\bcoi\b|\bcin\b/i, ["incorporation", "coi"]],
     [/\blabour\b|\blabor\b/i, ["labour", "labor", "licence"]],
     [/\biec\b|\bimport\b|\bexport\b/i, ["iec", "importer", "exporter"]],
-    [/\bclassicedge53\b|\bclassic\s*edge\b|\bmachine/i, ["classicedge53", "machine"]],
+    [/\bclassicedge53\b|\bclassic\s*edge\b|\bmachin/i, ["classicedge53", "machine"]],
     [/\bbrochure\b|\bcatalog|\bcatalogue\b/i, ["catalogue", "catalog", "brochure"]],
-    [/\bpodium|\bpulpit/i, ["podium"]],
+    [/\bpodium|\bpulpit|\blectern/i, ["podium"]],
     [/\bfurniture\b|\bchair|\btable/i, ["furniture"]],
     [/\bmemento|\bmomento|\baward|\btrophy/i, ["memento", "momento"]],
   ];
 
-  const expandedTokens = new Set(
-    q
-      .split(/[^a-z0-9]+/)
-      .filter((t) => t.length >= 2)
-      .filter(
-        (t) =>
-          ![
-            "please",
-            "share",
-            "send",
-            "with",
-            "client",
-            "customer",
-            "acrio",
-            "the",
-            "our",
-            "for",
-            "and",
-            "from",
-            "can",
-            "you",
-            "which",
-            "one",
-          ].includes(t)
-      )
-  );
+  const stopWords = new Set([
+    "please",
+    "share",
+    "send",
+    "with",
+    "client",
+    "customer",
+    "acrio",
+    "the",
+    "our",
+    "for",
+    "and",
+    "from",
+    "can",
+    "you",
+    "which",
+    "one",
+    "them",
+    "this",
+    "that",
+    "now",
+    "immediately",
+  ]);
+
+  const rawTokens = q
+    .split(/[^a-z0-9]+/)
+    .map(normalizeDocToken)
+    .filter((t) => t.length >= 2 && !stopWords.has(t));
+
+  const expandedTokens = new Set<string>(rawTokens);
   for (const [re, extra] of aliases) {
     if (re.test(q)) {
-      for (const t of extra) expandedTokens.add(t);
+      for (const t of extra) expandedTokens.add(normalizeDocToken(t));
     }
   }
 
-  return docs
+  const specificTokens = Array.from(expandedTokens).filter(
+    (t) => !GENERIC_DOC_TYPE_TOKENS.has(t)
+  );
+  const genericTokens = Array.from(expandedTokens).filter((t) =>
+    GENERIC_DOC_TYPE_TOKENS.has(t)
+  );
+
+  const scored = docs
     .map((doc) => {
-      const titleLower = doc.title.toLowerCase();
-      const hay = `${doc.slug} ${doc.title} ${doc.keywords} ${doc.sourceLabel} ${doc.fileName}`.toLowerCase();
-      let score = 0;
-      for (const t of expandedTokens) {
-        if (titleLower.includes(t)) score += 6;
-        else if (hay.includes(t)) score += t.length >= 4 ? 3 : 2;
+      const titleLower = doc.title.toLowerCase().replace(/\bacylic\b/g, "acrylic");
+      const hay = `${doc.slug} ${doc.title} ${doc.keywords} ${doc.sourceLabel} ${doc.fileName}`
+        .toLowerCase()
+        .replace(/\bacylic\b/g, "acrylic");
+
+      let specificScore = 0;
+      let genericScore = 0;
+
+      for (const t of specificTokens) {
+        if (titleLower.includes(t)) specificScore += 20;
+        else if (hay.includes(t)) specificScore += t.length >= 4 ? 12 : 8;
       }
-      if (doc.source === "HUB_UPLOAD" && score > 0) score += 1;
-      return { doc, score };
+
+      for (const t of genericTokens) {
+        if (titleLower.includes(t)) genericScore += 4;
+        else if (hay.includes(t)) genericScore += 2;
+      }
+
+      const hubBonus = doc.source === "HUB_UPLOAD" ? 1 : 0;
+      return {
+        doc,
+        specificScore,
+        genericScore,
+        totalScore: specificScore + genericScore + hubBonus,
+      };
     })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .filter((x) => x.specificScore > 0 || x.genericScore > 0);
+
+  if (specificTokens.length > 0) {
+    const withSpecific = scored.filter((x) => x.specificScore > 0);
+    if (withSpecific.length > 0) {
+      withSpecific.sort((a, b) => b.totalScore - a.totalScore);
+      const topSpec = withSpecific[0].specificScore;
+      const dominant =
+        topSpec >= 20
+          ? withSpecific.filter((x) => x.specificScore >= topSpec * 0.5)
+          : withSpecific;
+      return dominant.map((x) => x.doc);
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.totalScore - a.totalScore)
     .map((x) => x.doc);
 }

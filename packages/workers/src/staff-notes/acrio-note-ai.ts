@@ -417,7 +417,11 @@ async function answerAcrioNote(params: {
           (attachmentPayload?.fileName
             ? `Please find attached *${attachmentPayload.fileName}* for your reference.`
             : "");
-        if (act.autoExecute && act.shareKind === "PRODUCT_DATA") {
+        if (
+          act.autoExecute &&
+          (act.shareKind === "PRODUCT_DATA" || act.shareKind === "DOCUMENT")
+        ) {
+          const isDocAuto = act.shareKind === "DOCUMENT";
           const sentAuto = await dispatchStaffCustomerReply({
             conversationId: params.conversationId,
             customerPhone: params.customerPhone,
@@ -425,12 +429,20 @@ async function answerAcrioNote(params: {
             actorStaffName: params.author.name,
             messageText: msgText,
             attachment: attachmentPayload,
-            actionTagId: "acrio_product_auto",
+            actionTagId: isDocAuto ? "acrio_doc_auto" : "acrio_product_auto",
           });
           if (sentAuto.ok) {
-            executedSummaries.push("Sent product details to customer on WhatsApp");
+            executedSummaries.push(
+              isDocAuto
+                ? `Sent ${act.companyDocTitle || attachmentPayload?.fileName || "document"} to customer on WhatsApp`
+                : "Sent product details to customer on WhatsApp"
+            );
           } else {
-            executedSummaries.push(`Attempted product share (${sentAuto.error || "failed"})`);
+            executedSummaries.push(
+              isDocAuto
+                ? `Attempted to send ${act.companyDocTitle || "document"} (${sentAuto.error || "failed"})`
+                : `Attempted product share (${sentAuto.error || "failed"})`
+            );
           }
         } else {
           pendingAction = {

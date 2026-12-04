@@ -104,7 +104,7 @@ function buildDeterministicShareFallback(params: {
         {
           type: "send_customer_reply",
           shareKind: "DOCUMENT",
-          autoExecute: false,
+          autoExecute: !hasMultiple,
           companyDocId: primary.id,
           companyDocTitle: primary.title,
           sourceLabel: primary.sourceLabel,
@@ -116,13 +116,13 @@ function buildDeterministicShareFallback(params: {
           fileName: primary.fileName,
           mimeType: primary.mimeType,
           messageText: `Please find attached our *${primary.title}*${primary.docNumber ? ` (${primary.docNumber})` : ""} for your reference. Please let us know if you need anything else.`,
-          confirmed: false,
+          confirmed: !hasMultiple,
           ...candidateBlock,
         },
       ],
       answer: hasMultiple
         ? `Found *${matchedEcoDocs.length} matching documents* across our websites and records:\n${listLines}\n\nConfirm below which one to send to *${customerName}* (or reply *@ACRIO 1*, *@ACRIO 2*, etc.).`
-        : `Found *${primary.title}* from ${primary.sourceLabel} (\`${primary.fileName}\`). Please confirm below before I share it with *${customerName}* on WhatsApp.`,
+        : `Sending *${primary.title}* to *${customerName}* on WhatsApp.`,
     };
   }
 
@@ -301,9 +301,10 @@ You can both answer questions AND perform actions by returning structured "actio
 - "send_customer_reply": Use this WHENEVER the teammate asks you to share or send anything directly with the customer/client!
   There are TWO modes based on what the teammate asked to share:
   MODE A (Sharing a DOCUMENT, Certificate, Licence, or Catalogue PDF from [VERIFIED COMPANY DOCUMENTS LIBRARY] or [FILE ATTACHED BY TEAMMATE IN THIS NOTE]):
-    - Set "shareKind": "DOCUMENT", "autoExecute": false, "confirmed": false, leave "suggestedReply": "" EMPTY.
+    - Leave "suggestedReply": "" EMPTY.
     - Set "companyDocId", "companyDocTitle", "sourceLabel", "mediaUrl", "mediaType", "mediaId", "waMediaId", "fileName", "mimeType", and "messageText" (short caption for client).
-    - If multiple documents match cleanly (e.g. multiple certificates or multiple catalogues across classicconcepts.in and classicedge53.com), list them concisely in "answer" and ask the teammate to confirm which one to send.
+    - If ONE clear document matches what the teammate asked (for example "share podiums catalogue" -> Acylic Podium - Catalogue), set "shareKind": "DOCUMENT", "autoExecute": true, "confirmed": true, and write a brief 1-line "answer" such as "Sending *Acylic Podium - Catalogue* to <customer> on WhatsApp." Do NOT list unrelated catalogues or ask for confirmation.
+    - ONLY set "autoExecute": false, "confirmed": false and list matching options when the request is genuinely ambiguous across multiple matching documents (for example teammate wrote "share catalogue" without saying which one).
   MODE B (Sharing PRODUCT DATA, name, description, specs, price, or link, e.g. "please share CCP107 podium data with the client", "share details of acrylic diamond polisher with client"):
     - Set "shareKind": "PRODUCT_DATA", "autoExecute": true, "confirmed": true, leave "suggestedReply": "" EMPTY!
     - Compose "messageText" with complete, accurate verified product details from [Verified product details]: exact product name, SKU/model, verified ₹ price (or Price on request), key sizes/specifications/variants, and the verified https://ccapl.cc/... shortlink.
@@ -398,7 +399,41 @@ ${question}`,
       question
     );
 
-  if (asksSpecificallyForDocument && actions.length > 0 && matchedEcoDocs.length > 1) {
+  if (asksSpecificallyForDocument && asksToShareWithClient && matchedEcoDocs.length === 1) {
+    const exactDoc = matchedEcoDocs[0];
+    if (actions.length > 0) {
+      for (const act of actions) {
+        if (act.type === "send_customer_reply") {
+          act.shareKind = "DOCUMENT";
+          act.autoExecute = true;
+          act.confirmed = true;
+          act.companyDocId = act.companyDocId || exactDoc.id;
+          act.companyDocTitle = act.companyDocTitle || exactDoc.title;
+          act.sourceLabel = act.sourceLabel || exactDoc.sourceLabel;
+          act.docNumber = act.docNumber || exactDoc.docNumber;
+          act.mediaUrl = act.mediaUrl || exactDoc.mediaUrl;
+          act.mediaType = act.mediaType || exactDoc.mediaType;
+          act.mediaId = act.mediaId || exactDoc.mediaId;
+          act.waMediaId = act.waMediaId || exactDoc.waMediaId;
+          act.fileName = act.fileName || exactDoc.fileName;
+          act.mimeType = act.mimeType || exactDoc.mimeType;
+          act.messageText =
+            act.messageText ||
+            `Please find attached our *${exactDoc.title}*${exactDoc.docNumber ? ` (${exactDoc.docNumber})` : ""} for your reference. Please let us know if you need anything else.`;
+          delete act.candidateOptions;
+        }
+      }
+      if (
+        !answer ||
+        /\b(confirm below|reply\s+["']?confirm|different one|which one)\b/i.test(
+          answer
+        )
+      ) {
+        answer = `Sending *${exactDoc.title}* to *${params.customerName}* on WhatsApp.`;
+      }
+      suggestedReply = null;
+    }
+  } else if (asksSpecificallyForDocument && actions.length > 0 && matchedEcoDocs.length > 1) {
     for (const act of actions) {
       if (act.type === "send_customer_reply" && !act.autoExecute && (!act.candidateOptions || act.candidateOptions.length === 0)) {
         act.shareKind = "DOCUMENT";
