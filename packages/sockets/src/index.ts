@@ -19,6 +19,7 @@ export type RealtimeEventType =
   | "enquiry:updated"
   | "order:updated"
   | "quotation:updated"
+  | "settings:updated"
   | "ai:training_updated"
   | "ai:log";
 

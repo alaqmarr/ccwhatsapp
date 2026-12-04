@@ -5,6 +5,9 @@ export const SHORTLINK_PUBLIC_ORIGIN = "https://ccapl.cc";
 export const TRACKING_PUBLIC_DOMAIN = "track.ccapl.cc";
 export const TRACKING_PUBLIC_ORIGIN = "https://track.ccapl.cc";
 export const TRACKING_SECONDARY_DOMAIN = "track.ccapl.in";
+export const RATING_PUBLIC_DOMAIN = "rate.ccapl.cc";
+export const RATING_PUBLIC_ORIGIN = "https://rate.ccapl.cc";
+export const RATING_SECONDARY_DOMAIN = "rate.ccapl.in";
 
 export interface ShippingProviderOption {
   code: string;

@@ -20,6 +20,7 @@ export * from "./clients/call-dispatch";
 export * from "./clients/sequential-assignment";
 export * from "./clients/customer-media-vault";
 export * from "./clients/external-orders";
+export * from "./clients/platform-settings";
 
 export {
   authDb,

@@ -9,6 +9,7 @@ import {
   computePerformanceRankedStaff,
   ensureDatabasesBootstrapped,
   fetchLiveEcosystemDocuments,
+  getPlatformSettings,
   getRawLibSqlClient,
   listActiveNonClientStaff,
   listAiTrainingData,
@@ -250,5 +251,14 @@ export async function loadEnquiriesPayload(opts?: {
     enquiries,
     stats,
     bridgeHealth,
+  };
+}
+
+export async function loadPlatformSettingsPayload() {
+  const settings = await getPlatformSettings();
+  return {
+    ok: true as const,
+    ratingOrigin: "https://rate.ccapl.cc",
+    settings,
   };
 }

@@ -20,10 +20,12 @@ import {
   UserCheck,
   Users,
   Workflow,
+  Wrench,
 } from "lucide-react";
 import type { AuthenticatedUser } from "@cc/auth";
 import {
   canViewCostBreakdown,
+  hasPermission,
   isDevRole,
   isSuperAdminCapable,
 } from "@cc/rbac";
@@ -202,9 +204,15 @@ export function buildNavSections(
           visible: isDev,
         },
         {
+          href: "/dashboard/settings",
+          label: "Settings",
+          icon: Settings,
+          visible: hasPermission(user.role, "settings:organization", user.status),
+        },
+        {
           href: "/setup",
           label: "WhatsApp Setup",
-          icon: Settings,
+          icon: Wrench,
           visible: isDev,
         },
       ],

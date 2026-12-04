@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 const TRACKING_HOSTS = new Set(["track.ccapl.cc", "track.ccapl.in"]);
+const RATE_HOSTS = new Set(["rate.ccapl.cc", "rate.ccapl.in"]);
 const SHORTLINK_HOSTS = new Set(["ccapl.cc", "www.ccapl.cc"]);
 const API_HOSTS = new Set(["api.ccapl.cc", "api.ccapl.in"]);
 const RESERVED_APP_SEGMENTS = new Set([
@@ -12,6 +13,7 @@ const RESERVED_APP_SEGMENTS = new Set([
   "onboarding",
   "setup",
   "tracking",
+  "rate",
   "orders",
   "api",
   "v1",
@@ -102,6 +104,25 @@ export function proxy(request: NextRequest) {
 
     const dest = request.nextUrl.clone();
     dest.pathname = `/tracking${pathname}`;
+    dest.search = search;
+    return NextResponse.rewrite(dest);
+  }
+
+  // 1b. Customer Rating Link Domain: rate.ccapl.cc / rate.ccapl.in -> /rate
+  const isRateHost = RATE_HOSTS.has(rawHost) || rawHost.startsWith("rate.");
+  if (isRateHost) {
+    if (
+      pathname.startsWith("/_next") ||
+      pathname.startsWith("/api/") ||
+      pathname === "/rate" ||
+      pathname.startsWith("/rate/") ||
+      /\.[a-z0-9]{2,6}$/i.test(pathname)
+    ) {
+      return NextResponse.next();
+    }
+
+    const dest = request.nextUrl.clone();
+    dest.pathname = "/rate";
     dest.search = search;
     return NextResponse.rewrite(dest);
   }
