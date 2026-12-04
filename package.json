@@ -15,7 +15,8 @@
     "lint": "node scripts/lint.js",
     "test:e2e": "tsx local-tests/run-e2e-tests.ts",
     "db:reset": "bash reset-db.sh",
-    "pm2:start": "pm2 start ecosystem.config.cjs --update-env"
+    "pm2:start": "pm2 start ecosystem.config.cjs --update-env",
+    "update:ecosystem": "bash update-ecosystem.sh"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.17",
