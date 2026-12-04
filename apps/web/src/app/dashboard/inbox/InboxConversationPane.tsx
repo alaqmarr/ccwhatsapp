@@ -140,6 +140,9 @@ export function InboxConversationPane({
   pendingTasks = [],
   onMarkTaskDone,
   onSnoozeTask,
+  onSendTaskNow,
+  onCancelTask,
+  onScheduleReplyMessage,
   setTemplateDialogOpen,
   setShowQuickRepliesModal,
   moveDraftToNote,
@@ -295,9 +298,20 @@ export function InboxConversationPane({
     dueLabel: string;
     assignedStaffName: string;
     source: string;
+    scheduledMessageText: string;
+    autoSendToClient: boolean;
+    sentAt: string | null;
+    sendError: string;
   }>;
   onMarkTaskDone?: (taskId: string) => Promise<void>;
   onSnoozeTask?: (taskId: string, minutes: number) => Promise<void>;
+  onSendTaskNow?: (taskId: string) => Promise<void>;
+  onCancelTask?: (taskId: string) => Promise<void>;
+  onScheduleReplyMessage?: (params: {
+    messageText: string;
+    dueAt?: string | null;
+    dueText?: string | null;
+  }) => Promise<boolean>;
   setTemplateDialogOpen: (v: boolean) => void;
   setShowQuickRepliesModal: (v: boolean) => void;
   moveDraftToNote: (text: string) => void;
@@ -1276,6 +1290,13 @@ export function InboxConversationPane({
             onSnoozeTask={
               onSnoozeTask ? (id, mins) => void onSnoozeTask(id, mins) : undefined
             }
+            onSendTaskNow={
+              onSendTaskNow ? (id) => void onSendTaskNow(id) : undefined
+            }
+            onCancelTask={
+              onCancelTask ? (id) => void onCancelTask(id) : undefined
+            }
+            onScheduleReplyMessage={onScheduleReplyMessage}
             onTakeOverChat={() => void handleTakeOverChat()}
             onToggleAttachmentPicker={() => {
               setShowTrackPopover(false);

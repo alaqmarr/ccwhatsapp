@@ -1,8 +1,13 @@
 "use client";
 
-import React from "react";
-import { Check, FileText, Loader2, Paperclip, X } from "lucide-react";
-import { AiThinkingOrb, ThinkingLine } from "@cc/ui";
+import React, { useState } from "react";
+import { Check, Clock, FileText, Loader2, Paperclip, Send, X } from "lucide-react";
+import {
+  AiThinkingOrb,
+  LiveCountdownBadge,
+  ThinkingLine,
+  WhatsAppFormattedText,
+} from "@cc/ui";
 import type { ChatMessage, QuotedMessageRef } from "@/lib/inbox-server-data";
 
 interface PendingActionData {
@@ -58,8 +63,26 @@ export function InternalNoteAcrioActions({
   onCopyToast: (msg: string) => void;
   onUseSuggestedReply: (reply: string) => void;
 }) {
+  const [schedLocalStatus, setSchedLocalStatus] = useState<
+    "PENDING" | "DONE" | "CANCELLED"
+  >("PENDING");
+  const [schedBusy, setSchedBusy] = useState(false);
+
   const meta = m.metadata;
   if (!meta) return null;
+
+  const scheduledTask =
+    typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
+      ? (meta.scheduledTask as {
+          id?: string;
+          title?: string;
+          dueAt?: string | null;
+          dueLabel?: string;
+          scheduledMessageText?: string;
+          assignedStaffName?: string;
+          customerName?: string;
+        })
+      : null;
 
   const pa =
     typeof meta.pendingAction === "object" && meta.pendingAction !== null
@@ -219,9 +242,12 @@ export function InternalNoteAcrioActions({
               </div>
             ) : (
               pa.messageText && (
-                <p className="text-[12px] text-[#3b4a54] bg-[#f8fafc] border border-neutral-200 rounded-lg px-2 py-1.5">
-                  {pa.messageText}
-                </p>
+                <div className="bg-[#f8fafc] border border-neutral-200 rounded-lg px-2.5 py-2">
+                  <WhatsAppFormattedText
+                    text={pa.messageText}
+                    className="text-[12.5px] leading-relaxed text-[#111b21]"
+                  />
+                </div>
               )
             )}
 
@@ -329,6 +355,117 @@ export function InternalNoteAcrioActions({
               }}
             />
           </label>
+        </div>
+      )}
+
+      {scheduledTask && scheduledTask.scheduledMessageText && (
+        <div className="mt-2.5 rounded-xl bg-[#f4fbf8] border border-[#008069]/30 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#008069]">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Scheduled follow-up
+                {scheduledTask.customerName
+                  ? ` for ${scheduledTask.customerName}`
+                  : ""}
+              </span>
+            </span>
+            {schedLocalStatus === "DONE" ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                <Check className="w-3 h-3" />
+                <span>Sent to client</span>
+              </span>
+            ) : schedLocalStatus === "CANCELLED" ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[10.5px] font-semibold">
+                <span>Cancelled</span>
+              </span>
+            ) : (
+              <LiveCountdownBadge
+                targetIso={scheduledTask.dueAt}
+                prefix="Sends in"
+                dueNowLabel="Sending now..."
+                mode="sending"
+              />
+            )}
+          </div>
+
+          <div className="rounded-lg bg-white border border-neutral-200 px-3 py-2">
+            <WhatsAppFormattedText
+              text={scheduledTask.scheduledMessageText}
+              className="text-[12.5px] leading-relaxed text-[#111b21]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54656f]">
+            <span>
+              {scheduledTask.dueLabel ? `Scheduled: ${scheduledTask.dueLabel}` : ""}
+              {scheduledTask.assignedStaffName
+                ? `${scheduledTask.dueLabel ? " • " : ""}Owner: ${scheduledTask.assignedStaffName}`
+                : ""}
+            </span>
+            {schedLocalStatus === "PENDING" && scheduledTask.id && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={schedBusy}
+                  onClick={async () => {
+                    if (!scheduledTask.id || schedBusy) return;
+                    setSchedBusy(true);
+                    try {
+                      const res = await fetch("/api/tasks", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          id: scheduledTask.id,
+                          action: "send_now",
+                        }),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (res.ok && data?.ok) {
+                        setSchedLocalStatus("DONE");
+                        onCopyToast("Scheduled follow-up sent to client.");
+                      } else {
+                        onCopyToast(data?.error || "Could not send message.");
+                      }
+                    } finally {
+                      setSchedBusy(false);
+                    }
+                  }}
+                  className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>{schedBusy ? "Sending..." : "Send Now"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={schedBusy}
+                  onClick={async () => {
+                    if (!scheduledTask.id || schedBusy) return;
+                    setSchedBusy(true);
+                    try {
+                      const res = await fetch("/api/tasks", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          id: scheduledTask.id,
+                          status: "CANCELLED",
+                        }),
+                      });
+                      if (res.ok) {
+                        setSchedLocalStatus("CANCELLED");
+                        onCopyToast("Scheduled follow-up cancelled.");
+                      }
+                    } finally {
+                      setSchedBusy(false);
+                    }
+                  }}
+                  className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-50"
+                >
+                  <span>Cancel</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

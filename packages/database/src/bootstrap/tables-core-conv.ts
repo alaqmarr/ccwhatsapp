@@ -319,6 +319,11 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         created_by_name TEXT NOT NULL DEFAULT 'ACRIO',
         source TEXT NOT NULL DEFAULT 'ACRIO_NOTE',
         source_note_id TEXT,
+        scheduled_message_text TEXT NOT NULL DEFAULT '',
+        auto_send_to_client INTEGER NOT NULL DEFAULT 0,
+        sent_at TEXT,
+        sent_message_id TEXT,
+        send_error TEXT NOT NULL DEFAULT '',
         reminder_sent_at TEXT,
         completed_at TEXT,
         completed_by_name TEXT,
@@ -344,6 +349,11 @@ export async function createConversationsAndContactsTables(): Promise<void> {
     `ALTER TABLE messages ADD COLUMN sender_staff_id TEXT`,
     `ALTER TABLE automations ADD COLUMN priority_order INTEGER NOT NULL DEFAULT 10`,
     `ALTER TABLE team_members ADD COLUMN email_alerts_enabled INTEGER NOT NULL DEFAULT 1`,
+    `ALTER TABLE staff_tasks ADD COLUMN scheduled_message_text TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE staff_tasks ADD COLUMN auto_send_to_client INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE staff_tasks ADD COLUMN sent_at TEXT`,
+    `ALTER TABLE staff_tasks ADD COLUMN sent_message_id TEXT`,
+    `ALTER TABLE staff_tasks ADD COLUMN send_error TEXT NOT NULL DEFAULT ''`,
   ];
   await conv
     .execute(

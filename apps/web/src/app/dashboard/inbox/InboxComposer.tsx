@@ -23,7 +23,13 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AiThinkingOrb, UploadCard, VoiceGlowFrame } from "@cc/ui";
+import {
+  AiThinkingOrb,
+  LiveCountdownBadge,
+  UploadCard,
+  VoiceGlowFrame,
+  WhatsAppFormattedText,
+} from "@cc/ui";
 import { MentionTextarea } from "@/components/MentionTextarea";
 import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
 import type {
@@ -88,6 +94,9 @@ export function InboxComposer({
   pendingTasks = [],
   onMarkTaskDone,
   onSnoozeTask,
+  onSendTaskNow,
+  onCancelTask,
+  onScheduleReplyMessage,
   onTakeOverChat,
   onToggleAttachmentPicker,
   onToggleTrackPopover,
@@ -145,9 +154,20 @@ export function InboxComposer({
     dueLabel: string;
     assignedStaffName: string;
     source: string;
+    scheduledMessageText: string;
+    autoSendToClient: boolean;
+    sentAt: string | null;
+    sendError: string;
   }>;
   onMarkTaskDone?: (taskId: string) => void;
   onSnoozeTask?: (taskId: string, minutes: number) => void;
+  onSendTaskNow?: (taskId: string) => void;
+  onCancelTask?: (taskId: string) => void;
+  onScheduleReplyMessage?: (params: {
+    messageText: string;
+    dueAt?: string | null;
+    dueText?: string | null;
+  }) => Promise<boolean>;
   onTakeOverChat: () => void;
   onToggleAttachmentPicker: () => void;
   onToggleTrackPopover: () => void;
@@ -165,6 +185,9 @@ export function InboxComposer({
 }) {
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [showEmojiMenu, setShowEmojiMenu] = useState(false);
+  const [showSchedulePopover, setShowSchedulePopover] = useState(false);
+  const [schedCustomDt, setSchedCustomDt] = useState("");
+  const [schedulingBusy, setSchedulingBusy] = useState(false);
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
@@ -378,8 +401,11 @@ export function InboxComposer({
   return (
     <>
       {pendingTasks.length > 0 && (
-        <div className="px-4 py-2 bg-[#f4fbf8] border-t border-[#008069]/25 space-y-1.5 text-xs shrink-0">
+        <div className="px-4 py-2.5 bg-[#f4fbf8] border-t border-[#008069]/25 space-y-2 text-xs shrink-0">
           {pendingTasks.map((tsk) => {
+            const isAutoScheduled =
+              Boolean(tsk.autoSendToClient) &&
+              Boolean(tsk.scheduledMessageText?.trim());
             const isOverdue =
               Boolean(tsk.dueAt) &&
               !Number.isNaN(Date.parse(tsk.dueAt!)) &&
@@ -387,57 +413,107 @@ export function InboxComposer({
             return (
               <div
                 key={tsk.id}
-                className="flex flex-wrap items-center justify-between gap-2"
+                className="rounded-lg bg-white border border-[#008069]/25 px-3 py-2 space-y-1.5 shadow-2xs"
               >
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#008069] shrink-0">
-                    <CheckSquare className="w-3.5 h-3.5" />
-                    <span>Task</span>
-                  </span>
-                  <span className="font-semibold text-[#111b21] truncate max-w-full">
-                    {tsk.title}
-                  </span>
-                  {tsk.dueLabel && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
-                        isOverdue
-                          ? "bg-rose-100 text-rose-800 border border-rose-200"
-                          : "bg-amber-100 text-amber-900 border border-amber-200"
-                      }`}
-                    >
-                      <Clock className="w-3 h-3" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#008069] shrink-0">
+                      {isAutoScheduled ? (
+                        <Clock className="w-3.5 h-3.5" />
+                      ) : (
+                        <CheckSquare className="w-3.5 h-3.5" />
+                      )}
                       <span>
-                        {isOverdue ? `Overdue • ${tsk.dueLabel}` : tsk.dueLabel}
+                        {isAutoScheduled ? "Scheduled message" : "Task"}
                       </span>
                     </span>
-                  )}
-                  {tsk.assignedStaffName && (
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-neutral-200 text-[#54656f] text-[10.5px] font-medium shrink-0">
-                      {tsk.assignedStaffName.split(" ")[0]}
+                    <span className="font-semibold text-[#111b21] truncate max-w-full">
+                      {tsk.title}
                     </span>
-                  )}
+                    {tsk.dueAt && (
+                      <LiveCountdownBadge
+                        targetIso={tsk.dueAt}
+                        prefix={isAutoScheduled ? "Sends in" : "Due in"}
+                        dueNowLabel={
+                          isAutoScheduled ? "Sending now..." : "Due now"
+                        }
+                        overduePrefix="Overdue by"
+                        mode={isAutoScheduled ? "sending" : "due"}
+                      />
+                    )}
+                    {tsk.dueLabel && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 ${
+                          isOverdue && !isAutoScheduled
+                            ? "bg-rose-50 text-rose-800 border border-rose-200"
+                            : "bg-neutral-100 text-[#54656f]"
+                        }`}
+                      >
+                        {tsk.dueLabel}
+                      </span>
+                    )}
+                    {tsk.assignedStaffName && (
+                      <span className="px-2 py-0.5 rounded-full bg-neutral-50 border border-neutral-200 text-[#54656f] text-[10.5px] font-medium shrink-0">
+                        {tsk.assignedStaffName.split(" ")[0]}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isAutoScheduled && onSendTaskNow && (
+                      <button
+                        type="button"
+                        onClick={() => onSendTaskNow(tsk.id)}
+                        className="cc-press px-2.5 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Send Now
+                      </button>
+                    )}
+                    {onSnoozeTask && (
+                      <button
+                        type="button"
+                        onClick={() => onSnoozeTask(tsk.id, 60)}
+                        title="Move scheduled time ahead by 1 hour"
+                        className="cc-press px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:bg-neutral-50 text-[#111b21] text-[11px] font-semibold cursor-pointer"
+                      >
+                        +1h
+                      </button>
+                    )}
+                    {isAutoScheduled && onCancelTask ? (
+                      <button
+                        type="button"
+                        onClick={() => onCancelTask(tsk.id)}
+                        className="cc-press px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:bg-rose-50 hover:text-rose-700 text-[#54656f] text-[11px] font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    ) : (
+                      onMarkTaskDone && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkTaskDone(tsk.id)}
+                          className="cc-press px-3 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Mark Done
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {onSnoozeTask && (
-                    <button
-                      type="button"
-                      onClick={() => onSnoozeTask(tsk.id, 60)}
-                      title="Move reminder ahead by 1 hour"
-                      className="cc-press px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:bg-neutral-50 text-[#111b21] text-[11px] font-semibold cursor-pointer"
-                    >
-                      +1h
-                    </button>
-                  )}
-                  {onMarkTaskDone && (
-                    <button
-                      type="button"
-                      onClick={() => onMarkTaskDone(tsk.id)}
-                      className="cc-press px-3 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Mark Done
-                    </button>
-                  )}
-                </div>
+
+                {isAutoScheduled && (
+                  <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5">
+                    <WhatsAppFormattedText
+                      text={tsk.scheduledMessageText}
+                      className="text-[12px] leading-relaxed text-[#111b21]"
+                    />
+                  </div>
+                )}
+
+                {tsk.sendError && (
+                  <p className="text-[11px] font-medium text-rose-700">
+                    {tsk.sendError}
+                  </p>
+                )}
               </div>
             );
           })}
@@ -925,23 +1001,153 @@ export function InboxComposer({
                     <Mic className="w-[18px] h-[18px]" />
                   </button>
                 ) : (
-                  <button
-                    type="submit"
-                    disabled={!canSend}
-                    title={isAtNote ? "Save private note" : "Send message"}
-                    aria-label={isAtNote ? "Save private note" : "Send message"}
-                    className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 ${
-                      isAtNote
-                        ? "bg-amber-600 hover:bg-amber-700"
-                        : "bg-[#008069] hover:bg-[#006b57]"
-                    }`}
-                  >
-                    {isAtNote ? (
-                      <Lock className="w-[18px] h-[18px]" />
-                    ) : (
-                      <SendHorizontal className="w-[18px] h-[18px]" />
-                    )}
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0 relative">
+                    {windowOpen &&
+                      !isAtNote &&
+                      replyText.trim().length > 0 &&
+                      onScheduleReplyMessage && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setShowSchedulePopover((v) => !v)}
+                            title="Schedule message to send later"
+                            aria-label="Schedule message to send later"
+                            className={`cc-press w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                              showSchedulePopover
+                                ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
+                                : "bg-white border-[#d1d7db] text-[#54656f] hover:text-[#008069] hover:border-[#008069]"
+                            }`}
+                          >
+                            <Clock className="w-[17px] h-[17px]" />
+                          </button>
+
+                          {showSchedulePopover && (
+                            <>
+                              <div
+                                className="fixed inset-0 z-30"
+                                onClick={() => setShowSchedulePopover(false)}
+                              />
+                              <div
+                                style={{
+                                  ["--transform-origin" as string]:
+                                    "bottom right",
+                                }}
+                                className="cc-popover-in absolute right-0 bottom-full mb-2 w-72 rounded-2xl bg-white border border-neutral-200 shadow-xl p-3 z-40 space-y-2.5 text-xs"
+                              >
+                                <div className="font-semibold text-[#111b21] flex items-center gap-1.5">
+                                  <Clock className="w-3.5 h-3.5 text-[#008069]" />
+                                  <span>Schedule Message (IST)</span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  {[
+                                    { label: "In 30 min", dueText: "in 30 mins" },
+                                    { label: "In 1 hour", dueText: "in 1 hour" },
+                                    { label: "Today 4 PM", dueText: "today 4pm" },
+                                    {
+                                      label: "Tomorrow 10 AM",
+                                      dueText: "tomorrow 10am",
+                                    },
+                                  ].map((opt) => (
+                                    <button
+                                      key={opt.dueText}
+                                      type="button"
+                                      disabled={schedulingBusy}
+                                      onClick={async () => {
+                                        if (!onScheduleReplyMessage || schedulingBusy)
+                                          return;
+                                        setSchedulingBusy(true);
+                                        try {
+                                          const ok =
+                                            await onScheduleReplyMessage({
+                                              messageText: replyText.trim(),
+                                              dueText: opt.dueText,
+                                            });
+                                          if (ok) {
+                                            setReplyText("");
+                                            setShowSchedulePopover(false);
+                                          }
+                                        } finally {
+                                          setSchedulingBusy(false);
+                                        }
+                                      }}
+                                      className="cc-press px-2.5 py-1.5 rounded-lg bg-[#f4fbf8] hover:bg-[#e8f5f0] border border-[#008069]/25 text-[#008069] font-semibold cursor-pointer text-center"
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="pt-1 border-t border-neutral-100 space-y-1.5">
+                                  <label className="block text-[11px] font-medium text-[#54656f]">
+                                    Custom IST date &amp; time
+                                  </label>
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="datetime-local"
+                                      value={schedCustomDt}
+                                      onChange={(e) =>
+                                        setSchedCustomDt(e.target.value)
+                                      }
+                                      className="flex-1 min-w-0 rounded-lg border border-neutral-300 px-2 py-1 text-[11px] bg-white"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={schedulingBusy || !schedCustomDt}
+                                      onClick={async () => {
+                                        if (
+                                          !onScheduleReplyMessage ||
+                                          !schedCustomDt ||
+                                          schedulingBusy
+                                        )
+                                          return;
+                                        setSchedulingBusy(true);
+                                        try {
+                                          const dueIso = new Date(
+                                            `${schedCustomDt}:00+05:30`
+                                          ).toISOString();
+                                          const ok =
+                                            await onScheduleReplyMessage({
+                                              messageText: replyText.trim(),
+                                              dueAt: dueIso,
+                                            });
+                                          if (ok) {
+                                            setReplyText("");
+                                            setSchedCustomDt("");
+                                            setShowSchedulePopover(false);
+                                          }
+                                        } finally {
+                                          setSchedulingBusy(false);
+                                        }
+                                      }}
+                                      className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-45"
+                                    >
+                                      Set
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </>
+                      )}
+
+                    <button
+                      type="submit"
+                      disabled={!canSend}
+                      title={isAtNote ? "Save private note" : "Send message"}
+                      aria-label={isAtNote ? "Save private note" : "Send message"}
+                      className={`cc-press w-10 h-10 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 ${
+                        isAtNote
+                          ? "bg-amber-600 hover:bg-amber-700"
+                          : "bg-[#008069] hover:bg-[#006b57]"
+                      }`}
+                    >
+                      {isAtNote ? (
+                        <Lock className="w-[18px] h-[18px]" />
+                      ) : (
+                        <SendHorizontal className="w-[18px] h-[18px]" />
+                      )}
+                    </button>
+                  </div>
                 ))}
             </div>
           )}

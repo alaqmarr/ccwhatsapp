@@ -4,25 +4,29 @@ import {
   getRawLibSqlClient,
   listActiveNonClientStaff,
   listDueUnremindedStaffTasks,
+  markStaffTaskAutoSent,
   markStaffTaskReminded,
+  markStaffTaskSendError,
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import {
   alertStaffOutsideApp,
   createNotification,
 } from "../staff-notes/notifications";
+import { dispatchStaffCustomerReply } from "../staff-notes/pending-actions";
 
 let reminderCheckRunning = false;
 
 /**
- * Checks for PENDING tasks whose due time (IST) has arrived and sends
- * an in-chat ACRIO internal note reminder, in-app bell/push notification,
- * and email/WhatsApp alert once per due task.
+ * Checks for PENDING tasks whose due time (IST) has arrived:
+ * - If autoSendToClient + scheduledMessageText are set and the 24h WhatsApp window is open,
+ *   delivers the scheduled message automatically and marks the task DONE.
+ * - Otherwise posts a staff reminder note, bell/push alert, and email notification once.
  */
 export async function checkAndSendDueTaskReminders(): Promise<number> {
   if (reminderCheckRunning) return 0;
   reminderCheckRunning = true;
-  let remindedCount = 0;
+  let processedCount = 0;
 
   try {
     await ensureDatabasesBootstrapped();
@@ -36,17 +40,127 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
     for (const task of dueTasks) {
       try {
         await markStaffTaskReminded(task.id, nowIso);
-        remindedCount++;
+        processedCount++;
 
+        // Scheduled client auto-send flow
+        if (
+          task.autoSendToClient &&
+          task.scheduledMessageText.trim() &&
+          task.conversationId &&
+          task.customerPhone
+        ) {
+          const convRow = await conv
+            .execute({
+              sql: `SELECT window_expires_at FROM conversations WHERE id = ? LIMIT 1`,
+              args: [task.conversationId],
+            })
+            .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+          const winExp = convRow.rows[0]?.window_expires_at
+            ? String(convRow.rows[0].window_expires_at)
+            : "";
+          const winOpen = !winExp || Date.parse(winExp) > Date.now();
+
+          if (winOpen) {
+            const sendRes = await dispatchStaffCustomerReply({
+              conversationId: task.conversationId,
+              customerPhone: task.customerPhone,
+              actorStaffId:
+                task.assignedStaffId || task.createdById || "ACRIO",
+              actorStaffName:
+                task.assignedStaffName || task.createdByName || "ACRIO",
+              messageText: task.scheduledMessageText,
+              actionTagId: "acrio_scheduled_followup",
+              usePlainStaffSenderName: Boolean(
+                task.assignedStaffName && task.assignedStaffName !== "ACRIO"
+              ),
+            });
+
+            if (sendRes.ok) {
+              await markStaffTaskAutoSent(task.id, {
+                sentAt: nowIso,
+                sentMessageId: sendRes.messageId,
+                completedByName:
+                  task.assignedStaffName || task.createdByName || "ACRIO",
+              });
+
+              const confId = `msg_sched_ok_${crypto.randomUUID().slice(0, 8)}`;
+              const confBody = `${
+                task.assignedStaffName ? `@${task.assignedStaffName} ` : ""
+              }Scheduled follow-up sent to *${
+                task.customerName || "client"
+              }*.`;
+
+              await conv
+                .execute({
+                  sql: `INSERT INTO messages (
+                    id, conversation_id, direction, sender_type, sender_name, message_type,
+                    billing_category, body, metadata_json, delivery_status, created_at
+                  ) VALUES (?, ?, 'INTERNAL', 'ACRIO', 'ACRIO', 'INTERNAL_NOTE', 'INTERNAL', ?, ?, 'SAVED', ?)`,
+                  args: [
+                    confId,
+                    task.conversationId,
+                    confBody,
+                    JSON.stringify({
+                      acrioReply: true,
+                      scheduledTaskSentId: task.id,
+                      sentMessageId: sendRes.messageId,
+                    }),
+                    nowIso,
+                  ],
+                })
+                .catch(() => {});
+
+              socketHub.emit("note:new", {
+                conversationId: task.conversationId,
+                senderName: "ACRIO",
+                noteText: confBody,
+              });
+              if (task.assignedStaffId) {
+                await createNotification({
+                  staffId: task.assignedStaffId,
+                  type: "TASK_REMINDER",
+                  conversationId: task.conversationId,
+                  messageId: confId,
+                  fromName: "ACRIO",
+                  customerName: task.customerName || "Customer",
+                  text: `Scheduled message sent: ${task.title}`,
+                }).catch(() => {});
+              }
+              socketHub.emit("task:updated", {
+                conversationId: task.conversationId,
+                taskId: task.id,
+                assignedStaffId: task.assignedStaffId || "",
+                status: "DONE",
+                sent: true,
+              });
+              continue;
+            }
+
+            await markStaffTaskSendError(
+              task.id,
+              sendRes.error || "Could not deliver scheduled WhatsApp message."
+            );
+          } else {
+            await markStaffTaskSendError(
+              task.id,
+              "24-hour WhatsApp window closed. Send an approved template to reopen this chat."
+            );
+          }
+        }
+
+        // Standard staff task reminder note & alerts (also fires if auto-send window was closed/failed)
         let reminderMsgId = "";
         if (task.conversationId) {
           reminderMsgId = `msg_task_rem_${crypto.randomUUID().slice(0, 8)}`;
           const tagTarget = task.assignedStaffName
             ? `@${task.assignedStaffName}`
             : "Team";
-          const noteBody = `${tagTarget} Task reminder: *${task.title}*${
-            task.dueLabel ? ` (${task.dueLabel})` : ""
-          }.${task.description ? `\n${task.description}` : ""}`;
+          const noteBody =
+            task.autoSendToClient && task.scheduledMessageText.trim()
+              ? `${tagTarget} Scheduled follow-up is due now (*${task.title}*) but could not auto-send (24-hour window closed or delivery paused). Draft ready:\n\n${task.scheduledMessageText}`
+              : `${tagTarget} Task reminder: *${task.title}*${
+                  task.dueLabel ? ` (${task.dueLabel})` : ""
+                }.${task.description ? `\n${task.description}` : ""}`;
 
           await conv
             .execute({
@@ -133,5 +247,5 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
     reminderCheckRunning = false;
   }
 
-  return remindedCount;
+  return processedCount;
 }

@@ -18,6 +18,7 @@ export {
 } from "./staff-notes/notifications";
 
 export {
+  dispatchStaffCustomerReply,
   executeAcrioPendingNoteAction,
   promoteMissingDocNoteToPendingAction,
 } from "./staff-notes/pending-actions";

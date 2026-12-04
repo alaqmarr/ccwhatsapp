@@ -198,11 +198,11 @@ export function ensureBackgroundWorkersRunning(): void {
   }, 15000);
   escalationTimer.unref();
 
-  // Due-time staff follow-up task reminder check (every 30 seconds)
+  // Due-time staff follow-up task reminder & scheduled send check (every 10 seconds)
   void checkAndSendDueTaskReminders().catch(() => {});
   const taskReminderTimer = setInterval(() => {
     void checkAndSendDueTaskReminders().catch(() => {});
-  }, 30000);
+  }, 10000);
   taskReminderTimer.unref();
 
   // Midnight IST Google Drive Backup scheduler loop

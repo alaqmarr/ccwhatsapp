@@ -163,6 +163,15 @@ async function answerAcrioNote(params: {
   const nowActionIso = new Date().toISOString();
   let pendingAction: PendingAcrioNoteAction | null = null;
   let missingCompanyDoc: MissingCompanyDocPrompt | null = null;
+  let createdScheduledTask: {
+    id: string;
+    title: string;
+    dueAt: string | null;
+    dueLabel: string;
+    scheduledMessageText: string;
+    assignedStaffName: string;
+    customerName: string;
+  } | null = null;
 
   for (const act of result.actions || []) {
     try {
@@ -439,6 +448,13 @@ async function answerAcrioNote(params: {
             : "NORMAL"
         ) as "URGENT" | "HIGH" | "NORMAL";
 
+        const scheduledMessageText = act.scheduledMessageText
+          ? formatWhatsAppOutboundText(String(act.scheduledMessageText)).trim()
+          : "";
+        const autoSendToClient = Boolean(
+          act.autoSendToClient && scheduledMessageText && parsedDue.dueAtIso
+        );
+
         const createdTask = await createStaffTask({
           conversationId: params.conversationId,
           customerPhone: params.customerPhone,
@@ -455,12 +471,30 @@ async function answerAcrioNote(params: {
           createdByName: params.author.name,
           source: "ACRIO_NOTE",
           sourceNoteId: params.noteId,
+          scheduledMessageText,
+          autoSendToClient,
         });
 
+        if (autoSendToClient) {
+          createdScheduledTask = {
+            id: createdTask.id,
+            title: createdTask.title,
+            dueAt: createdTask.dueAt,
+            dueLabel: createdTask.dueLabel,
+            scheduledMessageText: createdTask.scheduledMessageText,
+            assignedStaffName: assigneeName,
+            customerName: params.customerName,
+          };
+        }
+
         executedSummaries.push(
-          `Created task "${createdTask.title}"${
-            createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
-          }, assigned to ${assigneeName}`
+          autoSendToClient
+            ? `Scheduled follow-up message for ${params.customerName}${
+                createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
+              }`
+            : `Created task "${createdTask.title}"${
+                createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
+              }, assigned to ${assigneeName}`
         );
 
         socketHub.emit("task:updated", {
@@ -612,6 +646,7 @@ async function answerAcrioNote(params: {
         suggestedReply: effectiveSuggestedReply,
         ...(pendingAction ? { pendingAction } : {}),
         ...(missingCompanyDoc ? { missingCompanyDoc } : {}),
+        ...(createdScheduledTask ? { scheduledTask: createdScheduledTask } : {}),
       }),
       nowIso,
     ],

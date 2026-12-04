@@ -31,6 +31,11 @@ export interface StaffTaskRecord {
   createdByName: string;
   source: string;
   sourceNoteId: string | null;
+  scheduledMessageText: string;
+  autoSendToClient: boolean;
+  sentAt: string | null;
+  sentMessageId: string | null;
+  sendError: string;
   reminderSentAt: string | null;
   completedAt: string | null;
   completedByName: string | null;
@@ -63,6 +68,11 @@ export async function ensureStaffTasksTable(): Promise<void> {
         created_by_name TEXT NOT NULL DEFAULT 'ACRIO',
         source TEXT NOT NULL DEFAULT 'ACRIO_NOTE',
         source_note_id TEXT,
+        scheduled_message_text TEXT NOT NULL DEFAULT '',
+        auto_send_to_client INTEGER NOT NULL DEFAULT 0,
+        sent_at TEXT,
+        sent_message_id TEXT,
+        send_error TEXT NOT NULL DEFAULT '',
         reminder_sent_at TEXT,
         completed_at TEXT,
         completed_by_name TEXT,
@@ -75,6 +85,15 @@ export async function ensureStaffTasksTable(): Promise<void> {
     ],
     "write"
   );
+  for (const ddl of [
+    `ALTER TABLE staff_tasks ADD COLUMN scheduled_message_text TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE staff_tasks ADD COLUMN auto_send_to_client INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE staff_tasks ADD COLUMN sent_at TEXT`,
+    `ALTER TABLE staff_tasks ADD COLUMN sent_message_id TEXT`,
+    `ALTER TABLE staff_tasks ADD COLUMN send_error TEXT NOT NULL DEFAULT ''`,
+  ]) {
+    await conv.execute(ddl).catch(() => {});
+  }
   staffTasksTableReady = true;
 }
 
@@ -310,6 +329,11 @@ function mapStaffTaskRow(r: Record<string, unknown>): StaffTaskRecord {
     createdByName: String(r.created_by_name || "ACRIO"),
     source: String(r.source || "ACRIO_NOTE"),
     sourceNoteId: r.source_note_id ? String(r.source_note_id) : null,
+    scheduledMessageText: String(r.scheduled_message_text || ""),
+    autoSendToClient: Number(r.auto_send_to_client ?? 0) === 1,
+    sentAt: r.sent_at ? String(r.sent_at) : null,
+    sentMessageId: r.sent_message_id ? String(r.sent_message_id) : null,
+    sendError: String(r.send_error || ""),
     reminderSentAt: r.reminder_sent_at ? String(r.reminder_sent_at) : null,
     completedAt: r.completed_at ? String(r.completed_at) : null,
     completedByName: r.completed_by_name ? String(r.completed_by_name) : null,
@@ -334,6 +358,8 @@ export async function createStaffTask(params: {
   createdByName?: string;
   source?: string;
   sourceNoteId?: string | null;
+  scheduledMessageText?: string;
+  autoSendToClient?: boolean;
 }): Promise<StaffTaskRecord> {
   await ensureStaffTasksTable();
   const conv = getRawLibSqlClient("conversations");
@@ -342,14 +368,17 @@ export async function createStaffTask(params: {
   const dueLabel = params.dueAt
     ? params.dueLabel || formatTaskDueLabelIst(params.dueAt)
     : params.dueLabel || "";
+  const scheduledText = String(params.scheduledMessageText || "").trim();
+  const autoSend = params.autoSendToClient ? 1 : 0;
 
   await conv.execute({
     sql: `INSERT INTO staff_tasks (
       id, conversation_id, customer_phone, customer_name, title, description,
       task_type, priority, status, due_at, due_label,
       assigned_staff_id, assigned_staff_name, created_by_id, created_by_name,
-      source, source_note_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      source, source_note_id, scheduled_message_text, auto_send_to_client,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       id,
       params.conversationId || null,
@@ -367,6 +396,8 @@ export async function createStaffTask(params: {
       String(params.createdByName || "ACRIO").trim(),
       String(params.source || "ACRIO_NOTE"),
       params.sourceNoteId || null,
+      scheduledText,
+      autoSend,
       nowIso,
       nowIso,
     ],
@@ -392,6 +423,11 @@ export async function createStaffTask(params: {
     createdByName: String(params.createdByName || "ACRIO"),
     source: String(params.source || "ACRIO_NOTE"),
     sourceNoteId: params.sourceNoteId || null,
+    scheduledMessageText: scheduledText,
+    autoSendToClient: Boolean(params.autoSendToClient),
+    sentAt: null,
+    sentMessageId: null,
+    sendError: "",
     reminderSentAt: null,
     completedAt: null,
     completedByName: null,
@@ -466,6 +502,8 @@ export async function updateStaffTask(
     assignedStaffId?: string | null;
     assignedStaffName?: string;
     completedByName?: string | null;
+    scheduledMessageText?: string;
+    autoSendToClient?: boolean;
     resetReminder?: boolean;
   }
 ): Promise<StaffTaskRecord | null> {
@@ -473,7 +511,7 @@ export async function updateStaffTask(
   const conv = getRawLibSqlClient("conversations");
   const nowIso = new Date().toISOString();
   const sets: string[] = ["updated_at = ?"];
-  const args: (string | null)[] = [nowIso];
+  const args: (string | number | null)[] = [nowIso];
 
   if (patch.status) {
     sets.push("status = ?");
@@ -508,7 +546,15 @@ export async function updateStaffTask(
     args.push(patch.dueLabel);
   }
   if (patch.resetReminder) {
-    sets.push("reminder_sent_at = NULL");
+    sets.push("reminder_sent_at = NULL", "send_error = ''");
+  }
+  if (typeof patch.scheduledMessageText === "string") {
+    sets.push("scheduled_message_text = ?");
+    args.push(patch.scheduledMessageText.trim());
+  }
+  if (typeof patch.autoSendToClient === "boolean") {
+    sets.push("auto_send_to_client = ?");
+    args.push(patch.autoSendToClient ? 1 : 0);
   }
   if (patch.assignedStaffId !== undefined) {
     sets.push("assigned_staff_id = ?", "assigned_staff_name = ?");
@@ -562,5 +608,52 @@ export async function markStaffTaskReminded(
   await conv.execute({
     sql: `UPDATE staff_tasks SET reminder_sent_at = ?, updated_at = ? WHERE id = ?`,
     args: [nowIso, nowIso, id],
+  });
+}
+
+export async function markStaffTaskAutoSent(
+  id: string,
+  params: {
+    sentAt: string;
+    sentMessageId: string;
+    completedByName: string;
+  }
+): Promise<StaffTaskRecord | null> {
+  await ensureStaffTasksTable();
+  const conv = getRawLibSqlClient("conversations");
+  await conv.execute({
+    sql: `UPDATE staff_tasks
+          SET status = 'DONE',
+              sent_at = ?,
+              sent_message_id = ?,
+              send_error = '',
+              completed_at = ?,
+              completed_by_name = ?,
+              reminder_sent_at = ?,
+              updated_at = ?
+          WHERE id = ?`,
+    args: [
+      params.sentAt,
+      params.sentMessageId,
+      params.sentAt,
+      params.completedByName || "ACRIO",
+      params.sentAt,
+      params.sentAt,
+      id,
+    ],
+  });
+  return getStaffTaskById(id);
+}
+
+export async function markStaffTaskSendError(
+  id: string,
+  errorText: string
+): Promise<void> {
+  await ensureStaffTasksTable();
+  const conv = getRawLibSqlClient("conversations");
+  const nowIso = new Date().toISOString();
+  await conv.execute({
+    sql: `UPDATE staff_tasks SET send_error = ?, updated_at = ? WHERE id = ?`,
+    args: [String(errorText || "Delivery failed").slice(0, 500), nowIso, id],
   });
 }

@@ -9,11 +9,16 @@ import {
   ExternalLink,
   Plus,
   Search,
+  Send,
   Trash2,
   User,
 } from "lucide-react";
 import type { StaffTaskRecord } from "@cc/database";
-import { AiThinkingOrb } from "@cc/ui";
+import {
+  AiThinkingOrb,
+  LiveCountdownBadge,
+  WhatsAppFormattedText,
+} from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 
 interface TaskStaffOption {
@@ -243,6 +248,28 @@ export function TasksClient({
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(`Assigned to ${staff?.name || "staff"}.`);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSendNow(t: StaffTaskRecord) {
+    setBusyId(t.id);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: t.id, action: "send_now" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && data.task) {
+        setTasks((prev) =>
+          prev.map((item) => (item.id === t.id ? data.task : item))
+        );
+        notify("Scheduled message sent to client.");
+      } else {
+        notify(data?.error || "Could not send message.");
       }
     } finally {
       setBusyId(null);
@@ -617,6 +644,40 @@ export function TasksClient({
                         </p>
                       )}
 
+                      {t.autoSendToClient && t.scheduledMessageText && (
+                        <div className="rounded-lg bg-[#f4fbf8] border border-[#008069]/25 px-3 py-2 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#008069]">
+                              Scheduled WhatsApp message
+                            </span>
+                            {t.sentAt ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                                <Check className="w-3 h-3" />
+                                <span>Sent to client</span>
+                              </span>
+                            ) : !isDone ? (
+                              <LiveCountdownBadge
+                                targetIso={t.dueAt}
+                                prefix="Sends in"
+                                dueNowLabel="Sending now..."
+                                mode="sending"
+                              />
+                            ) : null}
+                          </div>
+                          <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5">
+                            <WhatsAppFormattedText
+                              text={t.scheduledMessageText}
+                              className="text-xs leading-relaxed text-neutral-900"
+                            />
+                          </div>
+                          {t.sendError && !t.sentAt && (
+                            <p className="text-[11px] text-rose-700 font-medium">
+                              {t.sendError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500 pt-0.5">
                         {t.customerName && (
                           <span className="inline-flex items-center gap-1 font-medium text-neutral-700">
@@ -643,6 +704,14 @@ export function TasksClient({
                             </span>
                           </span>
                         )}
+                        {!t.autoSendToClient && !isDone && t.dueAt && (
+                          <LiveCountdownBadge
+                            targetIso={t.dueAt}
+                            prefix="Due in"
+                            overduePrefix="Overdue"
+                            mode="due"
+                          />
+                        )}
                         {t.createdByName && (
                           <span>Requested by {t.createdByName}</span>
                         )}
@@ -665,6 +734,18 @@ export function TasksClient({
                         </option>
                       ))}
                     </select>
+
+                    {!isDone && t.autoSendToClient && t.scheduledMessageText && t.conversationId && (
+                      <button
+                        type="button"
+                        disabled={isRowBusy}
+                        onClick={() => void handleSendNow(t)}
+                        className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Send Now</span>
+                      </button>
+                    )}
 
                     {!isDone && (
                       <button

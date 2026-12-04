@@ -648,6 +648,9 @@ export function InboxClient({
         pendingTasks={rt.activeConvTasks}
         onMarkTaskDone={rt.markTaskDone}
         onSnoozeTask={rt.snoozeTask}
+        onSendTaskNow={rt.sendScheduledTaskNow}
+        onCancelTask={rt.cancelScheduledTask}
+        onScheduleReplyMessage={rt.scheduleReplyMessage}
         setTemplateDialogOpen={setTemplateDialogOpen}
         setShowQuickRepliesModal={setShowQuickRepliesModal}
         moveDraftToNote={helpers.moveDraftToNote}

@@ -226,6 +226,14 @@ function buildDeterministicTaskAction(
       cleanQ
     )?.[1] || cleanQ;
 
+  const hasFutureSchedule =
+    /(?:\bby\b|\bat\b|\btoday\b|\btomorrow\b|\btmrw\b|\bin\s+\d+)/i.test(cleanQ) &&
+    /\b(customer|client|follow[\s-]?up|followup|message|send)\b/i.test(cleanQ);
+
+  const scheduledMessageText = hasFutureSchedule
+    ? `Hello ${customerName},\n\nJust checking in regarding your enquiry with Classic Concepts.\n\nPlease let us know if there is any update or if we can help with anything else.`
+    : undefined;
+
   return {
     action: {
       type: "create_task",
@@ -234,8 +242,16 @@ function buildDeterministicTaskAction(
       taskDueText: timeSnippet,
       taskType,
       taskPriority: priority,
+      ...(hasFutureSchedule && scheduledMessageText
+        ? {
+            autoSendToClient: true,
+            scheduledMessageText,
+          }
+        : {}),
     },
-    answer: `Created task: *${verbPrefix}*. I will remind the team when it is due.`,
+    answer: hasFutureSchedule
+      ? `Scheduled a follow-up message for *${customerName}* (${timeSnippet}).`
+      : `Created task: *${verbPrefix}*. I will remind the team when it is due.`,
   };
 }
 
@@ -353,13 +369,24 @@ You can both answer questions AND perform actions by returning structured "actio
 - "reopen_chat": reopen a resolved chat.
 - "update_customer": update "city", "companyName", "notes", or "preferredStaffQuery" on customer profile.
 - "create_callback": log a pending callback with "callbackSlot" and "callbackTopic".
-- "create_task": Use this WHENEVER a teammate asks to follow up later, set a reminder, create/add a task, or check back with a customer (e.g. "please follow-up with the customer by 4pm today", "remind me tomorrow at 11am", "create task to share quote on Monday").
+- "create_task": Use this WHENEVER a teammate asks to follow up later, set a reminder, create/add a task, schedule a message, or check back with a customer (e.g. "please follow-up with the customer by 4pm today", "remind me tomorrow at 11am", "send follow-up at 5pm").
   - Set "taskTitle" (short action naming the customer and item, e.g. "Follow up with Sunita Jain on Teak wood podium").
-  - Set "taskDescription" (useful context from the note, e.g. "Teacher looking for Teak wood podium; forwarded images and details to Principal and will update us").
+  - Set "taskDescription" (useful context from the note, e.g. "Shared images and podium details with Principal and will update us").
   - Set "taskDueAt" (exact ISO timestamp in +05:30 IST calculated from CURRENT IST DATE & TIME, e.g. "2026-12-04T16:00:00+05:30") AND "taskDueText" (plain readable time like "Today, 4:00 PM IST").
   - Set "taskType" ("FOLLOW_UP" | "CALL" | "QUOTE" | "SEND_DETAILS" | "GENERAL") and "taskPriority" ("URGENT" | "HIGH" | "NORMAL").
+  - WHEN the teammate asks to follow up with or message the customer at a scheduled future time (for example "follow-up with the customer by 4pm today"), ALSO set:
+    - "autoSendToClient": true
+    - "scheduledMessageText": Write a straight, short, cleanly formatted WhatsApp message (3 short paragraphs separated by blank lines):
+      Line 1: Simple greeting ("Hello <Name>,")
+      Line 2: One direct line on the exact item ("Just checking in regarding the *<Product / Topic>* details shared with your team.")
+      Line 3: One simple question ("Has there been any update, or can we help with anything else?")
+    - Do NOT also emit "send_customer_reply" when scheduling for a future time.
   - Optionally set "taskAssigneeQuery" ONLY if the teammate asked to assign the task to a specific colleague; leave it empty otherwise so it assigns to the chat owner or requesting teammate.
-  - Pair with "update_customer" if the note shares new organization/school/company/city details, and leave "suggestedReply": "" EMPTY unless the teammate asked you to draft a customer reply.
+  - Pair with "update_customer" if the note shares new organization/school/company/city details, and leave "suggestedReply": "" EMPTY unless the teammate asked you to draft a manual customer reply.
+
+FOLLOW-UP & CLIENT MESSAGE FORMATTING RULES (CRITICAL):
+- Every client follow-up message ("scheduledMessageText" or "send_customer_reply" "messageText") MUST be straight to the point, friendly, and 2 to 4 short lines formatted with blank-line paragraph breaks (\n\n).
+- Focus ONLY on what was asked. NEVER confuse the client by asking extra unasked questions (do NOT ask for school/company details, GST, or quotations unless requested) and NEVER add unsolicited category links (such as https://www.classicconcepts.in/podiums) on a follow-up check-in.
 - "send_customer_reply": Use this WHENEVER the teammate asks you to share or send anything directly with the customer/client!
   There are TWO modes based on what the teammate asked to share:
   MODE A (Sharing a DOCUMENT, Certificate, Licence, or Catalogue PDF from [VERIFIED COMPANY DOCUMENTS LIBRARY] or [FILE ATTACHED BY TEAMMATE IN THIS NOTE]):

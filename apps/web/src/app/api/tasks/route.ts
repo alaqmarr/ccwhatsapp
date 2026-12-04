@@ -3,18 +3,24 @@ import {
   createStaffTask,
   deleteStaffTask,
   ensureDatabasesBootstrapped,
+  getRawLibSqlClient,
   getStaffTaskById,
   listActiveNonClientStaff,
   listStaffTasks,
+  markStaffTaskAutoSent,
   resolveTaskDueAtIst,
   updateStaffTask,
   type StaffTaskPriority,
   type StaffTaskStatus,
   type StaffTaskType,
 } from "@cc/database";
+import { formatWhatsAppOutboundText } from "@cc/connections";
 import { hasPermission, isSuperAdminCapable } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
-import { createNotification } from "@cc/workers/staff-notes";
+import {
+  createNotification,
+  dispatchStaffCustomerReply,
+} from "@cc/workers/staff-notes";
 import { getCurrentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -83,6 +89,8 @@ export async function POST(req: Request) {
     taskType?: string;
     assignedStaffId?: string | null;
     assignedStaffName?: string;
+    scheduledMessageText?: string;
+    autoSendToClient?: boolean;
   };
 
   const title = String(body.title || "").trim();
@@ -122,6 +130,13 @@ export async function POST(req: Request) {
     if (matched) assigneeName = matched.name;
   }
 
+  const scheduledMessageText = body.scheduledMessageText
+    ? formatWhatsAppOutboundText(String(body.scheduledMessageText)).trim()
+    : "";
+  const autoSendToClient = Boolean(
+    body.autoSendToClient && scheduledMessageText && parsedDue.dueAtIso
+  );
+
   const task = await createStaffTask({
     conversationId: body.conversationId || null,
     customerName: body.customerName || "",
@@ -137,6 +152,8 @@ export async function POST(req: Request) {
     createdById: user.id,
     createdByName: user.name,
     source: "MANUAL",
+    scheduledMessageText,
+    autoSendToClient,
   });
 
   socketHub.emit("task:updated", {
@@ -173,6 +190,7 @@ export async function PATCH(req: Request) {
   await ensureDatabasesBootstrapped();
   const body = (await req.json().catch(() => ({}))) as {
     id?: string;
+    action?: string;
     status?: string;
     snoozeMinutes?: number;
     dueAt?: string | null;
@@ -182,6 +200,7 @@ export async function PATCH(req: Request) {
     priority?: string;
     assignedStaffId?: string | null;
     assignedStaffName?: string;
+    scheduledMessageText?: string;
   };
 
   const id = String(body.id || "").trim();
@@ -198,6 +217,76 @@ export async function PATCH(req: Request) {
       { ok: false, error: "Task not found." },
       { status: 404 }
     );
+  }
+
+  if (body.action === "send_now") {
+    const textToSend = (
+      typeof body.scheduledMessageText === "string" &&
+      body.scheduledMessageText.trim()
+        ? formatWhatsAppOutboundText(body.scheduledMessageText)
+        : existing.scheduledMessageText
+    ).trim();
+
+    if (!existing.conversationId || !existing.customerPhone || !textToSend) {
+      return NextResponse.json(
+        { ok: false, error: "No scheduled customer message found on this task." },
+        { status: 400 }
+      );
+    }
+
+    const conv = getRawLibSqlClient("conversations");
+    const cRes = await conv.execute({
+      sql: `SELECT window_expires_at FROM conversations WHERE id = ? LIMIT 1`,
+      args: [existing.conversationId],
+    });
+    const winExp = cRes.rows[0]?.window_expires_at
+      ? String(cRes.rows[0].window_expires_at)
+      : "";
+    if (winExp && Date.parse(winExp) <= Date.now()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "24-hour WhatsApp window is closed. Send a template to reopen this chat.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const sendRes = await dispatchStaffCustomerReply({
+      conversationId: existing.conversationId,
+      customerPhone: existing.customerPhone,
+      actorStaffId: user.id,
+      actorStaffName: user.name,
+      messageText: textToSend,
+      actionTagId: "acrio_scheduled_followup_manual",
+      usePlainStaffSenderName: true,
+    });
+    if (!sendRes.ok) {
+      return NextResponse.json(
+        { ok: false, error: sendRes.error || "Failed to send message." },
+        { status: 500 }
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedTask = await markStaffTaskAutoSent(id, {
+      sentAt: nowIso,
+      sentMessageId: sendRes.messageId,
+      completedByName: user.name,
+    });
+    socketHub.emit("task:updated", {
+      conversationId: existing.conversationId,
+      taskId: id,
+      assignedStaffId: existing.assignedStaffId || "",
+      status: "DONE",
+      sent: true,
+    });
+    return NextResponse.json({
+      ok: true,
+      task: updatedTask,
+      messageId: sendRes.messageId,
+    });
   }
 
   const patch: Parameters<typeof updateStaffTask>[1] = {};
@@ -243,6 +332,11 @@ export async function PATCH(req: Request) {
   }
   if (typeof body.description === "string") {
     patch.description = body.description;
+  }
+  if (typeof body.scheduledMessageText === "string") {
+    patch.scheduledMessageText = formatWhatsAppOutboundText(
+      body.scheduledMessageText
+    ).trim();
   }
   if (body.priority) {
     const nextPri = String(body.priority).toUpperCase();

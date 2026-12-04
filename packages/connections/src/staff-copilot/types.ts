@@ -28,6 +28,8 @@ export interface AcrioStaffAction {
   taskType?: "FOLLOW_UP" | "CALL" | "QUOTE" | "SEND_DETAILS" | "GENERAL";
   taskAssigneeQuery?: string;
   taskPriority?: "URGENT" | "HIGH" | "NORMAL";
+  scheduledMessageText?: string;
+  autoSendToClient?: boolean;
   messageText?: string;
   companyDocId?: string;
   companyDocTitle?: string;

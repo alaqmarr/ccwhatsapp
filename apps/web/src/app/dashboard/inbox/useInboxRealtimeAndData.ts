@@ -84,6 +84,10 @@ export function useInboxRealtimeAndData({
       assignedStaffId: string | null;
       assignedStaffName: string;
       source: string;
+      scheduledMessageText: string;
+      autoSendToClient: boolean;
+      sentAt: string | null;
+      sendError: string;
     }>
   >([]);
   const [unreadMentionConvIds, setUnreadMentionConvIds] = useState<string[]>(
@@ -381,6 +385,84 @@ export function useInboxRealtimeAndData({
           : "Task reminder snoozed."
       );
     }
+  }
+
+  async function sendScheduledTaskNow(taskId: string) {
+    const res = await fetch("/api/tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: taskId, action: "send_now" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok) {
+      setPendingTasksList((prev) => prev.filter((t) => t.id !== taskId));
+      showToast("Scheduled message sent to client.");
+      if (selectedIdRef.current) {
+        void queryClient.invalidateQueries({
+          queryKey: inboxKeys.detail(selectedIdRef.current),
+        });
+      }
+      return;
+    }
+    showToast(data?.error || "Could not send scheduled message right now.");
+  }
+
+  async function cancelScheduledTask(taskId: string) {
+    setPendingTasksList((prev) => prev.filter((t) => t.id !== taskId));
+    const res = await fetch("/api/tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: taskId, status: "CANCELLED" }),
+    });
+    if (res.ok) {
+      showToast("Scheduled message cancelled.");
+    }
+  }
+
+  async function scheduleReplyMessage(params: {
+    messageText: string;
+    dueAt?: string | null;
+    dueText?: string | null;
+  }): Promise<boolean> {
+    if (!selectedId || !detail?.conversation) return false;
+    const conv = detail.conversation;
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversationId: conv.id,
+        customerName: conv.customerName,
+        customerPhone: conv.customerPhone,
+        title: `Follow up with ${conv.customerName || "customer"}`,
+        description: "Scheduled message from inbox composer.",
+        taskType: "FOLLOW_UP",
+        priority: "NORMAL",
+        dueAt: params.dueAt || null,
+        dueText: params.dueText || null,
+        assignedStaffId:
+          conv.assignedStaffId && conv.assignedStaffId !== "ACRIO"
+            ? conv.assignedStaffId
+            : initialData.currentUserId,
+        assignedStaffName:
+          conv.assignedStaffId && conv.assignedStaffId !== "ACRIO"
+            ? conv.assignedStaffName || initialData.currentUserName
+            : initialData.currentUserName,
+        scheduledMessageText: params.messageText,
+        autoSendToClient: true,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok && data.task) {
+      setPendingTasksList((prev) => [data.task, ...prev]);
+      showToast(
+        data.task.dueLabel
+          ? `Message scheduled for ${data.task.dueLabel}`
+          : "Message scheduled."
+      );
+      return true;
+    }
+    showToast(data?.error || "Could not schedule message.");
+    return false;
   }
 
   const appendOptimisticMessage = useCallback(
@@ -711,6 +793,9 @@ export function useInboxRealtimeAndData({
     markPendingCallbackDone,
     markTaskDone,
     snoozeTask,
+    sendScheduledTaskNow,
+    cancelScheduledTask,
+    scheduleReplyMessage,
     waitingThreadsCount,
     acrioThreadsCount,
     leadAssignedThreadsCount,
