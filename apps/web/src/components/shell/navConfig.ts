@@ -16,6 +16,7 @@ import {
   PhoneCall,
   Settings,
   ShieldAlert,
+  TrendingUp,
   Truck,
   UserCheck,
   Users,
@@ -113,6 +114,12 @@ export function buildNavSections(
           href: "/dashboard/analytics",
           label: "Reports",
           icon: BarChart3,
+          visible: isActiveAccount,
+        },
+        {
+          href: "/dashboard/utm-analytics",
+          label: "UTM Analytics",
+          icon: TrendingUp,
           visible: isActiveAccount,
         },
         {

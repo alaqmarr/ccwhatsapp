@@ -22,6 +22,7 @@ export * from "./clients/customer-media-vault";
 export * from "./clients/external-orders";
 export * from "./clients/platform-settings";
 export * from "./clients/whatsapp-chat-import";
+export * from "./clients/utm-analytics";
 
 export {
   authDb,

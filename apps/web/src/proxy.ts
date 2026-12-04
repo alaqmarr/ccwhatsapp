@@ -24,6 +24,17 @@ const RESERVED_APP_SEGMENTS = new Set([
   "sitemap.xml",
 ]);
 
+const PUBLIC_ECOSYSTEM_ORIGINS = new Set([
+  "https://classicconcepts.in",
+  "https://www.classicconcepts.in",
+  "https://classicedge53.com",
+  "https://www.classicedge53.com",
+  "https://chat.ccapl.cc",
+  "https://whatsapp.ccapl.cc",
+  "https://ccapl.cc",
+  "https://www.ccapl.cc",
+]);
+
 export function proxy(request: NextRequest) {
   const origin = request.headers.get("origin") || "";
   const isNativeOrLocalOrigin =
@@ -32,22 +43,38 @@ export function proxy(request: NextRequest) {
     origin.startsWith("app://") ||
     origin.startsWith("capacitor://") ||
     origin.startsWith("file://");
+  const isUtmCollectEndpoint =
+    request.nextUrl.pathname === "/api/utm-analytics/collect";
+  const isAllowedWebsiteOrigin =
+    isUtmCollectEndpoint &&
+    PUBLIC_ECOSYSTEM_ORIGINS.has(origin.toLowerCase());
 
-  if (request.nextUrl.pathname.startsWith("/api/") && isNativeOrLocalOrigin) {
+  if (
+    request.nextUrl.pathname.startsWith("/api/") &&
+    (isNativeOrLocalOrigin || isAllowedWebsiteOrigin)
+  ) {
     if (request.method === "OPTIONS") {
       return new NextResponse(null, {
         status: 204,
         headers: {
           "Access-Control-Allow-Origin": origin,
-          "Access-Control-Allow-Methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
+          "Access-Control-Allow-Methods": isUtmCollectEndpoint
+            ? "POST,OPTIONS"
+            : "GET,POST,PATCH,PUT,DELETE,OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Authorization",
-          "Access-Control-Allow-Credentials": "true",
+          ...(isUtmCollectEndpoint
+            ? { Vary: "Origin" }
+            : { "Access-Control-Allow-Credentials": "true" }),
         },
       });
     }
     const nextRes = NextResponse.next();
     nextRes.headers.set("Access-Control-Allow-Origin", origin);
-    nextRes.headers.set("Access-Control-Allow-Credentials", "true");
+    if (isUtmCollectEndpoint) {
+      nextRes.headers.set("Vary", "Origin");
+    } else {
+      nextRes.headers.set("Access-Control-Allow-Credentials", "true");
+    }
     return nextRes;
   }
 

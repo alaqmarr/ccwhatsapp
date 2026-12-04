@@ -1,0 +1,469 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  Download,
+  Globe,
+  Link2,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+import type { UserRole } from "@cc/rbac";
+import { hasPermission } from "@cc/rbac";
+import {
+  ElementErrorState,
+  StatCardsSkeleton,
+  TableRowsSkeleton,
+} from "@cc/ui";
+import type {
+  UtmAnalyticsPayload,
+  UtmBrandFilter,
+  UtmRangeOption,
+} from "@/lib/loaders/utm-analytics/types";
+import { UtmKpiAndBrandStrip } from "./UtmKpiAndBrandStrip";
+import { UtmOverviewCharts } from "./UtmOverviewCharts";
+import { UtmCampaignTables } from "./UtmCampaignTables";
+import { UtmProductsAndLinks } from "./UtmProductsAndLinks";
+import { UtmAudienceTech } from "./UtmAudienceTech";
+import { UtmLiveEventsTable } from "./UtmLiveEventsTable";
+import { UtmLinkBuilderPanel } from "./UtmLinkBuilderPanel";
+
+type UtmSubTab =
+  | "OVERVIEW"
+  | "CAMPAIGNS"
+  | "PRODUCTS_LINKS"
+  | "AUDIENCE"
+  | "EVENTS"
+  | "BUILDER";
+
+export function UtmAnalyticsClient({
+  initialData,
+  userRole,
+}: {
+  initialData: UtmAnalyticsPayload;
+  userRole: UserRole;
+}) {
+  const [range, setRange] = useState<UtmRangeOption>(initialData.range);
+  const [brand, setBrand] = useState<UtmBrandFilter>(initialData.brandFilter);
+  const [includeBots, setIncludeBots] = useState<boolean>(
+    initialData.includeBots
+  );
+  const [source, setSource] = useState<string>("");
+  const [medium, setMedium] = useState<string>("");
+  const [campaign, setCampaign] = useState<string>("");
+  const [channel, setChannel] = useState<string>("");
+  const [device, setDevice] = useState<string>("");
+  const [eventType, setEventType] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<UtmSubTab>("OVERVIEW");
+
+  const [data, setData] = useState<UtmAnalyticsPayload>(initialData);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+  const skippedInitialFetchRef = useRef<boolean>(true);
+
+  const buildQueryString = useCallback(() => {
+    const sp = new URLSearchParams();
+    sp.set("range", range);
+    sp.set("brand", brand);
+    if (includeBots) sp.set("includeBots", "1");
+    if (source) sp.set("source", source);
+    if (medium) sp.set("medium", medium);
+    if (campaign) sp.set("campaign", campaign);
+    if (channel) sp.set("channel", channel);
+    if (device) sp.set("device", device);
+    if (eventType) sp.set("eventType", eventType);
+    if (search.trim()) sp.set("search", search.trim());
+    return sp.toString();
+  }, [
+    range,
+    brand,
+    includeBots,
+    source,
+    medium,
+    campaign,
+    channel,
+    device,
+    eventType,
+    search,
+  ]);
+
+  const fetchData = useCallback(
+    async (manual = false) => {
+      if (manual) setRefreshing(true);
+      else setLoading(true);
+      setError("");
+
+      try {
+        const res = await fetch(`/api/utm-analytics?${buildQueryString()}`, {
+          cache: "no-store",
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          setError(json.error || "Could not load UTM analytics data.");
+          return;
+        }
+        setData(json as UtmAnalyticsPayload);
+      } catch {
+        setError("Network error while loading UTM analytics.");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [buildQueryString]
+  );
+
+  useEffect(() => {
+    if (skippedInitialFetchRef.current) {
+      skippedInitialFetchRef.current = false;
+      return;
+    }
+    void fetchData(false);
+  }, [fetchData]);
+
+  const hasActiveFilters = Boolean(
+    brand !== "ALL" ||
+      includeBots ||
+      source ||
+      medium ||
+      campaign ||
+      channel ||
+      device ||
+      eventType ||
+      search.trim()
+  );
+
+  const resetFilters = () => {
+    setBrand("ALL");
+    setIncludeBots(false);
+    setSource("");
+    setMedium("");
+    setCampaign("");
+    setChannel("");
+    setDevice("");
+    setEventType("");
+    setSearch("");
+  };
+
+  const canDeleteSavedCampaign = hasPermission(
+    userRole,
+    "links:manage_custom_links",
+    "ACTIVE"
+  );
+
+  const tabs: Array<{
+    id: UtmSubTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: "OVERVIEW", label: "Overview", icon: TrendingUp },
+    { id: "CAMPAIGNS", label: "Campaigns & UTMs", icon: SlidersHorizontal },
+    { id: "PRODUCTS_LINKS", label: "Products & Shortlinks", icon: Package },
+    { id: "AUDIENCE", label: "Audience & Tech", icon: Users },
+    { id: "EVENTS", label: "Live Event Log", icon: Activity },
+    { id: "BUILDER", label: "UTM Link Builder", icon: Link2 },
+  ];
+
+  const brandOptions: Array<{ id: UtmBrandFilter; label: string }> = [
+    { id: "ALL", label: "All Brands" },
+    { id: "CLASSIC_CONCEPTS", label: "Classic Concepts" },
+    { id: "CLASSIC_EDGE_53", label: "Classic Edge 53" },
+  ];
+
+  const rangeOptions: Array<{ id: UtmRangeOption; label: string }> = [
+    { id: "24h", label: "24h" },
+    { id: "7d", label: "7d" },
+    { id: "30d", label: "30d" },
+    { id: "90d", label: "90d" },
+    { id: "all", label: "All" },
+  ];
+
+  return (
+    <div className="p-4 sm:p-6 w-full space-y-5">
+      <header className="bg-white rounded-xl border border-neutral-200 p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-[#008069] inline-flex items-center justify-center">
+                <Globe className="w-4 h-4" />
+              </span>
+              <h1 className="text-xl font-semibold text-neutral-900">
+                UTM &amp; Link Analytics (CC + Classic Edge 53)
+              </h1>
+            </div>
+            <p className="text-xs text-neutral-600">
+              Tracks every utm_source, utm_medium, utm_campaign, utm_content, utm_term, ad click ID, shortlink click, and website lead across classicconcepts.in and classicedge53.com.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
+              {brandOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBrand(opt.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    brand === opt.id
+                      ? "bg-white text-neutral-900 shadow-2xs"
+                      : "text-neutral-600 hover:text-neutral-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
+              {rangeOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRange(opt.id)}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    range === opt.id
+                      ? "bg-white text-neutral-900 shadow-2xs"
+                      : "text-neutral-600 hover:text-neutral-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIncludeBots((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                includeBots
+                  ? "bg-amber-50 border-amber-300 text-amber-800"
+                  : "bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+              }`}
+            >
+              {includeBots ? "Including Bots & Previews" : "Real Visitors Only"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fetchData(true)}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 cursor-pointer transition-colors"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
+              />
+              <span>Refresh</span>
+            </button>
+
+            <a
+              href={`/api/utm-analytics?${buildQueryString()}&format=csv`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("BUILDER")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-xs font-semibold text-white cursor-pointer transition-colors"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Build UTM Link</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-3 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 text-xs">
+          <div className="relative lg:col-span-2">
+            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search URL, product, short code, click ID, city..."
+              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:bg-white focus:outline-none focus:border-[#008069]"
+            />
+          </div>
+
+          <select
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            aria-label="Filter by UTM source"
+            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+          >
+            <option value="">All Sources</option>
+            {data.facets.sources.map((s) => (
+              <option key={s} value={s}>
+                Source: {s}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={medium}
+            onChange={(e) => setMedium(e.target.value)}
+            aria-label="Filter by UTM medium"
+            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+          >
+            <option value="">All Mediums</option>
+            {data.facets.mediums.map((m) => (
+              <option key={m} value={m}>
+                Medium: {m}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={campaign}
+            onChange={(e) => setCampaign(e.target.value)}
+            aria-label="Filter by UTM campaign"
+            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+          >
+            <option value="">All Campaigns</option>
+            {data.facets.campaigns.map((c) => (
+              <option key={c} value={c}>
+                Campaign: {c}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={channel}
+            onChange={(e) => setChannel(e.target.value)}
+            aria-label="Filter by channel"
+            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+          >
+            <option value="">All Channels</option>
+            {data.facets.channels.map((ch) => (
+              <option key={ch} value={ch}>
+                {ch}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={eventType}
+              onChange={(e) => setEventType(e.target.value)}
+              aria-label="Filter by event type"
+              className="flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+            >
+              <option value="">All Events</option>
+              {data.facets.eventTypes.map((et) => (
+                <option key={et} value={et}>
+                  {et}
+                </option>
+              ))}
+            </select>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                title="Reset all filters"
+                className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <nav className="flex flex-wrap gap-1.5 pt-2 border-t border-neutral-100">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  active
+                    ? "bg-[#e8f5f0] text-[#008069] border border-[#b7e2d5]"
+                    : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 border border-transparent"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {error && (
+        <ElementErrorState
+          title="Could not load UTM analytics"
+          message={error}
+          onRetry={() => fetchData(true)}
+        />
+      )}
+
+      {loading && !error ? (
+        <div className="space-y-6">
+          <StatCardsSkeleton count={6} />
+          <TableRowsSkeleton rows={6} cols={6} />
+        </div>
+      ) : (
+        <>
+          {activeTab === "OVERVIEW" && (
+            <div className="space-y-6">
+              <UtmKpiAndBrandStrip
+                data={data}
+                onSelectBrand={(nextBrand) => setBrand(nextBrand)}
+              />
+              <UtmOverviewCharts
+                data={data}
+                onSelectChannel={(ch) => setChannel(channel === ch ? "" : ch)}
+              />
+              <UtmCampaignTables
+                data={data}
+                onSelectCampaign={(cmp) => setCampaign(campaign === cmp ? "" : cmp)}
+                onSelectSourceMedium={(src, med) => {
+                  setSource(source === src ? "" : src);
+                  setMedium(medium === med ? "" : med);
+                }}
+              />
+            </div>
+          )}
+
+          {activeTab === "CAMPAIGNS" && (
+            <UtmCampaignTables
+              data={data}
+              onSelectCampaign={(cmp) => setCampaign(campaign === cmp ? "" : cmp)}
+              onSelectSourceMedium={(src, med) => {
+                setSource(source === src ? "" : src);
+                setMedium(medium === med ? "" : med);
+              }}
+            />
+          )}
+
+          {activeTab === "PRODUCTS_LINKS" && <UtmProductsAndLinks data={data} />}
+
+          {activeTab === "AUDIENCE" && <UtmAudienceTech data={data} />}
+
+          {activeTab === "EVENTS" && (
+            <UtmLiveEventsTable events={data.recentEvents} />
+          )}
+
+          {activeTab === "BUILDER" && (
+            <UtmLinkBuilderPanel
+              savedCampaigns={data.savedCampaigns}
+              canDelete={canDeleteSavedCampaign}
+              onCreated={() => void fetchData(true)}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
