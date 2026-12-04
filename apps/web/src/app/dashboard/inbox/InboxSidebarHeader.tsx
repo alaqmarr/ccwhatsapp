@@ -237,9 +237,9 @@ export function InboxSidebarHeader({
         )}
 
         {canUseChatFilters && showFiltersPanel && (
-          <div className="pt-1.5 border-t border-[#f0f2f5] space-y-2 cc-popover-in">
+          <div className="rounded-xl bg-[#f7f8fa] border border-[#e5e9ec] p-2.5 space-y-2 cc-page-in">
             {(canUseChatFilters || isAdminOrSuperadmin || teams.length > 0) && (
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {(canUseChatFilters || isAdminOrSuperadmin) && (
                   <select
                     value={staffFilter}
@@ -250,7 +250,7 @@ export function InboxSidebarHeader({
                         setQuickFilter("ACTIVE");
                       }
                     }}
-                    className={`w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] text-xs font-medium text-[#111b21] border border-transparent focus:border-[#00a884] focus:outline-none ${
+                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#00a884] focus:outline-none ${
                       teams.length === 0 ? "col-span-2" : ""
                     }`}
                   >
@@ -268,7 +268,7 @@ export function InboxSidebarHeader({
                   <select
                     value={teamFilter}
                     onChange={(e) => setTeamFilter(e.target.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg bg-[#f0f2f5] text-xs font-medium text-[#111b21] border border-transparent focus:border-[#00a884] focus:outline-none ${
+                    className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-white text-xs font-medium text-[#111b21] border border-[#dfe3e7] focus:border-[#00a884] focus:outline-none ${
                       !canUseChatFilters && !isAdminOrSuperadmin ? "col-span-2" : ""
                     }`}
                   >
@@ -317,8 +317,8 @@ export function InboxSidebarHeader({
                     onClick={() => setQuickFilter(pill.key)}
                     className={`cc-press cc-pill cc-pill-sm text-[11px] font-medium cursor-pointer transition-colors ${
                       active
-                        ? "bg-[#e7fce3] text-[#008069] font-semibold"
-                        : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
+                        ? "bg-[#e7fce3] text-[#008069] border border-[#00a884]/30 font-semibold"
+                        : "bg-white text-[#54656f] border border-[#e5e9ec] hover:bg-[#f0f2f5]"
                     }`}
                   >
                     <span>{pill.label}</span>
