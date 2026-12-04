@@ -292,7 +292,7 @@ export async function sendWhatsAppCloudMessage(params: {
         deliveryStatus: "FAILED",
         metaErrorCode: 131047,
         error:
-          "24-hour customer service window is closed (window_expires_at <= now). Send an approved WhatsApp template instead.",
+          "24-hour WhatsApp chat window is closed. Send an approved template instead.",
       };
     }
   }

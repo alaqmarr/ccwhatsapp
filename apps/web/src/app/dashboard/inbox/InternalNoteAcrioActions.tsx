@@ -10,6 +10,23 @@ import {
 } from "@cc/ui";
 import type { ChatMessage, QuotedMessageRef } from "@/lib/inbox-server-data";
 
+function sanitizeWindowErrorText(raw?: string | null): string {
+  return String(raw || "")
+    .replace(/\s*\(window_expires_at\s*<=\s*now\)/gi, "")
+    .replace(/\b24-hour customer service window is closed\.?/gi, "24-hour WhatsApp chat window is closed.")
+    .trim();
+}
+
+function isSendClaimActionLabel(act: Record<string, unknown> | string): boolean {
+  const label =
+    typeof act === "string"
+      ? act
+      : String(act.detail || act.type || "");
+  return /^(?:sent reply to customer|shared .+ with customer|sent .+ to customer)/i.test(
+    label.trim()
+  );
+}
+
 interface PendingActionData {
   id?: string;
   status?: string;
@@ -17,6 +34,7 @@ interface PendingActionData {
   messageText?: string;
   sourceLabel?: string;
   decidedByStaffName?: string;
+  resolvedReason?: string;
   error?: string;
   attachment?: {
     url?: string;
@@ -39,6 +57,8 @@ export function InternalNoteAcrioActions({
   quotedReply,
   isBusy,
   isAssignedToCurrentUser,
+  windowOpen,
+  onOpenTemplateDialog,
   onMoveNoteToReplyBox,
   onConfirmAcrioAction,
   onUploadCompanyDocForNote,
@@ -49,6 +69,8 @@ export function InternalNoteAcrioActions({
   quotedReply: QuotedMessageRef | null;
   isBusy: boolean;
   isAssignedToCurrentUser: boolean;
+  windowOpen?: boolean;
+  onOpenTemplateDialog?: () => void;
   onMoveNoteToReplyBox: (text: string, quoted?: QuotedMessageRef | null) => void;
   onConfirmAcrioAction: (
     noteId: string,
@@ -64,8 +86,8 @@ export function InternalNoteAcrioActions({
   onUseSuggestedReply: (reply: string) => void;
 }) {
   const [schedLocalStatus, setSchedLocalStatus] = useState<
-    "PENDING" | "DONE" | "CANCELLED"
-  >("PENDING");
+    "PENDING" | "DONE" | "CANCELLED" | null
+  >(null);
   const [schedBusy, setSchedBusy] = useState(false);
 
   const meta = m.metadata;
@@ -76,18 +98,36 @@ export function InternalNoteAcrioActions({
       ? (meta.scheduledTask as {
           id?: string;
           title?: string;
+          status?: "PENDING" | "DONE" | "CANCELLED";
           dueAt?: string | null;
           dueLabel?: string;
           scheduledMessageText?: string;
           assignedStaffName?: string;
           customerName?: string;
+          sentMessageId?: string | null;
+          completedByName?: string | null;
+          lastSendError?: string | null;
         })
       : null;
+
+  const effectiveSchedStatus: "PENDING" | "DONE" | "CANCELLED" =
+    scheduledTask?.status === "DONE" || scheduledTask?.status === "CANCELLED"
+      ? scheduledTask.status
+      : schedLocalStatus ?? "PENDING";
 
   const pa =
     typeof meta.pendingAction === "object" && meta.pendingAction !== null
       ? (meta.pendingAction as PendingActionData)
       : null;
+
+  const cleanPendingError = sanitizeWindowErrorText(pa?.error);
+  const isPaWindowClosed =
+    pa?.status === "FAILED" &&
+    (windowOpen === false ||
+      /24-hour|window_expires_at|window is closed|approved .*template/i.test(
+        pa?.error || ""
+      ));
+  const showTemplateRecoveryForPa = isPaWindowClosed && windowOpen === false;
 
   const hasChoices =
     Boolean(pa) &&
@@ -111,9 +151,32 @@ export function InternalNoteAcrioActions({
         })
       : null;
 
-  const actionsExecuted = Array.isArray(meta.actionsExecuted)
+  const rawActionsExecuted = Array.isArray(meta.actionsExecuted)
     ? (meta.actionsExecuted as (Record<string, unknown> | string)[])
     : [];
+
+  const actionsExecuted = rawActionsExecuted.filter((act) => {
+    const label =
+      typeof act === "string"
+        ? act
+        : String(act.detail || act.type || "");
+    if (
+      (pa?.status === "FAILED" ||
+        pa?.status === "CONFIRMED" ||
+        pa?.status === "RESOLVED") &&
+      isSendClaimActionLabel(act)
+    ) {
+      return false;
+    }
+    if (
+      scheduledTask &&
+      effectiveSchedStatus !== "PENDING" &&
+      /^Scheduled follow-up message for /i.test(label.trim())
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const suggestedReply =
     !meta.pendingAction &&
@@ -121,6 +184,12 @@ export function InternalNoteAcrioActions({
     typeof meta.suggestedReply === "string" &&
     meta.suggestedReply.trim()
       ? meta.suggestedReply
+      : null;
+
+  const suggestedReplyUsed =
+    typeof meta.suggestedReplyUsed === "object" &&
+    meta.suggestedReplyUsed !== null
+      ? (meta.suggestedReplyUsed as { usedByStaffName?: string })
       : null;
 
   return (
@@ -131,6 +200,14 @@ export function InternalNoteAcrioActions({
             <Check className="w-3.5 h-3.5 text-emerald-700" />
             <span>
               Confirmed &amp; shared with client
+              {pa.decidedByStaffName ? ` by ${pa.decidedByStaffName}` : ""}
+            </span>
+          </div>
+        ) : pa.status === "RESOLVED" ? (
+          <div className="mt-2 pt-2 border-t border-neutral-200/80 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800">
+            <Check className="w-3.5 h-3.5 text-emerald-700" />
+            <span>
+              {pa.resolvedReason || "Handled in chat"}
               {pa.decidedByStaffName ? ` by ${pa.decidedByStaffName}` : ""}
             </span>
           </div>
@@ -251,35 +328,51 @@ export function InternalNoteAcrioActions({
               )
             )}
 
-            {pa.status === "FAILED" && pa.error && (
+            {pa.status === "FAILED" && cleanPendingError && (
               <p className="text-[11px] text-rose-700">
-                Previous send failed: {pa.error}
+                {showTemplateRecoveryForPa
+                  ? "Could not send: 24-hour WhatsApp chat window is closed. Send an approved template instead."
+                  : `Previous send failed: ${cleanPendingError}`}
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              {!hasChoices && (
+              {showTemplateRecoveryForPa && onOpenTemplateDialog ? (
                 <button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => onConfirmAcrioAction(m.id, "CONFIRM")}
+                  onClick={onOpenTemplateDialog}
                   className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
                 >
-                  {isBusy ? (
-                    <AiThinkingOrb
-                      state="working"
-                      size={20}
-                      theme="dark"
-                      label="Sharing with client"
-                    />
-                  ) : (
-                    <Check className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {isBusy
-                      ? "Sharing with client..."
-                      : "Confirm & Share with Client"}
-                  </span>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Send Template</span>
                 </button>
+              ) : (
+                !hasChoices && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onConfirmAcrioAction(m.id, "CONFIRM")}
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                  >
+                    {isBusy ? (
+                      <AiThinkingOrb
+                        state="working"
+                        size={20}
+                        theme="dark"
+                        label="Sharing with client"
+                      />
+                    ) : (
+                      <Check className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isBusy
+                        ? "Sharing with client..."
+                        : pa.status === "FAILED"
+                        ? "Retry & Share with Client"
+                        : "Confirm & Share with Client"}
+                    </span>
+                  </button>
+                )
               )}
               {!hasChoices && pa.attachment?.url && (
                 <a
@@ -297,7 +390,7 @@ export function InternalNoteAcrioActions({
                 onClick={() => onConfirmAcrioAction(m.id, "CANCEL")}
                 className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-50"
               >
-                Cancel
+                {showTemplateRecoveryForPa ? "Dismiss" : "Cancel"}
               </button>
             </div>
             {isBusy && (
@@ -359,9 +452,23 @@ export function InternalNoteAcrioActions({
       )}
 
       {scheduledTask && scheduledTask.scheduledMessageText && (
-        <div className="mt-2.5 rounded-xl bg-[#f4fbf8] border border-[#008069]/30 p-3 space-y-2">
+        <div
+          className={`mt-2.5 rounded-xl border p-3 space-y-2 ${
+            effectiveSchedStatus === "DONE"
+              ? "bg-emerald-50/60 border-emerald-200"
+              : effectiveSchedStatus === "CANCELLED"
+              ? "bg-neutral-50 border-neutral-200"
+              : "bg-[#f4fbf8] border-[#008069]/30"
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#008069]">
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11.5px] font-semibold ${
+                effectiveSchedStatus === "CANCELLED"
+                  ? "text-neutral-600"
+                  : "text-[#008069]"
+              }`}
+            >
               <Clock className="w-3.5 h-3.5 shrink-0" />
               <span>
                 Scheduled follow-up
@@ -370,14 +477,25 @@ export function InternalNoteAcrioActions({
                   : ""}
               </span>
             </span>
-            {schedLocalStatus === "DONE" ? (
+            {effectiveSchedStatus === "DONE" ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
                 <Check className="w-3 h-3" />
-                <span>Sent to client</span>
+                <span>
+                  {scheduledTask.sentMessageId ? "Sent to client" : "Completed"}
+                  {scheduledTask.completedByName
+                    ? ` by ${scheduledTask.completedByName}`
+                    : ""}
+                </span>
               </span>
-            ) : schedLocalStatus === "CANCELLED" ? (
+            ) : effectiveSchedStatus === "CANCELLED" ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[10.5px] font-semibold">
-                <span>Cancelled</span>
+                <X className="w-3 h-3" />
+                <span>
+                  Cancelled
+                  {scheduledTask.completedByName
+                    ? ` by ${scheduledTask.completedByName}`
+                    : ""}
+                </span>
               </span>
             ) : (
               <LiveCountdownBadge
@@ -396,6 +514,12 @@ export function InternalNoteAcrioActions({
             />
           </div>
 
+          {effectiveSchedStatus === "PENDING" && scheduledTask.lastSendError && (
+            <p className="text-[11px] text-rose-700">
+              {sanitizeWindowErrorText(scheduledTask.lastSendError)}
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54656f]">
             <span>
               {scheduledTask.dueLabel ? `Scheduled: ${scheduledTask.dueLabel}` : ""}
@@ -403,39 +527,51 @@ export function InternalNoteAcrioActions({
                 ? `${scheduledTask.dueLabel ? " • " : ""}Owner: ${scheduledTask.assignedStaffName}`
                 : ""}
             </span>
-            {schedLocalStatus === "PENDING" && scheduledTask.id && (
+            {effectiveSchedStatus === "PENDING" && scheduledTask.id && (
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={schedBusy}
-                  onClick={async () => {
-                    if (!scheduledTask.id || schedBusy) return;
-                    setSchedBusy(true);
-                    try {
-                      const res = await fetch("/api/tasks", {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          id: scheduledTask.id,
-                          action: "send_now",
-                        }),
-                      });
-                      const data = await res.json().catch(() => ({}));
-                      if (res.ok && data?.ok) {
-                        setSchedLocalStatus("DONE");
-                        onCopyToast("Scheduled follow-up sent to client.");
-                      } else {
-                        onCopyToast(data?.error || "Could not send message.");
+                {windowOpen === false && onOpenTemplateDialog ? (
+                  <button
+                    type="button"
+                    disabled={schedBusy}
+                    onClick={onOpenTemplateDialog}
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Send Template</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={schedBusy}
+                    onClick={async () => {
+                      if (!scheduledTask.id || schedBusy) return;
+                      setSchedBusy(true);
+                      try {
+                        const res = await fetch("/api/tasks", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            id: scheduledTask.id,
+                            action: "send_now",
+                          }),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok && data?.ok) {
+                          setSchedLocalStatus("DONE");
+                          onCopyToast("Scheduled follow-up sent to client.");
+                        } else {
+                          onCopyToast(data?.error || "Could not send message.");
+                        }
+                      } finally {
+                        setSchedBusy(false);
                       }
-                    } finally {
-                      setSchedBusy(false);
-                    }
-                  }}
-                  className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
-                >
-                  <Send className="w-3 h-3" />
-                  <span>{schedBusy ? "Sending..." : "Send Now"}</span>
-                </button>
+                    }}
+                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>{schedBusy ? "Sending..." : "Send Now"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={schedBusy}
@@ -487,34 +623,45 @@ export function InternalNoteAcrioActions({
         </div>
       )}
 
-      {suggestedReply && (
-        <div className="mt-2 pt-2 border-t border-neutral-200/80 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-slate-700">
-            Suggested reply ready:
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(suggestedReply);
-                onCopyToast("Suggested reply copied.");
-              }}
-              className="cc-pill cc-pill-sm bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50 text-[11px] font-medium cursor-pointer"
-            >
-              <span>Copy</span>
-            </button>
-            {isAssignedToCurrentUser && (
+      {suggestedReply &&
+        (suggestedReplyUsed ? (
+          <div className="mt-2 pt-2 border-t border-neutral-200/80 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800">
+            <Check className="w-3.5 h-3.5 text-emerald-700" />
+            <span>
+              Reply sent
+              {suggestedReplyUsed.usedByStaffName
+                ? ` by ${suggestedReplyUsed.usedByStaffName}`
+                : ""}
+            </span>
+          </div>
+        ) : (
+          <div className="mt-2 pt-2 border-t border-neutral-200/80 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-700">
+              Suggested reply ready:
+            </span>
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onUseSuggestedReply(suggestedReply)}
-                className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(suggestedReply);
+                  onCopyToast("Suggested reply copied.");
+                }}
+                className="cc-pill cc-pill-sm bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50 text-[11px] font-medium cursor-pointer"
               >
-                <span>Use Reply</span>
+                <span>Copy</span>
               </button>
-            )}
+              {isAssignedToCurrentUser && (
+                <button
+                  type="button"
+                  onClick={() => onUseSuggestedReply(suggestedReply)}
+                  className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <span>Use Reply</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        ))}
     </>
   );
 }

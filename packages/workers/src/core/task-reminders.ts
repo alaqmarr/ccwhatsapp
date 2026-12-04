@@ -13,7 +13,10 @@ import {
   alertStaffOutsideApp,
   createNotification,
 } from "../staff-notes/notifications";
-import { dispatchStaffCustomerReply } from "../staff-notes/pending-actions";
+import {
+  dispatchStaffCustomerReply,
+  syncScheduledTaskNoteState,
+} from "../staff-notes/pending-actions";
 
 let reminderCheckRunning = false;
 
@@ -76,12 +79,21 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
             });
 
             if (sendRes.ok) {
+              const autoSentByName =
+                task.assignedStaffName || task.createdByName || "ACRIO";
               await markStaffTaskAutoSent(task.id, {
                 sentAt: nowIso,
                 sentMessageId: sendRes.messageId,
-                completedByName:
-                  task.assignedStaffName || task.createdByName || "ACRIO",
+                completedByName: autoSentByName,
               });
+              await syncScheduledTaskNoteState({
+                conversationId: task.conversationId,
+                taskId: task.id,
+                status: "DONE",
+                sentAt: nowIso,
+                sentMessageId: sendRes.messageId,
+                completedByName: autoSentByName,
+              }).catch(() => {});
 
               const confId = `msg_sched_ok_${crypto.randomUUID().slice(0, 8)}`;
               const confBody = `${
@@ -136,15 +148,25 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
               continue;
             }
 
-            await markStaffTaskSendError(
-              task.id,
-              sendRes.error || "Could not deliver scheduled WhatsApp message."
-            );
+            const sendErrText =
+              sendRes.error || "Could not deliver scheduled WhatsApp message.";
+            await markStaffTaskSendError(task.id, sendErrText);
+            await syncScheduledTaskNoteState({
+              conversationId: task.conversationId,
+              taskId: task.id,
+              status: "PENDING",
+              lastSendError: sendErrText,
+            }).catch(() => {});
           } else {
-            await markStaffTaskSendError(
-              task.id,
-              "24-hour WhatsApp window closed. Send an approved template to reopen this chat."
-            );
+            const winErrText =
+              "24-hour WhatsApp chat window closed. Send an approved template to reopen this chat.";
+            await markStaffTaskSendError(task.id, winErrText);
+            await syncScheduledTaskNoteState({
+              conversationId: task.conversationId,
+              taskId: task.id,
+              status: "PENDING",
+              lastSendError: winErrText,
+            }).catch(() => {});
           }
         }
 

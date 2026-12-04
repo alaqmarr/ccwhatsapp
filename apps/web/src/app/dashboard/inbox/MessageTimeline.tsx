@@ -54,6 +54,7 @@ export function MessageTimeline({
   loadingOlderMessages,
   onLoadOlderMessages,
   nowMs,
+  windowOpen,
   staffList,
   isAssignedToCurrentUser,
   highlightedMsgId,
@@ -93,6 +94,7 @@ export function MessageTimeline({
   loadingOlderMessages: boolean;
   onLoadOlderMessages: () => void;
   nowMs: number;
+  windowOpen?: boolean;
   staffList: StaffOption[];
   isAssignedToCurrentUser: boolean;
   highlightedMsgId: string | null;
@@ -480,6 +482,8 @@ export function MessageTimeline({
                     onConfirmAcrioAction={onConfirmAcrioAction}
                     onUploadCompanyDocForNote={onUploadCompanyDocForNote}
                     onUseSuggestedReply={onUseSuggestedReply}
+                    windowOpen={windowOpen}
+                    onOpenTemplateDialog={onOpenTemplateDialog}
                   />
                 ) : (
                   <ChatMessageBubble

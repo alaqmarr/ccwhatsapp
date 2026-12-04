@@ -19,6 +19,7 @@ import {
   recordAssignedFirstResponse,
   recordDualPricingLedgerEntry,
   scheduleSandboxDeliveryReceipt,
+  settleOpenNoteActionsAfterOutbound,
   type BillingMessageCategory,
 } from "@cc/workers";
 import {
@@ -437,6 +438,16 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     senderName: user.name,
     text,
   });
+
+  if (sendRes.ok) {
+    await settleOpenNoteActionsAfterOutbound({
+      conversationId: id,
+      actorStaffName: user.name,
+      sentMessageId: msgId,
+      sentText: storedBody,
+      isTemplate,
+    }).catch(() => {});
+  }
 
   if (String(cRow.smart_category || "") !== "Internal Team") {
     if (attachment && !isTemplate) {

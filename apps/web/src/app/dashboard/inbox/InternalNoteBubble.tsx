@@ -65,6 +65,8 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   onConfirmAcrioAction,
   onUploadCompanyDocForNote,
   onUseSuggestedReply,
+  windowOpen,
+  onOpenTemplateDialog,
 }: {
   message: ChatMessage;
   allMessages?: ChatMessage[];
@@ -100,6 +102,8 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
     file: File
   ) => void;
   onUseSuggestedReply: (reply: string) => void;
+  windowOpen?: boolean;
+  onOpenTemplateDialog?: () => void;
 }) {
   const [copiedNote, setCopiedNote] = useState(false);
   const [hideBodyTranslation, setHideBodyTranslation] = useState(false);
@@ -561,6 +565,8 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
             onUploadCompanyDocForNote={onUploadCompanyDocForNote}
             onCopyToast={onCopyToast}
             onUseSuggestedReply={onUseSuggestedReply}
+            windowOpen={windowOpen}
+            onOpenTemplateDialog={onOpenTemplateDialog}
           />
         ) : (
           <InternalNoteMistakeGuard

@@ -1119,6 +1119,7 @@ export function InboxConversationPane({
             loadingOlderMessages={loadingOlderMessages}
             onLoadOlderMessages={handleLoadOlderMessages}
             nowMs={nowMs}
+            windowOpen={windowOpen}
             staffList={staffList}
             isAssignedToCurrentUser={isAssignedToCurrentUser}
             highlightedMsgId={highlightedMsgId}

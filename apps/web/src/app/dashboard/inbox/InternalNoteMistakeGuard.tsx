@@ -82,6 +82,15 @@ export function InternalNoteMistakeGuard({
     );
   }
 
+  if (rawAcc?.status === "DISMISSED") {
+    return (
+      <div className="mt-2 pt-1.5 border-t border-amber-300/50 flex items-center gap-1.5 text-[11px] font-medium text-neutral-600">
+        <Check className="w-3.5 h-3.5 text-neutral-500" />
+        <span>Kept as internal team note</span>
+      </div>
+    );
+  }
+
   if (isMistakePending) {
     return (
       <div className="mt-2.5 rounded-md bg-white/95 border border-amber-400 p-2.5 space-y-2 shadow-2xs">

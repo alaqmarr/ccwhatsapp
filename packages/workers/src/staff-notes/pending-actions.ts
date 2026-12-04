@@ -10,7 +10,39 @@ import type {
   MissingCompanyDocPrompt,
   NoteAttachmentPayload,
   PendingAcrioNoteAction,
+  ScheduledTaskNoteMetadata,
 } from "./types";
+
+function isClaimedSendActionEntry(entry: unknown): boolean {
+  const text =
+    typeof entry === "string"
+      ? entry
+      : typeof entry === "object" && entry !== null
+      ? String((entry as Record<string, unknown>).detail || (entry as Record<string, unknown>).type || "")
+      : "";
+  return /^(?:sent reply to customer|shared .+ with customer|sent .+ to customer)/i.test(text.trim());
+}
+
+function stripSendClaimEntries(meta: Record<string, unknown>): void {
+  if (!Array.isArray(meta.actionsExecuted)) return;
+  meta.actionsExecuted = meta.actionsExecuted.filter((entry) => !isClaimedSendActionEntry(entry));
+}
+
+function normalizeNoteTextForMatch(raw: string): string {
+  return String(raw || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function doesOutboundTextMatchCandidate(sentNorm: string, candidateRaw: string): boolean {
+  const candNorm = normalizeNoteTextForMatch(candidateRaw);
+  if (!sentNorm || !candNorm) return false;
+  if (sentNorm === candNorm) return true;
+  if (candNorm.length >= 60 && sentNorm.startsWith(candNorm.slice(0, 60))) return true;
+  if (sentNorm.length >= 60 && candNorm.startsWith(sentNorm.slice(0, 60))) return true;
+  return false;
+}
 
 export async function dispatchStaffCustomerReply(params: {
   conversationId: string;
@@ -193,7 +225,10 @@ export async function executeAcrioPendingNoteAction(params: {
   }
 
   const pending = meta.pendingAction as PendingAcrioNoteAction | undefined;
-  if (!pending || pending.status !== "PENDING_CONFIRMATION") {
+  if (
+    !pending ||
+    (pending.status !== "PENDING_CONFIRMATION" && pending.status !== "FAILED")
+  ) {
     return {
       ok: false,
       error: "This ACRIO action has already been confirmed or cancelled.",
@@ -207,7 +242,9 @@ export async function executeAcrioPendingNoteAction(params: {
     pending.status = "CANCELLED";
     pending.decidedByStaffName = params.actorStaffName;
     pending.decidedAt = nowIso;
+    delete pending.error;
     meta.pendingAction = pending;
+    stripSendClaimEntries(meta);
 
     await conv.execute({
       sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
@@ -342,13 +379,24 @@ export async function executeAcrioPendingNoteAction(params: {
   pending.status = sendRes.ok ? "CONFIRMED" : "FAILED";
   pending.decidedByStaffName = params.actorStaffName;
   pending.decidedAt = nowIso;
-  pending.sentMessageId = sendRes.messageId;
-  if (!sendRes.ok && sendRes.error) pending.error = sendRes.error;
+  if (sendRes.ok) {
+    delete pending.error;
+    pending.sentMessageId = sendRes.messageId;
+    const summaryLabel = att?.fileName
+      ? `Shared ${att.fileName} with customer`
+      : "Sent reply to customer";
+    const existingActions = Array.isArray(meta.actionsExecuted) ? meta.actionsExecuted : [];
+    const alreadyListed = existingActions.some(
+      (entry) => typeof entry === "string" && entry === summaryLabel
+    );
+    meta.actionsExecuted = alreadyListed
+      ? existingActions
+      : [...existingActions, summaryLabel];
+  } else {
+    pending.error = sendRes.error || "Could not deliver WhatsApp message.";
+    stripSendClaimEntries(meta);
+  }
   meta.pendingAction = pending;
-  meta.actionsExecuted = [
-    ...(Array.isArray(meta.actionsExecuted) ? meta.actionsExecuted : []),
-    att?.fileName ? `Shared ${att.fileName} with customer` : "Sent reply to customer",
-  ];
   await conv.execute({
     sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
     args: [JSON.stringify(meta), params.noteMessageId],
@@ -385,6 +433,7 @@ export async function executeAcrioPendingNoteAction(params: {
     senderName: "ACRIO",
     noteText: doneBody,
   });
+  socketHub.emit("conversation:updated", { conversationId: params.conversationId });
 
   return {
     ok: sendRes.ok,
@@ -472,4 +521,185 @@ export async function promoteMissingDocNoteToPendingAction(params: {
 
   socketHub.emit("conversation:updated", { conversationId: params.conversationId });
   return { ok: true, pendingAction };
+}
+
+export async function syncScheduledTaskNoteState(params: {
+  conversationId: string;
+  taskId: string;
+  status: "PENDING" | "DONE" | "CANCELLED";
+  sentAt?: string | null;
+  sentMessageId?: string | null;
+  completedByName?: string | null;
+  lastSendError?: string | null;
+  dueAt?: string | null;
+  dueLabel?: string | null;
+  scheduledMessageText?: string | null;
+}): Promise<number> {
+  if (!params.conversationId || !params.taskId) return 0;
+  await ensureDatabasesBootstrapped();
+  const conv = getRawLibSqlClient("conversations");
+  const rowsRes = await conv.execute({
+    sql: `SELECT id, metadata_json FROM messages
+          WHERE conversation_id = ?
+            AND message_type = 'INTERNAL_NOTE'
+            AND metadata_json LIKE ?
+            AND metadata_json LIKE ?
+          ORDER BY created_at DESC LIMIT 5`,
+    args: [params.conversationId, `%"scheduledTask"%`, `%${params.taskId}%`],
+  });
+
+  let updatedCount = 0;
+  for (const r of rowsRes.rows) {
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = JSON.parse(String(r.metadata_json || "{}"));
+    } catch {
+      continue;
+    }
+    const st = meta.scheduledTask as ScheduledTaskNoteMetadata | undefined;
+    if (!st || st.id !== params.taskId) continue;
+
+    const nextTaskMeta: ScheduledTaskNoteMetadata = {
+      ...st,
+      status: params.status,
+      ...(params.sentAt !== undefined ? { sentAt: params.sentAt } : {}),
+      ...(params.sentMessageId !== undefined ? { sentMessageId: params.sentMessageId } : {}),
+      ...(params.completedByName !== undefined ? { completedByName: params.completedByName } : {}),
+      ...(params.status !== "PENDING"
+        ? { lastSendError: null }
+        : params.lastSendError !== undefined
+        ? { lastSendError: params.lastSendError }
+        : {}),
+      ...(params.dueAt !== undefined ? { dueAt: params.dueAt } : {}),
+      ...(params.dueLabel !== undefined ? { dueLabel: params.dueLabel || "" } : {}),
+      ...(params.scheduledMessageText !== undefined
+        ? { scheduledMessageText: params.scheduledMessageText || "" }
+        : {}),
+    };
+
+    meta.scheduledTask = nextTaskMeta;
+    await conv.execute({
+      sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+      args: [JSON.stringify(meta), String(r.id)],
+    });
+    updatedCount++;
+  }
+
+  if (updatedCount > 0) {
+    socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+  }
+  return updatedCount;
+}
+
+export async function settleOpenNoteActionsAfterOutbound(params: {
+  conversationId: string;
+  actorStaffName: string;
+  sentMessageId: string;
+  sentText: string;
+  isTemplate: boolean;
+}): Promise<number> {
+  if (!params.conversationId) return 0;
+  await ensureDatabasesBootstrapped();
+  const conv = getRawLibSqlClient("conversations");
+  const nowIso = new Date().toISOString();
+  const sentNorm = normalizeNoteTextForMatch(params.sentText);
+
+  const noteRes = await conv.execute({
+    sql: `SELECT id, metadata_json FROM messages
+          WHERE conversation_id = ? AND message_type = 'INTERNAL_NOTE'
+          ORDER BY created_at DESC LIMIT 15`,
+    args: [params.conversationId],
+  });
+
+  let updatedCount = 0;
+  for (const r of noteRes.rows) {
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = JSON.parse(String(r.metadata_json || "{}"));
+    } catch {
+      continue;
+    }
+
+    let changed = false;
+    const pa = meta.pendingAction as PendingAcrioNoteAction | undefined;
+    if (pa && typeof pa === "object") {
+      if (
+        pa.status === "FAILED" &&
+        (params.isTemplate ||
+          /24-hour|window|template/i.test(pa.error || "") ||
+          doesOutboundTextMatchCandidate(sentNorm, pa.messageText || ""))
+      ) {
+        pa.status = "RESOLVED";
+        pa.decidedByStaffName = params.actorStaffName;
+        pa.decidedAt = nowIso;
+        pa.sentMessageId = params.sentMessageId;
+        pa.resolvedReason = params.isTemplate
+          ? "Sent approved WhatsApp template instead"
+          : "Handled directly in chat";
+        delete pa.error;
+        meta.pendingAction = pa;
+        stripSendClaimEntries(meta);
+        changed = true;
+      } else if (
+        pa.status === "PENDING_CONFIRMATION" &&
+        String(pa.messageText || "").trim().length > 0 &&
+        doesOutboundTextMatchCandidate(sentNorm, pa.messageText)
+      ) {
+        pa.status = "CONFIRMED";
+        pa.decidedByStaffName = params.actorStaffName;
+        pa.decidedAt = nowIso;
+        pa.sentMessageId = params.sentMessageId;
+        delete pa.error;
+        meta.pendingAction = pa;
+        changed = true;
+      }
+    }
+
+    if (
+      typeof meta.suggestedReply === "string" &&
+      meta.suggestedReply.trim() &&
+      !meta.suggestedReplyUsed &&
+      doesOutboundTextMatchCandidate(sentNorm, meta.suggestedReply)
+    ) {
+      meta.suggestedReplyUsed = {
+        usedByStaffName: params.actorStaffName,
+        usedAt: nowIso,
+        sentMessageId: params.sentMessageId,
+      };
+      changed = true;
+    }
+
+    const acc = meta.accidentalCustomerReply as Record<string, unknown> | undefined;
+    if (acc && typeof acc === "object" && acc.status === "PENDING") {
+      const exactMatch = doesOutboundTextMatchCandidate(
+        sentNorm,
+        String(acc.exactMessageText || "")
+      );
+      const mergedMatch = doesOutboundTextMatchCandidate(
+        sentNorm,
+        String(acc.mergedCorrectionText || "")
+      );
+      if (exactMatch || mergedMatch) {
+        acc.status = "SENT";
+        acc.sentByStaffName = params.actorStaffName;
+        acc.sentAt = nowIso;
+        acc.sentMessageId = params.sentMessageId;
+        meta.accidentalCustomerReply = acc;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await conv.execute({
+        sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+        args: [JSON.stringify(meta), String(r.id)],
+      });
+      updatedCount++;
+    }
+  }
+
+  if (updatedCount > 0) {
+    socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+  }
+  return updatedCount;
 }

@@ -531,6 +531,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         p.showToast(data.error || "Could not complete ACRIO action.");
+        void p.fetchAndCacheDetail(p.selectedId, false);
         return;
       }
       p.showToast(

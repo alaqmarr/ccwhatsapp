@@ -99,7 +99,10 @@ async function answerAcrioNote(params: {
         parsedMeta = {};
       }
       const p = parsedMeta.pendingAction as PendingAcrioNoteAction | undefined;
-      if (p && p.status === "PENDING_CONFIRMATION") {
+      if (
+        p &&
+        (p.status === "PENDING_CONFIRMATION" || p.status === "FAILED")
+      ) {
         const idxRaw = isTextConfirm?.[2] || numberOnlyPick?.[1];
         const chosenIdx = idxRaw ? Number(idxRaw) - 1 : -1;
         const selectedOptionId =
@@ -166,6 +169,7 @@ async function answerAcrioNote(params: {
   let createdScheduledTask: {
     id: string;
     title: string;
+    status: "PENDING" | "DONE" | "CANCELLED";
     dueAt: string | null;
     dueLabel: string;
     scheduledMessageText: string;
@@ -479,6 +483,7 @@ async function answerAcrioNote(params: {
           createdScheduledTask = {
             id: createdTask.id,
             title: createdTask.title,
+            status: "PENDING",
             dueAt: createdTask.dueAt,
             dueLabel: createdTask.dueLabel,
             scheduledMessageText: createdTask.scheduledMessageText,

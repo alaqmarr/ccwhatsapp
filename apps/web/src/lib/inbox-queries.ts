@@ -474,6 +474,7 @@ export function attachInboxRealtimeQuerySync(params: {
     subscribeRealtimeEvent("conversation:assigned", handleRealtimeRefresh),
     subscribeRealtimeEvent("conversation:escalated", handleRealtimeRefresh),
     subscribeRealtimeEvent("conversation:updated", handleRealtimeRefresh),
+    subscribeRealtimeEvent("task:updated", handleRealtimeRefresh),
   ];
 
   return () => {

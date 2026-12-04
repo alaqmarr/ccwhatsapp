@@ -20,6 +20,7 @@ import { socketHub } from "@cc/sockets";
 import {
   createNotification,
   dispatchStaffCustomerReply,
+  syncScheduledTaskNoteState,
 } from "@cc/workers/staff-notes";
 import { getCurrentUser } from "@/lib/session";
 
@@ -275,6 +276,14 @@ export async function PATCH(req: Request) {
       sentMessageId: sendRes.messageId,
       completedByName: user.name,
     });
+    await syncScheduledTaskNoteState({
+      conversationId: existing.conversationId,
+      taskId: id,
+      status: "DONE",
+      sentAt: nowIso,
+      sentMessageId: sendRes.messageId,
+      completedByName: user.name,
+    }).catch(() => {});
     socketHub.emit("task:updated", {
       conversationId: existing.conversationId,
       taskId: id,
@@ -359,6 +368,19 @@ export async function PATCH(req: Request) {
 
   const updated = await updateStaffTask(id, patch);
 
+  if (updated?.conversationId) {
+    await syncScheduledTaskNoteState({
+      conversationId: updated.conversationId,
+      taskId: id,
+      status: updated.status,
+      completedByName:
+        updated.completedByName || (updated.status !== "PENDING" ? user.name : null),
+      dueAt: updated.dueAt,
+      dueLabel: updated.dueLabel,
+      scheduledMessageText: updated.scheduledMessageText,
+    }).catch(() => {});
+  }
+
   socketHub.emit("task:updated", {
     conversationId: updated?.conversationId || existing.conversationId || "",
     taskId: id,
@@ -421,6 +443,14 @@ export async function DELETE(req: Request) {
   }
 
   await deleteStaffTask(id);
+  if (existing.conversationId) {
+    await syncScheduledTaskNoteState({
+      conversationId: existing.conversationId,
+      taskId: id,
+      status: "CANCELLED",
+      completedByName: user.name,
+    }).catch(() => {});
+  }
   socketHub.emit("task:updated", {
     conversationId: existing.conversationId || "",
     taskId: id,

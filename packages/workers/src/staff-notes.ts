@@ -5,6 +5,7 @@ export type {
   NoteAttachmentPayload,
   PendingAcrioCandidateOption,
   PendingAcrioNoteAction,
+  ScheduledTaskNoteMetadata,
   StaffNotification,
 } from "./staff-notes/types";
 
@@ -21,6 +22,8 @@ export {
   dispatchStaffCustomerReply,
   executeAcrioPendingNoteAction,
   promoteMissingDocNoteToPendingAction,
+  settleOpenNoteActionsAfterOutbound,
+  syncScheduledTaskNoteState,
 } from "./staff-notes/pending-actions";
 
 export {

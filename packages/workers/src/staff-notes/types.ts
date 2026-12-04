@@ -46,7 +46,7 @@ export interface PendingAcrioCandidateOption {
 
 export interface PendingAcrioNoteAction {
   id: string;
-  status: "PENDING_CONFIRMATION" | "CONFIRMED" | "CANCELLED" | "FAILED";
+  status: "PENDING_CONFIRMATION" | "CONFIRMED" | "CANCELLED" | "FAILED" | "RESOLVED";
   type: "send_customer_reply";
   title: string;
   messageText: string;
@@ -64,6 +64,7 @@ export interface PendingAcrioNoteAction {
   decidedByStaffName?: string;
   decidedAt?: string;
   sentMessageId?: string;
+  resolvedReason?: string;
   error?: string;
 }
 
@@ -86,4 +87,19 @@ export interface MissingCompanyDocPrompt {
   keywords: string;
   defaultMessageText: string;
   uploadedDocId?: string;
+}
+
+export interface ScheduledTaskNoteMetadata {
+  id: string;
+  title: string;
+  status?: "PENDING" | "DONE" | "CANCELLED";
+  dueAt: string | null;
+  dueLabel: string;
+  scheduledMessageText: string;
+  assignedStaffName: string;
+  customerName: string;
+  sentAt?: string | null;
+  sentMessageId?: string | null;
+  completedByName?: string | null;
+  lastSendError?: string | null;
 }
