@@ -298,6 +298,8 @@ export function InboxConversationPane({
   );
   const [translatingDraft, setTranslatingDraft] = useState(false);
   const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
+  const activeConvIdRef = useRef<string | null>(selectedId);
+  activeConvIdRef.current = selectedId;
 
   useEffect(() => {
     setChatSearchOpen(false);
@@ -333,6 +335,7 @@ export function InboxConversationPane({
 
   useEffect(() => {
     if (!selectedId || messages.length === 0) return;
+    const convIdForReq = selectedId;
     const pendingIds: string[] = [];
     for (const m of messages) {
       if (m.direction !== "INBOUND") continue;
@@ -353,10 +356,13 @@ export function InboxConversationPane({
       return next;
     });
 
-    let cancelled = false;
-    void fetch(`/api/conversations/${selectedId}`, {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 16000);
+
+    void fetch(`/api/conversations/${convIdForReq}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         action: "translate_messages",
         messageIds: batch,
@@ -364,39 +370,44 @@ export function InboxConversationPane({
     })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
-        if (cancelled || !data?.ok || !data?.translations) return;
-        setTranslationsByMsgId((prev) => ({
-          ...prev,
-          ...(data.translations as Record<string, MessageAiTranslationData>),
-        }));
+        if (activeConvIdRef.current !== convIdForReq) return;
+        if (!data?.ok || !data?.translations) return;
+        const incoming = data.translations as Record<string, MessageAiTranslationData>;
+        if (Object.keys(incoming).length > 0) {
+          setTranslationsByMsgId((prev) => ({
+            ...prev,
+            ...incoming,
+          }));
+        }
       })
       .catch(() => {})
       .finally(() => {
-        if (cancelled) return;
+        clearTimeout(timeoutId);
+        if (activeConvIdRef.current !== convIdForReq) return;
         setTranslatingMsgIds((prev) => {
           const next = new Set(prev);
           for (const id of batch) next.delete(id);
           return next;
         });
       });
-
-    return () => {
-      cancelled = true;
-    };
   }, [selectedId, messages, translationsByMsgId]);
 
   const handleTranslateSingleMessage = useCallback(
     async (msgId: string) => {
       if (!selectedId) return;
+      const convIdForReq = selectedId;
       setTranslatingMsgIds((prev) => {
         const next = new Set(prev);
         next.add(msgId);
         return next;
       });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 16000);
       try {
-        const res = await fetch(`/api/conversations/${selectedId}`, {
+        const res = await fetch(`/api/conversations/${convIdForReq}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             action: "translate_messages",
             messageIds: [msgId],
@@ -404,22 +415,35 @@ export function InboxConversationPane({
           }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.ok && data?.translations) {
+        if (activeConvIdRef.current !== convIdForReq) return;
+        const translatedMap =
+          res.ok && data?.ok && data?.translations
+            ? (data.translations as Record<string, MessageAiTranslationData>)
+            : null;
+        if (translatedMap && translatedMap[msgId]?.englishText) {
           setTranslationsByMsgId((prev) => ({
             ...prev,
-            ...(data.translations as Record<string, MessageAiTranslationData>),
+            ...translatedMap,
           }));
         } else {
-          showToast(data?.error || "Could not translate message right now.");
+          showToast(
+            data?.error ||
+              "Could not translate this message right now. Please try again."
+          );
         }
       } catch {
-        showToast("Network error while translating message.");
+        if (activeConvIdRef.current === convIdForReq) {
+          showToast("Network error while translating message.");
+        }
       } finally {
-        setTranslatingMsgIds((prev) => {
-          const next = new Set(prev);
-          next.delete(msgId);
-          return next;
-        });
+        clearTimeout(timeoutId);
+        if (activeConvIdRef.current === convIdForReq) {
+          setTranslatingMsgIds((prev) => {
+            const next = new Set(prev);
+            next.delete(msgId);
+            return next;
+          });
+        }
       }
     },
     [selectedId, showToast]
