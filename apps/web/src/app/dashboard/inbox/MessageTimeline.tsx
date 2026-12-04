@@ -69,6 +69,7 @@ export function MessageTimeline({
   onSendReadyTemplate,
   onOpenTemplateDialog,
   translationsByMsgId,
+  attachmentTranslationsByMsgId,
   translatingMsgIds,
   onTranslateMessage,
   scrollTargetRef,
@@ -114,6 +115,7 @@ export function MessageTimeline({
   onSendReadyTemplate: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
   onOpenTemplateDialog: () => void;
   translationsByMsgId?: Record<string, MessageAiTranslationData>;
+  attachmentTranslationsByMsgId?: Record<string, Record<string, MessageAiTranslationData>>;
   translatingMsgIds?: ReadonlySet<string>;
   onTranslateMessage?: (msgId: string) => void;
   scrollTargetRef?: React.MutableRefObject<((msgId: string) => void) | null>;
@@ -373,6 +375,12 @@ export function MessageTimeline({
                     isHighlighted={highlightedMsgId === row.message.id}
                     isAssignedToCurrentUser={isAssignedToCurrentUser}
                     acrioActionBusyId={acrioActionBusyId}
+                    aiTranslation={translationsByMsgId?.[row.message.id] || null}
+                    attachmentTranslations={
+                      attachmentTranslationsByMsgId?.[row.message.id] || null
+                    }
+                    isTranslating={Boolean(translatingMsgIds?.has(row.message.id))}
+                    onTranslateMessage={onTranslateMessage}
                     onJumpToQuotedMessage={onJumpToQuotedMessage}
                     onOpenMediaPreview={onOpenMediaPreview}
                     onOpenNewChatWithPhone={onOpenNewChatWithPhone}

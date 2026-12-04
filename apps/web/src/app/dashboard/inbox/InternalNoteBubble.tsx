@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Languages,
   Lock,
   MapPin,
   Paperclip,
@@ -28,10 +29,13 @@ import type {
   StaffOption,
 } from "@/lib/inbox-server-data";
 import {
+  detectClientNonEnglishHint,
   emphasizeMentions,
   extractNoteAttachments,
   extractQuotedReply,
+  normalizeTranslationTextKey,
   stripRedundantPanelAttachmentLine,
+  type MessageAiTranslationData,
 } from "./inbox-helpers";
 import { InternalNoteAcrioActions } from "./InternalNoteAcrioActions";
 import { InternalNoteMistakeGuard } from "./InternalNoteMistakeGuard";
@@ -44,6 +48,10 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   isHighlighted,
   isAssignedToCurrentUser,
   acrioActionBusyId,
+  aiTranslation,
+  attachmentTranslations,
+  isTranslating,
+  onTranslateMessage,
   onJumpToQuotedMessage,
   onOpenMediaPreview,
   onOpenNewChatWithPhone,
@@ -63,6 +71,10 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   isHighlighted: boolean;
   isAssignedToCurrentUser: boolean;
   acrioActionBusyId: string | null;
+  aiTranslation?: MessageAiTranslationData | null;
+  attachmentTranslations?: Record<string, MessageAiTranslationData> | null;
+  isTranslating?: boolean;
+  onTranslateMessage?: (msgId: string) => void;
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
   onOpenMediaPreview: (media: NormalizedMessageMedia) => void;
   onOpenNewChatWithPhone: (phone: string, rawDisplay: string) => void;
@@ -88,6 +100,8 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   onUseSuggestedReply: (reply: string) => void;
 }) {
   const [copiedNote, setCopiedNote] = useState(false);
+  const [hideBodyTranslation, setHideBodyTranslation] = useState(false);
+  const [hiddenCaptionKeys, setHiddenCaptionKeys] = useState<Record<string, boolean>>({});
   const isAcrioNote = m.senderName === "ACRIO";
   const quotedReply = extractQuotedReply(m);
   const noteAttachments = extractNoteAttachments(m, sharedMediaVault, allMessages);
@@ -101,6 +115,32 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
     : noteAttachments.length > 0
     ? stripRedundantPanelAttachmentLine(m.body)
     : m.body;
+
+  const savedBodyTranslation =
+    aiTranslation ||
+    ((m.metadata?.aiTranslation as MessageAiTranslationData | undefined) ?? null);
+  const mergedAttachmentTranslations: Record<string, MessageAiTranslationData> = {
+    ...((m.metadata?.attachmentTranslations as
+      | Record<string, MessageAiTranslationData>
+      | undefined) || {}),
+    ...(attachmentTranslations || {}),
+  };
+
+  const hasUntranslatedNoteContent =
+    !isAcrioNote &&
+    Boolean(onTranslateMessage) &&
+    !isTranslating &&
+    ((rawDisplayBody.trim().length >= 3 &&
+      !savedBodyTranslation?.englishText &&
+      noteAttachments.every((a) => !a.caption)) ||
+      (Boolean(detectClientNonEnglishHint(rawDisplayBody)) &&
+        !savedBodyTranslation?.englishText) ||
+      noteAttachments.some(
+        (a) =>
+          Boolean(a.caption?.trim()) &&
+          !mergedAttachmentTranslations[normalizeTranslationTextKey(a.caption || "")]
+            ?.englishText
+      ));
 
   async function handleCopyNote() {
     const clean = stripWhatsAppFormatting(rawDisplayBody).trim();
@@ -148,6 +188,18 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
             </span>
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
+            {hasUntranslatedNoteContent && (
+              <button
+                type="button"
+                onClick={() => onTranslateMessage?.(m.id)}
+                title="Translate note text to English"
+                aria-label="Translate note text to English"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/80 hover:bg-white border border-amber-300/80 text-[10.5px] font-semibold text-[#008069] cursor-pointer transition"
+              >
+                <Languages className="w-3 h-3" />
+                <span>Translate</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleCopyNote()}
@@ -196,6 +248,49 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
             className="text-[13px] leading-relaxed"
             onPhoneClick={onOpenNewChatWithPhone}
           />
+        )}
+
+        {isTranslating &&
+          !savedBodyTranslation?.englishText &&
+          Boolean(detectClientNonEnglishHint(rawDisplayBody)) && (
+            <div className="mt-2 pt-1.5 border-t border-amber-300/60 flex items-center gap-2 text-[11.5px] font-medium text-[#008069]">
+              <AiThinkingOrb
+                state="connecting"
+                size={20}
+                theme="light"
+                label="Translating note to English"
+              />
+              <span>Translating to English...</span>
+            </div>
+          )}
+
+        {savedBodyTranslation?.englishText && (
+          <div className="mt-2 pt-1.5 border-t border-amber-300/60 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069]">
+                <Languages className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  English translation (from {savedBodyTranslation.sourceLanguage})
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setHideBodyTranslation((v) => !v)}
+                className="text-[10.5px] font-medium text-amber-900/80 hover:text-amber-950 cursor-pointer"
+              >
+                {hideBodyTranslation ? "Show" : "Hide"}
+              </button>
+            </div>
+            {!hideBodyTranslation && (
+              <div className="rounded-lg bg-white/85 border border-amber-200 px-2.5 py-1.5 text-[12.5px] leading-relaxed text-[#1f2c33]">
+                <WhatsAppFormattedText
+                  text={savedBodyTranslation.englishText}
+                  className="text-[12.5px] leading-relaxed"
+                  onPhoneClick={onOpenNewChatWithPhone}
+                />
+              </div>
+            )}
+          </div>
         )}
 
         {noteAttachments.length > 0 && (
@@ -252,11 +347,60 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                             {att.address}
                           </div>
                         )}
-                        {att.caption && (
-                          <div className="text-[11px] text-[#3b4a54] mt-0.5">
-                            {att.caption}
-                          </div>
-                        )}
+                        {att.caption && (() => {
+                          const capKey = normalizeTranslationTextKey(att.caption);
+                          const capTr = mergedAttachmentTranslations[capKey];
+                          const isHidden = Boolean(hiddenCaptionKeys[capKey]);
+                          const showCapLoader =
+                            Boolean(isTranslating) &&
+                            !capTr?.englishText &&
+                            Boolean(detectClientNonEnglishHint(att.caption));
+                          return (
+                            <div className="mt-1 space-y-1">
+                              <div className="text-[11px] text-[#3b4a54]">
+                                {att.caption}
+                              </div>
+                              {showCapLoader && (
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#008069]">
+                                  <AiThinkingOrb
+                                    state="connecting"
+                                    size={20}
+                                    theme="light"
+                                    label="Translating location note to English"
+                                  />
+                                  <span>Translating to English...</span>
+                                </div>
+                              )}
+                              {capTr?.englishText && (
+                                <div className="rounded-md bg-emerald-50/75 border border-emerald-200/80 px-2 py-1 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#008069]">
+                                    <span className="inline-flex items-center gap-1">
+                                      <Languages className="w-3 h-3" />
+                                      <span>English translation ({capTr.sourceLanguage})</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setHiddenCaptionKeys((prev) => ({
+                                          ...prev,
+                                          [capKey]: !prev[capKey],
+                                        }))
+                                      }
+                                      className="font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                                    >
+                                      {isHidden ? "Show" : "Hide"}
+                                    </button>
+                                  </div>
+                                  {!isHidden && (
+                                    <p className="text-[11.5px] leading-snug text-[#1f2c33]">
+                                      {capTr.englishText}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -294,11 +438,64 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                       media={att.media}
                       onOpenPreview={onOpenMediaPreview}
                     />
-                    {att.caption && (
-                      <div className="text-[11.5px] text-[#3b4a54] px-0.5">
-                        {att.caption}
-                      </div>
-                    )}
+                    {att.caption && (() => {
+                      const capKey = normalizeTranslationTextKey(att.caption);
+                      const capTr = mergedAttachmentTranslations[capKey];
+                      const isHidden = Boolean(hiddenCaptionKeys[capKey]);
+                      const showCapLoader =
+                        Boolean(isTranslating) &&
+                        !capTr?.englishText &&
+                        Boolean(detectClientNonEnglishHint(att.caption));
+                      return (
+                        <div className="space-y-1.5 px-0.5">
+                          <div className="text-[12px] leading-relaxed text-[#3b4a54]">
+                            {att.caption}
+                          </div>
+                          {showCapLoader && (
+                            <div className="flex items-center gap-2 text-[11.5px] font-medium text-[#008069]">
+                              <AiThinkingOrb
+                                state="connecting"
+                                size={20}
+                                theme="light"
+                                label="Translating attachment caption to English"
+                              />
+                              <span>Translating to English...</span>
+                            </div>
+                          )}
+                          {capTr?.englishText && (
+                            <div className="rounded-lg bg-emerald-50/75 border border-emerald-200/80 px-2.5 py-1.5 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069]">
+                                  <Languages className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    English translation (from {capTr.sourceLanguage})
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setHiddenCaptionKeys((prev) => ({
+                                      ...prev,
+                                      [capKey]: !prev[capKey],
+                                    }))
+                                  }
+                                  className="text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                                >
+                                  {isHidden ? "Show" : "Hide"}
+                                </button>
+                              </div>
+                              {!isHidden && (
+                                <WhatsAppFormattedText
+                                  text={capTr.englishText}
+                                  className="text-[12.5px] leading-relaxed text-[#1f2c33]"
+                                  onPhoneClick={onOpenNewChatWithPhone}
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {onStageAttachmentsToReply && (
                       <div className="flex items-center gap-1.5 pt-0.5">
                         <button

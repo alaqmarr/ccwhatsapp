@@ -302,8 +302,18 @@ export function isSystemIntakeNote(m: ChatMessage): boolean {
 
 export function stripRedundantPanelAttachmentLine(text: string): string {
   return String(text || "")
-    .replace(/\n?\((?:Attachments saved to Client Panel|Shared items saved to Client Panel|Attached directly below)[^)]*\)\.?/gi, "")
+    .replace(
+      /(?:^|\n)\s*(?:\([^)]*(?:Attachments saved to Client Panel|Shared items saved to Client Panel|Attached directly below)[^)]*\)|(?:Attachments saved to Client Panel|Shared items saved to Client Panel|Attached directly below)[^\n]*)/gi,
+      ""
+    )
     .trim();
+}
+
+export function normalizeTranslationTextKey(text: string): string {
+  return String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
 }
 
 function normalizeUrlDedupKey(url: string): string {

@@ -28,17 +28,38 @@ export interface ConversationLanguageSummary {
   script: "NATIVE" | "ROMANIZED" | "ENGLISH";
 }
 
+function normalizeCaptionKey(text: string): string {
+  return String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function getCaptionHintFromAttachmentsMeta(meta: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  if (Array.isArray(meta.attachments)) {
+    for (const item of meta.attachments) {
+      if (item && typeof item === "object") {
+        const cap = String((item as Record<string, unknown>).caption || "").trim();
+        if (cap) out.push(cap);
+      }
+    }
+  }
+  return out;
+}
+
 export async function detectConversationCustomerLanguage(
   conv: Client,
   conversationId: string
 ): Promise<ConversationLanguageSummary | null> {
   const res = await conv.execute({
-    sql: `SELECT body, metadata_json
+    sql: `SELECT body, metadata_json, direction, sender_name
           FROM messages
           WHERE conversation_id = ?
-            AND direction = 'INBOUND'
-          ORDER BY created_at DESC
-          LIMIT 12`,
+            AND direction IN ('INBOUND', 'INTERNAL')
+            AND sender_name != 'ACRIO'
+          ORDER BY CASE WHEN direction = 'INBOUND' THEN 0 ELSE 1 END ASC, created_at DESC
+          LIMIT 20`,
     args: [conversationId],
   });
 
@@ -54,8 +75,36 @@ export async function detectConversationCustomerLanguage(
         script: hint.isNonEnglish ? hint.script : "NATIVE",
       };
     }
+
+    const attTrans = meta.attachmentTranslations as
+      | Record<string, MessageAiTranslation>
+      | undefined;
+    if (attTrans && typeof attTrans === "object") {
+      for (const tr of Object.values(attTrans)) {
+        if (tr?.sourceLanguage && tr?.sourceLanguageCode && tr.sourceLanguageCode !== "en") {
+          const hint = detectMessageLanguageHint(body);
+          return {
+            languageCode: tr.sourceLanguageCode,
+            languageName: tr.sourceLanguage,
+            script: hint.isNonEnglish ? hint.script : "NATIVE",
+          };
+        }
+      }
+    }
+
     if (body) {
       const hint = detectMessageLanguageHint(body);
+      if (hint.isNonEnglish) {
+        return {
+          languageCode: hint.languageCode,
+          languageName: hint.languageName,
+          script: hint.script,
+        };
+      }
+    }
+
+    for (const cap of getCaptionHintFromAttachmentsMeta(meta)) {
+      const hint = detectMessageLanguageHint(cap);
       if (hint.isNonEnglish) {
         return {
           languageCode: hint.languageCode,
@@ -77,79 +126,197 @@ export async function handleTranslateConversationMessages(
   const requestedIds = Array.isArray(body.messageIds)
     ? body.messageIds.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 10)
     : [];
+  const rawNoteCaptionsMap =
+    body.noteAttachmentCaptions &&
+    typeof body.noteAttachmentCaptions === "object" &&
+    !Array.isArray(body.noteAttachmentCaptions)
+      ? (body.noteAttachmentCaptions as Record<string, unknown>)
+      : {};
 
   const rowsRes =
     requestedIds.length > 0
       ? await conv.execute({
-          sql: `SELECT id, body, metadata_json, direction
+          sql: `SELECT id, body, metadata_json, direction, sender_name
                 FROM messages
                 WHERE conversation_id = ?
                   AND id IN (${requestedIds.map(() => "?").join(",")})`,
           args: [id, ...requestedIds],
         })
       : await conv.execute({
-          sql: `SELECT id, body, metadata_json, direction
+          sql: `SELECT id, body, metadata_json, direction, sender_name
                 FROM messages
                 WHERE conversation_id = ?
-                  AND direction = 'INBOUND'
+                  AND direction IN ('INBOUND', 'INTERNAL')
+                  AND sender_name != 'ACRIO'
                 ORDER BY created_at DESC
-                LIMIT 10`,
+                LIMIT 12`,
           args: [id],
         });
 
   const translations: Record<string, MessageAiTranslation> = {};
-  const toTranslate: Array<{
+  const attachmentTranslationsByMsgId: Record<
+    string,
+    Record<string, MessageAiTranslation>
+  > = {};
+  const metaByMsgId = new Map<string, Record<string, unknown>>();
+  const dirtyMsgIds = new Set<string>();
+
+  const toTranslateBody: Array<{
     id: string;
     body: string;
-    meta: Record<string, unknown>;
     hint: DetectedLanguageHint;
   }> = [];
+  const toTranslateCaptions: Array<{
+    msgId: string;
+    capKey: string;
+    caption: string;
+    hint: DetectedLanguageHint;
+  }> = [];
+  const seenCaptionKeys = new Set<string>();
 
   for (const r of rowsRes.rows) {
     const msgId = String(r.id);
     const msgBody = String(r.body || "").trim();
+    const direction = String(r.direction || "");
     const meta = parseMetadata(r.metadata_json);
-    const existing = meta.aiTranslation as MessageAiTranslation | undefined;
+    metaByMsgId.set(msgId, meta);
+    const explicitlyRequested = requestedIds.includes(msgId);
 
+    const existing = meta.aiTranslation as MessageAiTranslation | undefined;
     if (existing?.englishText && !force) {
       translations[msgId] = existing;
-      continue;
     }
 
-    if (!msgBody || msgBody.length < 2) continue;
-    const hint = detectMessageLanguageHint(msgBody);
-    const explicitlyRequested = requestedIds.includes(msgId);
-    if (!hint.isNonEnglish && !explicitlyRequested && !force) continue;
+    const existingAttMap =
+      meta.attachmentTranslations &&
+      typeof meta.attachmentTranslations === "object" &&
+      !Array.isArray(meta.attachmentTranslations)
+        ? (meta.attachmentTranslations as Record<string, MessageAiTranslation>)
+        : {};
+    const msgAttResult: Record<string, MessageAiTranslation> = {};
 
-    toTranslate.push({ id: msgId, body: msgBody, meta, hint });
-  }
+    const extraCaptions = Array.isArray(rawNoteCaptionsMap[msgId])
+      ? (rawNoteCaptionsMap[msgId] as unknown[]).map((c) => String(c || "").trim()).filter(Boolean)
+      : [];
+    const combinedCaptions = Array.from(
+      new Set([...getCaptionHintFromAttachmentsMeta(meta), ...extraCaptions])
+    );
 
-  const batch = toTranslate.slice(0, 6);
-  const results = await Promise.all(
-    batch.map(async (item) => {
-      const translated = await translateInboundMessageToEnglish({
-        text: item.body,
+    const untranslatedCaptions: Array<{ capKey: string; caption: string; hint: DetectedLanguageHint }> = [];
+    for (const cap of combinedCaptions) {
+      if (cap.length < 2) continue;
+      const capKey = normalizeCaptionKey(cap);
+      if (!capKey) continue;
+      const cachedCap = existingAttMap[capKey];
+      if (cachedCap?.englishText && !force) {
+        msgAttResult[capKey] = cachedCap;
+        continue;
+      }
+      const capHint = detectMessageLanguageHint(cap);
+      if (capHint.isNonEnglish || explicitlyRequested || force) {
+        untranslatedCaptions.push({ capKey, caption: cap, hint: capHint });
+      }
+    }
+
+    if (Object.keys(msgAttResult).length > 0) {
+      attachmentTranslationsByMsgId[msgId] = msgAttResult;
+    }
+
+    for (const item of untranslatedCaptions) {
+      const dedupKey = `${msgId}|${item.capKey}`;
+      if (seenCaptionKeys.has(dedupKey)) continue;
+      seenCaptionKeys.add(dedupKey);
+      toTranslateCaptions.push({
+        msgId,
+        capKey: item.capKey,
+        caption: item.caption,
         hint: item.hint,
       });
-      return { item, translated };
-    })
-  );
+    }
+
+    if ((!existing?.englishText || force) && msgBody.length >= 2) {
+      const hint = detectMessageLanguageHint(msgBody);
+      const isInternalNote = direction === "INTERNAL";
+      const shouldTranslateBody = isInternalNote
+        ? hint.isNonEnglish || (explicitlyRequested && combinedCaptions.length === 0)
+        : hint.isNonEnglish || explicitlyRequested || force;
+      if (shouldTranslateBody) {
+        toTranslateBody.push({ id: msgId, body: msgBody, hint });
+      }
+    }
+  }
+
+  const bodyBatch = toTranslateBody.slice(0, 6);
+  const captionBatch = toTranslateCaptions.slice(0, 10);
+
+  const [bodyResults, captionResults] = await Promise.all([
+    Promise.all(
+      bodyBatch.map(async (item) => ({
+        item,
+        translated: await translateInboundMessageToEnglish({
+          text: item.body,
+          hint: item.hint,
+        }),
+      }))
+    ),
+    Promise.all(
+      captionBatch.map(async (item) => ({
+        item,
+        translated: await translateInboundMessageToEnglish({
+          text: item.caption,
+          hint: item.hint,
+        }),
+      }))
+    ),
+  ]);
 
   const failedIds: string[] = [];
-  for (const { item, translated } of results) {
+  for (const { item, translated } of bodyResults) {
     if (!translated) {
       failedIds.push(item.id);
       continue;
     }
     translations[item.id] = translated;
-    const nextMeta = {
-      ...item.meta,
+    const prevMeta = metaByMsgId.get(item.id) || {};
+    metaByMsgId.set(item.id, {
+      ...prevMeta,
       aiTranslation: translated,
-    };
+    });
+    dirtyMsgIds.add(item.id);
+  }
+
+  for (const { item, translated } of captionResults) {
+    if (!translated) {
+      if (!failedIds.includes(item.msgId)) failedIds.push(item.msgId);
+      continue;
+    }
+    if (!attachmentTranslationsByMsgId[item.msgId]) {
+      attachmentTranslationsByMsgId[item.msgId] = {};
+    }
+    attachmentTranslationsByMsgId[item.msgId][item.capKey] = translated;
+    const prevMeta = metaByMsgId.get(item.msgId) || {};
+    const prevAttMap =
+      prevMeta.attachmentTranslations &&
+      typeof prevMeta.attachmentTranslations === "object"
+        ? (prevMeta.attachmentTranslations as Record<string, MessageAiTranslation>)
+        : {};
+    metaByMsgId.set(item.msgId, {
+      ...prevMeta,
+      attachmentTranslations: {
+        ...prevAttMap,
+        [item.capKey]: translated,
+      },
+    });
+    dirtyMsgIds.add(item.msgId);
+  }
+
+  for (const msgId of dirtyMsgIds) {
+    const nextMeta = metaByMsgId.get(msgId);
+    if (!nextMeta) continue;
     await conv
       .execute({
         sql: `UPDATE messages SET metadata_json = ? WHERE id = ? AND conversation_id = ?`,
-        args: [JSON.stringify(nextMeta), item.id, id],
+        args: [JSON.stringify(nextMeta), msgId, id],
       })
       .catch((err) => {
         console.warn(
@@ -160,14 +327,18 @@ export async function handleTranslateConversationMessages(
   }
 
   const customerLanguage = await detectConversationCustomerLanguage(conv, id);
+  const totalTranslated =
+    Object.keys(translations).length +
+    Object.keys(attachmentTranslationsByMsgId).length;
   const error =
-    force && requestedIds.length > 0 && Object.keys(translations).length === 0
+    force && requestedIds.length > 0 && totalTranslated === 0
       ? "Translation service is busy or unavailable right now. Please try again."
       : undefined;
 
   return NextResponse.json({
     ok: true,
     translations,
+    attachmentTranslationsByMsgId,
     customerLanguage,
     failedIds,
     ...(error ? { error } : {}),

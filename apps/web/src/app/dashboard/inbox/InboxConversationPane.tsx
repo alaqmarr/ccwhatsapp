@@ -33,6 +33,9 @@ import { InboxComposerPopoversSlot } from "./InboxComposerPopoversSlot";
 import type { VerifiedLocationInfo } from "./ComposerPopovers";
 import {
   detectClientNonEnglishHint,
+  extractNoteAttachments,
+  normalizeTranslationTextKey,
+  stripRedundantPanelAttachmentLine,
   type CustomerDetectedLanguage,
   type MessageAiTranslationData,
 } from "./inbox-helpers";
@@ -295,6 +298,9 @@ export function InboxConversationPane({
   const [translationsByMsgId, setTranslationsByMsgId] = useState<
     Record<string, MessageAiTranslationData>
   >({});
+  const [attachmentTranslationsByMsgId, setAttachmentTranslationsByMsgId] = useState<
+    Record<string, Record<string, MessageAiTranslationData>>
+  >({});
   const [translatingMsgIds, setTranslatingMsgIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -305,8 +311,18 @@ export function InboxConversationPane({
   activeConvIdRef.current = selectedId;
 
   const syncTranslationsToQueryCache = useCallback(
-    (convId: string, incoming: Record<string, MessageAiTranslationData>) => {
-      if (!convId || Object.keys(incoming).length === 0) return;
+    (
+      convId: string,
+      incoming: Record<string, MessageAiTranslationData>,
+      incomingAtts?: Record<string, Record<string, MessageAiTranslationData>>
+    ) => {
+      if (
+        !convId ||
+        (Object.keys(incoming).length === 0 &&
+          (!incomingAtts || Object.keys(incomingAtts).length === 0))
+      ) {
+        return;
+      }
       queryClient.setQueryData<ConversationDetailBundle>(
         inboxKeys.detail(convId),
         (prev) => {
@@ -314,13 +330,21 @@ export function InboxConversationPane({
           let changed = false;
           const nextMessages = prev.messages.map((msg) => {
             const tr = incoming[msg.id];
-            if (!tr) return msg;
+            const attMap = incomingAtts?.[msg.id];
+            if (!tr && !attMap) return msg;
             changed = true;
+            const existingAtt =
+              (msg.metadata?.attachmentTranslations as
+                | Record<string, MessageAiTranslationData>
+                | undefined) || {};
             return {
               ...msg,
               metadata: {
                 ...(msg.metadata || {}),
-                aiTranslation: tr,
+                ...(tr ? { aiTranslation: tr } : {}),
+                ...(attMap
+                  ? { attachmentTranslations: { ...existingAtt, ...attMap } }
+                  : {}),
               },
             };
           });
@@ -336,6 +360,7 @@ export function InboxConversationPane({
     setChatSearchQuery("");
     setChatSearchIdx(0);
     setTranslationsByMsgId({});
+    setAttachmentTranslationsByMsgId({});
     setTranslatingMsgIds(new Set());
     requestedTranslateIdsRef.current.clear();
   }, [selectedId]);
@@ -360,26 +385,123 @@ export function InboxConversationPane({
         return hint;
       }
     }
+
+    // Fallback: inspect lead/intake notes & forwarded note attachment captions
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (
+        (m.direction !== "INTERNAL" && m.messageType !== "INTERNAL_NOTE") ||
+        m.senderName === "ACRIO"
+      ) {
+        continue;
+      }
+      const saved =
+        translationsByMsgId[m.id] ||
+        (m.metadata?.aiTranslation as MessageAiTranslationData | undefined);
+      if (saved?.sourceLanguage && saved?.sourceLanguageCode && saved.sourceLanguageCode !== "en") {
+        const hint = detectClientNonEnglishHint(m.body);
+        return {
+          languageName: saved.sourceLanguage,
+          languageCode: saved.sourceLanguageCode,
+          script: hint?.script || "NATIVE",
+        };
+      }
+      const attMap = {
+        ...((m.metadata?.attachmentTranslations as
+          | Record<string, MessageAiTranslationData>
+          | undefined) || {}),
+        ...(attachmentTranslationsByMsgId[m.id] || {}),
+      };
+      for (const tr of Object.values(attMap)) {
+        if (tr?.sourceLanguage && tr?.sourceLanguageCode && tr.sourceLanguageCode !== "en") {
+          return {
+            languageName: tr.sourceLanguage,
+            languageCode: tr.sourceLanguageCode,
+            script: "NATIVE",
+          };
+        }
+      }
+      const noteHint = detectClientNonEnglishHint(stripRedundantPanelAttachmentLine(m.body));
+      if (noteHint) return noteHint;
+      const atts = extractNoteAttachments(m, detail?.sharedMediaVault, messages);
+      for (const att of atts) {
+        if (!att.caption) continue;
+        const capHint = detectClientNonEnglishHint(att.caption);
+        if (capHint) return capHint;
+      }
+    }
     return null;
-  }, [messages, translationsByMsgId]);
+  }, [
+    messages,
+    detail?.sharedMediaVault,
+    translationsByMsgId,
+    attachmentTranslationsByMsgId,
+  ]);
 
   useEffect(() => {
     if (!selectedId || messages.length === 0) return;
     const convIdForReq = selectedId;
     const pendingIds: string[] = [];
+    const noteAttachmentCaptions: Record<string, string[]> = {};
+    const requestKeys: string[] = [];
+
     for (const m of messages) {
-      if (m.direction !== "INBOUND") continue;
-      const saved = m.metadata?.aiTranslation as MessageAiTranslationData | undefined;
-      if (saved?.englishText || translationsByMsgId[m.id]) continue;
-      if (requestedTranslateIdsRef.current.has(m.id)) continue;
-      if (detectClientNonEnglishHint(m.body)) {
-        pendingIds.push(m.id);
+      const isInbound = m.direction === "INBOUND";
+      const isStaffNote =
+        (m.direction === "INTERNAL" || m.messageType === "INTERNAL_NOTE") &&
+        m.senderName !== "ACRIO";
+      if (!isInbound && !isStaffNote) continue;
+
+      const savedBody =
+        translationsByMsgId[m.id] ||
+        (m.metadata?.aiTranslation as MessageAiTranslationData | undefined);
+      const savedAttMap = {
+        ...((m.metadata?.attachmentTranslations as
+          | Record<string, MessageAiTranslationData>
+          | undefined) || {}),
+        ...(attachmentTranslationsByMsgId[m.id] || {}),
+      };
+
+      const bodyTextToCheck = isStaffNote
+        ? stripRedundantPanelAttachmentLine(m.body)
+        : m.body;
+      const needsBody =
+        !savedBody?.englishText && Boolean(detectClientNonEnglishHint(bodyTextToCheck));
+
+      const noteAtts = isStaffNote
+        ? extractNoteAttachments(m, detail?.sharedMediaVault, messages)
+        : [];
+      const untranslatedCaptions: string[] = [];
+      for (const att of noteAtts) {
+        if (!att.caption) continue;
+        const capKey = normalizeTranslationTextKey(att.caption);
+        if (savedAttMap[capKey]?.englishText) continue;
+        if (detectClientNonEnglishHint(att.caption)) {
+          untranslatedCaptions.push(att.caption);
+        }
+      }
+
+      if (!needsBody && untranslatedCaptions.length === 0) continue;
+
+      const reqKey = `${m.id}:${needsBody ? 1 : 0}:${untranslatedCaptions.length}`;
+      if (requestedTranslateIdsRef.current.has(reqKey)) continue;
+
+      pendingIds.push(m.id);
+      requestKeys.push(reqKey);
+      if (untranslatedCaptions.length > 0) {
+        noteAttachmentCaptions[m.id] = untranslatedCaptions;
       }
     }
     if (pendingIds.length === 0) return;
 
     const batch = pendingIds.slice(-6);
-    for (const id of batch) requestedTranslateIdsRef.current.add(id);
+    const batchKeySet = new Set(batch);
+    for (const rk of requestKeys) {
+      const idPart = rk.split(":")[0];
+      if (batchKeySet.has(idPart)) {
+        requestedTranslateIdsRef.current.add(rk);
+      }
+    }
     setTranslatingMsgIds((prev) => {
       const next = new Set(prev);
       for (const id of batch) next.add(id);
@@ -396,20 +518,37 @@ export function InboxConversationPane({
       body: JSON.stringify({
         action: "translate_messages",
         messageIds: batch,
+        noteAttachmentCaptions,
       }),
     })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         if (activeConvIdRef.current !== convIdForReq) return;
-        if (!data?.ok || !data?.translations) return;
-        const incoming = data.translations as Record<string, MessageAiTranslationData>;
+        if (!data?.ok) return;
+        const incoming = (data.translations || {}) as Record<
+          string,
+          MessageAiTranslationData
+        >;
+        const incomingAtts = (data.attachmentTranslationsByMsgId || {}) as Record<
+          string,
+          Record<string, MessageAiTranslationData>
+        >;
         if (Object.keys(incoming).length > 0) {
           setTranslationsByMsgId((prev) => ({
             ...prev,
             ...incoming,
           }));
-          syncTranslationsToQueryCache(convIdForReq, incoming);
         }
+        if (Object.keys(incomingAtts).length > 0) {
+          setAttachmentTranslationsByMsgId((prev) => {
+            const next = { ...prev };
+            for (const [mid, map] of Object.entries(incomingAtts)) {
+              next[mid] = { ...(next[mid] || {}), ...map };
+            }
+            return next;
+          });
+        }
+        syncTranslationsToQueryCache(convIdForReq, incoming, incomingAtts);
       })
       .catch(() => {})
       .finally(() => {
@@ -421,7 +560,14 @@ export function InboxConversationPane({
           return next;
         });
       });
-  }, [selectedId, messages, translationsByMsgId, syncTranslationsToQueryCache]);
+  }, [
+    selectedId,
+    messages,
+    detail?.sharedMediaVault,
+    translationsByMsgId,
+    attachmentTranslationsByMsgId,
+    syncTranslationsToQueryCache,
+  ]);
 
   const handleTranslateSingleMessage = useCallback(
     async (msgId: string) => {
@@ -430,11 +576,43 @@ export function InboxConversationPane({
       const existingSaved =
         translationsByMsgId[msgId] ||
         (existingMsg?.metadata?.aiTranslation as MessageAiTranslationData | undefined);
-      if (existingSaved?.englishText) {
-        setTranslationsByMsgId((prev) => ({
-          ...prev,
-          [msgId]: existingSaved,
-        }));
+      const isStaffNote = Boolean(
+        existingMsg &&
+          (existingMsg.direction === "INTERNAL" ||
+            existingMsg.messageType === "INTERNAL_NOTE")
+      );
+      const noteAtts =
+        existingMsg && isStaffNote
+          ? extractNoteAttachments(existingMsg, detail?.sharedMediaVault, messages)
+          : [];
+      const savedAttMap = {
+        ...((existingMsg?.metadata?.attachmentTranslations as
+          | Record<string, MessageAiTranslationData>
+          | undefined) || {}),
+        ...(attachmentTranslationsByMsgId[msgId] || {}),
+      };
+      const allCaptions = noteAtts
+        .map((a) => (a.caption || "").trim())
+        .filter(Boolean);
+      const missingCaptions = allCaptions.filter(
+        (cap) => !savedAttMap[normalizeTranslationTextKey(cap)]?.englishText
+      );
+      const needsBody = !existingSaved?.englishText &&
+        (!isStaffNote ||
+          allCaptions.length === 0 ||
+          Boolean(
+            detectClientNonEnglishHint(
+              stripRedundantPanelAttachmentLine(existingMsg?.body || "")
+            )
+          ));
+
+      if (!needsBody && missingCaptions.length === 0) {
+        if (existingSaved?.englishText) {
+          setTranslationsByMsgId((prev) => ({
+            ...prev,
+            [msgId]: existingSaved,
+          }));
+        }
         return;
       }
 
@@ -454,6 +632,9 @@ export function InboxConversationPane({
           body: JSON.stringify({
             action: "translate_messages",
             messageIds: [msgId],
+            ...(allCaptions.length > 0
+              ? { noteAttachmentCaptions: { [msgId]: allCaptions } }
+              : {}),
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -461,13 +642,35 @@ export function InboxConversationPane({
         const translatedMap =
           res.ok && data?.ok && data?.translations
             ? (data.translations as Record<string, MessageAiTranslationData>)
-            : null;
-        if (translatedMap && translatedMap[msgId]?.englishText) {
-          setTranslationsByMsgId((prev) => ({
-            ...prev,
-            ...translatedMap,
-          }));
-          syncTranslationsToQueryCache(convIdForReq, translatedMap);
+            : {};
+        const attTranslatedMap =
+          res.ok && data?.ok && data?.attachmentTranslationsByMsgId
+            ? (data.attachmentTranslationsByMsgId as Record<
+                string,
+                Record<string, MessageAiTranslationData>
+              >)
+            : {};
+        const hasBodyResult = Boolean(translatedMap[msgId]?.englishText);
+        const hasAttResult =
+          attTranslatedMap[msgId] && Object.keys(attTranslatedMap[msgId]).length > 0;
+
+        if (hasBodyResult || hasAttResult) {
+          if (hasBodyResult) {
+            setTranslationsByMsgId((prev) => ({
+              ...prev,
+              ...translatedMap,
+            }));
+          }
+          if (hasAttResult) {
+            setAttachmentTranslationsByMsgId((prev) => ({
+              ...prev,
+              [msgId]: {
+                ...(prev[msgId] || {}),
+                ...attTranslatedMap[msgId],
+              },
+            }));
+          }
+          syncTranslationsToQueryCache(convIdForReq, translatedMap, attTranslatedMap);
         } else {
           showToast(
             data?.error ||
@@ -489,7 +692,15 @@ export function InboxConversationPane({
         }
       }
     },
-    [selectedId, messages, translationsByMsgId, showToast, syncTranslationsToQueryCache]
+    [
+      selectedId,
+      messages,
+      detail?.sharedMediaVault,
+      translationsByMsgId,
+      attachmentTranslationsByMsgId,
+      showToast,
+      syncTranslationsToQueryCache,
+    ]
   );
 
   const handleTranslateDraftInComposer = useCallback(async () => {
@@ -951,6 +1162,7 @@ export function InboxConversationPane({
               setTemplateDialogOpen(true);
             }}
             translationsByMsgId={translationsByMsgId}
+            attachmentTranslationsByMsgId={attachmentTranslationsByMsgId}
             translatingMsgIds={translatingMsgIds}
             onTranslateMessage={(msgId) => void handleTranslateSingleMessage(msgId)}
             scrollTargetRef={timelineScrollRef}
