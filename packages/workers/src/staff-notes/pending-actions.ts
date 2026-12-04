@@ -44,6 +44,12 @@ function doesOutboundTextMatchCandidate(sentNorm: string, candidateRaw: string):
   return false;
 }
 
+export interface UpdatedNoteRealtimePatch {
+  id: string;
+  metadata: Record<string, unknown>;
+  body?: string;
+}
+
 export async function dispatchStaffCustomerReply(params: {
   conversationId: string;
   customerPhone: string;
@@ -54,6 +60,7 @@ export async function dispatchStaffCustomerReply(params: {
   replyTo?: Record<string, unknown> | null;
   actionTagId?: string;
   usePlainStaffSenderName?: boolean;
+  deferRealtimeEmit?: boolean;
 }): Promise<{ ok: boolean; messageId: string; error?: string }> {
   const conv = getRawLibSqlClient("conversations");
   const nowIso = new Date().toISOString();
@@ -172,11 +179,16 @@ export async function dispatchStaffCustomerReply(params: {
     ],
   });
 
-  socketHub.emit("message:new", {
-    conversationId: params.conversationId,
-    senderName: `${params.actorStaffName} via ACRIO`,
-    text,
-  });
+  if (!params.deferRealtimeEmit) {
+    socketHub.emit("message:new", {
+      conversationId: params.conversationId,
+      messageId: outMsgId,
+      senderName: params.usePlainStaffSenderName
+        ? params.actorStaffName
+        : `${params.actorStaffName} via ACRIO`,
+      text,
+    });
+  }
 
   return { ok: sendRes.ok, messageId: outMsgId, error: sendRes.error };
 }
@@ -251,6 +263,10 @@ export async function executeAcrioPendingNoteAction(params: {
       args: [JSON.stringify(meta), params.noteMessageId],
     });
 
+    const updatedNotes: UpdatedNoteRealtimePatch[] = [
+      { id: params.noteMessageId, metadata: meta },
+    ];
+
     if (pending.sourceNoteId) {
       const origRes = await conv.execute({
         sql: `SELECT metadata_json FROM messages WHERE id = ? LIMIT 1`,
@@ -265,6 +281,7 @@ export async function executeAcrioPendingNoteAction(params: {
               sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
               args: [JSON.stringify(origMeta), pending.sourceNoteId],
             });
+            updatedNotes.push({ id: pending.sourceNoteId, metadata: origMeta });
           }
         } catch {
           // ignore
@@ -296,7 +313,10 @@ export async function executeAcrioPendingNoteAction(params: {
       senderName: "ACRIO",
       noteText: cancelBody,
     });
-    socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+    socketHub.emit("conversation:updated", {
+      conversationId: params.conversationId,
+      updatedNotes,
+    });
     return { ok: true, actionStatus: "CANCELLED" };
   }
 
@@ -349,7 +369,10 @@ export async function executeAcrioPendingNoteAction(params: {
     replyTo: pending.replyTo || null,
     actionTagId: pending.id,
     usePlainStaffSenderName: Boolean(pending.sourceNoteId),
+    deferRealtimeEmit: true,
   });
+
+  const updatedNotes: UpdatedNoteRealtimePatch[] = [];
 
   if (sendRes.ok && pending.sourceNoteId) {
     const origRes = await conv.execute({
@@ -370,6 +393,7 @@ export async function executeAcrioPendingNoteAction(params: {
           sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
           args: [JSON.stringify(origMeta), pending.sourceNoteId],
         });
+        updatedNotes.push({ id: pending.sourceNoteId, metadata: origMeta });
       } catch {
         // ignore
       }
@@ -401,6 +425,7 @@ export async function executeAcrioPendingNoteAction(params: {
     sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
     args: [JSON.stringify(meta), params.noteMessageId],
   });
+  updatedNotes.unshift({ id: params.noteMessageId, metadata: meta });
 
   const doneNoteId = `msg_note_acrio_${crypto.randomUUID().slice(0, 8)}`;
   const doneBody = sendRes.ok
@@ -428,12 +453,23 @@ export async function executeAcrioPendingNoteAction(params: {
     ],
   });
 
+  socketHub.emit("message:new", {
+    conversationId: params.conversationId,
+    messageId: sendRes.messageId,
+    senderName: pending.sourceNoteId
+      ? params.actorStaffName
+      : `${params.actorStaffName} via ACRIO`,
+    text,
+  });
   socketHub.emit("note:new", {
     conversationId: params.conversationId,
     senderName: "ACRIO",
     noteText: doneBody,
   });
-  socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+  socketHub.emit("conversation:updated", {
+    conversationId: params.conversationId,
+    updatedNotes,
+  });
 
   return {
     ok: sendRes.ok,
@@ -519,7 +555,12 @@ export async function promoteMissingDocNoteToPendingAction(params: {
     args: [updatedBody, JSON.stringify(meta), params.noteMessageId],
   });
 
-  socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+  socketHub.emit("conversation:updated", {
+    conversationId: params.conversationId,
+    updatedNotes: [
+      { id: params.noteMessageId, metadata: meta, body: updatedBody },
+    ],
+  });
   return { ok: true, pendingAction };
 }
 
@@ -548,7 +589,7 @@ export async function syncScheduledTaskNoteState(params: {
     args: [params.conversationId, `%"scheduledTask"%`, `%${params.taskId}%`],
   });
 
-  let updatedCount = 0;
+  const updatedNotes: UpdatedNoteRealtimePatch[] = [];
   for (const r of rowsRes.rows) {
     let meta: Record<string, unknown> = {};
     try {
@@ -578,17 +619,21 @@ export async function syncScheduledTaskNoteState(params: {
     };
 
     meta.scheduledTask = nextTaskMeta;
+    const noteId = String(r.id);
     await conv.execute({
       sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
-      args: [JSON.stringify(meta), String(r.id)],
+      args: [JSON.stringify(meta), noteId],
     });
-    updatedCount++;
+    updatedNotes.push({ id: noteId, metadata: meta });
   }
 
-  if (updatedCount > 0) {
-    socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+  if (updatedNotes.length > 0) {
+    socketHub.emit("conversation:updated", {
+      conversationId: params.conversationId,
+      updatedNotes,
+    });
   }
-  return updatedCount;
+  return updatedNotes.length;
 }
 
 export async function settleOpenNoteActionsAfterOutbound(params: {
@@ -611,7 +656,7 @@ export async function settleOpenNoteActionsAfterOutbound(params: {
     args: [params.conversationId],
   });
 
-  let updatedCount = 0;
+  const updatedNotes: UpdatedNoteRealtimePatch[] = [];
   for (const r of noteRes.rows) {
     let meta: Record<string, unknown> = {};
     try {
@@ -690,16 +735,20 @@ export async function settleOpenNoteActionsAfterOutbound(params: {
     }
 
     if (changed) {
+      const noteId = String(r.id);
       await conv.execute({
         sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
-        args: [JSON.stringify(meta), String(r.id)],
+        args: [JSON.stringify(meta), noteId],
       });
-      updatedCount++;
+      updatedNotes.push({ id: noteId, metadata: meta });
     }
   }
 
-  if (updatedCount > 0) {
-    socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+  if (updatedNotes.length > 0) {
+    socketHub.emit("conversation:updated", {
+      conversationId: params.conversationId,
+      updatedNotes,
+    });
   }
-  return updatedCount;
+  return updatedNotes.length;
 }

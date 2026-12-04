@@ -430,15 +430,6 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     });
   }
 
-  socketHub.emit("message:new", {
-    conversationId: id,
-    messageId: msgId,
-    waMessageId: sendRes.waMessageId,
-    deliveryStatus: sendRes.deliveryStatus,
-    senderName: user.name,
-    text,
-  });
-
   if (sendRes.ok) {
     await settleOpenNoteActionsAfterOutbound({
       conversationId: id,
@@ -448,6 +439,15 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
       isTemplate,
     }).catch(() => {});
   }
+
+  socketHub.emit("message:new", {
+    conversationId: id,
+    messageId: msgId,
+    waMessageId: sendRes.waMessageId,
+    deliveryStatus: sendRes.deliveryStatus,
+    senderName: user.name,
+    text,
+  });
 
   if (String(cRow.smart_category || "") !== "Internal Team") {
     if (attachment && !isTemplate) {

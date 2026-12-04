@@ -1,6 +1,9 @@
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import { socketHub } from "@cc/sockets";
-import { dispatchStaffCustomerReply } from "./pending-actions";
+import {
+  dispatchStaffCustomerReply,
+  type UpdatedNoteRealtimePatch,
+} from "./pending-actions";
 
 const INTERNAL_MEMO_ONLY_RE =
   /\b(customer\s+(?:is|wants|asked|said|called|will|needs)|client\s+(?:is|wants|asked|said|called|will|needs)|spoke\s+(?:to|with)\s+(?:him|her|client|customer)|called\s+(?:him|her|client|customer)|internal\s+note|team\s+note|assign(?:ed)?\s+to|follow\s*up\s+tomorrow|fake\s+lead|spam|wrong\s+number|do\s+not\s+reply|don'?t\s+reply|waiting\s+for\s+po|payment\s+received\s+from\s+client|replied\s+in\s+note|note\s+instead\s+of)\b/i;
@@ -263,7 +266,10 @@ export async function convertInternalNoteToCustomerMessage(params: {
       sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
       args: [JSON.stringify(meta), params.noteMessageId],
     });
-    socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+    socketHub.emit("conversation:updated", {
+      conversationId: params.conversationId,
+      updatedNotes: [{ id: params.noteMessageId, metadata: meta }],
+    });
     return { ok: true, status: "DISMISSED" };
   }
 
@@ -289,6 +295,7 @@ export async function convertInternalNoteToCustomerMessage(params: {
     replyTo,
     actionTagId: `note_to_chat_${params.noteMessageId}`,
     usePlainStaffSenderName: true,
+    deferRealtimeEmit: true,
   });
 
   if (sendRes.ok) {
@@ -310,6 +317,10 @@ export async function convertInternalNoteToCustomerMessage(params: {
       args: [JSON.stringify(meta), params.noteMessageId],
     });
 
+    const updatedNotes: UpdatedNoteRealtimePatch[] = [
+      { id: params.noteMessageId, metadata: meta },
+    ];
+
     // Also mark any linked ACRIO pendingAction note for this sourceNoteId as CONFIRMED
     const acrioNotes = await conv.execute({
       sql: `SELECT id, metadata_json FROM messages
@@ -320,20 +331,45 @@ export async function convertInternalNoteToCustomerMessage(params: {
     for (const r of acrioNotes.rows) {
       try {
         const am = JSON.parse(String(r.metadata_json || "{}"));
-        if (am.pendingAction && am.pendingAction.status === "PENDING_CONFIRMATION") {
+        if (
+          am.pendingAction &&
+          (am.pendingAction.status === "PENDING_CONFIRMATION" ||
+            am.pendingAction.status === "FAILED")
+        ) {
           am.pendingAction.status = "CONFIRMED";
           am.pendingAction.decidedByStaffName = params.actorStaffName;
           am.pendingAction.decidedAt = nowIso;
           am.pendingAction.sentMessageId = sendRes.messageId;
+          delete am.pendingAction.error;
+          const acrioNoteId = String(r.id);
           await conv.execute({
             sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
-            args: [JSON.stringify(am), String(r.id)],
+            args: [JSON.stringify(am), acrioNoteId],
           });
+          updatedNotes.push({ id: acrioNoteId, metadata: am });
         }
       } catch {
         // ignore
       }
     }
+
+    socketHub.emit("message:new", {
+      conversationId: params.conversationId,
+      messageId: sendRes.messageId,
+      senderName: params.actorStaffName,
+      text: textToSend,
+    });
+    socketHub.emit("conversation:updated", {
+      conversationId: params.conversationId,
+      updatedNotes,
+    });
+  } else {
+    socketHub.emit("message:new", {
+      conversationId: params.conversationId,
+      messageId: sendRes.messageId,
+      senderName: params.actorStaffName,
+      text: textToSend,
+    });
   }
 
   return {

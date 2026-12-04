@@ -7,6 +7,9 @@ interface SingletonRealtimeHub {
   listenersByEvent: Map<string, Set<RealtimeListener>>;
   boundEventDispatchers: Map<string, (ev: Event) => void>;
   totalSubscribers: number;
+  reconnectTimer: ReturnType<typeof setTimeout> | null;
+  reconnectAttempt: number;
+  cleanupWindowSync: (() => void) | null;
 }
 
 function getHub(): SingletonRealtimeHub {
@@ -17,12 +20,29 @@ function getHub(): SingletonRealtimeHub {
       listenersByEvent: new Map(),
       boundEventDispatchers: new Map(),
       totalSubscribers: 0,
+      reconnectTimer: null,
+      reconnectAttempt: 0,
+      cleanupWindowSync: null,
     };
   }
   return g.__ccRealtimeHub;
 }
 
+function dispatchSyntheticEvent(hub: SingletonRealtimeHub, eventName: string) {
+  const set = hub.listenersByEvent.get(eventName);
+  if (!set || set.size === 0) return;
+  const ev = new MessageEvent(eventName, { data: "{}" });
+  for (const listener of Array.from(set)) {
+    try {
+      listener(ev);
+    } catch {
+      // Isolate subscriber errors
+    }
+  }
+}
+
 function ensureDispatcherForEvent(hub: SingletonRealtimeHub, eventName: string) {
+  if (eventName === "realtime:resync") return;
   if (!hub.es || hub.boundEventDispatchers.has(eventName)) return;
   const dispatch = (ev: Event) => {
     const set = hub.listenersByEvent.get(eventName);
@@ -39,10 +59,87 @@ function ensureDispatcherForEvent(hub: SingletonRealtimeHub, eventName: string) 
   hub.es.addEventListener(eventName, dispatch);
 }
 
+function teardownEventSource(hub: SingletonRealtimeHub) {
+  if (hub.es) {
+    for (const [evName, dispatch] of hub.boundEventDispatchers.entries()) {
+      try {
+        hub.es.removeEventListener(evName, dispatch);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    try {
+      hub.es.close();
+    } catch {
+      // Ignore close errors
+    }
+    hub.es = null;
+  }
+  hub.boundEventDispatchers.clear();
+}
+
+function scheduleReconnect(hub: SingletonRealtimeHub) {
+  if (hub.reconnectTimer || hub.totalSubscribers === 0) return;
+  const delayMs = hub.reconnectAttempt === 0 ? 2000 : 5000;
+  hub.reconnectAttempt = Math.min(hub.reconnectAttempt + 1, 4);
+  hub.reconnectTimer = setTimeout(() => {
+    hub.reconnectTimer = null;
+    if (hub.totalSubscribers > 0) {
+      ensureSocketConnected(hub);
+    }
+  }, delayMs);
+}
+
+function ensureWindowSyncAttached(hub: SingletonRealtimeHub) {
+  if (typeof window === "undefined" || hub.cleanupWindowSync) return;
+  const handleWakeOrOnline = () => {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
+    if (hub.totalSubscribers === 0) return;
+    const needsReconnect = !hub.es || hub.es.readyState === EventSource.CLOSED;
+    if (needsReconnect) {
+      ensureSocketConnected(hub);
+    }
+    dispatchSyntheticEvent(hub, "realtime:resync");
+  };
+  window.addEventListener("online", handleWakeOrOnline);
+  document.addEventListener("visibilitychange", handleWakeOrOnline);
+  hub.cleanupWindowSync = () => {
+    window.removeEventListener("online", handleWakeOrOnline);
+    document.removeEventListener("visibilitychange", handleWakeOrOnline);
+    hub.cleanupWindowSync = null;
+  };
+}
+
 function ensureSocketConnected(hub: SingletonRealtimeHub) {
   if (typeof window === "undefined" || typeof EventSource === "undefined") return;
-  if (hub.es) return;
-  hub.es = new EventSource("/api/realtime/stream");
+  ensureWindowSyncAttached(hub);
+
+  if (hub.es) {
+    if (hub.es.readyState === EventSource.CLOSED) {
+      teardownEventSource(hub);
+    } else {
+      return;
+    }
+  }
+
+  if (hub.reconnectTimer) {
+    clearTimeout(hub.reconnectTimer);
+    hub.reconnectTimer = null;
+  }
+
+  const es = new EventSource("/api/realtime/stream");
+  hub.es = es;
+  es.onopen = () => {
+    hub.reconnectAttempt = 0;
+  };
+  es.onerror = () => {
+    if (hub.es === es && es.readyState === EventSource.CLOSED) {
+      teardownEventSource(hub);
+      scheduleReconnect(hub);
+    }
+  };
   for (const eventName of hub.listenersByEvent.keys()) {
     ensureDispatcherForEvent(hub, eventName);
   }
@@ -83,10 +180,14 @@ export function subscribeRealtimeEvent(
         hub.boundEventDispatchers.delete(eventName);
       }
     }
-    if (hub.totalSubscribers === 0 && hub.es) {
-      hub.es.close();
-      hub.es = null;
-      hub.boundEventDispatchers.clear();
+    if (hub.totalSubscribers === 0) {
+      if (hub.reconnectTimer) {
+        clearTimeout(hub.reconnectTimer);
+        hub.reconnectTimer = null;
+      }
+      hub.reconnectAttempt = 0;
+      teardownEventSource(hub);
+      hub.cleanupWindowSync?.();
     }
   };
 }

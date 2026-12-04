@@ -64,23 +64,25 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
           const winOpen = !winExp || Date.parse(winExp) > Date.now();
 
           if (winOpen) {
+            const autoActorName =
+              task.assignedStaffName || task.createdByName || "ACRIO";
+            const usePlainActor = Boolean(
+              task.assignedStaffName && task.assignedStaffName !== "ACRIO"
+            );
             const sendRes = await dispatchStaffCustomerReply({
               conversationId: task.conversationId,
               customerPhone: task.customerPhone,
               actorStaffId:
                 task.assignedStaffId || task.createdById || "ACRIO",
-              actorStaffName:
-                task.assignedStaffName || task.createdByName || "ACRIO",
+              actorStaffName: autoActorName,
               messageText: task.scheduledMessageText,
               actionTagId: "acrio_scheduled_followup",
-              usePlainStaffSenderName: Boolean(
-                task.assignedStaffName && task.assignedStaffName !== "ACRIO"
-              ),
+              usePlainStaffSenderName: usePlainActor,
+              deferRealtimeEmit: true,
             });
 
             if (sendRes.ok) {
-              const autoSentByName =
-                task.assignedStaffName || task.createdByName || "ACRIO";
+              const autoSentByName = autoActorName;
               await markStaffTaskAutoSent(task.id, {
                 sentAt: nowIso,
                 sentMessageId: sendRes.messageId,
@@ -122,6 +124,14 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
                 })
                 .catch(() => {});
 
+              socketHub.emit("message:new", {
+                conversationId: task.conversationId,
+                messageId: sendRes.messageId,
+                senderName: usePlainActor
+                  ? autoActorName
+                  : `${autoActorName} via ACRIO`,
+                text: task.scheduledMessageText,
+              });
               socketHub.emit("note:new", {
                 conversationId: task.conversationId,
                 senderName: "ACRIO",
@@ -157,6 +167,14 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
               status: "PENDING",
               lastSendError: sendErrText,
             }).catch(() => {});
+            socketHub.emit("message:new", {
+              conversationId: task.conversationId,
+              messageId: sendRes.messageId,
+              senderName: usePlainActor
+                ? autoActorName
+                : `${autoActorName} via ACRIO`,
+              text: task.scheduledMessageText,
+            });
           } else {
             const winErrText =
               "24-hour WhatsApp chat window closed. Send an approved template to reopen this chat.";

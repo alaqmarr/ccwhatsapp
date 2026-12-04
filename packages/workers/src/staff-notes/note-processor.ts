@@ -109,6 +109,10 @@ export async function processStaffNote(params: {
         sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
         args: [JSON.stringify(meta), params.noteId],
       });
+      socketHub.emit("conversation:updated", {
+        conversationId: params.conversationId,
+        updatedNotes: [{ id: params.noteId, metadata: meta }],
+      });
 
       const candidateOptions: PendingAcrioCandidateOption[] = detection.mergedCorrectionText
         ? [
@@ -289,6 +293,10 @@ export async function processStaffNote(params: {
       await conv.execute({
         sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
         args: [JSON.stringify(targetMeta), targetCandidate.id],
+      });
+      socketHub.emit("conversation:updated", {
+        conversationId: params.conversationId,
+        updatedNotes: [{ id: targetCandidate.id, metadata: targetMeta }],
       });
 
       const candidateOptions: PendingAcrioCandidateOption[] = merged

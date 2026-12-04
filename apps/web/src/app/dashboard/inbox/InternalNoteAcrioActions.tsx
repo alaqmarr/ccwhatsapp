@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Clock, FileText, Loader2, Paperclip, Send, X } from "lucide-react";
 import {
   AiThinkingOrb,
@@ -91,10 +91,8 @@ export function InternalNoteAcrioActions({
   const [schedBusy, setSchedBusy] = useState(false);
 
   const meta = m.metadata;
-  if (!meta) return null;
-
   const scheduledTask =
-    typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
+    meta && typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
       ? (meta.scheduledTask as {
           id?: string;
           title?: string;
@@ -109,6 +107,12 @@ export function InternalNoteAcrioActions({
           lastSendError?: string | null;
         })
       : null;
+
+  useEffect(() => {
+    setSchedLocalStatus(null);
+  }, [scheduledTask?.id, scheduledTask?.status, scheduledTask?.dueAt]);
+
+  if (!meta) return null;
 
   const effectiveSchedStatus: "PENDING" | "DONE" | "CANCELLED" =
     scheduledTask?.status === "DONE" || scheduledTask?.status === "CANCELLED"

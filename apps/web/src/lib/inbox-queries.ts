@@ -367,6 +367,8 @@ export function attachInboxRealtimeQuerySync(params: {
 }): () => void {
   const { queryClient, getSelectedId, recentLocalMsgIds } = params;
   let threadsTimer: ReturnType<typeof setTimeout> | null = null;
+  const detailTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let hasConnectedOnce = false;
 
   const scheduleThreadsInvalidate = () => {
     if (threadsTimer) clearTimeout(threadsTimer);
@@ -376,24 +378,115 @@ export function attachInboxRealtimeQuerySync(params: {
     }, 220);
   };
 
+  const scheduleDetailRefetch = (convId: string, isActive: boolean) => {
+    const existing = detailTimers.get(convId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      detailTimers.delete(convId);
+      if (isActive || getSelectedId() === convId) {
+        void queryClient.refetchQueries(
+          { queryKey: inboxKeys.detail(convId), exact: true },
+          { cancelRefetch: true }
+        );
+      } else {
+        void queryClient.invalidateQueries({
+          queryKey: inboxKeys.detail(convId),
+          exact: true,
+        });
+      }
+    }, 120);
+    detailTimers.set(convId, timer);
+  };
+
+  const patchUpdatedNotesInCache = (
+    targetConvId: string,
+    rawUpdatedNotes: unknown
+  ) => {
+    if (!Array.isArray(rawUpdatedNotes) || rawUpdatedNotes.length === 0) return;
+    const patchMap = new Map<
+      string,
+      { metadata: Record<string, unknown>; body?: string }
+    >();
+    for (const item of rawUpdatedNotes) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item as {
+        id?: unknown;
+        metadata?: unknown;
+        body?: unknown;
+      };
+      const noteId = obj.id ? String(obj.id) : "";
+      if (!noteId || !obj.metadata || typeof obj.metadata !== "object") continue;
+      patchMap.set(noteId, {
+        metadata: obj.metadata as Record<string, unknown>,
+        ...(typeof obj.body === "string" ? { body: obj.body } : {}),
+      });
+    }
+    if (patchMap.size === 0) return;
+
+    queryClient.setQueryData<ConversationDetailBundle>(
+      inboxKeys.detail(targetConvId),
+      (cached) => {
+        if (!cached) return cached;
+        let changed = false;
+        const patchedMsgs = cached.messages.map((m) => {
+          const patch = patchMap.get(m.id);
+          if (!patch) return m;
+          changed = true;
+          return {
+            ...m,
+            metadata: patch.metadata,
+            ...(patch.body !== undefined ? { body: patch.body } : {}),
+          };
+        });
+        return changed ? { ...cached, messages: patchedMsgs } : cached;
+      }
+    );
+  };
+
   const handleRealtimeRefresh = (ev: MessageEvent) => {
     const payload = parseRealtimeEventPayload(ev);
     const targetConvId = payload.conversationId ? String(payload.conversationId) : null;
     const incomingMsgId = payload.messageId ? String(payload.messageId) : null;
+    const hasUpdatedNotes =
+      Array.isArray(payload.updatedNotes) && payload.updatedNotes.length > 0;
+
+    if (targetConvId && hasUpdatedNotes) {
+      patchUpdatedNotesInCache(targetConvId, payload.updatedNotes);
+    }
+
     scheduleThreadsInvalidate();
 
     const activeId = getSelectedId();
     if (activeId && (!targetConvId || targetConvId === activeId)) {
-      if (incomingMsgId) {
+      if (incomingMsgId && !hasUpdatedNotes) {
         const seenAt = recentLocalMsgIds.get(incomingMsgId);
         if (seenAt && Date.now() - seenAt < 4000) {
           return;
         }
       }
-      void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(activeId) });
-    } else if (targetConvId && queryClient.getQueryData(inboxKeys.detail(targetConvId))) {
-      void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(targetConvId) });
+      scheduleDetailRefetch(activeId, true);
+    } else if (
+      targetConvId &&
+      queryClient.getQueryData(inboxKeys.detail(targetConvId))
+    ) {
+      scheduleDetailRefetch(targetConvId, false);
     }
+  };
+
+  const handleReconnectResync = () => {
+    scheduleThreadsInvalidate();
+    const activeId = getSelectedId();
+    if (activeId) {
+      scheduleDetailRefetch(activeId, true);
+    }
+  };
+
+  const handleSseConnected = () => {
+    if (!hasConnectedOnce) {
+      hasConnectedOnce = true;
+      return;
+    }
+    handleReconnectResync();
   };
 
   const handleStatusEvent = (ev: MessageEvent) => {
@@ -467,6 +560,8 @@ export function attachInboxRealtimeQuerySync(params: {
   };
 
   const unsubs = [
+    subscribeRealtimeEvent("connected", handleSseConnected),
+    subscribeRealtimeEvent("realtime:resync", handleReconnectResync),
     subscribeRealtimeEvent("message:new", handleRealtimeRefresh),
     subscribeRealtimeEvent("note:new", handleRealtimeRefresh),
     subscribeRealtimeEvent("message:status", handleStatusEvent),
@@ -480,5 +575,9 @@ export function attachInboxRealtimeQuerySync(params: {
   return () => {
     unsubs.forEach((fn) => fn());
     if (threadsTimer) clearTimeout(threadsTimer);
+    for (const t of detailTimers.values()) {
+      clearTimeout(t);
+    }
+    detailTimers.clear();
   };
 }

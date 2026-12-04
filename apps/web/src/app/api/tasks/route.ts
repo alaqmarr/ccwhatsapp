@@ -262,8 +262,15 @@ export async function PATCH(req: Request) {
       messageText: textToSend,
       actionTagId: "acrio_scheduled_followup_manual",
       usePlainStaffSenderName: true,
+      deferRealtimeEmit: true,
     });
     if (!sendRes.ok) {
+      socketHub.emit("message:new", {
+        conversationId: existing.conversationId,
+        messageId: sendRes.messageId,
+        senderName: user.name,
+        text: textToSend,
+      });
       return NextResponse.json(
         { ok: false, error: sendRes.error || "Failed to send message." },
         { status: 500 }
@@ -284,6 +291,12 @@ export async function PATCH(req: Request) {
       sentMessageId: sendRes.messageId,
       completedByName: user.name,
     }).catch(() => {});
+    socketHub.emit("message:new", {
+      conversationId: existing.conversationId,
+      messageId: sendRes.messageId,
+      senderName: user.name,
+      text: textToSend,
+    });
     socketHub.emit("task:updated", {
       conversationId: existing.conversationId,
       taskId: id,
