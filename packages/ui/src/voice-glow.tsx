@@ -93,6 +93,24 @@ function formatAudioSeconds(secs: number): string {
   return `${mins}:${String(rem).padStart(2, "0")}`;
 }
 
+function readElementDuration(audio: HTMLAudioElement): number {
+  if (Number.isFinite(audio.duration) && audio.duration > 0) {
+    return audio.duration;
+  }
+  try {
+    if (audio.seekable && audio.seekable.length > 0) {
+      const end = audio.seekable.end(audio.seekable.length - 1);
+      if (Number.isFinite(end) && end > 0) {
+        return end;
+      }
+    }
+  } catch {
+    // ignore seekable read errors
+  }
+  return 0;
+}
+
+const MAX_DECODE_AUDIO_BYTES = 15 * 1024 * 1024;
 const VOICE_PLAY_EVENT = "cc-voice-note-play";
 
 export interface VoiceNotePlayerProps {
@@ -116,6 +134,9 @@ export function VoiceNotePlayer({
   const mediaSourceBoundRef = useRef(false);
   const timeDomainBufRef = useRef<Float32Array<ArrayBuffer> | null>(null);
   const isPlayingRef = useRef(false);
+  const isSeekingRef = useRef(false);
+  const durationDecodedUrlRef = useRef("");
+  const activeUrlRef = useRef(url);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -135,12 +156,88 @@ export function VoiceNotePlayer({
   }, [instanceId]);
 
   useEffect(() => {
+    activeUrlRef.current = url;
+    isSeekingRef.current = false;
+    durationDecodedUrlRef.current = "";
     setIsPlaying(false);
     isPlayingRef.current = false;
     setCurrentTime(0);
     setDuration(0);
     setAudioError(false);
   }, [url]);
+
+  const decodeFallbackDuration = useCallback(async (targetUrl: string) => {
+    if (!targetUrl || !isSameOriginAudioUrl(targetUrl)) return;
+    if (durationDecodedUrlRef.current === targetUrl) return;
+    durationDecodedUrlRef.current = targetUrl;
+
+    try {
+      const res = await fetch(targetUrl, { credentials: "same-origin" });
+      if (!res.ok) return;
+      const contentLen = Number(res.headers.get("content-length") || 0);
+      if (contentLen > MAX_DECODE_AUDIO_BYTES) return;
+      const arrayBuf = await res.arrayBuffer();
+      if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_DECODE_AUDIO_BYTES) return;
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+      if (
+        activeUrlRef.current === targetUrl &&
+        Number.isFinite(decoded.duration) &&
+        decoded.duration > 0
+      ) {
+        setDuration((prev) =>
+          Math.abs(prev - decoded.duration) > 0.05 ? decoded.duration : prev
+        );
+      }
+    } catch {
+      // ignore decode fallback errors
+    }
+  }, []);
+
+  const syncDurationFromElement = useCallback(
+    (audio: HTMLAudioElement, triggerDecodeIfMissing = false) => {
+      const resolved = readElementDuration(audio);
+      if (resolved > 0) {
+        setDuration((prev) =>
+          Math.abs(prev - resolved) > 0.05 ? resolved : prev
+        );
+        return resolved;
+      }
+      if (triggerDecodeIfMissing) {
+        void decodeFallbackDuration(url);
+      }
+      return 0;
+    },
+    [decodeFallbackDuration, url]
+  );
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    let rafId = 0;
+
+    const tick = () => {
+      const audio = audioRef.current;
+      if (audio && !isSeekingRef.current) {
+        const nextTime = audio.currentTime || 0;
+        setCurrentTime(nextTime);
+        const resolved = readElementDuration(audio);
+        if (resolved > 0) {
+          setDuration((prev) =>
+            Math.abs(prev - resolved) > 0.05 ? resolved : prev
+          );
+        }
+      }
+      if (isPlayingRef.current) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [isPlaying]);
 
   const getVoiceLevel = useCallback(() => {
     if (!isPlayingRef.current) return 0;
@@ -231,8 +328,13 @@ export function VoiceNotePlayer({
     }
   };
 
-  const maxSeek = Number.isFinite(duration) && duration > 0 ? duration : 1;
-  const safeCurrent = Math.min(currentTime, maxSeek);
+  const hasDuration = Number.isFinite(duration) && duration > 0;
+  const clampedCurrent = hasDuration
+    ? Math.max(0, Math.min(currentTime, duration))
+    : Math.max(0, currentTime);
+  const progressPct = hasDuration
+    ? Math.max(0, Math.min(100, (clampedCurrent / duration) * 100))
+    : 0;
 
   return (
     <div className={`w-full ${className}`}>
@@ -241,16 +343,31 @@ export function VoiceNotePlayer({
         src={url}
         preload="metadata"
         onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) setDuration(d);
+          syncDurationFromElement(e.currentTarget, true);
+        }}
+        onDurationChange={(e) => {
+          syncDurationFromElement(e.currentTarget, false);
+        }}
+        onLoadedData={(e) => {
+          syncDurationFromElement(e.currentTarget, false);
+        }}
+        onCanPlay={(e) => {
+          syncDurationFromElement(e.currentTarget, true);
+        }}
+        onProgress={(e) => {
+          syncDurationFromElement(e.currentTarget, false);
         }}
         onTimeUpdate={(e) => {
-          setCurrentTime(e.currentTarget.currentTime || 0);
+          if (!isSeekingRef.current) {
+            setCurrentTime(e.currentTarget.currentTime || 0);
+          }
+          syncDurationFromElement(e.currentTarget, false);
         }}
-        onPlay={() => {
+        onPlay={(e) => {
           isPlayingRef.current = true;
           setIsPlaying(true);
           setAudioError(false);
+          syncDurationFromElement(e.currentTarget, true);
         }}
         onPause={() => {
           isPlayingRef.current = false;
@@ -378,26 +495,57 @@ export function VoiceNotePlayer({
               </button>
 
               <div className="min-w-0 flex-1 space-y-1">
-                <input
-                  type="range"
-                  min={0}
-                  max={maxSeek}
-                  step={0.05}
-                  value={safeCurrent}
-                  onChange={(e) => {
-                    const nextVal = Number(e.target.value);
-                    setCurrentTime(nextVal);
-                    if (audioRef.current) {
-                      audioRef.current.currentTime = nextVal;
-                    }
-                  }}
-                  aria-label="Seek voice note"
-                  className="w-full h-1.5 accent-[#008069] cursor-pointer block"
-                />
+                <div className="relative flex items-center h-5 w-full select-none">
+                  <div className="relative w-full h-1.5 rounded-full bg-[#e2e8f0] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#008069]"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <div
+                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#008069] border-2 border-white shadow-xs"
+                    style={{ left: `${progressPct}%` }}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={hasDuration ? duration : 0}
+                    step="any"
+                    value={hasDuration ? clampedCurrent : 0}
+                    disabled={!hasDuration}
+                    onPointerDown={() => {
+                      isSeekingRef.current = true;
+                    }}
+                    onTouchStart={() => {
+                      isSeekingRef.current = true;
+                    }}
+                    onPointerUp={() => {
+                      isSeekingRef.current = false;
+                    }}
+                    onPointerCancel={() => {
+                      isSeekingRef.current = false;
+                    }}
+                    onTouchEnd={() => {
+                      isSeekingRef.current = false;
+                    }}
+                    onBlur={() => {
+                      isSeekingRef.current = false;
+                    }}
+                    onChange={(e) => {
+                      const nextVal = Number(e.target.value);
+                      setCurrentTime(nextVal);
+                      if (audioRef.current && Number.isFinite(nextVal)) {
+                        audioRef.current.currentTime = nextVal;
+                      }
+                    }}
+                    aria-label="Seek voice note"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default m-0"
+                  />
+                </div>
                 <div className="flex items-center justify-between text-[10.5px] text-[#54656f] tabular-nums">
                   <span>
-                    {formatAudioSeconds(currentTime)}
-                    {duration > 0 ? ` / ${formatAudioSeconds(duration)}` : ""}
+                    {formatAudioSeconds(clampedCurrent)}
+                    {hasDuration ? ` / ${formatAudioSeconds(duration)}` : ""}
                   </span>
                   {audioError ? (
                     <span className="text-rose-600 font-medium">

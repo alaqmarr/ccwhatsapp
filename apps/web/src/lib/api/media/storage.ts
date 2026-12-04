@@ -13,6 +13,101 @@ import {
 const MAX_DISK_CACHE_BYTES = 64 * 1024 * 1024;
 const PRIVATE_CACHE_CONTROL = "private, max-age=86400, stale-while-revalidate=3600";
 
+function buildBufferMediaResponse(params: {
+  req: Request;
+  buf: Buffer;
+  contentType: string;
+  cacheControl: string;
+  etag: string;
+  disposition: string;
+}): Response {
+  const { req, buf, contentType, cacheControl, etag, disposition } = params;
+  const total = buf.length;
+  const baseHeaders: Record<string, string> = {
+    "Content-Type": contentType,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    "Content-Disposition": disposition,
+  };
+
+  const rangeHeader = req.headers.get("range");
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (!match || (match[1] === "" && match[2] === "")) {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes */${total}`,
+        },
+      });
+    }
+
+    let start = 0;
+    let end = total - 1;
+    if (match[1] === "" && match[2] !== "") {
+      const suffixLen = Number(match[2]);
+      if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+        return new Response(null, {
+          status: 416,
+          headers: { ...baseHeaders, "Content-Range": `bytes */${total}` },
+        });
+      }
+      start = Math.max(0, total - suffixLen);
+      end = total - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] !== "" ? Number(match[2]) : total - 1;
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        start >= total ||
+        end < start
+      ) {
+        return new Response(null, {
+          status: 416,
+          headers: { ...baseHeaders, "Content-Range": `bytes */${total}` },
+        });
+      }
+      end = Math.min(total - 1, end);
+    }
+
+    const slice = buf.subarray(start, end + 1);
+    return new Response(new Uint8Array(slice), {
+      status: 206,
+      headers: {
+        ...baseHeaders,
+        "Content-Range": `bytes ${start}-${end}/${total}`,
+        "Content-Length": String(slice.length),
+      },
+    });
+  }
+
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      ...baseHeaders,
+      "Content-Length": String(total),
+    },
+  });
+}
+
+function resolveExtensionFromContentType(contentType: string): string {
+  const ct = contentType.toLowerCase();
+  if (ct.includes("ogg") || ct.includes("opus")) return "ogg";
+  if (ct.includes("webm")) return "webm";
+  if (ct.includes("mpeg") || ct.includes("mp3")) return "mp3";
+  if (ct.includes("m4a") || ct.includes("aac") || ct.includes("mp4a")) return "m4a";
+  if (ct.includes("wav")) return "wav";
+  if (ct.includes("webp")) return "webp";
+  if (ct.includes("pdf")) return "pdf";
+  if (ct.includes("mp4")) return "mp4";
+  if (ct.includes("png")) return "png";
+  return "jpg";
+}
+
 export function resolveMediaUploadPaths(mediaId: string): {
   uploadsDir: string;
   localMetaPath: string;
@@ -53,7 +148,8 @@ export async function serveLocalUploadedMedia(params: {
     if (!stat.isFile()) return null;
 
     const etag = computeFileStatEtag(mediaId, stat.size, stat.mtimeMs);
-    if (matchesIfNoneMatch(req, etag)) {
+    const hasRangeHeader = Boolean(req.headers.get("range"));
+    if (!hasRangeHeader && matchesIfNoneMatch(req, etag)) {
       return buildNotModifiedResponse(etag, "private, max-age=86400");
     }
 
@@ -64,15 +160,13 @@ export async function serveLocalUploadedMedia(params: {
       ? `attachment; filename="${fileName}"`
       : `inline; filename="${fileName}"`;
 
-    return new Response(buf, {
-      status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Content-Length": String(buf.length),
-        "Cache-Control": "private, max-age=86400",
-        ETag: etag,
-        "Content-Disposition": disposition,
-      },
+    return buildBufferMediaResponse({
+      req,
+      buf,
+      contentType,
+      cacheControl: "private, max-age=86400",
+      etag,
+      disposition,
     });
   } catch {
     return null;
@@ -218,18 +312,10 @@ export async function proxyMetaMedia(params: {
       responseHeaders.set("Content-Length", String(rawFileSize));
     }
 
-    const ext = contentType.includes("pdf")
-      ? "pdf"
-      : contentType.includes("mp4")
-      ? "mp4"
-      : contentType.includes("png")
-      ? "png"
-      : "jpg";
+    const ext = resolveExtensionFromContentType(contentType);
     const finalFilename = (requestedFilename || `${mediaId}.${ext}`).replace(/"/g, "");
-    responseHeaders.set(
-      "Content-Disposition",
-      `${forceDownload ? "attachment" : "inline"}; filename="${finalFilename}"`
-    );
+    const disposition = `${forceDownload ? "attachment" : "inline"}; filename="${finalFilename}"`;
+    responseHeaders.set("Content-Disposition", disposition);
 
     // Avoid buffering very large payloads in RAM; stream directly to caller
     if (rawFileSize > MAX_DISK_CACHE_BYTES) {
@@ -242,7 +328,8 @@ export async function proxyMetaMedia(params: {
     const arrayBuf = await cdnRes.arrayBuffer();
     const buf = Buffer.from(arrayBuf);
     const etag = computeBufferEtag(buf);
-    if (matchesIfNoneMatch(req, etag)) {
+    const hasRangeHeader = Boolean(req.headers.get("range"));
+    if (!hasRangeHeader && matchesIfNoneMatch(req, etag)) {
       void persistMediaToDisk({
         uploadsDir,
         localMetaPath,
@@ -254,9 +341,6 @@ export async function proxyMetaMedia(params: {
       return buildNotModifiedResponse(etag, PRIVATE_CACHE_CONTROL);
     }
 
-    responseHeaders.set("Content-Length", String(buf.length));
-    responseHeaders.set("ETag", etag);
-
     void persistMediaToDisk({
       uploadsDir,
       localMetaPath,
@@ -266,9 +350,13 @@ export async function proxyMetaMedia(params: {
       buf,
     });
 
-    return new Response(buf, {
-      status: 200,
-      headers: responseHeaders,
+    return buildBufferMediaResponse({
+      req,
+      buf,
+      contentType,
+      cacheControl: PRIVATE_CACHE_CONTROL,
+      etag,
+      disposition,
     });
   } catch (err: any) {
     return NextResponse.json(
