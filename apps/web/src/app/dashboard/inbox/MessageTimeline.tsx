@@ -2,9 +2,12 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, Check, History, Loader2 } from "lucide-react";
+import { ArrowDown, Check, History, Loader2, Lock } from "lucide-react";
 import {
+  AiThinkingOrb,
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
+  StreamText,
+  ThinkingLine,
   formatChatDateDividerIst,
   getIstDateKey,
 } from "@cc/ui";
@@ -33,6 +36,12 @@ type TimelineRow =
   | { key: string; kind: "load_older" }
   | { key: string; kind: "date_separator"; dateKey: string; label: string }
   | { key: string; kind: "message"; message: ChatMessage }
+  | {
+      key: string;
+      kind: "pending_acrio_note";
+      mode: "NOTE_REPLY" | "SUMMARY";
+      prompt?: string;
+    }
   | { key: string; kind: "resolved_footer" };
 
 export function MessageTimeline({
@@ -49,6 +58,7 @@ export function MessageTimeline({
   isAssignedToCurrentUser,
   highlightedMsgId,
   acrioActionBusyId,
+  pendingAcrioCard,
   onStartReplyToMessage,
   onStartNoteReplyToMessage,
   onJumpToQuotedMessage,
@@ -87,6 +97,7 @@ export function MessageTimeline({
   isAssignedToCurrentUser: boolean;
   highlightedMsgId: string | null;
   acrioActionBusyId: string | null;
+  pendingAcrioCard?: { mode: "NOTE_REPLY" | "SUMMARY"; prompt?: string } | null;
   onStartReplyToMessage: (m: ChatMessage) => void;
   onStartNoteReplyToMessage: (m: ChatMessage) => void;
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
@@ -166,11 +177,26 @@ export function MessageTimeline({
       }
       out.push({ key: m.id, kind: "message", message: m });
     }
+    if (pendingAcrioCard) {
+      out.push({
+        key: `pending_acrio_note_${pendingAcrioCard.mode}`,
+        kind: "pending_acrio_note",
+        mode: pendingAcrioCard.mode,
+        prompt: pendingAcrioCard.prompt,
+      });
+    }
     if (conversationStatus === "RESOLVED") {
       out.push({ key: "resolved_footer", kind: "resolved_footer" });
     }
     return out;
-  }, [conversationStatus, hasOlderMessages, hasWhatsAppMessages, messages, todayRefMs]);
+  }, [
+    conversationStatus,
+    hasOlderMessages,
+    hasWhatsAppMessages,
+    messages,
+    pendingAcrioCard,
+    todayRefMs,
+  ]);
 
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
@@ -181,6 +207,7 @@ export function MessageTimeline({
       if (row.kind === "top_notice" || row.kind === "load_older") return 56;
       if (row.kind === "empty_chat_templates") return 340;
       if (row.kind === "date_separator") return 42;
+      if (row.kind === "pending_acrio_note") return 148;
       if (row.kind === "resolved_footer") return 80;
       if (row.message.messageType === "ASSIGNMENT_EVENT") return 110;
       return 96;
@@ -241,7 +268,7 @@ export function MessageTimeline({
       return;
     }
 
-    if (deltaCount > 0 && isNearBottomRef.current) {
+    if ((deltaCount > 0 || Boolean(pendingAcrioCard)) && isNearBottomRef.current) {
       requestAnimationFrame(() => {
         rowVirtualizer.scrollToIndex(rows.length - 1, {
           align: "end",
@@ -249,7 +276,7 @@ export function MessageTimeline({
         });
       });
     }
-  }, [conversationId, messages, rowVirtualizer, rows]);
+  }, [conversationId, messages, pendingAcrioCard, rowVirtualizer, rows]);
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
@@ -334,6 +361,67 @@ export function MessageTimeline({
                   >
                     {row.label}
                   </span>
+                </div>
+              )}
+
+              {row.kind === "pending_acrio_note" && (
+                <div className="flex justify-center my-1">
+                  <div className="cc-msg-in w-full max-w-[94%] sm:max-w-[82%] lg:max-w-[70%] rounded-xl px-3.5 sm:px-4 py-3 bg-white/95 border border-[#008069]/35 text-[#111b21] shadow-2xs space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 text-[#008069] min-w-0">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          ACRIO • Private answer for your team
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold shrink-0">
+                        <span className="cc-live-dot" aria-hidden="true" />
+                        <span>Working</span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <AiThinkingOrb
+                        state={row.mode === "SUMMARY" ? "weaving" : "working"}
+                        size={32}
+                        theme="light"
+                        label="ACRIO thinking"
+                      />
+                      <ThinkingLine
+                        steps={
+                          row.mode === "SUMMARY"
+                            ? [
+                                "Reading recent customer messages...",
+                                "Reviewing internal team notes...",
+                                "Writing a quick handover summary...",
+                              ]
+                            : [
+                                "Reading this chat and your question...",
+                                "Checking catalogues and saved company files...",
+                                "Preparing a private answer for your team...",
+                              ]
+                        }
+                        showTrack
+                        size="sm"
+                      />
+                    </div>
+
+                    <div className="rounded-lg bg-[#f7f8fa] border border-neutral-200/80 px-2.5 py-2 text-[12.5px] leading-relaxed text-[#3b4a54]">
+                      <StreamText
+                        text={
+                          row.mode === "SUMMARY"
+                            ? "Collecting customer requirements, shared attachments, and open next steps for your team."
+                            : row.prompt
+                            ? `Looking into "${row.prompt.slice(0, 96)}${
+                                row.prompt.length > 96 ? "..." : ""
+                              }" across this chat, product catalogues, and verified files.`
+                            : "Checking the conversation history and saved company files to prepare your private note."
+                        }
+                        wordDelayMs={24}
+                        wordsPerStep={2}
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
 

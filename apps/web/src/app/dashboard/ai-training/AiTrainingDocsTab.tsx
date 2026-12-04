@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Trash2, Upload } from "lucide-react";
-import { ConfirmDialog, formatDateTimeIst } from "@cc/ui";
+import { ConfirmDialog, RevealUpload, formatDateTimeIst } from "@cc/ui";
 import type { CompanyDoc, WebsiteDoc } from "./ai-training-types";
 
 export default function AiTrainingDocsTab({
@@ -146,64 +146,68 @@ export default function AiTrainingDocsTab({
               placeholder="gst, gstin, tax certificate"
             />
           </div>
-          <label
-            className={`w-full cc-btn cc-btn-primary py-2.5 px-4 cursor-pointer ${
-              docUploading || !docTitle.trim() ? "opacity-50 pointer-events-none" : ""
-            }`}
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{docUploading ? "Uploading..." : "Choose PDF / Image & Save"}</span>
-            <input
-              type="file"
-              accept=".pdf,image/*"
-              className="hidden"
-              disabled={docUploading || !docTitle.trim()}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file || !docTitle.trim()) return;
-                setDocUploading(true);
-                try {
-                  const fd = new FormData();
-                  fd.append("file", file);
-                  const upRes = await fetch("/api/media/upload", { method: "POST", body: fd });
-                  const upData = await upRes.json().catch(() => ({}));
-                  if (!upRes.ok || !upData.ok || !upData.attachment) {
-                    notify(upData.error || "Upload failed.");
-                    return;
-                  }
-                  const att = upData.attachment;
-                  const saveRes = await fetch("/api/company-documents", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      slug: docSlug.trim() || undefined,
-                      title: docTitle.trim(),
-                      category: docCategory,
-                      docNumber: docNumber.trim(),
-                      keywords: docKeywords.trim(),
-                      mediaId: att.mediaId,
-                      waMediaId: att.waMediaId,
-                      mediaUrl: att.url,
-                      mediaType: att.mediaType,
-                      fileName: att.fileName,
-                      mimeType: att.mimeType,
-                    }),
-                  });
-                  const saveData = await saveRes.json().catch(() => ({}));
-                  if (saveRes.ok && saveData.ok) {
-                    notify(`${docTitle.trim()} saved! ACRIO can now share it on confirmation.`);
-                    setDocNumber("");
-                    await onReload();
-                  } else {
-                    notify(saveData.error || "Could not save document.");
-                  }
-                } finally {
-                  setDocUploading(false);
+          <RevealUpload
+            compact
+            accept=".pdf,image/*"
+            multiple={false}
+            disabled={docUploading || !docTitle.trim()}
+            uploading={docUploading}
+            title={
+              docTitle.trim()
+                ? "Drop PDF or image here, or click to upload & save"
+                : "Enter a document title above first"
+            }
+            subtitle="Official PDF or image (GST, ISO, MSME, Cancelled Cheque, Brochure)"
+            formats={["PDF", "JPG / PNG"]}
+            onFilesSelected={async (files) => {
+              const file = files[0];
+              if (!file || !docTitle.trim()) return;
+              setDocUploading(true);
+              try {
+                const fd = new FormData();
+                fd.append("file", file);
+                const upRes = await fetch("/api/media/upload", {
+                  method: "POST",
+                  body: fd,
+                });
+                const upData = await upRes.json().catch(() => ({}));
+                if (!upRes.ok || !upData.ok || !upData.attachment) {
+                  notify(upData.error || "Upload failed.");
+                  return;
                 }
-              }}
-            />
-          </label>
+                const att = upData.attachment;
+                const saveRes = await fetch("/api/company-documents", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    slug: docSlug.trim() || undefined,
+                    title: docTitle.trim(),
+                    category: docCategory,
+                    docNumber: docNumber.trim(),
+                    keywords: docKeywords.trim(),
+                    mediaId: att.mediaId,
+                    waMediaId: att.waMediaId,
+                    mediaUrl: att.url,
+                    mediaType: att.mediaType,
+                    fileName: att.fileName,
+                    mimeType: att.mimeType,
+                  }),
+                });
+                const saveData = await saveRes.json().catch(() => ({}));
+                if (saveRes.ok && saveData.ok) {
+                  notify(
+                    `${docTitle.trim()} saved! ACRIO can now share it on confirmation.`
+                  );
+                  setDocNumber("");
+                  await onReload();
+                } else {
+                  notify(saveData.error || "Could not save document.");
+                }
+              } finally {
+                setDocUploading(false);
+              }
+            }}
+          />
         </div>
       </div>
 

@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AiThinkingOrb } from "@cc/ui";
+import { AiThinkingOrb, UploadCard } from "@cc/ui";
 import { MentionTextarea } from "@/components/MentionTextarea";
 import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
 import type {
@@ -432,10 +432,13 @@ export function InboxComposer({
           />
 
           {uploadingFileName && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#00a884]/40 text-xs text-[#008069] font-medium cc-page-in shadow-2xs">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              <span className="truncate">Uploading {uploadingFileName}...</span>
-            </div>
+            <UploadCard
+              fileName={uploadingFileName}
+              subtitle="Uploading file to attach..."
+              mediaType="FILE"
+              status="uploading"
+              compact
+            />
           )}
 
           {!windowOpen && (

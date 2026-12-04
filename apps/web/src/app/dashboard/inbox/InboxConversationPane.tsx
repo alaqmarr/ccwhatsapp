@@ -7,6 +7,7 @@ import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
   ChatMessagesSkeleton,
   ElementErrorState,
+  UploadCard,
   WhatsAppLogoIcon,
 } from "@cc/ui";
 import {
@@ -77,6 +78,7 @@ export function InboxConversationPane({
   isAssignedToCurrentUser,
   highlightedMsgId,
   acrioActionBusyId,
+  pendingAcrioCard,
   startReplyToMessage,
   setComposerMode,
   composerInputRef,
@@ -205,6 +207,7 @@ export function InboxConversationPane({
   isAssignedToCurrentUser: boolean;
   highlightedMsgId: string | null;
   acrioActionBusyId: string | null;
+  pendingAcrioCard?: { mode: "NOTE_REPLY" | "SUMMARY"; prompt?: string } | null;
   startReplyToMessage: (m: ChatMessage) => void;
   setComposerMode: (m: "REPLY" | "TEMPLATE" | "NOTE") => void;
   composerInputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -910,19 +913,30 @@ export function InboxConversationPane({
     >
       {(dragOver || droppingFileName) && activeConv && (
         <div className="cc-backdrop-in absolute inset-0 z-40 bg-[#00a884]/12 backdrop-blur-[1px] flex items-center justify-center p-6 pointer-events-none">
-          <div className="bg-white/95 border-2 border-dashed border-[#00a884] rounded-2xl px-8 py-6 text-center shadow-xl space-y-2 max-w-sm">
-            <div className="mx-auto w-12 h-12 rounded-full bg-[#e7fce3] text-[#008069] flex items-center justify-center">
-              <Upload className="w-6 h-6" />
+          {droppingFileName ? (
+            <UploadCard
+              fileName={droppingFileName}
+              subtitle="Uploading dropped file to attach..."
+              mediaType="FILE"
+              status="uploading"
+              className="w-full max-w-sm shadow-xl"
+            />
+          ) : (
+            <div
+              data-dragging="true"
+              className="cc-reveal-zone bg-white/95 border-2 border-dashed border-[#00a884] rounded-2xl px-8 py-6 text-center shadow-xl space-y-2 max-w-sm"
+            >
+              <div className="mx-auto w-12 h-12 rounded-xl bg-[#008069] text-white flex items-center justify-center shadow-sm">
+                <Upload className="w-6 h-6" />
+              </div>
+              <p className="font-display text-base font-bold text-[#111b21]">
+                Drop photo, PDF, or file to attach
+              </p>
+              <p className="text-xs text-[#54656f]">
+                Supports images, videos, PDFs, Office &amp; design files up to 64 MB
+              </p>
             </div>
-            <p className="font-display text-base font-bold text-[#111b21]">
-              {droppingFileName
-                ? `Uploading ${droppingFileName}...`
-                : "Drop photo, PDF, or file to attach"}
-            </p>
-            <p className="text-xs text-[#54656f]">
-              Supports images, videos, PDFs, Office &amp; design files up to 64 MB
-            </p>
-          </div>
+          )}
         </div>
       )}
       {!detail || !activeConv ? (
@@ -1080,6 +1094,7 @@ export function InboxConversationPane({
             isAssignedToCurrentUser={isAssignedToCurrentUser}
             highlightedMsgId={highlightedMsgId}
             acrioActionBusyId={acrioActionBusyId}
+            pendingAcrioCard={pendingAcrioCard}
             onStartReplyToMessage={startReplyToMessage}
             onStartNoteReplyToMessage={(m) => {
               startReplyToMessage(m);

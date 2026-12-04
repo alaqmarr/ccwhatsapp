@@ -18,6 +18,7 @@ import {
   ClassicEdgeMark,
   ClassicEdgeWordmark,
   ECOSYSTEM_TRACKING_WALLPAPER_STYLE,
+  OrderTracker,
   WhatsAppLogoIcon,
 } from "@cc/ui";
 
@@ -293,32 +294,12 @@ export function TrackingPortalClient({
                 </div>
 
                 {/* Progress Steps */}
-                <div className="space-y-2.5 pt-1">
-                  <div className="cc-progress-rail">
-                    <div
-                      className="cc-progress-fill"
-                      style={{
-                        transform: `scaleX(${(activeStep + 1) / STATUS_STEPS.length})`,
-                      }}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
-                    {STATUS_STEPS.map((st, idx) => {
-                      const done = idx <= activeStep;
-                      return (
-                        <div key={st.key} className="space-y-1">
-                          <div
-                            className={`text-[11px] font-medium leading-tight ${
-                              done ? "text-slate-900 font-semibold" : "text-slate-400"
-                            }`}
-                          >
-                            {idx + 1}. {st.label}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <OrderTracker
+                  stages={STATUS_STEPS}
+                  activeIndex={activeStep}
+                  compact
+                  className="pt-1"
+                />
 
                 {(tracking.itemname || tracking.itemsSummary) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white p-3 rounded-lg border border-slate-200/80 min-w-0">

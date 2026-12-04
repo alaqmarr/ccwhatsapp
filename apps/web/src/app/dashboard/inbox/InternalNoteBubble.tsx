@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import {
   AiThinkingOrb,
+  StreamText,
+  ThinkingLine,
   WhatsAppFormattedText,
   formatTimeIst,
   sanitizeLeakedAiJsonText,
@@ -103,6 +105,12 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   const [hideBodyTranslation, setHideBodyTranslation] = useState(false);
   const [hiddenCaptionKeys, setHiddenCaptionKeys] = useState<Record<string, boolean>>({});
   const isAcrioNote = m.senderName === "ACRIO";
+  const [shouldStreamBody] = useState<boolean>(() => {
+    if (!isAcrioNote || !m.body.trim()) return false;
+    const createdMs = new Date(m.createdAt).getTime();
+    return Number.isFinite(createdMs) && Date.now() - createdMs < 12000;
+  });
+  const [bodyStreamDone, setBodyStreamDone] = useState<boolean>(() => !shouldStreamBody);
   const quotedReply = extractQuotedReply(m);
   const noteAttachments = extractNoteAttachments(m, sharedMediaVault, allMessages);
   const attachableFiles = noteAttachments.filter(
@@ -242,13 +250,22 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
           </button>
         )}
 
-        {rawDisplayBody.trim().length > 0 && (
-          <WhatsAppFormattedText
-            text={emphasizeMentions(rawDisplayBody, staffList)}
-            className="text-[13px] leading-relaxed"
-            onPhoneClick={onOpenNewChatWithPhone}
-          />
-        )}
+        {rawDisplayBody.trim().length > 0 &&
+          (shouldStreamBody && !bodyStreamDone ? (
+            <StreamText
+              text={rawDisplayBody}
+              wordDelayMs={22}
+              wordsPerStep={3}
+              onComplete={() => setBodyStreamDone(true)}
+              className="block text-[13px] leading-relaxed whitespace-pre-wrap text-[#111b21]"
+            />
+          ) : (
+            <WhatsAppFormattedText
+              text={emphasizeMentions(rawDisplayBody, staffList)}
+              className="text-[13px] leading-relaxed"
+              onPhoneClick={onOpenNewChatWithPhone}
+            />
+          ))}
 
         {isTranslating &&
           !savedBodyTranslation?.englishText &&
@@ -260,7 +277,13 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                 theme="light"
                 label="Translating note to English"
               />
-              <span>Translating to English...</span>
+              <ThinkingLine
+                steps={[
+                  "Translating note to English...",
+                  "Saving translation for your team...",
+                ]}
+                size="xs"
+              />
             </div>
           )}
 
@@ -368,7 +391,13 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                                     theme="light"
                                     label="Translating location note to English"
                                   />
-                                  <span>Translating to English...</span>
+                                  <ThinkingLine
+                                    steps={[
+                                      "Translating to English...",
+                                      "Saving translation...",
+                                    ]}
+                                    size="xs"
+                                  />
                                 </div>
                               )}
                               {capTr?.englishText && (
@@ -459,7 +488,13 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                                 theme="light"
                                 label="Translating attachment caption to English"
                               />
-                              <span>Translating to English...</span>
+                              <ThinkingLine
+                                steps={[
+                                  "Translating to English...",
+                                  "Saving translation...",
+                                ]}
+                                size="xs"
+                              />
                             </div>
                           )}
                           {capTr?.englishText && (

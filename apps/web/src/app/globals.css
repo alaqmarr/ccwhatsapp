@@ -495,6 +495,69 @@
   .cc-msg-in {
     animation: ccMessageIn 200ms var(--ease-out) backwards;
   }
+
+  /* Cielo-inspired motion utilities (light mode, GPU-composited) */
+  .cc-thinking-shimmer {
+    display: inline-block;
+    background: linear-gradient(
+      90deg,
+      #4b5c66 0%,
+      #4b5c66 34%,
+      #008069 50%,
+      #4b5c66 66%,
+      #4b5c66 100%
+    );
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: ccThinkingSweep 2.1s linear infinite;
+  }
+
+  .cc-thinking-step-in {
+    animation: ccThinkingStepIn 260ms var(--ease-out) backwards;
+  }
+
+  .cc-stream-token {
+    display: inline;
+    animation: ccStreamTokenIn 240ms var(--ease-out) backwards;
+  }
+
+  .cc-stream-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 0.95em;
+    margin-left: 2px;
+    vertical-align: -0.12em;
+    border-radius: 9999px;
+    background: #008069;
+    animation: ccCursorBlink 0.9s steps(2, start) infinite;
+  }
+
+  .cc-reveal-zone {
+    transition: transform 240ms var(--spring-snappy),
+      border-color 180ms ease,
+      background-color 180ms ease,
+      box-shadow 220ms ease;
+  }
+
+  .cc-reveal-zone[data-dragging="true"] {
+    box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.16);
+  }
+
+  .cc-tracker-node-active {
+    position: relative;
+  }
+
+  .cc-tracker-node-active::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 9999px;
+    background: rgba(0, 128, 105, 0.35);
+    animation: ccLivePulse 2.2s var(--ease-out) infinite;
+    pointer-events: none;
+  }
 }
 
 @keyframes ccFadeIn {
@@ -613,6 +676,49 @@
   }
 }
 
+@keyframes ccThinkingSweep {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -80% 0;
+  }
+}
+
+@keyframes ccThinkingStepIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes ccStreamTokenIn {
+  from {
+    opacity: 0;
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@keyframes ccCursorBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cc-popover-in,
   .cc-modal-in,
@@ -625,9 +731,26 @@
     animation-duration: 120ms;
   }
 
+  .cc-thinking-step-in,
+  .cc-stream-token {
+    animation-name: ccFadeIn;
+    animation-duration: 100ms;
+    filter: none;
+  }
+
+  .cc-thinking-shimmer {
+    animation: none;
+    color: #008069;
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+  }
+
   .cc-skeleton,
   .cc-live-dot::after,
-  .cc-progress-indeterminate::after {
+  .cc-progress-indeterminate::after,
+  .cc-stream-cursor,
+  .cc-tracker-node-active::after {
     animation: none;
   }
 

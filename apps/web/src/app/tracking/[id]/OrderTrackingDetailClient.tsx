@@ -26,6 +26,7 @@ import {
   ClassicEdgeMark,
   ClassicEdgeWordmark,
   ECOSYSTEM_TRACKING_WALLPAPER_STYLE,
+  OrderTracker,
   WhatsAppLogoIcon,
   formatDateTimeIst,
 } from "@cc/ui";
@@ -58,31 +59,43 @@ const ORDER_STAGES = [
     key: "pending",
     label: "Pending",
     hint: "Order received by Classic Concepts / Classic Edge 53 desk.",
+    description:
+      "We have received your order details and our team is checking the specifications.",
   },
   {
     key: "new",
     label: "New",
     hint: "Order confirmed and queued for workshop scheduling.",
+    description:
+      "Your order is confirmed and scheduled in our workshop production queue.",
   },
   {
     key: "under cutting",
     label: "Under Cutting",
     hint: "Your order is in precision fabrication at our facility.",
+    description:
+      "Your acrylic pieces are currently being laser-cut, crafted, and quality-checked.",
   },
   {
     key: "ready to ship",
     label: "Ready to Ship",
     hint: "Fabrication and quality checks are complete; packing for dispatch.",
+    description:
+      "Production is complete and your order is packed safely for dispatch.",
   },
   {
     key: "shipped",
     label: "Shipped",
     hint: "Handed over to the courier partner and moving toward you.",
+    description:
+      "Your parcel has been handed over to the courier and is on its way.",
   },
   {
     key: "delivered",
     label: "Delivered",
     hint: "Shipment marked delivered at the destination address.",
+    description:
+      "Your order has been delivered. Reach out anytime if you need help.",
   },
 ] as const;
 
@@ -332,62 +345,8 @@ export function OrderTrackingDetailClient({
                 </div>
               )}
 
-              {/* GPU-Composited 6-Stage Milestone Bar */}
-              <div className="space-y-3">
-                <div className="cc-progress-rail">
-                  <div
-                    className="cc-progress-fill"
-                    style={{
-                      transform: `scaleX(${(activeStep + 1) / ORDER_STAGES.length})`,
-                    }}
-                  />
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                  {ORDER_STAGES.map((st, idx) => {
-                    const isCompleted = idx < activeStep;
-                    const isCurrent = idx === activeStep;
-                    return (
-                      <div
-                        key={st.key}
-                        className={`rounded-xl border px-3 py-2.5 transition-colors ${
-                          isCurrent
-                            ? "border-[#008069] bg-[#e8f5f0]/75"
-                            : isCompleted
-                            ? "border-emerald-200 bg-emerald-50/40"
-                            : "border-slate-200/80 bg-slate-50/70"
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`w-4 h-4 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${
-                              isCurrent
-                                ? "bg-[#008069] text-white"
-                                : isCompleted
-                                ? "bg-emerald-600 text-white"
-                                : "bg-slate-200 text-slate-600"
-                            }`}
-                          >
-                            {isCompleted ? (
-                              <Check className="w-2.5 h-2.5" />
-                            ) : (
-                              idx + 1
-                            )}
-                          </span>
-                          <span
-                            className={`text-xs font-semibold truncate ${
-                              isCurrent || isCompleted
-                                ? "text-[#111b21]"
-                                : "text-slate-400"
-                            }`}
-                          >
-                            {st.label}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* 6-Stage Animated Fulfillment Milestone Tracker */}
+              <OrderTracker stages={ORDER_STAGES} activeIndex={activeStep} />
             </section>
 
             {/* Order Info & Courier Section */}

@@ -44,6 +44,28 @@ export {
 } from "./ai-orb";
 
 export {
+  StreamText,
+  type StreamTextProps,
+} from "./motion-ui/StreamText";
+export {
+  ThinkingLine,
+  type ThinkingLineProps,
+} from "./motion-ui/ThinkingLine";
+export {
+  RevealUpload,
+  type RevealUploadProps,
+} from "./motion-ui/RevealUpload";
+export {
+  UploadCard,
+  type UploadCardProps,
+} from "./motion-ui/UploadCard";
+export {
+  OrderTracker,
+  type OrderTrackerStage,
+  type OrderTrackerProps,
+} from "./motion-ui/OrderTracker";
+
+export {
   RoleBadge,
   AccountStatusBadge,
   MetricStatCard,

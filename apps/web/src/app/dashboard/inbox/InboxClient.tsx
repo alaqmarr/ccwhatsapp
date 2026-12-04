@@ -573,6 +573,17 @@ export function InboxClient({
         isAssignedToCurrentUser={isAssignedToCurrentUser}
         highlightedMsgId={highlightedMsgId}
         acrioActionBusyId={msgActions.acrioActionBusyId}
+        pendingAcrioCard={
+          msgActions.pendingAcrioNote &&
+          msgActions.pendingAcrioNote.conversationId === selectedId
+            ? {
+                mode: "NOTE_REPLY",
+                prompt: msgActions.pendingAcrioNote.prompt,
+              }
+            : wfActions.summarizingChat && selectedId
+            ? { mode: "SUMMARY", prompt: "" }
+            : null
+        }
         startReplyToMessage={helpers.startReplyToMessage}
         setComposerMode={setComposerMode}
         composerInputRef={composerInputRef}

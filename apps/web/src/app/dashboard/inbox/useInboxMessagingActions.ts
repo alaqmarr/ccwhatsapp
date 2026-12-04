@@ -87,6 +87,11 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   const [acrioActionBusyId, setAcrioActionBusyId] = useState<string | null>(
     null
   );
+  const [pendingAcrioNote, setPendingAcrioNote] = useState<{
+    conversationId: string;
+    prompt: string;
+    startedAt: number;
+  } | null>(null);
   const [pendingPolish, setPendingPolish] =
     useState<MessagePolishModalState | null>(null);
   const polishAbortRef = useRef<AbortController | null>(null);
@@ -244,6 +249,16 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
 
       p.appendOptimisticMessage(currentConvId, optimisticMsg, textToSend);
 
+      const mentionsAcrio =
+        effectiveMode === "NOTE" && /(?:^|\s)@acrio\b/i.test(textToSend);
+      if (mentionsAcrio) {
+        setPendingAcrioNote({
+          conversationId: currentConvId,
+          prompt: textToSend.replace(/@acrio\b/gi, "").trim(),
+          startedAt: Date.now(),
+        });
+      }
+
       try {
         if (effectiveMode === "NOTE") {
           const noteRes = await fetch(`/api/conversations/${currentConvId}`, {
@@ -266,7 +281,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
           }
           p.showToast(describeNoteResult(noteData));
           if (noteData.askedAcrio || noteData.accidentalReplyDetected) {
-            void p.fetchAndCacheDetail(currentConvId, false);
+            await p.fetchAndCacheDetail(currentConvId, false);
           }
         } else {
           const res = await fetch(`/api/conversations/${currentConvId}`, {
@@ -304,6 +319,12 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             deliveryStatus: "FAILED",
           });
           p.showToast("Network error. Message marked Failed.");
+        }
+      } finally {
+        if (mentionsAcrio) {
+          setPendingAcrioNote((prev) =>
+            prev?.conversationId === currentConvId ? null : prev
+          );
         }
       }
     }
@@ -666,6 +687,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   return {
     ...mediaAndTemplate,
     acrioActionBusyId,
+    pendingAcrioNote,
     pendingPolish,
     handleCancelPolish,
     handleSendPolishedChoice,

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   AiThinkingOrb,
+  ThinkingLine,
   WhatsAppFormattedText,
   WhatsAppMessageTicks,
   explainMetaWhatsAppError,
@@ -295,7 +296,13 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               theme="light"
               label="Translating to English"
             />
-            <span>Translating to English...</span>
+            <ThinkingLine
+              steps={[
+                "Translating to English...",
+                "Saving translation for your team...",
+              ]}
+              size="xs"
+            />
           </div>
         )}
 

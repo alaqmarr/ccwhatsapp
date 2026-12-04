@@ -2,7 +2,7 @@
 
 import React from "react";
 import { CheckCircle2, FlaskConical, RotateCcw, Send } from "lucide-react";
-import { AiThinkingOrb } from "@cc/ui";
+import { AiThinkingOrb, StreamText, ThinkingLine } from "@cc/ui";
 import type { SimTurn } from "./ai-training-types";
 
 export default function AiTrainingSimulatorTab({
@@ -94,9 +94,18 @@ export default function AiTrainingSimulatorTab({
                   <div className="font-semibold text-[11px] text-neutral-600">
                     {t.role === "assistant" ? "ACRIO AI" : "Test Customer"}
                   </div>
-                  <div className="whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
-                    {t.text}
-                  </div>
+                  {t.role === "assistant" && idx === simTurns.length - 1 && !simBusy ? (
+                    <StreamText
+                      text={t.text}
+                      wordDelayMs={20}
+                      wordsPerStep={3}
+                      className="block whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed"
+                    />
+                  ) : (
+                    <div className="whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
+                      {t.text}
+                    </div>
+                  )}
                   {t.meta && (
                     <div className="pt-1 border-t border-black/10 flex flex-wrap gap-1.5 text-[10px]">
                       {t.meta.activeProduct && (
@@ -117,14 +126,22 @@ export default function AiTrainingSimulatorTab({
           )}
           {simBusy && (
             <div className="flex justify-end">
-              <div className="px-3.5 py-2.5 rounded-xl bg-white border border-emerald-200/90 cc-bubble-surface text-xs font-medium text-[#008069] inline-flex items-center gap-2">
+              <div className="px-3.5 py-2.5 rounded-xl bg-white border border-emerald-200/90 cc-bubble-surface text-xs font-medium text-[#008069] inline-flex items-center gap-2.5 min-w-[230px]">
                 <AiThinkingOrb
                   state="solving"
                   size={20}
                   theme="light"
                   label="ACRIO solving test turn"
                 />
-                <span>ACRIO is solving your test turn...</span>
+                <ThinkingLine
+                  steps={[
+                    "Reading your test message...",
+                    "Checking rules and product facts...",
+                    "Writing ACRIO reply...",
+                  ]}
+                  size="xs"
+                  showTrack
+                />
               </div>
             </div>
           )}
