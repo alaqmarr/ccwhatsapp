@@ -3,7 +3,10 @@ import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
 import { handleGetConversationDetail } from "@/lib/api/conversation-detail/get-detail";
-import { handleSendMessage } from "@/lib/api/conversation-detail/send-message";
+import {
+  handleRetryFailedMessage,
+  handleSendMessage,
+} from "@/lib/api/conversation-detail/send-message";
 import {
   handleAddInternalNote,
   handleAttachCompanyDocToAcrioNote,
@@ -106,6 +109,8 @@ export async function POST(
       return handleTranslateDraftReply(ctx);
     case "send_message":
       return handleSendMessage(ctx);
+    case "retry_message":
+      return handleRetryFailedMessage(ctx);
     case "simulate_customer_read":
       return handleSimulateCustomerRead(id);
     case "add_internal_note":

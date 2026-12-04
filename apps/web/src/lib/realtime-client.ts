@@ -1,11 +1,15 @@
 "use client";
 
 type RealtimeListener = (ev: MessageEvent) => void;
+export type RealtimeConnectionStatus = "CONNECTED" | "RECONNECTING" | "OFFLINE";
+type StatusListener = (status: RealtimeConnectionStatus) => void;
 
 interface SingletonRealtimeHub {
   es: EventSource | null;
   listenersByEvent: Map<string, Set<RealtimeListener>>;
   boundEventDispatchers: Map<string, (ev: Event) => void>;
+  statusListeners: Set<StatusListener>;
+  connectionStatus: RealtimeConnectionStatus;
   totalSubscribers: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   reconnectAttempt: number;
@@ -19,6 +23,8 @@ function getHub(): SingletonRealtimeHub {
       es: null,
       listenersByEvent: new Map(),
       boundEventDispatchers: new Map(),
+      statusListeners: new Set(),
+      connectionStatus: "CONNECTED",
       totalSubscribers: 0,
       reconnectTimer: null,
       reconnectAttempt: 0,
@@ -26,6 +32,21 @@ function getHub(): SingletonRealtimeHub {
     };
   }
   return g.__ccRealtimeHub;
+}
+
+function notifyConnectionStatus(
+  hub: SingletonRealtimeHub,
+  nextStatus: RealtimeConnectionStatus
+) {
+  if (hub.connectionStatus === nextStatus) return;
+  hub.connectionStatus = nextStatus;
+  for (const listener of Array.from(hub.statusListeners)) {
+    try {
+      listener(nextStatus);
+    } catch {
+      // Isolate status listener errors
+    }
+  }
 }
 
 function dispatchSyntheticEvent(hub: SingletonRealtimeHub, eventName: string) {
@@ -92,20 +113,32 @@ function scheduleReconnect(hub: SingletonRealtimeHub) {
 
 function ensureWindowSyncAttached(hub: SingletonRealtimeHub) {
   if (typeof window === "undefined" || hub.cleanupWindowSync) return;
+  const handleOffline = () => {
+    notifyConnectionStatus(hub, "OFFLINE");
+  };
   const handleWakeOrOnline = () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      notifyConnectionStatus(hub, "OFFLINE");
+      return;
+    }
     if (typeof document !== "undefined" && document.visibilityState !== "visible") {
       return;
     }
-    if (hub.totalSubscribers === 0) return;
+    if (hub.totalSubscribers === 0 && hub.statusListeners.size === 0) return;
     const needsReconnect = !hub.es || hub.es.readyState === EventSource.CLOSED;
     if (needsReconnect) {
+      notifyConnectionStatus(hub, "RECONNECTING");
       ensureSocketConnected(hub);
+    } else if (hub.es?.readyState === EventSource.OPEN) {
+      notifyConnectionStatus(hub, "CONNECTED");
     }
     dispatchSyntheticEvent(hub, "realtime:resync");
   };
+  window.addEventListener("offline", handleOffline);
   window.addEventListener("online", handleWakeOrOnline);
   document.addEventListener("visibilitychange", handleWakeOrOnline);
   hub.cleanupWindowSync = () => {
+    window.removeEventListener("offline", handleOffline);
     window.removeEventListener("online", handleWakeOrOnline);
     document.removeEventListener("visibilitychange", handleWakeOrOnline);
     hub.cleanupWindowSync = null;
@@ -115,6 +148,11 @@ function ensureWindowSyncAttached(hub: SingletonRealtimeHub) {
 function ensureSocketConnected(hub: SingletonRealtimeHub) {
   if (typeof window === "undefined" || typeof EventSource === "undefined") return;
   ensureWindowSyncAttached(hub);
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    notifyConnectionStatus(hub, "OFFLINE");
+    return;
+  }
 
   if (hub.es) {
     if (hub.es.readyState === EventSource.CLOSED) {
@@ -133,8 +171,12 @@ function ensureSocketConnected(hub: SingletonRealtimeHub) {
   hub.es = es;
   es.onopen = () => {
     hub.reconnectAttempt = 0;
+    notifyConnectionStatus(hub, "CONNECTED");
   };
   es.onerror = () => {
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false;
+    notifyConnectionStatus(hub, isOffline ? "OFFLINE" : "RECONNECTING");
     if (hub.es === es && es.readyState === EventSource.CLOSED) {
       teardownEventSource(hub);
       scheduleReconnect(hub);
@@ -143,6 +185,37 @@ function ensureSocketConnected(hub: SingletonRealtimeHub) {
   for (const eventName of hub.listenersByEvent.keys()) {
     ensureDispatcherForEvent(hub, eventName);
   }
+}
+
+export function getRealtimeConnectionStatus(): RealtimeConnectionStatus {
+  return getHub().connectionStatus;
+}
+
+export function forceRealtimeReconnect(): void {
+  const hub = getHub();
+  if (hub.reconnectTimer) {
+    clearTimeout(hub.reconnectTimer);
+    hub.reconnectTimer = null;
+  }
+  teardownEventSource(hub);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    notifyConnectionStatus(hub, "OFFLINE");
+    return;
+  }
+  notifyConnectionStatus(hub, "RECONNECTING");
+  ensureSocketConnected(hub);
+  dispatchSyntheticEvent(hub, "realtime:resync");
+}
+
+export function subscribeRealtimeConnectionStatus(
+  listener: StatusListener
+): () => void {
+  const hub = getHub();
+  hub.statusListeners.add(listener);
+  ensureWindowSyncAttached(hub);
+  return () => {
+    hub.statusListeners.delete(listener);
+  };
 }
 
 /**

@@ -100,7 +100,7 @@ export function TrackingClient({
     if (!initialData) {
       void fetchTrackings(false);
     }
-    const unsubOrders = subscribeRealtimeEvent("orders:changed", () => {
+    const unsubOrders = subscribeRealtimeEvent("order:updated", () => {
       void fetchTrackings(false);
     });
     return () => {

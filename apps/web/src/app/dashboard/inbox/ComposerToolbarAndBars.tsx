@@ -35,6 +35,8 @@ export function ComposerToolbarAndBars({
   setReplyingTo,
   onJumpToQuotedMessage,
   matchingQuickReplies,
+  activeQuickReplyIdx = 0,
+  onSelectQuickReply,
 }: {
   composerMode: "REPLY" | "TEMPLATE" | "NOTE";
   setComposerMode: (m: "REPLY" | "TEMPLATE" | "NOTE") => void;
@@ -60,6 +62,8 @@ export function ComposerToolbarAndBars({
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
   matchingQuickReplies: CombinedQuickReplyItem[];
+  activeQuickReplyIdx?: number;
+  onSelectQuickReply?: (qr: CombinedQuickReplyItem) => void;
 }) {
   return (
     <>
@@ -164,11 +168,15 @@ export function ComposerToolbarAndBars({
               + Manage Mine
             </button>
           </div>
-          {matchingQuickReplies.map((qr) => (
+          {matchingQuickReplies.map((qr, idx) => (
             <button
               key={`${qr.id || qr.cmd}`}
               type="button"
               onClick={() => {
+                if (onSelectQuickReply) {
+                  onSelectQuickReply(qr);
+                  return;
+                }
                 setReplyText(qr.body);
                 composerInputRef.current?.focus();
                 if (qr.id) {
@@ -182,7 +190,11 @@ export function ComposerToolbarAndBars({
                   }).catch(() => {});
                 }
               }}
-              className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#f0f2f5] flex items-start justify-between gap-3 cursor-pointer"
+              className={`w-full text-left px-2.5 py-1.5 rounded flex items-start justify-between gap-3 cursor-pointer ${
+                idx === activeQuickReplyIdx
+                  ? "bg-[#e8f5f0] ring-1 ring-[#008069]/30"
+                  : "hover:bg-[#f0f2f5]"
+              }`}
             >
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#111b21] flex items-center gap-1.5">

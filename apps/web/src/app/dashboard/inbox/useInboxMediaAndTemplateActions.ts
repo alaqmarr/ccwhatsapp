@@ -226,6 +226,9 @@ export function useInboxMediaAndTemplateActions(
         p.patchOptimisticMessage(currentConvId, tempId, {
           id: data.messageId || tempId,
           deliveryStatus: "FAILED",
+          metadata: {
+            errorMessage: data.error || "Could not send tracking button.",
+          },
         });
         p.showToast(data.error || "Could not send tracking button.");
         return;
@@ -252,6 +255,9 @@ export function useInboxMediaAndTemplateActions(
     } catch {
       p.patchOptimisticMessage(currentConvId, tempId, {
         deliveryStatus: "FAILED",
+        metadata: {
+          errorMessage: "Network error while sending tracking button.",
+        },
       });
       p.showToast("Network error while sending tracking button.");
     } finally {
@@ -318,6 +324,10 @@ export function useInboxMediaAndTemplateActions(
         p.patchOptimisticMessage(currentConvId, tempId, {
           id: data.messageId || tempId,
           deliveryStatus: "FAILED",
+          metadata: {
+            ...locMeta,
+            errorMessage: data.error || "Could not send location.",
+          },
         });
         p.showToast(data.error || "Could not send location.");
         return;
@@ -332,6 +342,10 @@ export function useInboxMediaAndTemplateActions(
     } catch {
       p.patchOptimisticMessage(currentConvId, tempId, {
         deliveryStatus: "FAILED",
+        metadata: {
+          ...locMeta,
+          errorMessage: "Network error while sending location.",
+        },
       });
       p.showToast("Network error while sending location.");
     } finally {

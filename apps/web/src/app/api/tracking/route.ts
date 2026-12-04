@@ -6,6 +6,7 @@ import {
   type ShipmentStatus,
 } from "@cc/database";
 import { hasPermission } from "@cc/rbac";
+import { socketHub } from "@cc/sockets";
 import { loadTrackingPayload } from "@/lib/loaders/operations";
 import { getCurrentUser } from "@/lib/session";
 
@@ -99,6 +100,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: res.error }, { status: 400 });
   }
 
+  socketHub.emit("order:updated", {
+    orderId: res.tracking?.orderId || String(body.orderno || body.orderId || ""),
+  });
+
   return NextResponse.json({ ok: true, tracking: res.tracking });
 }
 
@@ -116,5 +121,6 @@ export async function DELETE(req: Request) {
   }
 
   const deleted = await deleteOrderTracking(id);
+  socketHub.emit("order:updated", { orderId: id, deleted: true });
   return NextResponse.json({ ok: true, deleted });
 }

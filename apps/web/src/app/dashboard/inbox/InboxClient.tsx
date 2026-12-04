@@ -151,6 +151,7 @@ export function InboxClient({
   });
 
   useEffect(() => {
+    useInboxStore.getState().hydrateDraftsFromStorage();
     try {
       const savedDrawer = window.localStorage.getItem("cc_inbox_right_drawer");
       if (savedDrawer === "0") {
@@ -612,6 +613,7 @@ export function InboxClient({
         addStagedAttachments={addStagedAttachments}
         removeStagedAttachmentAt={removeStagedAttachmentAt}
         executeComposerSend={msgActions.executeComposerSend}
+        onRetryFailedMessage={msgActions.handleRetryFailedMessage}
         trackOrderId={helpers.trackOrderId}
         setTrackOrderId={helpers.setTrackOrderId}
         trackBrand={helpers.trackBrand}

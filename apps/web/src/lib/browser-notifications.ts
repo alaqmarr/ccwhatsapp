@@ -264,12 +264,7 @@ export async function dispatchChromeNotification(
   alert: ChromeAlertPayload,
   onSelectConversation?: (conversationId: string, targetUrl: string) => void
 ): Promise<boolean> {
-  if (!isChromeNotificationSupported() || Notification.permission !== "granted") {
-    return false;
-  }
   const prefs = getBrowserNotificationPreferences();
-  if (!prefs.enabled) return false;
-
   const dedupKey = alert.dedupKey || `${alert.tag}:${alert.body.slice(0, 40)}`;
   if (!claimNotificationDedupKey(dedupKey)) {
     return false;
@@ -277,6 +272,14 @@ export async function dispatchChromeNotification(
 
   if (prefs.soundEnabled) {
     playNotificationChime();
+  }
+
+  if (
+    !isChromeNotificationSupported() ||
+    Notification.permission !== "granted" ||
+    !prefs.enabled
+  ) {
+    return false;
   }
 
   const convId = alert.conversationId || "";

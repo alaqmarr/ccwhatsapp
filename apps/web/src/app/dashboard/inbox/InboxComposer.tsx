@@ -79,6 +79,7 @@ export function InboxComposer({
   stagedAttachment,
   stagedAttachments,
   setStagedAttachment,
+  onAddStagedAttachments,
   onRemoveStagedAttachmentAt,
   composerInputRef,
   matchingQuickReplies,
@@ -125,6 +126,7 @@ export function InboxComposer({
   stagedAttachment: StagedComposerAttachment | null;
   stagedAttachments?: StagedComposerAttachment[];
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
+  onAddStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
   onRemoveStagedAttachmentAt?: (index: number) => void;
   composerInputRef: React.RefObject<HTMLTextAreaElement | null>;
   matchingQuickReplies: CombinedQuickReplyItem[];
@@ -193,7 +195,9 @@ export function InboxComposer({
   const [recordSecs, setRecordSecs] = useState(0);
   const [recordStream, setRecordStream] = useState<MediaStream | null>(null);
   const [uploadingVoice, setUploadingVoice] = useState(false);
+  const [activeQuickReplyIdx, setActiveQuickReplyIdx] = useState(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingConvIdRef = useRef<string | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -219,37 +223,105 @@ export function InboxComposer({
   }, []);
 
   const activeConv = detail.conversation;
+
+  useEffect(() => {
+    setActiveQuickReplyIdx(0);
+  }, [matchingQuickReplies.length, replyText]);
+
+  useEffect(() => {
+    if (
+      recording &&
+      recordingConvIdRef.current &&
+      recordingConvIdRef.current !== activeConv.id
+    ) {
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      const rec = recorderRef.current;
+      if (rec && rec.state !== "inactive") {
+        rec.onstop = () => {
+          rec.stream.getTracks().forEach((tr) => tr.stop());
+        };
+        rec.stop();
+      }
+      recorderRef.current = null;
+      recordingConvIdRef.current = null;
+      recordChunksRef.current = [];
+      setRecordStream(null);
+      setRecording(false);
+      setRecordSecs(0);
+      onShowToast("Voice recording stopped when switching chats.");
+    }
+  }, [activeConv.id, onShowToast, recording]);
+
   const effectiveMode: "REPLY" | "TEMPLATE" | "NOTE" =
     !windowOpen && composerMode === "REPLY" ? "TEMPLATE" : composerMode;
   const isAtNote =
     effectiveMode === "NOTE" ||
     shouldRouteTextAsInternalNote(replyText, staffList);
 
-  const handleUploadAndStageFile = useCallback(
-    async (file: File) => {
+  const selectQuickReplyItem = useCallback(
+    (qr: CombinedQuickReplyItem) => {
+      setReplyText(qr.body);
+      setActiveQuickReplyIdx(0);
+      composerInputRef.current?.focus();
+      if (qr.id) {
+        void fetch("/api/quick-replies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "increment_usage",
+            id: qr.id,
+          }),
+        }).catch(() => {});
+      }
+    },
+    [composerInputRef, setReplyText]
+  );
+
+  const handleUploadAndStageFiles = useCallback(
+    async (incomingFiles: File[]) => {
+      const files = incomingFiles.filter(Boolean);
+      if (files.length === 0) return;
       if (!isAssignedToCurrentUser) {
         onShowToast("Take over this chat first to attach files.");
         return;
       }
       const switchedToNote = !windowOpen && !isAtNote;
-      setUploadingFileName(file.name || "file");
+      const uploaded: StagedComposerAttachment[] = [];
       try {
-        const res = await uploadChatFileToStage(file);
-        if (!res.ok) {
-          onShowToast(res.error);
-          return;
+        for (let i = 0; i < files.length; i += 1) {
+          const file = files[i];
+          setUploadingFileName(
+            files.length > 1
+              ? `${file.name || "file"} (${i + 1}/${files.length})`
+              : file.name || "file"
+          );
+          const res = await uploadChatFileToStage(file);
+          if (!res.ok) {
+            onShowToast(res.error);
+            continue;
+          }
+          uploaded.push(res.attachment);
         }
-        setStagedAttachment(res.attachment);
+        if (uploaded.length === 0) return;
+        if (onAddStagedAttachments && (uploaded.length > 1 || stagedAttachment)) {
+          onAddStagedAttachments(uploaded);
+        } else {
+          setStagedAttachment(uploaded[0]);
+        }
         if (switchedToNote) {
           setComposerMode("NOTE");
           onShowToast(
-            `Attached ${res.attachment.fileName} to private team note. Press Enter to post.`
+            `Attached ${uploaded[0].fileName} to private team note. Press Enter to post.`
           );
         } else {
           if (windowOpen && effectiveMode === "TEMPLATE") {
             setComposerMode("REPLY");
           }
-          onShowToast(`Attached ${res.attachment.fileName}. Press Enter to send.`);
+          onShowToast(
+            uploaded.length === 1
+              ? `Attached ${uploaded[0].fileName}. Press Enter to send.`
+              : `Attached ${uploaded.length} files. Press Enter to send.`
+          );
         }
         setTimeout(() => composerInputRef.current?.focus(), 20);
       } catch {
@@ -263,11 +335,20 @@ export function InboxComposer({
       effectiveMode,
       isAssignedToCurrentUser,
       isAtNote,
+      onAddStagedAttachments,
       onShowToast,
       setComposerMode,
       setStagedAttachment,
+      stagedAttachment,
       windowOpen,
     ]
+  );
+
+  const handleUploadAndStageFile = useCallback(
+    async (file: File) => {
+      await handleUploadAndStageFiles([file]);
+    },
+    [handleUploadAndStageFiles]
   );
 
   const handlePasteFiles = useCallback(
@@ -275,9 +356,9 @@ export function InboxComposer({
       const files = extractFilesFromClipboard(e.clipboardData);
       if (files.length === 0) return;
       e.preventDefault();
-      void handleUploadAndStageFile(files[0]);
+      void handleUploadAndStageFiles(files);
     },
-    [handleUploadAndStageFile]
+    [handleUploadAndStageFiles]
   );
 
   const insertEmojiAtCursor = (emoji: string) => {
@@ -328,6 +409,7 @@ export function InboxComposer({
         setRecordStream(null);
       };
       recorderRef.current = recorder;
+      recordingConvIdRef.current = activeConv.id;
       recorder.start();
       setRecordStream(stream);
       setRecording(true);
@@ -351,6 +433,7 @@ export function InboxComposer({
       rec.stop();
     }
     recorderRef.current = null;
+    recordingConvIdRef.current = null;
     recordChunksRef.current = [];
     setRecordStream(null);
     setRecording(false);
@@ -383,6 +466,7 @@ export function InboxComposer({
     };
     rec.stop();
     recorderRef.current = null;
+    recordingConvIdRef.current = null;
     setRecordStream(null);
     setRecording(false);
     setRecordSecs(0);
@@ -599,6 +683,8 @@ export function InboxComposer({
             setReplyingTo={setReplyingTo}
             onJumpToQuotedMessage={onJumpToQuotedMessage}
             matchingQuickReplies={matchingQuickReplies}
+            activeQuickReplyIdx={activeQuickReplyIdx}
+            onSelectQuickReply={selectQuickReplyItem}
           />
 
           {uploadingFileName && !uploadingVoice && (
@@ -964,6 +1050,37 @@ export function InboxComposer({
                   value={replyText}
                   onChange={(v) => setReplyText(v)}
                   onKeyDown={(e) => {
+                    if (matchingQuickReplies.length > 0) {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setActiveQuickReplyIdx(
+                          (idx) => (idx + 1) % matchingQuickReplies.length
+                        );
+                        return;
+                      }
+                      if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setActiveQuickReplyIdx(
+                          (idx) =>
+                            (idx - 1 + matchingQuickReplies.length) %
+                            matchingQuickReplies.length
+                        );
+                        return;
+                      }
+                      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                        e.preventDefault();
+                        const chosen =
+                          matchingQuickReplies[activeQuickReplyIdx] ||
+                          matchingQuickReplies[0];
+                        if (chosen) selectQuickReplyItem(chosen);
+                        return;
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setReplyText("");
+                        return;
+                      }
+                    }
                     if (e.key === "Escape" && replyingTo) {
                       e.preventDefault();
                       setReplyingTo(null);

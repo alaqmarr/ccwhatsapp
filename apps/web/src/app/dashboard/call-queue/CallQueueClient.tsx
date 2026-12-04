@@ -45,9 +45,9 @@ export function CallQueueClient({
 
   const [tab, setTab] = useState<
     "ALL" | "MINE" | "POOL" | "ACTIVE" | "RESOLVED"
-  >("ALL");
+  >("ACTIVE");
   const [search, setSearch] = useState<string>("");
-  const [showIntake, setShowIntake] = useState<boolean>(true);
+  const [showIntake, setShowIntake] = useState<boolean>(false);
 
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerName, setCustomerName] = useState("");

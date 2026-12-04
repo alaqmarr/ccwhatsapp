@@ -670,18 +670,21 @@ export function OrdersClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowApiPanel((v) => !v)}
-            className={`cc-press cc-btn cc-btn-sm border cursor-pointer ${
-              showApiPanel
-                ? "border-[#008069] bg-[#e8f5f0] text-[#008069]"
-                : "border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700"
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>API Setup &amp; Guide PDF</span>
-          </button>
+          {(data.apiIntegration?.canViewFullKey ||
+            data.apiIntegration?.canRotateApiKey) && (
+            <button
+              type="button"
+              onClick={() => setShowApiPanel((v) => !v)}
+              className={`cc-press cc-btn cc-btn-sm border cursor-pointer ${
+                showApiPanel
+                  ? "border-[#008069] bg-[#e8f5f0] text-[#008069]"
+                  : "border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700"
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>API Setup &amp; Guide PDF</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -704,7 +707,9 @@ export function OrdersClient({
         </div>
       </div>
 
-      {showApiPanel && (
+      {showApiPanel &&
+        (data.apiIntegration?.canViewFullKey ||
+          data.apiIntegration?.canRotateApiKey) && (
         <OrdersApiGuidePanel
           apiIntegration={data.apiIntegration}
           copiedKey={copiedKey}
@@ -818,7 +823,12 @@ export function OrdersClient({
                 <div className="p-6">
                   <EmptyState
                     title="No orders match"
-                    description="Orders sent from your billing software via POST api.ccapl.cc/v1/orders/insert will appear here."
+                    description={
+                      data.apiIntegration?.canViewFullKey ||
+                      data.apiIntegration?.canRotateApiKey
+                        ? "Orders sent from your billing software via POST api.ccapl.cc/v1/orders/insert will appear here."
+                        : "Synced orders or orders added by your team will appear here."
+                    }
                     icon={<ClipboardList className="w-7 h-7 text-slate-400" />}
                     isCompact
                     actions={
@@ -828,7 +838,7 @@ export function OrdersClient({
                         className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Add Test Order</span>
+                        <span>Add Order</span>
                       </button>
                     }
                   />
@@ -900,25 +910,33 @@ export function OrdersClient({
                 emptyState={
                   <EmptyState
                     title="No orders yet"
-                    description="Orders sent via POST api.ccapl.cc/v1/orders/insert will show up here right away."
+                    description={
+                      data.apiIntegration?.canViewFullKey ||
+                      data.apiIntegration?.canRotateApiKey
+                        ? "Orders sent via POST api.ccapl.cc/v1/orders/insert will show up here right away."
+                        : "Synced customer orders and tracking updates will appear here right away."
+                    }
                     icon={<ClipboardList className="w-8 h-8 text-slate-400" />}
                     actions={
                       <div className="flex flex-wrap items-center justify-center gap-2">
-                        <a
-                          href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                          download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                          className="cc-btn cc-btn-sm cc-btn-secondary"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download Setup PDF</span>
-                        </a>
+                        {(data.apiIntegration?.canViewFullKey ||
+                          data.apiIntegration?.canRotateApiKey) && (
+                          <a
+                            href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
+                            download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
+                            className="cc-btn cc-btn-sm cc-btn-secondary"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download Setup PDF</span>
+                          </a>
+                        )}
                         <button
                           type="button"
                           onClick={() => setShowAddOrder(true)}
                           className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Add Test Order</span>
+                          <span>Add Order</span>
                         </button>
                       </div>
                     }
@@ -936,7 +954,12 @@ export function OrdersClient({
                 <div className="p-6">
                   <EmptyState
                     title="No quotations received yet"
-                    description="Quotations sent via POST api.ccapl.cc/v1/quotations/insert will appear here ready to send."
+                    description={
+                      data.apiIntegration?.canViewFullKey ||
+                      data.apiIntegration?.canRotateApiKey
+                        ? "Quotations sent via POST api.ccapl.cc/v1/quotations/insert will appear here ready to send."
+                        : "Quotations synced from your billing desk will appear here ready to send on WhatsApp."
+                    }
                     icon={<FileSpreadsheet className="w-7 h-7 text-slate-400" />}
                     isCompact
                   />
@@ -999,7 +1022,12 @@ export function OrdersClient({
                 emptyState={
                   <EmptyState
                     title="No quotations received yet"
-                    description="Quotations sent via POST api.ccapl.cc/v1/quotations/insert with link, name, and phone will appear here."
+                    description={
+                      data.apiIntegration?.canViewFullKey ||
+                      data.apiIntegration?.canRotateApiKey
+                        ? "Quotations sent via POST api.ccapl.cc/v1/quotations/insert with link, name, and phone will appear here."
+                        : "Quotations synced from your billing desk will appear here ready to send on WhatsApp."
+                    }
                     icon={<FileSpreadsheet className="w-8 h-8 text-slate-400" />}
                   />
                 }

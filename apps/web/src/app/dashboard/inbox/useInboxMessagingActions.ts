@@ -302,6 +302,11 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             p.patchOptimisticMessage(currentConvId, tempId, {
               id: data.messageId || tempId,
               deliveryStatus: "FAILED",
+              metadata: {
+                ...(optimisticMetadata || {}),
+                ...(data.metaErrorCode ? { errorCode: data.metaErrorCode } : {}),
+                errorMessage: data.error || "Message failed to send.",
+              },
             });
             p.showToast(data.error || "Message failed to send.");
             return;
@@ -317,6 +322,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         if (effectiveMode !== "NOTE") {
           p.patchOptimisticMessage(currentConvId, tempId, {
             deliveryStatus: "FAILED",
+            metadata: {
+              ...(optimisticMetadata || {}),
+              errorMessage: "Network error while sending. Check connection and retry.",
+            },
           });
           p.showToast("Network error. Message marked Failed.");
         }
@@ -685,6 +694,57 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     }
   }
 
+  async function handleRetryFailedMessage(
+    messageId: string,
+    opts?: { asDocument?: boolean }
+  ) {
+    const convId = p.selectedId;
+    if (!convId || !messageId) return;
+    p.patchOptimisticMessage(convId, messageId, {
+      deliveryStatus: "SENDING",
+    });
+    try {
+      const res = await fetch(`/api/conversations/${convId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "retry_message",
+          messageId,
+          ...(opts?.asDocument ? { asDocument: true } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        p.patchOptimisticMessage(convId, messageId, {
+          deliveryStatus: "FAILED",
+          metadata: {
+            ...(p.detail?.messages.find((m) => m.id === messageId)?.metadata || {}),
+            ...(data.errorCode ? { errorCode: data.errorCode } : {}),
+            errorMessage: data.error || "Could not resend message.",
+          },
+        });
+        p.showToast(data.error || "Could not resend message.");
+        return;
+      }
+      p.patchOptimisticMessage(convId, messageId, {
+        deliveryStatus: String(data.deliveryStatus || "SENT"),
+        waMessageId: data.waMessageId ? String(data.waMessageId) : null,
+      });
+      p.showToast("Message resent to customer.");
+      void p.fetchAndCacheDetail(convId, false);
+      p.scheduleThreadsRefresh(150);
+    } catch {
+      p.patchOptimisticMessage(convId, messageId, {
+        deliveryStatus: "FAILED",
+        metadata: {
+          ...(p.detail?.messages.find((m) => m.id === messageId)?.metadata || {}),
+          errorMessage: "Network error while retrying.",
+        },
+      });
+      p.showToast("Network error while retrying message.");
+    }
+  }
+
   return {
     ...mediaAndTemplate,
     acrioActionBusyId,
@@ -694,6 +754,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     handleSendPolishedChoice,
     executeComposerSend,
     handleComposerSubmit,
+    handleRetryFailedMessage,
     handleSimulateCustomerRead,
     handleConfirmAcrioAction,
     handleSendNoteInChat,

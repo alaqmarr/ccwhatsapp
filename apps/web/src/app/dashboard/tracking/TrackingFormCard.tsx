@@ -259,7 +259,7 @@ export function TrackingFormCard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="lg:col-span-2">
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Item Name (itemname)
+            Item Name
           </label>
           <input
             type="text"
@@ -272,7 +272,7 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Quantity (qty)
+            Quantity
           </label>
           <input
             type="text"
@@ -291,7 +291,15 @@ export function TrackingFormCard({
             <input
               type="text"
               value={ordAmtInput}
-              onChange={(e) => setOrdAmtInput(e.target.value)}
+              onChange={(e) => {
+                const nextOrd = e.target.value;
+                setOrdAmtInput(nextOrd);
+                const ordNum = Number(nextOrd.replace(/[^\d.]/g, ""));
+                const paidNum = Number(paidAmtInput.replace(/[^\d.]/g, "") || 0);
+                if (Number.isFinite(ordNum) && Number.isFinite(paidNum)) {
+                  setDueAmtInput(String(Math.max(0, ordNum - paidNum)));
+                }
+              }}
               placeholder="Order"
               aria-label="Order amount"
               className="w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs font-mono"
@@ -299,7 +307,15 @@ export function TrackingFormCard({
             <input
               type="text"
               value={paidAmtInput}
-              onChange={(e) => setPaidAmtInput(e.target.value)}
+              onChange={(e) => {
+                const nextPaid = e.target.value;
+                setPaidAmtInput(nextPaid);
+                const ordNum = Number(ordAmtInput.replace(/[^\d.]/g, "") || 0);
+                const paidNum = Number(nextPaid.replace(/[^\d.]/g, "") || 0);
+                if (Number.isFinite(ordNum) && Number.isFinite(paidNum)) {
+                  setDueAmtInput(String(Math.max(0, ordNum - paidNum)));
+                }
+              }}
               placeholder="Paid"
               aria-label="Paid amount"
               className="w-full rounded-lg border border-neutral-300 px-2.5 py-2 text-xs font-mono"
@@ -309,7 +325,7 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Due Amount (dueamt ₹)
+            Balance Due (₹)
           </label>
           <input
             type="text"
@@ -325,7 +341,7 @@ export function TrackingFormCard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Salesperson (salesperson)
+            Salesperson
           </label>
           <input
             type="text"
@@ -338,35 +354,34 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Dispatch Date (dispatchdate)
+            Dispatch Date
           </label>
           <input
-            type="text"
+            type="date"
             value={dispatchDateInput}
             onChange={(e) => setDispatchDateInput(e.target.value)}
-            placeholder="YYYY-MM-DD"
             className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
           />
         </div>
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Msg Status (msgstatus)
+            WhatsApp Alert Status
           </label>
           <select
             value={msgStatusInput}
             onChange={(e) => setMsgStatusInput(e.target.value)}
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
           >
-            <option value="pending">pending</option>
-            <option value="sent">sent</option>
-            <option value="failed">failed</option>
+            <option value="pending">Pending</option>
+            <option value="sent">Sent</option>
+            <option value="failed">Failed</option>
           </select>
         </div>
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            Courier (courierName)
+            Courier Partner
           </label>
           <select
             value={providerKeyInput}
@@ -400,7 +415,7 @@ export function TrackingFormCard({
 
         <div>
           <label className="block text-xs font-medium text-neutral-700 mb-1">
-            AWB / LR Number (awbNo)
+            AWB / LR Number
           </label>
           <input
             type="text"

@@ -34,6 +34,8 @@ interface InboxUiState {
   // Composer UI state (drafts stored per `${convId}|${mode}`)
   composerMode: InboxComposerMode;
   draftsByKey: Record<string, string>;
+  replyingToByConvId: Record<string, QuotedMessageRef | null>;
+  stagedAttachmentsByConvId: Record<string, StagedComposerAttachment[]>;
   replyingTo: QuotedMessageRef | null;
   stagedAttachment: StagedComposerAttachment | null;
   stagedAttachments: StagedComposerAttachment[];
@@ -41,6 +43,7 @@ interface InboxUiState {
   highlightedMsgId: string | null;
 
   // Actions
+  hydrateDraftsFromStorage: () => void;
   initSelectedId: (id: string | null) => void;
   setSelectedId: (id: string | null) => void;
   selectConversation: (id: string) => void;
@@ -74,6 +77,23 @@ interface InboxUiState {
   setHighlightedMsgId: (id: string | null) => void;
 }
 
+const INBOX_DRAFTS_STORAGE_KEY = "cc_inbox_drafts_v1";
+
+function persistDraftsToStorage(draftsByKey: Record<string, string>) {
+  if (typeof window === "undefined") return;
+  try {
+    const entries = Object.entries(draftsByKey)
+      .filter(([k, v]) => k && typeof v === "string" && v.trim().length > 0)
+      .slice(-60);
+    window.localStorage.setItem(
+      INBOX_DRAFTS_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(entries))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function getDraftKey(
   convId: string | null | undefined,
   mode: InboxComposerMode
@@ -97,11 +117,34 @@ export const useInboxStore = create<InboxUiState>((set) => ({
 
   composerMode: "REPLY",
   draftsByKey: {},
+  replyingToByConvId: {},
+  stagedAttachmentsByConvId: {},
   replyingTo: null,
   stagedAttachment: null,
   stagedAttachments: [],
   pendingSendConfirm: null,
   highlightedMsgId: null,
+
+  hydrateDraftsFromStorage: () => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(INBOX_DRAFTS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object") return;
+      const cleaned: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === "string" && v.length > 0) {
+          cleaned[k] = v;
+        }
+      }
+      set((s) => ({
+        draftsByKey: { ...cleaned, ...s.draftsByKey },
+      }));
+    } catch {
+      // ignore invalid storage payload
+    }
+  },
 
   initSelectedId: (id) =>
     set((s) => (s.selectedId === null ? { selectedId: id } : s)),
@@ -109,19 +152,30 @@ export const useInboxStore = create<InboxUiState>((set) => ({
   setSelectedId: (selectedId) => set({ selectedId }),
 
   selectConversation: (id) =>
-    set((s) =>
-      s.selectedId === id
-        ? { mobilePane: "CHAT" }
-        : {
-            selectedId: id,
-            mobilePane: "CHAT",
-            replyingTo: null,
-            highlightedMsgId: null,
-            stagedAttachment: null,
-            stagedAttachments: [],
-            pendingSendConfirm: null,
-          }
-    ),
+    set((s) => {
+      if (s.selectedId === id) {
+        return { mobilePane: "CHAT" };
+      }
+      const nextReplyingMap = s.selectedId
+        ? { ...s.replyingToByConvId, [s.selectedId]: s.replyingTo }
+        : s.replyingToByConvId;
+      const nextStagedMap = s.selectedId
+        ? { ...s.stagedAttachmentsByConvId, [s.selectedId]: s.stagedAttachments }
+        : s.stagedAttachmentsByConvId;
+      const restoredAtts = nextStagedMap[id] ?? [];
+      const restoredReply = nextReplyingMap[id] ?? null;
+      return {
+        selectedId: id,
+        mobilePane: "CHAT",
+        replyingToByConvId: nextReplyingMap,
+        stagedAttachmentsByConvId: nextStagedMap,
+        replyingTo: restoredReply,
+        highlightedMsgId: null,
+        stagedAttachments: restoredAtts,
+        stagedAttachment: restoredAtts[0] ?? null,
+        pendingSendConfirm: null,
+      };
+    }),
 
   setMobilePane: (mobilePane) => set({ mobilePane }),
   setShowRightDrawer: (next) =>
@@ -167,33 +221,71 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       const prev = s.draftsByKey[key] ?? "";
       const text = typeof next === "function" ? next(prev) : next;
       if (prev === text) return s;
+      const nextDrafts = { ...s.draftsByKey };
+      if (text) {
+        nextDrafts[key] = text;
+      } else {
+        delete nextDrafts[key];
+      }
+      persistDraftsToStorage(nextDrafts);
       return {
-        draftsByKey: {
-          ...s.draftsByKey,
-          [key]: text,
-        },
+        draftsByKey: nextDrafts,
       };
     }),
   moveReplyDraftToNote: (convId, text) =>
-    set((s) => ({
-      composerMode: "NOTE",
-      draftsByKey: {
+    set((s) => {
+      const nextDrafts = {
         ...s.draftsByKey,
         [getDraftKey(convId, "NOTE")]: text,
-        [getDraftKey(convId, "REPLY")]: "",
-      },
+      };
+      delete nextDrafts[getDraftKey(convId, "REPLY")];
+      persistDraftsToStorage(nextDrafts);
+      return {
+        composerMode: "NOTE",
+        draftsByKey: nextDrafts,
+      };
+    }),
+  setReplyingTo: (replyingTo) =>
+    set((s) => ({
+      replyingTo,
+      ...(s.selectedId
+        ? {
+            replyingToByConvId: {
+              ...s.replyingToByConvId,
+              [s.selectedId]: replyingTo,
+            },
+          }
+        : {}),
     })),
-  setReplyingTo: (replyingTo) => set({ replyingTo }),
   setStagedAttachment: (stagedAttachment) =>
-    set({
-      stagedAttachment,
-      stagedAttachments: stagedAttachment ? [stagedAttachment] : [],
+    set((s) => {
+      const nextAtts = stagedAttachment ? [stagedAttachment] : [];
+      return {
+        stagedAttachment,
+        stagedAttachments: nextAtts,
+        ...(s.selectedId
+          ? {
+              stagedAttachmentsByConvId: {
+                ...s.stagedAttachmentsByConvId,
+                [s.selectedId]: nextAtts,
+              },
+            }
+          : {}),
+      };
     }),
   setStagedAttachments: (stagedAttachments) =>
-    set({
+    set((s) => ({
       stagedAttachments,
       stagedAttachment: stagedAttachments[0] ?? null,
-    }),
+      ...(s.selectedId
+        ? {
+            stagedAttachmentsByConvId: {
+              ...s.stagedAttachmentsByConvId,
+              [s.selectedId]: stagedAttachments,
+            },
+          }
+        : {}),
+    })),
   addStagedAttachments: (atts) =>
     set((s) => {
       if (atts.length === 0) return s;
@@ -201,6 +293,14 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       return {
         stagedAttachments: merged,
         stagedAttachment: merged[0] ?? null,
+        ...(s.selectedId
+          ? {
+              stagedAttachmentsByConvId: {
+                ...s.stagedAttachmentsByConvId,
+                [s.selectedId]: merged,
+              },
+            }
+          : {}),
       };
     }),
   removeStagedAttachmentAt: (index) =>
@@ -209,6 +309,14 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       return {
         stagedAttachments: next,
         stagedAttachment: next[0] ?? null,
+        ...(s.selectedId
+          ? {
+              stagedAttachmentsByConvId: {
+                ...s.stagedAttachmentsByConvId,
+                [s.selectedId]: next,
+              },
+            }
+          : {}),
       };
     }),
   setPendingSendConfirm: (pendingSendConfirm) => set({ pendingSendConfirm }),

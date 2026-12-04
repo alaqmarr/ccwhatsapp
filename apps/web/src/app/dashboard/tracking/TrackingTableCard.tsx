@@ -146,7 +146,7 @@ export function TrackingTableCard({
             No order tracking links found
           </p>
           <p className="text-xs text-neutral-500 max-w-md mx-auto">
-            Orders pushed via <code className="font-mono">/v1/orders/insert</code> or created above automatically get a live{" "}
+            Synced orders or tracking entries added above automatically get a live customer{" "}
             <code className="font-mono">{trackingOrigin}/&#123;orderno&#125;</code> link here.
           </p>
         </div>

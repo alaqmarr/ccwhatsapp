@@ -1,11 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileAudio,
   FileText,
+  Phone,
   RotateCcw,
   UserCheck,
   Users,
@@ -30,6 +33,8 @@ export function CallQueueItemCard({
     extra?: Record<string, string>
   ) => void;
 }) {
+  const [copiedPhone, setCopiedPhone] = useState(false);
+
   return (
     <div
       className={`rounded-xl border bg-white p-4 space-y-3 shadow-2xs ${
@@ -47,8 +52,32 @@ export function CallQueueItemCard({
               {item.customerName || item.customerPhone || "Unnamed Caller"}
             </span>
             {item.customerPhone && (
-              <span className="text-xs font-mono text-neutral-600">
-                {item.customerPhone}
+              <span className="inline-flex items-center gap-1">
+                <a
+                  href={`tel:${item.customerPhone}`}
+                  title={`Call ${item.customerPhone}`}
+                  className="inline-flex items-center gap-1 text-xs font-mono text-[#008069] hover:underline"
+                >
+                  <Phone className="w-3 h-3" />
+                  <span>{item.customerPhone}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(item.customerPhone);
+                    setCopiedPhone(true);
+                    setTimeout(() => setCopiedPhone(false), 1500);
+                  }}
+                  title="Copy phone number"
+                  aria-label="Copy caller phone number"
+                  className="p-0.5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                >
+                  {copiedPhone ? (
+                    <Check className="w-3 h-3 text-[#008069]" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                </button>
               </span>
             )}
           </div>

@@ -156,14 +156,28 @@ export function InboxChatHeader({
               <span className="truncate">
                 {subtitleParts.join(" • ") || activeConv.customerPhone}
               </span>
-              {!windowStatus.open && (
+              {windowStatus.open &&
+              windowStatus.remainingMinutes !== null &&
+              windowStatus.remainingMinutes <= 180 ? (
+                <span
+                  suppressHydrationWarning
+                  title={windowStatus.label}
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
+                    windowStatus.remainingMinutes <= 45
+                      ? "bg-rose-100 text-rose-800 border border-rose-200"
+                      : "bg-amber-100 text-amber-800 border border-amber-200"
+                  }`}
+                >
+                  Closes in {windowStatus.shortLabel}
+                </span>
+              ) : !windowStatus.open ? (
                 <span
                   suppressHydrationWarning
                   className="text-amber-700 font-medium shrink-0"
                 >
                   • Template only
                 </span>
-              )}
+              ) : null}
             </div>
           </div>
         </button>

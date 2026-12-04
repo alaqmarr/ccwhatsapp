@@ -18,9 +18,12 @@ import {
   formatThreadTimeIst,
   stripWhatsAppFormatting,
 } from "@cc/ui";
-import type { InboxAudienceTab } from "@/lib/inbox-store";
+import { getDraftKey, useInboxStore, type InboxAudienceTab } from "@/lib/inbox-store";
 import type { ConversationSummary } from "@/lib/inbox-server-data";
-import { getInitials } from "./inbox-helpers";
+import {
+  formatWindowCountdown,
+  getInitials,
+} from "./inbox-helpers";
 
 interface ThreadRowProps {
   t: ConversationSummary;
@@ -30,6 +33,7 @@ interface ThreadRowProps {
   hasThreadCallback: boolean;
   hasThreadTask: boolean;
   hasUnreadMention: boolean;
+  draftText: string;
   nowMs: number;
   serverNowMs: number;
   onPrefetch: (id: string) => void;
@@ -62,6 +66,7 @@ const ThreadRow = React.memo(function ThreadRow({
   hasThreadCallback,
   hasThreadTask,
   hasUnreadMention,
+  draftText,
   nowMs,
   serverNowMs,
   onPrefetch,
@@ -72,6 +77,15 @@ const ThreadRow = React.memo(function ThreadRow({
   const isAcrio = t.assignedStaffId === "ACRIO";
   const isActiveAcrio = isAcrio && t.status !== "RESOLVED";
   const isPinned = Boolean(t.pinnedAt);
+  const effectiveNow = nowMs || serverNowMs;
+  const windowInfo =
+    t.status !== "RESOLVED" && !t.isInternalTeamChat
+      ? formatWindowCountdown(t.windowExpiresAt || null, effectiveNow)
+      : null;
+  const showWindowSoon =
+    Boolean(windowInfo?.open) &&
+    windowInfo?.remainingMinutes !== null &&
+    windowInfo!.remainingMinutes <= 180;
   const assigneeShort = t.assignedStaffName
     ? t.assignedStaffName.split(" ")[0]
     : t.assignedTeamName || "";
@@ -172,16 +186,25 @@ const ThreadRow = React.memo(function ThreadRow({
               t.unreadCount > 0 ? "text-[#111b21] font-medium" : "text-[#54656f]"
             }`}
           >
-            {t.lastMessageDirection === "OUTBOUND" && (
-              <WhatsAppMessageTicks
-                status={t.lastMessageStatus || "SENT"}
-                showLabel={false}
-                size={13}
-              />
+            {draftText ? (
+              <>
+                <span className="font-semibold text-rose-700 shrink-0">Draft:</span>
+                <span className="truncate">{draftText}</span>
+              </>
+            ) : (
+              <>
+                {t.lastMessageDirection === "OUTBOUND" && (
+                  <WhatsAppMessageTicks
+                    status={t.lastMessageStatus || "SENT"}
+                    showLabel={false}
+                    size={13}
+                  />
+                )}
+                <span className="truncate">
+                  {stripWhatsAppFormatting(t.lastMessagePreview) || t.customerPhone}
+                </span>
+              </>
             )}
-            <span className="truncate">
-              {stripWhatsAppFormatting(t.lastMessagePreview) || t.customerPhone}
-            </span>
           </p>
           <div className="pointer-events-auto flex items-center gap-1 shrink-0">
             <button
@@ -214,10 +237,11 @@ const ThreadRow = React.memo(function ThreadRow({
         {(hasThreadCallback ||
           hasThreadTask ||
           hasUnreadMention ||
+          showWindowSoon ||
           t.status === "RESOLVED" ||
           isAcrio ||
           assigneeShort) && (
-          <div className="flex items-center gap-1.5 mt-1 min-w-0">
+          <div className="flex items-center flex-wrap gap-1.5 mt-1 min-w-0">
             {hasThreadCallback && (
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium inline-flex items-center gap-0.5 shrink-0">
                 <PhoneCall className="w-2.5 h-2.5" />
@@ -234,6 +258,18 @@ const ThreadRow = React.memo(function ThreadRow({
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium inline-flex items-center gap-0.5 shrink-0">
                 <AtSign className="w-2.5 h-2.5" />
                 <span>Mention</span>
+              </span>
+            )}
+            {showWindowSoon && windowInfo && (
+              <span
+                suppressHydrationWarning
+                className={`text-[10.5px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
+                  (windowInfo.remainingMinutes ?? 999) <= 45
+                    ? "bg-rose-100 text-rose-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                Closes {windowInfo.shortLabel}
               </span>
             )}
             {t.status === "RESOLVED" ? (
@@ -306,6 +342,7 @@ export function ThreadListPane({
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
   onTogglePin: (id: string, nextPinned: boolean) => void;
 }) {
+  const draftsByKey = useInboxStore((s) => s.draftsByKey);
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const selectedThreadIdSet = React.useMemo(
     () => new Set(selectedThreadIds),
@@ -440,6 +477,11 @@ export function ThreadListPane({
                   hasThreadCallback={callbackSet.has(t.id)}
                   hasThreadTask={taskSet.has(t.id)}
                   hasUnreadMention={mentionSet.has(t.id)}
+                  draftText={(
+                    draftsByKey[getDraftKey(t.id, "REPLY")] ||
+                    draftsByKey[getDraftKey(t.id, "NOTE")] ||
+                    ""
+                  ).trim()}
                   nowMs={nowMs}
                   serverNowMs={serverNowMs}
                   onPrefetch={onPrefetch}

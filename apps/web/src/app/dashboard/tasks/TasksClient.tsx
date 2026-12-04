@@ -6,12 +6,16 @@ import {
   Check,
   CheckSquare,
   Clock,
+  Copy,
   ExternalLink,
+  Pencil,
+  Phone,
   Plus,
   Search,
   Send,
   Trash2,
   User,
+  X,
 } from "lucide-react";
 import type { StaffTaskRecord } from "@cc/database";
 import {
@@ -26,6 +30,29 @@ interface TaskStaffOption {
   name: string;
   role: string;
   department: string;
+}
+
+type TaskBucket = "OVERDUE" | "TODAY" | "UPCOMING" | "DONE";
+type BucketFilter = "ALL" | TaskBucket;
+
+const OWNER_STORAGE_KEY = "cc_tasks_owner_filter";
+
+function getTaskBucket(t: StaffTaskRecord, nowMs: number): TaskBucket {
+  if (t.status === "DONE" || t.status === "CANCELLED") return "DONE";
+  if (!t.dueAt) return "UPCOMING";
+  const dueMs = Date.parse(t.dueAt);
+  if (Number.isNaN(dueMs)) return "UPCOMING";
+  if (dueMs < nowMs) return "OVERDUE";
+  const todayPrefix = new Date(nowMs + 19800000).toISOString().slice(0, 10);
+  const dueIstDay = new Date(dueMs + 19800000).toISOString().slice(0, 10);
+  return dueIstDay === todayPrefix ? "TODAY" : "UPCOMING";
+}
+
+function toIstLocalInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  return new Date(ms + 19800000).toISOString().slice(0, 16);
 }
 
 export function TasksClient({
@@ -43,10 +70,11 @@ export function TasksClient({
 }) {
   const [tasks, setTasks] = useState<StaffTaskRecord[]>(initialTasks);
   const [nowMs, setNowMs] = useState<number>(serverNowMs);
-  const [ownerFilter, setOwnerFilter] = useState<"ALL" | "MINE">("ALL");
+  const [ownerFilter, setOwnerFilter] = useState<"ALL" | "MINE">("MINE");
   const [statusFilter, setStatusFilter] = useState<"PENDING" | "DONE" | "ALL">(
     "PENDING"
   );
+  const [bucketFilter, setBucketFilter] = useState<BucketFilter>("ALL");
   const [search, setSearch] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
 
@@ -60,7 +88,20 @@ export function TasksClient({
   const [newPriority, setNewPriority] = useState<"NORMAL" | "HIGH" | "URGENT">(
     "NORMAL"
   );
+  const [newAutoSendMsg, setNewAutoSendMsg] = useState("");
   const [creating, setCreating] = useState(false);
+
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editPriority, setEditPriority] = useState<"NORMAL" | "HIGH" | "URGENT">(
+    "NORMAL"
+  );
+  const [editDuePreset, setEditDuePreset] = useState("");
+  const [editCustomDueAt, setEditCustomDueAt] = useState("");
+  const [editScheduledMessageText, setEditScheduledMessageText] = useState("");
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -69,6 +110,26 @@ export function TasksClient({
     setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
     }, 3200);
+  };
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(OWNER_STORAGE_KEY);
+      if (saved === "ALL" || saved === "MINE") {
+        setOwnerFilter(saved);
+      }
+    } catch {
+      // ignore storage access issues
+    }
+  }, []);
+
+  const handleSetOwnerFilter = (next: "ALL" | "MINE") => {
+    setOwnerFilter(next);
+    try {
+      window.localStorage.setItem(OWNER_STORAGE_KEY, next);
+    } catch {
+      // ignore storage access issues
+    }
   };
 
   async function reloadTasks() {
@@ -95,56 +156,159 @@ export function TasksClient({
     };
   }, []);
 
+  const ownerCounts = useMemo(() => {
+    let mineOpen = 0;
+    let allOpen = 0;
+    for (const t of tasks) {
+      if (t.status !== "PENDING") continue;
+      allOpen++;
+      if (t.assignedStaffId === currentUserId) mineOpen++;
+    }
+    return { mineOpen, allOpen };
+  }, [currentUserId, tasks]);
+
+  const ownerScopedTasks = useMemo(() => {
+    if (ownerFilter === "MINE") {
+      return tasks.filter((t) => t.assignedStaffId === currentUserId);
+    }
+    return tasks;
+  }, [currentUserId, ownerFilter, tasks]);
+
   const stats = useMemo(() => {
     let overdue = 0;
     let dueToday = 0;
     let upcoming = 0;
     let done = 0;
-    const todayPrefix = new Date(nowMs + 19800000).toISOString().slice(0, 10);
 
-    for (const t of tasks) {
-      if (t.status === "DONE") {
-        done++;
-        continue;
-      }
-      if (t.status !== "PENDING") continue;
-      if (!t.dueAt) {
-        upcoming++;
-        continue;
-      }
-      const dueMs = Date.parse(t.dueAt);
-      if (Number.isNaN(dueMs)) {
-        upcoming++;
-        continue;
-      }
-      if (dueMs < nowMs) {
-        overdue++;
-      } else {
-        const dueIstDay = new Date(dueMs + 19800000).toISOString().slice(0, 10);
-        if (dueIstDay === todayPrefix) {
-          dueToday++;
-        } else {
-          upcoming++;
-        }
-      }
+    for (const t of ownerScopedTasks) {
+      if (t.status === "CANCELLED") continue;
+      const bucket = getTaskBucket(t, nowMs);
+      if (bucket === "DONE") done++;
+      else if (bucket === "OVERDUE") overdue++;
+      else if (bucket === "TODAY") dueToday++;
+      else upcoming++;
     }
     return { overdue, dueToday, upcoming, done };
-  }, [nowMs, tasks]);
+  }, [nowMs, ownerScopedTasks]);
 
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tasks.filter((t) => {
-      if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
-      if (ownerFilter === "MINE" && t.assignedStaffId !== currentUserId) {
+    return ownerScopedTasks.filter((t) => {
+      if (t.status === "CANCELLED") return false;
+      const bucket = getTaskBucket(t, nowMs);
+      if (bucketFilter !== "ALL") {
+        if (bucket !== bucketFilter) return false;
+      } else if (statusFilter !== "ALL" && t.status !== statusFilter) {
         return false;
       }
       if (q) {
-        const hay = `${t.title} ${t.description} ${t.customerName} ${t.customerPhone} ${t.assignedStaffName}`.toLowerCase();
+        const hay =
+          `${t.title} ${t.description} ${t.customerName} ${t.customerPhone} ${t.assignedStaffName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [currentUserId, ownerFilter, search, statusFilter, tasks]);
+  }, [bucketFilter, nowMs, ownerScopedTasks, search, statusFilter]);
+
+  const groupedSections = useMemo(() => {
+    const buckets: Record<TaskBucket, StaffTaskRecord[]> = {
+      OVERDUE: [],
+      TODAY: [],
+      UPCOMING: [],
+      DONE: [],
+    };
+    for (const t of filteredTasks) {
+      buckets[getTaskBucket(t, nowMs)].push(t);
+    }
+    const defs: Array<{
+      key: TaskBucket;
+      title: string;
+      headerClass: string;
+      badgeClass: string;
+      rows: StaffTaskRecord[];
+    }> = [
+      {
+        key: "OVERDUE",
+        title: "Overdue",
+        headerClass: "bg-rose-50/75 text-rose-900 border-b border-rose-200/80",
+        badgeClass: "bg-rose-100 text-rose-800",
+        rows: buckets.OVERDUE,
+      },
+      {
+        key: "TODAY",
+        title: "Due Today",
+        headerClass: "bg-amber-50/70 text-amber-950 border-b border-amber-200/80",
+        badgeClass: "bg-amber-100 text-amber-900",
+        rows: buckets.TODAY,
+      },
+      {
+        key: "UPCOMING",
+        title: "Upcoming",
+        headerClass: "bg-[#f4fbf8] text-[#008069] border-b border-emerald-200/70",
+        badgeClass: "bg-emerald-100 text-[#008069]",
+        rows: buckets.UPCOMING,
+      },
+      {
+        key: "DONE",
+        title: "Completed",
+        headerClass: "bg-neutral-100/80 text-neutral-700 border-b border-neutral-200",
+        badgeClass: "bg-neutral-200 text-neutral-700",
+        rows: buckets.DONE,
+      },
+    ];
+    return defs.filter((s) => s.rows.length > 0);
+  }, [filteredTasks, nowMs]);
+
+  function openEditTask(t: StaffTaskRecord) {
+    setConfirmDeleteId(null);
+    setEditingTaskId(t.id);
+    setEditTitle(t.title);
+    setEditDescription(t.description || "");
+    setEditPriority(
+      t.priority === "URGENT" || t.priority === "HIGH" ? t.priority : "NORMAL"
+    );
+    setEditDuePreset("");
+    setEditCustomDueAt(toIstLocalInputValue(t.dueAt));
+    setEditScheduledMessageText(t.scheduledMessageText || "");
+  }
+
+  async function handleSaveEdit(t: StaffTaskRecord) {
+    if (!editTitle.trim() || busyId) return;
+    setBusyId(t.id);
+    try {
+      const payload: Record<string, unknown> = {
+        id: t.id,
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        priority: editPriority,
+      };
+      if (editDuePreset) {
+        payload.dueText = editDuePreset;
+      } else if (editCustomDueAt) {
+        payload.dueAt = new Date(`${editCustomDueAt}:00+05:30`).toISOString();
+      }
+      if (t.autoSendToClient) {
+        payload.scheduledMessageText = editScheduledMessageText.trim();
+      }
+      const res = await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && data.task) {
+        setTasks((prev) =>
+          prev.map((item) => (item.id === t.id ? data.task : item))
+        );
+        setEditingTaskId(null);
+        notify("Task updated.");
+      } else {
+        notify(data?.error || "Could not update task.");
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handleCreateTask(e: React.FormEvent) {
     e.preventDefault();
@@ -155,19 +319,27 @@ export function TasksClient({
       const customIso = newCustomDueAt
         ? new Date(`${newCustomDueAt}:00+05:30`).toISOString()
         : null;
+      const cleanPhone = newCustomerPhone.trim();
+      const cleanScheduledMsg = newAutoSendMsg.trim();
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: newTitle.trim(),
           customerName: newCustomerName.trim(),
-          customerPhone: newCustomerPhone.trim(),
+          customerPhone: cleanPhone,
           description: newDescription.trim(),
           dueAt: customIso,
           dueText: customIso ? null : newDueText.trim(),
           assignedStaffId: newAssigneeId || currentUserId,
           assignedStaffName: assignee?.name || currentUserName,
           priority: newPriority,
+          ...(cleanScheduledMsg
+            ? {
+                scheduledMessageText: cleanScheduledMsg,
+                autoSendToClient: Boolean(cleanPhone),
+              }
+            : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -178,6 +350,7 @@ export function TasksClient({
         setNewCustomerPhone("");
         setNewDescription("");
         setNewCustomDueAt("");
+        setNewAutoSendMsg("");
         setShowCreateForm(false);
         notify("Task saved.");
       } else {
@@ -209,13 +382,16 @@ export function TasksClient({
     }
   }
 
-  async function handleSnooze(t: StaffTaskRecord, snoozeMinutes: number) {
+  async function handleReschedule(
+    t: StaffTaskRecord,
+    opts: { snoozeMinutes?: number; dueText?: string }
+  ) {
     setBusyId(t.id);
     try {
       const res = await fetch("/api/tasks", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: t.id, snoozeMinutes }),
+        body: JSON.stringify({ id: t.id, ...opts }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
@@ -284,12 +460,25 @@ export function TasksClient({
       });
       if (res.ok) {
         setTasks((prev) => prev.filter((item) => item.id !== t.id));
+        setConfirmDeleteId(null);
         notify("Task removed.");
       }
     } finally {
       setBusyId(null);
     }
   }
+
+  const toggleBucketFilter = (target: TaskBucket) => {
+    setBucketFilter((prev) => {
+      const next = prev === target ? "ALL" : target;
+      if (next === "DONE") {
+        setStatusFilter("DONE");
+      } else if (next !== "ALL" && statusFilter === "DONE") {
+        setStatusFilter("PENDING");
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="w-full min-h-full bg-neutral-50 p-4 sm:p-6 space-y-5">
@@ -322,32 +511,68 @@ export function TasksClient({
         </button>
       </div>
 
-      {/* Stat summary */}
+      {/* Clickable scoped KPI summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl bg-white border border-neutral-200 p-4">
-          <div className="text-xs font-medium text-neutral-600">Overdue</div>
-          <div className="metric-value text-2xl font-bold text-rose-700 mt-1">
-            {stats.overdue}
-          </div>
-        </div>
-        <div className="rounded-xl bg-white border border-neutral-200 p-4">
-          <div className="text-xs font-medium text-neutral-600">Due Today</div>
-          <div className="metric-value text-2xl font-bold text-amber-700 mt-1">
-            {stats.dueToday}
-          </div>
-        </div>
-        <div className="rounded-xl bg-white border border-neutral-200 p-4">
-          <div className="text-xs font-medium text-neutral-600">Upcoming</div>
-          <div className="metric-value text-2xl font-bold text-[#008069] mt-1">
-            {stats.upcoming}
-          </div>
-        </div>
-        <div className="rounded-xl bg-white border border-neutral-200 p-4">
-          <div className="text-xs font-medium text-neutral-600">Completed</div>
-          <div className="metric-value text-2xl font-bold text-neutral-900 mt-1">
-            {stats.done}
-          </div>
-        </div>
+        {(
+          [
+            {
+              key: "OVERDUE" as const,
+              label: "Overdue",
+              count: stats.overdue,
+              valueClass: "text-rose-700",
+              activeRing: "border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/40",
+            },
+            {
+              key: "TODAY" as const,
+              label: "Due Today",
+              count: stats.dueToday,
+              valueClass: "text-amber-700",
+              activeRing: "border-amber-500 ring-2 ring-amber-500/20 bg-amber-50/40",
+            },
+            {
+              key: "UPCOMING" as const,
+              label: "Upcoming",
+              count: stats.upcoming,
+              valueClass: "text-[#008069]",
+              activeRing: "border-[#008069] ring-2 ring-[#008069]/20 bg-[#f4fbf8]",
+            },
+            {
+              key: "DONE" as const,
+              label: "Completed",
+              count: stats.done,
+              valueClass: "text-neutral-900",
+              activeRing: "border-neutral-700 ring-2 ring-neutral-700/15 bg-neutral-100/70",
+            },
+          ] as const
+        ).map((card) => {
+          const active = bucketFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => toggleBucketFilter(card.key)}
+              className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
+                active
+                  ? card.activeRing
+                  : "bg-white border-neutral-200 hover:border-neutral-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-medium text-neutral-600">
+                <span>{card.label}</span>
+                {active && (
+                  <span className="text-[10px] font-semibold text-neutral-700 underline">
+                    Clear
+                  </span>
+                )}
+              </div>
+              <div
+                className={`metric-value text-2xl font-bold mt-1 ${card.valueClass}`}
+              >
+                {card.count}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* New Task Inline Card */}
@@ -406,8 +631,8 @@ export function TasksClient({
               </label>
               <div className="flex flex-wrap gap-1 mb-1.5">
                 {[
+                  { label: "In 30m", val: "in 30 minutes" },
                   { label: "Today 4 PM", val: "today 4pm" },
-                  { label: "In 2 Hours", val: "in 2 hours" },
                   { label: "Tomorrow 11 AM", val: "tomorrow 11am" },
                 ].map((preset) => (
                   <button
@@ -482,6 +707,21 @@ export function TasksClient({
             </div>
           </div>
 
+          {newCustomerPhone.trim().length >= 8 && (
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                Optional WhatsApp Follow-Up Message (auto-sends at due time if 24h chat window is open)
+              </label>
+              <textarea
+                rows={2}
+                value={newAutoSendMsg}
+                onChange={(e) => setNewAutoSendMsg(e.target.value)}
+                placeholder="Write a clear message to send automatically at the scheduled time (optional)..."
+                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs bg-white"
+              />
+            </div>
+          )}
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -501,18 +741,41 @@ export function TasksClient({
         </form>
       )}
 
-      {/* Filter Bar + Task Rows */}
+      {/* Filter Bar + Grouped Task List */}
       <div className="rounded-xl bg-white border border-neutral-200 overflow-hidden">
         <div className="p-3.5 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="cc-segmented">
+              {(["MINE", "ALL"] as const).map((ow) => (
+                <button
+                  key={ow}
+                  type="button"
+                  onClick={() => handleSetOwnerFilter(ow)}
+                  className={`cc-segmented-item px-3 py-1 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 ${
+                    ownerFilter === ow
+                      ? "bg-white text-neutral-900 shadow-2xs"
+                      : "text-neutral-600 hover:text-neutral-900"
+                  }`}
+                >
+                  <span>{ow === "MINE" ? "My Tasks" : "All Team"}</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-neutral-100 text-[10px] tabular-nums text-neutral-700">
+                    {ow === "MINE" ? ownerCounts.mineOpen : ownerCounts.allOpen}
+                  </span>
+                </button>
+              ))}
+            </div>
+
             <div className="cc-segmented">
               {(["PENDING", "DONE", "ALL"] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
-                  onClick={() => setStatusFilter(st)}
+                  onClick={() => {
+                    setStatusFilter(st);
+                    if (bucketFilter !== "ALL") setBucketFilter("ALL");
+                  }}
                   className={`cc-segmented-item px-3 py-1 text-xs font-semibold cursor-pointer ${
-                    statusFilter === st
+                    bucketFilter === "ALL" && statusFilter === st
                       ? "bg-white text-neutral-900 shadow-2xs"
                       : "text-neutral-600 hover:text-neutral-900"
                   }`}
@@ -526,22 +789,24 @@ export function TasksClient({
               ))}
             </div>
 
-            <div className="cc-segmented">
-              {(["ALL", "MINE"] as const).map((ow) => (
-                <button
-                  key={ow}
-                  type="button"
-                  onClick={() => setOwnerFilter(ow)}
-                  className={`cc-segmented-item px-3 py-1 text-xs font-semibold cursor-pointer ${
-                    ownerFilter === ow
-                      ? "bg-white text-neutral-900 shadow-2xs"
-                      : "text-neutral-600 hover:text-neutral-900"
-                  }`}
-                >
-                  {ow === "ALL" ? "All Team" : "My Tasks"}
-                </button>
-              ))}
-            </div>
+            {bucketFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setBucketFilter("ALL")}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e8f5f0] text-[#008069] border border-emerald-200 text-xs font-semibold cursor-pointer"
+              >
+                <span>
+                  {bucketFilter === "OVERDUE"
+                    ? "Overdue only"
+                    : bucketFilter === "TODAY"
+                    ? "Due Today only"
+                    : bucketFilter === "UPCOMING"
+                    ? "Upcoming only"
+                    : "Completed only"}
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
           <div className="relative w-full sm:w-64">
@@ -556,7 +821,7 @@ export function TasksClient({
           </div>
         </div>
 
-        {filteredTasks.length === 0 ? (
+        {groupedSections.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <div className="mx-auto w-10 h-10 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center">
               <CheckSquare className="w-5 h-5" />
@@ -569,221 +834,467 @@ export function TasksClient({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-neutral-200">
-            {filteredTasks.map((t) => {
-              const dueMs =
-                t.dueAt && !Number.isNaN(Date.parse(t.dueAt))
-                  ? Date.parse(t.dueAt)
-                  : null;
-              const isOverdue =
-                t.status === "PENDING" && dueMs !== null && dueMs < nowMs;
-              const isDone = t.status === "DONE";
-              const isRowBusy = busyId === t.id;
-
-              return (
+          <div>
+            {groupedSections.map((section) => (
+              <div key={section.key} className="border-b border-neutral-200 last:border-b-0">
                 <div
-                  key={t.id}
-                  className={`p-3.5 sm:px-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
-                    isDone ? "bg-neutral-50/70 opacity-80" : "bg-white hover:bg-neutral-50/60"
-                  }`}
+                  className={`px-4 py-2 flex items-center justify-between text-xs font-semibold ${section.headerClass}`}
                 >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      disabled={isRowBusy}
-                      onClick={() => void handleToggleStatus(t)}
-                      title={isDone ? "Reopen task" : "Mark task done"}
-                      className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${
-                        isDone
-                          ? "bg-[#008069] border-[#008069] text-white"
-                          : "bg-white border-neutral-300 hover:border-[#008069]"
-                      }`}
-                    >
-                      {isDone && <Check className="w-3.5 h-3.5" />}
-                    </button>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`text-sm font-semibold ${
-                            isDone
-                              ? "line-through text-neutral-500"
-                              : "text-neutral-900"
-                          }`}
-                        >
-                          {t.title}
-                        </span>
-                        {t.source === "ACRIO_NOTE" && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[10.5px] font-semibold">
-                            <AiThinkingOrb
-                              state="breathing"
-                              size={20}
-                              theme="light"
-                              paused
-                              label="Created by ACRIO"
-                            />
-                            <span>via @ACRIO</span>
-                          </span>
-                        )}
-                        {t.priority !== "NORMAL" && (
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
-                              t.priority === "URGENT"
-                                ? "bg-rose-100 text-rose-800"
-                                : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {t.priority}
-                          </span>
-                        )}
-                      </div>
-
-                      {t.description && (
-                        <p className="text-xs text-neutral-600 leading-relaxed line-clamp-2">
-                          {t.description}
-                        </p>
-                      )}
-
-                      {t.autoSendToClient && t.scheduledMessageText && (
-                        <div className="rounded-lg bg-[#f4fbf8] border border-[#008069]/25 px-3 py-2 space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#008069]">
-                              Scheduled WhatsApp message
-                            </span>
-                            {t.sentAt ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
-                                <Check className="w-3 h-3" />
-                                <span>Sent to client</span>
-                              </span>
-                            ) : !isDone ? (
-                              <LiveCountdownBadge
-                                targetIso={t.dueAt}
-                                prefix="Sends in"
-                                dueNowLabel="Sending now..."
-                                mode="sending"
-                              />
-                            ) : null}
-                          </div>
-                          <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5">
-                            <WhatsAppFormattedText
-                              text={t.scheduledMessageText}
-                              className="text-xs leading-relaxed text-neutral-900"
-                            />
-                          </div>
-                          {t.sendError && !t.sentAt && (
-                            <p className="text-[11px] text-rose-700 font-medium">
-                              {t.sendError}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500 pt-0.5">
-                        {t.customerName && (
-                          <span className="inline-flex items-center gap-1 font-medium text-neutral-700">
-                            <User className="w-3 h-3 text-neutral-400" />
-                            <span>
-                              {t.customerName}
-                              {t.customerPhone ? ` (${t.customerPhone})` : ""}
-                            </span>
-                          </span>
-                        )}
-                        {t.dueLabel && (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
-                              isOverdue
-                                ? "bg-rose-100 text-rose-800"
-                                : isDone
-                                ? "bg-neutral-100 text-neutral-600"
-                                : "bg-amber-50 text-amber-900 border border-amber-200"
-                            }`}
-                          >
-                            <Clock className="w-3 h-3" />
-                            <span>
-                              {isOverdue ? `Overdue • ${t.dueLabel}` : t.dueLabel}
-                            </span>
-                          </span>
-                        )}
-                        {!t.autoSendToClient && !isDone && t.dueAt && (
-                          <LiveCountdownBadge
-                            targetIso={t.dueAt}
-                            prefix="Due in"
-                            overduePrefix="Overdue"
-                            mode="due"
-                          />
-                        )}
-                        {t.createdByName && (
-                          <span>Requested by {t.createdByName}</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0 pl-8 lg:pl-0">
-                    <select
-                      aria-label="Assign task to team member"
-                      disabled={isRowBusy}
-                      value={t.assignedStaffId || ""}
-                      onChange={(e) => void handleReassign(t, e.target.value)}
-                      className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs text-neutral-800"
-                    >
-                      <option value="">Unassigned</option>
-                      {staffList.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-
-                    {!isDone && t.autoSendToClient && t.scheduledMessageText && t.conversationId && (
-                      <button
-                        type="button"
-                        disabled={isRowBusy}
-                        onClick={() => void handleSendNow(t)}
-                        className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
-                      >
-                        <Send className="w-3 h-3" />
-                        <span>Send Now</span>
-                      </button>
-                    )}
-
-                    {!isDone && (
-                      <button
-                        type="button"
-                        disabled={isRowBusy}
-                        onClick={() => void handleSnooze(t, 60)}
-                        className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
-                      >
-                        +1h
-                      </button>
-                    )}
-
-                    {t.conversationId && (
-                      <Link
-                        href={`/dashboard/inbox?chat=${encodeURIComponent(
-                          t.conversationId
-                        )}`}
-                        className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200"
-                      >
-                        <span>Open Chat</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </Link>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isRowBusy}
-                      onClick={() => void handleDelete(t)}
-                      title="Delete task"
-                      aria-label="Delete task"
-                      className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <span>{section.title}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] tabular-nums ${section.badgeClass}`}
+                  >
+                    {section.rows.length}
+                  </span>
                 </div>
-              );
-            })}
+                <div className="divide-y divide-neutral-200">
+                  {section.rows.map((t) => {
+                    const dueMs =
+                      t.dueAt && !Number.isNaN(Date.parse(t.dueAt))
+                        ? Date.parse(t.dueAt)
+                        : null;
+                    const isOverdue =
+                      t.status === "PENDING" && dueMs !== null && dueMs < nowMs;
+                    const isDone = t.status === "DONE";
+                    const isRowBusy = busyId === t.id;
+                    const isEditing = editingTaskId === t.id;
+                    const isConfirmingDelete = confirmDeleteId === t.id;
+
+                    return (
+                      <div
+                        key={t.id}
+                        className={`p-3.5 sm:px-4 space-y-3 transition-colors border-l-4 ${
+                          isOverdue
+                            ? "border-l-rose-500 bg-white hover:bg-neutral-50/70"
+                            : section.key === "TODAY"
+                            ? "border-l-amber-400 bg-white hover:bg-neutral-50/70"
+                            : isDone
+                            ? "border-l-transparent bg-neutral-50/70 opacity-85"
+                            : "border-l-emerald-500/40 bg-white hover:bg-neutral-50/60"
+                        }`}
+                      >
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            <button
+                              type="button"
+                              disabled={isRowBusy}
+                              onClick={() => void handleToggleStatus(t)}
+                              title={isDone ? "Reopen task" : "Mark task done"}
+                              className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${
+                                isDone
+                                  ? "bg-[#008069] border-[#008069] text-white"
+                                  : "bg-white border-neutral-300 hover:border-[#008069]"
+                              }`}
+                            >
+                              {isDone && <Check className="w-3.5 h-3.5" />}
+                            </button>
+
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`text-sm font-semibold ${
+                                    isDone
+                                      ? "line-through text-neutral-500"
+                                      : "text-neutral-900"
+                                  }`}
+                                >
+                                  {t.title}
+                                </span>
+                                {t.source === "ACRIO_NOTE" && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[10.5px] font-semibold">
+                                    <AiThinkingOrb
+                                      state="breathing"
+                                      size={20}
+                                      theme="light"
+                                      paused
+                                      label="Created by ACRIO"
+                                    />
+                                    <span>via @ACRIO</span>
+                                  </span>
+                                )}
+                                {t.priority !== "NORMAL" && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                                      t.priority === "URGENT"
+                                        ? "bg-rose-100 text-rose-800"
+                                        : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    {t.priority}
+                                  </span>
+                                )}
+                              </div>
+
+                              {t.description && (
+                                <p className="text-xs text-neutral-600 leading-relaxed line-clamp-2">
+                                  {t.description}
+                                </p>
+                              )}
+
+                              {t.autoSendToClient && t.scheduledMessageText && (
+                                <div className="rounded-lg bg-[#f4fbf8] border border-[#008069]/25 px-3 py-2 space-y-1.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] font-semibold text-[#008069]">
+                                      Scheduled WhatsApp message
+                                    </span>
+                                    {t.sentAt ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                                        <Check className="w-3 h-3" />
+                                        <span>Sent to client</span>
+                                      </span>
+                                    ) : !isDone ? (
+                                      <LiveCountdownBadge
+                                        targetIso={t.dueAt}
+                                        prefix="Sends in"
+                                        dueNowLabel="Sending now..."
+                                        mode="sending"
+                                      />
+                                    ) : null}
+                                  </div>
+                                  <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5">
+                                    <WhatsAppFormattedText
+                                      text={t.scheduledMessageText}
+                                      className="text-xs leading-relaxed text-neutral-900"
+                                    />
+                                  </div>
+                                  {t.sendError && !t.sentAt && (
+                                    <p className="text-[11px] text-rose-700 font-medium">
+                                      {t.sendError}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500 pt-0.5">
+                                {(t.customerName || t.customerPhone) && (
+                                  <span className="inline-flex items-center gap-1.5 font-medium text-neutral-700">
+                                    <User className="w-3 h-3 text-neutral-400" />
+                                    {t.customerName && <span>{t.customerName}</span>}
+                                    {t.customerPhone && (
+                                      <>
+                                        <a
+                                          href={`tel:${t.customerPhone}`}
+                                          className="inline-flex items-center gap-0.5 text-[#008069] hover:underline font-mono"
+                                          title={`Call ${t.customerPhone}`}
+                                        >
+                                          <Phone className="w-3 h-3" />
+                                          <span>{t.customerPhone}</span>
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void navigator.clipboard?.writeText(
+                                              t.customerPhone
+                                            );
+                                            notify("Copied customer phone.");
+                                          }}
+                                          title="Copy phone number"
+                                          className="p-0.5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                                        >
+                                          <Copy className="w-3 h-3" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </span>
+                                )}
+                                {t.dueLabel && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
+                                      isOverdue
+                                        ? "bg-rose-100 text-rose-800"
+                                        : isDone
+                                        ? "bg-neutral-100 text-neutral-600"
+                                        : "bg-amber-50 text-amber-900 border border-amber-200"
+                                    }`}
+                                  >
+                                    <Clock className="w-3 h-3" />
+                                    <span>
+                                      {isOverdue ? `Overdue • ${t.dueLabel}` : t.dueLabel}
+                                    </span>
+                                  </span>
+                                )}
+                                {!t.autoSendToClient && !isDone && t.dueAt && (
+                                  <LiveCountdownBadge
+                                    targetIso={t.dueAt}
+                                    prefix="Due in"
+                                    overduePrefix="Overdue"
+                                    mode="due"
+                                  />
+                                )}
+                                {t.createdByName && (
+                                  <span>Requested by {t.createdByName}</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0 pl-8 lg:pl-0">
+                            <select
+                              aria-label="Assign task to team member"
+                              disabled={isRowBusy}
+                              value={t.assignedStaffId || ""}
+                              onChange={(e) => void handleReassign(t, e.target.value)}
+                              className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs text-neutral-800"
+                            >
+                              <option value="">Unassigned</option>
+                              {staffList.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+
+                            {!isDone &&
+                              t.autoSendToClient &&
+                              t.scheduledMessageText &&
+                              t.conversationId && (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => void handleSendNow(t)}
+                                  className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>Send Now</span>
+                                </button>
+                              )}
+
+                            {!isDone && (
+                              <div className="inline-flex items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 text-[11px] font-medium text-neutral-700">
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() =>
+                                    void handleReschedule(t, { snoozeMinutes: 30 })
+                                  }
+                                  className="px-2 py-0.5 rounded hover:bg-white cursor-pointer"
+                                  title="Snooze 30 minutes"
+                                >
+                                  +30m
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() =>
+                                    void handleReschedule(t, { snoozeMinutes: 60 })
+                                  }
+                                  className="px-2 py-0.5 rounded hover:bg-white cursor-pointer"
+                                  title="Snooze 1 hour"
+                                >
+                                  +1h
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() =>
+                                    void handleReschedule(t, {
+                                      dueText: "tomorrow 11am",
+                                    })
+                                  }
+                                  className="px-2 py-0.5 rounded hover:bg-white cursor-pointer"
+                                  title="Reschedule to tomorrow 11 AM IST"
+                                >
+                                  Tmrw 11am
+                                </button>
+                              </div>
+                            )}
+
+                            {!isDone && (
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() =>
+                                  isEditing ? setEditingTaskId(null) : openEditTask(t)
+                                }
+                                title="Edit task"
+                                aria-label="Edit task"
+                                className={`p-1.5 rounded-lg border cursor-pointer ${
+                                  isEditing
+                                    ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
+                                    : "bg-white border-neutral-200 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50"
+                                }`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {t.conversationId && (
+                              <Link
+                                href={`/dashboard/inbox?chat=${encodeURIComponent(
+                                  t.conversationId
+                                )}`}
+                                className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200"
+                              >
+                                <span>Open Chat</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </Link>
+                            )}
+
+                            {isConfirmingDelete ? (
+                              <div className="inline-flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 px-2 py-1 text-[11px]">
+                                <span className="font-semibold text-rose-800">
+                                  Delete?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => void handleDelete(t)}
+                                  className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+                                >
+                                  Yes
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-1.5 py-0.5 rounded bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => setConfirmDeleteId(t.id)}
+                                title="Delete task"
+                                aria-label="Delete task"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isEditing && (
+                          <div className="ml-8 rounded-xl bg-neutral-50 border border-neutral-200 p-3 space-y-2.5 cc-page-in">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                  Task title
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editTitle}
+                                  onChange={(e) => setEditTitle(e.target.value)}
+                                  className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                  Priority
+                                </label>
+                                <select
+                                  value={editPriority}
+                                  onChange={(e) =>
+                                    setEditPriority(
+                                      e.target.value as "NORMAL" | "HIGH" | "URGENT"
+                                    )
+                                  }
+                                  className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                                >
+                                  <option value="NORMAL">Normal</option>
+                                  <option value="HIGH">High</option>
+                                  <option value="URGENT">Urgent</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                  Due time (IST)
+                                </label>
+                                <div className="flex flex-wrap gap-1 mb-1">
+                                  {[
+                                    { label: "In 30m", val: "in 30 minutes" },
+                                    { label: "In 2h", val: "in 2 hours" },
+                                    { label: "Today 4 PM", val: "today 4pm" },
+                                    { label: "Tmrw 11 AM", val: "tomorrow 11am" },
+                                  ].map((p) => (
+                                    <button
+                                      key={p.val}
+                                      type="button"
+                                      onClick={() => {
+                                        setEditDuePreset(p.val);
+                                        setEditCustomDueAt("");
+                                      }}
+                                      className={`px-2 py-0.5 rounded text-[10.5px] font-medium border cursor-pointer ${
+                                        editDuePreset === p.val
+                                          ? "bg-[#e8f5f0] border-[#008069] text-[#008069]"
+                                          : "bg-white border-neutral-200 text-neutral-700"
+                                      }`}
+                                    >
+                                      {p.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <input
+                                  type="datetime-local"
+                                  value={editCustomDueAt}
+                                  onChange={(e) => {
+                                    setEditCustomDueAt(e.target.value);
+                                    setEditDuePreset("");
+                                  }}
+                                  className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] font-medium text-neutral-600 mb-1">
+                                  Notes / context
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editDescription}
+                                  onChange={(e) => setEditDescription(e.target.value)}
+                                  className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+
+                            {t.autoSendToClient && (
+                              <div>
+                                <label className="block text-[10.5px] font-medium text-[#008069] mb-1">
+                                  Scheduled WhatsApp message text
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={editScheduledMessageText}
+                                  onChange={(e) =>
+                                    setEditScheduledMessageText(e.target.value)
+                                  }
+                                  className="w-full rounded-lg border border-[#008069]/35 bg-white px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                            )}
+
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingTaskId(null)}
+                                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isRowBusy || !editTitle.trim()}
+                                onClick={() => void handleSaveEdit(t)}
+                                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

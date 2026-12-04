@@ -504,3 +504,205 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     error: friendlySendError ? friendlySendError.summary : sendRes.error,
   });
 }
+
+export async function handleRetryFailedMessage(ctx: ConversationActionContext) {
+  const { id, user, body, conv, cRow, customerPhone, nowMs } = ctx;
+  const messageId = String(body.messageId || "").trim();
+  const asDocument = Boolean(body.asDocument);
+  if (!messageId) {
+    return NextResponse.json(
+      { ok: false, error: "messageId is required." },
+      { status: 400 }
+    );
+  }
+
+  const msgRes = await conv.execute({
+    sql: `SELECT id, message_type, body, template_name, metadata_json, direction
+          FROM messages WHERE id = ? AND conversation_id = ? LIMIT 1`,
+    args: [messageId, id],
+  });
+  const row = msgRes.rows[0] as Record<string, unknown> | undefined;
+  if (!row || String(row.direction) !== "OUTBOUND") {
+    return NextResponse.json(
+      { ok: false, error: "Outbound message not found." },
+      { status: 404 }
+    );
+  }
+
+  let meta: Record<string, unknown> = {};
+  try {
+    meta = JSON.parse(String(row.metadata_json || "{}"));
+  } catch {
+    meta = {};
+  }
+
+  const tplName = row.template_name ? String(row.template_name) : undefined;
+  const isTemplate = String(row.message_type) === "TEMPLATE" || Boolean(tplName);
+  if (!isTemplate && !isWhatsAppServiceWindowOpen(cRow.window_expires_at, nowMs)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        windowClosed: true,
+        error:
+          "24-hour WhatsApp chat window is closed. Send an approved template instead.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const rawMedia =
+    meta.media && typeof meta.media === "object"
+      ? (meta.media as Record<string, unknown>)
+      : null;
+  const mediaUrl = String(
+    meta.mediaUrl || meta.imageUrl || rawMedia?.downloadUrl || ""
+  ).trim();
+  const origMediaType = String(
+    meta.mediaType ||
+      (String(row.message_type) !== "TEXT" && String(row.message_type) !== "TEMPLATE"
+        ? row.message_type
+        : "") ||
+      ""
+  )
+    .toUpperCase()
+    .trim();
+
+  const mediaTypes = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
+  const resolvedMediaType = asDocument
+    ? "DOCUMENT"
+    : mediaTypes.find((t) => t === origMediaType) || "DOCUMENT";
+
+  const mediaPayload =
+    mediaUrl && (origMediaType || rawMedia)
+      ? {
+          type: resolvedMediaType as "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT",
+          url: mediaUrl,
+          waMediaId: rawMedia?.mediaId ? String(rawMedia.mediaId) : undefined,
+          caption: rawMedia?.caption ? String(rawMedia.caption) : undefined,
+          fileName: String(
+            meta.fileName || meta.filename || rawMedia?.filename || "attachment"
+          ),
+          mimeType:
+            meta.mimeType || rawMedia?.mimeType
+              ? String(meta.mimeType || rawMedia?.mimeType)
+              : undefined,
+        }
+      : undefined;
+
+  const replyMeta =
+    meta.replyTo && typeof meta.replyTo === "object"
+      ? (meta.replyTo as Record<string, unknown>)
+      : null;
+  const ctaMeta =
+    meta.ctaButton && typeof meta.ctaButton === "object"
+      ? (meta.ctaButton as Record<string, unknown>)
+      : null;
+
+  const msgBody = String(row.body || "").trim();
+  const sendRes = await sendWhatsAppCloudMessage({
+    toPhone: customerPhone,
+    bodyText: msgBody,
+    templateName: tplName,
+    skipAutoChatRecord: Boolean(tplName),
+    replyToWaMessageId: replyMeta?.waMessageId
+      ? String(replyMeta.waMessageId)
+      : undefined,
+    media: mediaPayload,
+    ctaButton:
+      ctaMeta && ctaMeta.url
+        ? {
+            label: String(ctaMeta.label || "Track Order"),
+            url: String(ctaMeta.url),
+            footerText: "Classic Concepts & Classic Edge 53",
+          }
+        : undefined,
+    simulateAsyncDelivery: true,
+  });
+
+  const friendlyErr = !sendRes.ok
+    ? explainMetaWhatsAppError(sendRes.metaErrorCode, sendRes.error)
+    : null;
+
+  const nextMeta = { ...meta };
+  if (sendRes.ok) {
+    delete nextMeta.errorCode;
+    delete nextMeta.errorMessage;
+    delete nextMeta.errorDetails;
+    if (asDocument && mediaPayload) {
+      nextMeta.mediaType = "DOCUMENT";
+    }
+  } else {
+    nextMeta.errorCode = sendRes.metaErrorCode ?? null;
+    nextMeta.errorMessage =
+      friendlyErr?.summary || sendRes.error || "Message failed to send.";
+    nextMeta.errorDetails = friendlyErr?.suggestion || sendRes.error || null;
+  }
+
+  const nextMsgType =
+    asDocument && mediaPayload ? "DOCUMENT" : String(row.message_type);
+
+  await conv.batch(
+    [
+      {
+        sql: `UPDATE messages
+              SET message_type = ?, delivery_status = ?, wa_message_id = ?, metadata_json = ?
+              WHERE id = ?`,
+        args: [
+          nextMsgType,
+          sendRes.deliveryStatus,
+          sendRes.waMessageId || null,
+          JSON.stringify(nextMeta),
+          messageId,
+        ],
+      },
+      {
+        sql: `UPDATE conversations SET last_message_status = ? WHERE id = ?`,
+        args: [sendRes.deliveryStatus, id],
+      },
+    ],
+    "write"
+  );
+
+  if (sendRes.ok) {
+    await settleOpenNoteActionsAfterOutbound({
+      conversationId: id,
+      actorStaffName: user.name,
+      sentMessageId: messageId,
+      sentText: msgBody,
+      isTemplate,
+    }).catch(() => {});
+
+    if (sendRes.mode === "SANDBOX_SIMULATOR") {
+      scheduleSandboxDeliveryReceipt({
+        conversationId: id,
+        messageId,
+        waMessageId: sendRes.waMessageId,
+      });
+    }
+  }
+
+  socketHub.emit("message:status", {
+    conversationId: id,
+    messageId,
+    waMessageId: sendRes.waMessageId,
+    status: sendRes.deliveryStatus,
+    ...(!sendRes.ok
+      ? {
+          errorCode: nextMeta.errorCode,
+          errorMessage: nextMeta.errorMessage,
+          errorDetails: nextMeta.errorDetails,
+        }
+      : {}),
+  });
+  socketHub.emit("conversation:updated", { conversationId: id });
+
+  return NextResponse.json({
+    ok: sendRes.ok,
+    messageId,
+    messageType: nextMsgType,
+    waMessageId: sendRes.waMessageId,
+    deliveryStatus: sendRes.deliveryStatus,
+    errorCode: !sendRes.ok ? nextMeta.errorCode : null,
+    error: !sendRes.ok ? String(nextMeta.errorMessage || "Retry failed.") : undefined,
+  });
+}

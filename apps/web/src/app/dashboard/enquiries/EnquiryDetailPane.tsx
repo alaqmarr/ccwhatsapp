@@ -110,7 +110,7 @@ export default function EnquiryDetailPane({
             <div className="flex flex-wrap items-center gap-2">
               {selectedEnquiry.conversationId && (
                 <Link
-                  href={`/dashboard/inbox?conversationId=${encodeURIComponent(
+                  href={`/dashboard/inbox?chat=${encodeURIComponent(
                     selectedEnquiry.conversationId
                   )}`}
                   className="cc-pill cc-pill-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"

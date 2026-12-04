@@ -79,6 +79,7 @@ export function MessageTimeline({
   sharedMediaVault,
   onSendReadyTemplate,
   onOpenTemplateDialog,
+  onRetryFailedMessage,
   translationsByMsgId,
   attachmentTranslationsByMsgId,
   translatingMsgIds,
@@ -127,6 +128,7 @@ export function MessageTimeline({
   sharedMediaVault?: CustomerSharedMediaRecord[];
   onSendReadyTemplate: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
   onOpenTemplateDialog: () => void;
+  onRetryFailedMessage?: (messageId: string, opts?: { asDocument?: boolean }) => void;
   translationsByMsgId?: Record<string, MessageAiTranslationData>;
   attachmentTranslationsByMsgId?: Record<string, Record<string, MessageAiTranslationData>>;
   translatingMsgIds?: ReadonlySet<string>;
@@ -498,6 +500,8 @@ export function MessageTimeline({
                     onOpenMediaPreview={onOpenMediaPreview}
                     onOpenNewChatWithPhone={onOpenNewChatWithPhone}
                     onCopyToast={onCopyToast}
+                    onRetryFailedMessage={onRetryFailedMessage}
+                    onOpenTemplateDialog={onOpenTemplateDialog}
                   />
                 ))}
             </div>

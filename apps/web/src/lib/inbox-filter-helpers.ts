@@ -4,6 +4,7 @@ export const INBOX_QUICK_FILTERS = [
   "ACTIVE",
   "LEAD_ASSIGNED",
   "WAITING",
+  "EXPIRING_SOON",
   "ACRIO",
   "UNREAD",
   "RESOLVED",
@@ -23,6 +24,7 @@ export interface FilterableConversationSummary {
   unreadCount: number;
   pinnedAt?: string | null;
   lastMessageAt?: string;
+  windowExpiresAt?: string | null;
   collaborators?: ReadonlyArray<{ staffId: string }>;
   isInternalTeamChat?: boolean;
 }
@@ -96,6 +98,11 @@ export function matchesInboxQuickFilter(
   }
   if (quickFilter === "WAITING") {
     return t.status !== "RESOLVED" && Boolean(t.waitingSince);
+  }
+  if (quickFilter === "EXPIRING_SOON") {
+    if (t.status === "RESOLVED" || !t.windowExpiresAt) return false;
+    const diffMs = toTimestampMs(t.windowExpiresAt) - Date.now();
+    return diffMs > 0 && diffMs <= 3 * 60 * 60 * 1000;
   }
   if (quickFilter === "ACRIO") {
     return t.status !== "RESOLVED" && t.assignedStaffId === "ACRIO";

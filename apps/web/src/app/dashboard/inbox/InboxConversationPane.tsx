@@ -19,7 +19,7 @@ import type {
   StagedComposerAttachment,
 } from "@/components/MediaAttachmentTools";
 import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
-import type { InboxMobilePane } from "@/lib/inbox-store";
+import { useInboxStore, type InboxMobilePane } from "@/lib/inbox-store";
 import type {
   ApprovedTemplateOption,
   ChatMessage,
@@ -106,6 +106,7 @@ export function InboxConversationPane({
   addStagedAttachments,
   removeStagedAttachmentAt,
   executeComposerSend,
+  onRetryFailedMessage,
   trackOrderId,
   setTrackOrderId,
   trackBrand,
@@ -246,6 +247,7 @@ export function InboxConversationPane({
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
   }) => Promise<void>;
+  onRetryFailedMessage?: (messageId: string, opts?: { asDocument?: boolean }) => Promise<void>;
   trackOrderId: string;
   setTrackOrderId: (v: string) => void;
   trackBrand: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53";
@@ -774,6 +776,8 @@ export function InboxConversationPane({
     );
   }, [messages, chatSearchQuery]);
 
+  const searchHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const jumpToSearchMatch = useCallback(
     (idx: number) => {
       if (chatSearchMatches.length === 0) return;
@@ -784,6 +788,13 @@ export function InboxConversationPane({
       const target = chatSearchMatches[safeIdx];
       if (target) {
         timelineScrollRef.current?.(target.id);
+        useInboxStore.getState().setHighlightedMsgId(target.id);
+        if (searchHighlightTimerRef.current) {
+          clearTimeout(searchHighlightTimerRef.current);
+        }
+        searchHighlightTimerRef.current = setTimeout(() => {
+          useInboxStore.getState().setHighlightedMsgId(null);
+        }, 2600);
       }
     },
     [chatSearchMatches, timelineScrollRef]
@@ -797,10 +808,7 @@ export function InboxConversationPane({
         showToast("Take over this chat first to attach files.");
         return;
       }
-      if (!windowOpen) {
-        showToast("24-hour chat window is closed. Send a template first.");
-        return;
-      }
+      const switchedToNote = !windowOpen;
       const uploaded: StagedComposerAttachment[] = [];
       try {
         for (let i = 0; i < files.length; i += 1) {
@@ -823,9 +831,11 @@ export function InboxConversationPane({
         } else {
           setStagedAttachment(uploaded[0]);
         }
-        setComposerMode("REPLY");
+        setComposerMode(switchedToNote ? "NOTE" : "REPLY");
         showToast(
-          uploaded.length === 1
+          switchedToNote
+            ? `Attached ${uploaded[0].fileName} to private team note. Press Enter to post.`
+            : uploaded.length === 1
             ? `Attached ${uploaded[0].fileName}. Press Enter to send.`
             : `Attached ${uploaded.length} files. Press Enter to send.`
         );
@@ -1206,6 +1216,7 @@ export function InboxConversationPane({
               setComposerMode("TEMPLATE");
               setTemplateDialogOpen(true);
             }}
+            onRetryFailedMessage={onRetryFailedMessage}
             translationsByMsgId={translationsByMsgId}
             attachmentTranslationsByMsgId={attachmentTranslationsByMsgId}
             translatingMsgIds={translatingMsgIds}
@@ -1272,6 +1283,7 @@ export function InboxConversationPane({
             stagedAttachment={stagedAttachment}
             stagedAttachments={stagedAttachments}
             setStagedAttachment={setStagedAttachment}
+            onAddStagedAttachments={addStagedAttachments}
             onRemoveStagedAttachmentAt={removeStagedAttachmentAt}
             composerInputRef={composerInputRef}
             matchingQuickReplies={matchingQuickReplies}

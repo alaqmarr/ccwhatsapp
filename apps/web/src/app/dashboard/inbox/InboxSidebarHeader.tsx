@@ -278,9 +278,9 @@ export function InboxSidebarHeader({
           )}
         </div>
 
-        {canUseChatFilters && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {(audienceTab === "STAFF_ADMIN"
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {(canUseChatFilters
+            ? audienceTab === "STAFF_ADMIN"
               ? ([
                   { key: "ALL", label: "All" },
                   { key: "UNREAD", label: "Unread" },
@@ -291,29 +291,39 @@ export function InboxSidebarHeader({
                   { key: "ALL", label: "All" },
                   { key: "MINE", label: "Mine" },
                   { key: "UNREAD", label: "Unread" },
+                  { key: "EXPIRING_SOON", label: "Expiring" },
                   { key: "ACTIVE", label: "Open" },
                   { key: "RESOLVED", label: "Done" },
                 ] as const)
-            ).map((pill) => {
-              const active = quickFilter === pill.key;
-              return (
-                <button
-                  key={pill.key}
-                  ref={active ? activeFilterButtonRef : undefined}
-                  type="button"
-                  onClick={() => setQuickFilter(pill.key)}
-                  className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                    active
-                      ? "bg-[#e8f5f0] text-[#008069] font-semibold"
-                      : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
-                  }`}
-                >
-                  <span>{pill.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+            : audienceTab === "STAFF_ADMIN"
+            ? ([
+                { key: "ALL", label: "All" },
+                { key: "UNREAD", label: "Unread" },
+              ] as const)
+            : ([
+                { key: "MINE", label: "Mine" },
+                { key: "UNREAD", label: "Unread" },
+                { key: "EXPIRING_SOON", label: "Expiring" },
+              ] as const)
+          ).map((pill) => {
+            const active = quickFilter === pill.key;
+            return (
+              <button
+                key={pill.key}
+                ref={active ? activeFilterButtonRef : undefined}
+                type="button"
+                onClick={() => setQuickFilter(pill.key)}
+                className={`cc-press cc-pill cc-pill-sm text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? "bg-[#e8f5f0] text-[#008069] font-semibold"
+                    : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"
+                }`}
+              >
+                <span>{pill.label}</span>
+              </button>
+            );
+          })}
+        </div>
 
         {canUseChatFilters && showFiltersPanel && (
           <div className="rounded-xl bg-neutral-50 border border-[#d1d7db]/80 p-2.5 space-y-2 cc-page-in">

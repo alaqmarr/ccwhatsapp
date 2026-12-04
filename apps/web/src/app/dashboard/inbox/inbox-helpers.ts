@@ -172,24 +172,43 @@ export function formatShortThreadTime(iso: string, serverNowMs?: number): string
 export function formatWindowCountdown(
   expiresIso: string | null,
   nowMs: number
-): { open: boolean; label: string } {
+): {
+  open: boolean;
+  label: string;
+  remainingMinutes: number | null;
+  shortLabel: string;
+} {
   if (!expiresIso) {
-    return { open: false, label: "Chat window expired" };
+    return {
+      open: false,
+      label: "Chat window expired",
+      remainingMinutes: null,
+      shortLabel: "",
+    };
   }
   const diffMs = new Date(expiresIso).getTime() - nowMs;
   if (Number.isNaN(diffMs) || diffMs <= 0) {
-    return { open: false, label: "Chat window expired" };
+    return {
+      open: false,
+      label: "Chat window expired",
+      remainingMinutes: null,
+      shortLabel: "",
+    };
   }
-  const totalMinutes = Math.floor(diffMs / 60000);
+  const totalMinutes = Math.max(1, Math.floor(diffMs / 60000));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   const timeText =
     hours > 0
-      ? `${hours}h ${minutes}m`
-      : `${Math.max(1, minutes)}m`;
+      ? minutes > 0
+        ? `${hours}h ${minutes}m`
+        : `${hours}h`
+      : `${totalMinutes}m`;
   return {
     open: true,
     label: `Chat window expires in ${timeText}`,
+    remainingMinutes: totalMinutes,
+    shortLabel: timeText,
   };
 }
 
