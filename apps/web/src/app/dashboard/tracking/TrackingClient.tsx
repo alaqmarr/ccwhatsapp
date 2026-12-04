@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw, Truck } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import {
   ConfirmDialog,
   MetricStatCard,
@@ -310,16 +310,15 @@ export function TrackingClient({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="cc-pill cc-pill-sm text-xs font-semibold text-[#008069] bg-[#e8f5f0] mb-2">
-            <Truck className="w-3.5 h-3.5" />
-            <span>
-              {TRACKING_PUBLIC_DOMAIN} &amp; {TRACKING_SECONDARY_DOMAIN}
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-900">
+              Order Trackings
+            </h1>
+            <span className="text-xs font-medium text-neutral-500">
+              {TRACKING_PUBLIC_DOMAIN} · {TRACKING_SECONDARY_DOMAIN}
             </span>
           </div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#111b21]">
-            Order Trackings
-          </h1>
-          <p className="text-sm text-[#54656f] mt-1">
+          <p className="text-sm text-neutral-600 mt-1">
             Live dynamic tracking links synced with every order across{" "}
             <strong>Pending to Delivered</strong>, complete with courier redirect and 6-stage status page.
           </p>
@@ -358,28 +357,28 @@ export function TrackingClient({
       </div>
 
       {/* Dynamic Link Quick Reference */}
-      <div className="rounded-xl border border-emerald-200/85 bg-[#e8f5f0]/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="space-y-0.5 min-w-0">
-          <div className="font-semibold text-[#111b21]">
+          <div className="font-semibold text-neutral-900">
             Dynamic Tracking Link Pattern
           </div>
-          <div className="text-[#008069] flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="text-neutral-600 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
-              By Order No:{" "}
-              <code className="font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
-                {trackingOrigin}/&#123;orderno&#125;
+              By Order ID:{" "}
+              <code className="font-mono font-semibold text-neutral-900 bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
+                {trackingOrigin}/&#123;Order ID&#125;
               </code>
             </span>
             <span>
               By AWB:{" "}
-              <code className="font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
-                {trackingOrigin}/&#123;awbNo&#125;
+              <code className="font-mono font-semibold text-neutral-900 bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
+                {trackingOrigin}/&#123;AWB&#125;
               </code>
             </span>
             <span>
               Status Card Only:{" "}
-              <code className="font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded border border-emerald-200">
-                {trackingOrigin}/&#123;orderno&#125;?status=1
+              <code className="font-mono font-semibold text-neutral-900 bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
+                {trackingOrigin}/&#123;Order ID&#125;?status=1
               </code>
             </span>
           </div>

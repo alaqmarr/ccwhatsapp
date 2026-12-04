@@ -81,10 +81,10 @@ export function OrderTracker({
                   <span
                     className={`relative z-10 w-7 h-7 rounded-full text-[11px] font-bold inline-flex items-center justify-center transition-colors ${
                       isCurrent
-                        ? "cc-tracker-node-active bg-[#008069] text-white ring-4 ring-[#e8f5f0]"
+                        ? "bg-[#008069] text-white ring-4 ring-[#008069]/15"
                         : isCompleted
                         ? "bg-[#008069] text-white"
-                        : "bg-white border-2 border-slate-200 text-slate-400 group-hover:border-slate-300"
+                        : "bg-white border-2 border-neutral-200 text-neutral-400 group-hover:border-neutral-300"
                     }`}
                   >
                     {isCompleted ? (
@@ -118,7 +118,7 @@ export function OrderTracker({
                     {st.label}
                   </span>
                   {isCurrent && !compact && (
-                    <span className="mt-1 px-2 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] text-[10px] font-semibold">
+                    <span className="mt-1 rounded bg-[#e8f5f0] px-1.5 py-0.5 text-[10.5px] font-medium text-[#008069]">
                       Current step
                     </span>
                   )}
@@ -141,10 +141,10 @@ export function OrderTracker({
                 <span
                   className={`w-6 h-6 rounded-full text-[10.5px] font-bold inline-flex items-center justify-center ${
                     isCurrent
-                      ? "cc-tracker-node-active bg-[#008069] text-white ring-3 ring-[#e8f5f0]"
+                      ? "bg-[#008069] text-white ring-3 ring-[#008069]/15"
                       : isCompleted
                       ? "bg-[#008069] text-white"
-                      : "bg-white border-2 border-slate-200 text-slate-400"
+                      : "bg-white border-2 border-neutral-200 text-neutral-400"
                   }`}
                 >
                   {isCompleted ? (
@@ -193,13 +193,13 @@ export function OrderTracker({
                     {st.label}
                   </span>
                   {isCurrent && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#e8f5f0] text-[#008069] text-[10px] font-semibold">
+                    <span className="rounded bg-[#e8f5f0] px-1.5 py-0.5 text-[10.5px] font-medium text-[#008069]">
                       Current step
                     </span>
                   )}
                 </div>
                 {!compact && isCurrent && st.description && (
-                  <p className="text-[11.5px] text-[#54656f] mt-0.5 leading-snug">
+                  <p className="text-[11.5px] text-neutral-600 mt-0.5 leading-snug">
                     {st.description}
                   </p>
                 )}
@@ -213,7 +213,7 @@ export function OrderTracker({
       {!compact && shownStage?.description && (
         <div
           key={`${shownIdx}_${shownStage.key}`}
-          className="hidden md:flex cc-thinking-step-in items-center justify-between gap-3 rounded-xl bg-[#f7f8fa] border border-slate-200/80 px-3.5 py-2.5 text-xs"
+          className="hidden md:flex items-center justify-between gap-3 rounded-lg bg-neutral-50 border border-neutral-200 px-4 py-2.5 text-xs"
         >
           <div className="min-w-0">
             <span className="font-semibold text-[#111b21]">

@@ -7,25 +7,17 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Calendar,
   Check,
-  CheckCircle2,
-  Clock,
   Copy,
   ExternalLink,
-  Package,
   RefreshCw,
   Search,
-  ShieldCheck,
-  Truck,
-  User,
 } from "lucide-react";
 import {
   ClassicConceptsMark,
   ClassicConceptsWordmark,
   ClassicEdgeMark,
   ClassicEdgeWordmark,
-  ECOSYSTEM_TRACKING_WALLPAPER_STYLE,
   OrderTracker,
   WhatsAppLogoIcon,
   formatDateTimeIst,
@@ -58,44 +50,44 @@ const ORDER_STAGES = [
   {
     key: "pending",
     label: "Pending",
-    hint: "Order received by Classic Concepts / Classic Edge 53 desk.",
+    hint: "Order received by our team.",
     description:
-      "We have received your order details and our team is checking the specifications.",
+      "We have received your order and are checking the details.",
   },
   {
     key: "new",
     label: "New",
-    hint: "Order confirmed and queued for workshop scheduling.",
+    hint: "Order confirmed and added to our workshop schedule.",
     description:
-      "Your order is confirmed and scheduled in our workshop production queue.",
+      "Your order is confirmed and queued to start work in our workshop.",
   },
   {
     key: "under cutting",
     label: "Under Cutting",
-    hint: "Your order is in precision fabrication at our facility.",
+    hint: "Your order is being made in our workshop.",
     description:
-      "Your acrylic pieces are currently being laser-cut, crafted, and quality-checked.",
+      "Our workshop team is cutting, finishing, and checking your order.",
   },
   {
     key: "ready to ship",
     label: "Ready to Ship",
-    hint: "Fabrication and quality checks are complete; packing for dispatch.",
+    hint: "Order is complete and packed for dispatch.",
     description:
-      "Production is complete and your order is packed safely for dispatch.",
+      "Work is finished and your order is packed safely for courier pickup.",
   },
   {
     key: "shipped",
     label: "Shipped",
-    hint: "Handed over to the courier partner and moving toward you.",
+    hint: "Handed over to the courier and on the way.",
     description:
-      "Your parcel has been handed over to the courier and is on its way.",
+      "Your parcel has been picked up by the courier and is moving toward your address.",
   },
   {
     key: "delivered",
     label: "Delivered",
-    hint: "Shipment marked delivered at the destination address.",
+    hint: "Delivered to your address.",
     description:
-      "Your order has been delivered. Reach out anytime if you need help.",
+      "Your order has been delivered. Message us on WhatsApp if you need any help.",
   },
 ] as const;
 
@@ -124,7 +116,7 @@ function getStageBadgeStyle(stepIndex: number): string {
   if (stepIndex === 4) return "bg-sky-50 text-sky-800 border-sky-200";
   if (stepIndex === 3) return "bg-[#e8f5f0] text-[#008069] border-[#a7dfd0]";
   if (stepIndex === 2) return "bg-amber-50 text-amber-800 border-amber-200";
-  return "bg-slate-100 text-slate-800 border-slate-200";
+  return "bg-neutral-100 text-neutral-800 border-neutral-200";
 }
 
 export function OrderTrackingDetailClient({
@@ -145,6 +137,7 @@ export function OrderTrackingDetailClient({
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<"" | "LINK" | "AWB">("");
+  const [headerQuery, setHeaderQuery] = useState("");
   const [searchDraft, setSearchDraft] = useState(requestedId);
 
   const displayOrderId =
@@ -205,9 +198,8 @@ export function OrderTrackingDetailClient({
     }
   }
 
-  function handleSearchAnother(e: React.FormEvent) {
-    e.preventDefault();
-    const cleaned = searchDraft.trim();
+  function navigateToOrder(rawOrderInput: string) {
+    const cleaned = rawOrderInput.trim();
     if (!cleaned) return;
     const targetPath = isTrackingHost
       ? `/${encodeURIComponent(cleaned)}`
@@ -216,17 +208,14 @@ export function OrderTrackingDetailClient({
   }
 
   return (
-    <div
-      style={ECOSYSTEM_TRACKING_WALLPAPER_STYLE}
-      className="min-h-dvh text-[#111b21] flex flex-col justify-between cc-page-in"
-    >
-      <header className="bg-white/95 backdrop-blur-xs border-b border-[#d1d7db]/85 sticky top-0 z-30">
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-dvh bg-neutral-50 text-neutral-900 flex flex-col justify-between">
+      <header className="w-full bg-white border-b border-neutral-200 sticky top-0 z-30">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {isEdgeOrder ? (
               <div className="flex items-center gap-3">
                 <ClassicEdgeWordmark height={34} />
-                <span className="hidden sm:inline-block h-5 w-px bg-slate-200" />
+                <span className="hidden sm:inline-block h-5 w-px bg-neutral-200" />
                 <ClassicConceptsWordmark
                   height={28}
                   variant="light"
@@ -236,7 +225,7 @@ export function OrderTrackingDetailClient({
             ) : (
               <div className="flex items-center gap-3">
                 <ClassicConceptsWordmark height={36} variant="light" />
-                <span className="hidden sm:inline-block h-5 w-px bg-slate-200" />
+                <span className="hidden sm:inline-block h-5 w-px bg-neutral-200" />
                 <ClassicEdgeWordmark
                   height={26}
                   className="hidden sm:block opacity-90"
@@ -246,18 +235,44 @@ export function OrderTrackingDetailClient({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                navigateToOrder(headerQuery);
+              }}
+              className="hidden md:flex items-center gap-1.5"
+            >
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={headerQuery}
+                  onChange={(e) => setHeaderQuery(e.target.value)}
+                  placeholder="Order ID or AWB..."
+                  aria-label="Search another Order ID or AWB"
+                  className="w-48 lg:w-60 rounded-lg border border-neutral-300 bg-white pl-8 pr-2.5 py-1.5 text-xs font-mono text-neutral-900 placeholder:font-sans placeholder:text-neutral-400 focus:outline-none focus:border-[#008069]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Go
+              </button>
+            </form>
+
             <Link
               href={portalHomeHref}
-              className="cc-btn cc-btn-sm cc-btn-secondary"
+              className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Track Another Order</span>
+              <span>Track Another</span>
             </Link>
             <a
               href={waSupportUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="cc-btn cc-btn-sm bg-[#e8f5f0] hover:bg-[#d7efe6] text-[#008069] border border-[#a7dfd0]"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100/70 text-[#008069] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <WhatsAppLogoIcon size={14} />
               <span className="hidden sm:inline">WhatsApp Support</span>
@@ -267,249 +282,291 @@ export function OrderTrackingDetailClient({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+      <main className="flex-1 w-full">
         {tracking ? (
-          <div className="space-y-5">
-            {/* Hero Order Summary & 6-Stage Progress */}
-            <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-7 cc-bubble-surface space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
-                      {isEdgeOrder ? (
-                        <ClassicEdgeMark size={15} />
-                      ) : (
-                        <ClassicConceptsMark size={15} />
-                      )}
-                      <span>{tracking.brandLabel}</span>
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ${getStageBadgeStyle(
-                        activeStep
-                      )}`}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{activeStage.label}</span>
-                    </span>
+          <div className="w-full">
+            {/* Full-Width Order Status & Stepper Band */}
+            <section className="w-full bg-white border-b border-neutral-200">
+              <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-neutral-700">
+                        {isEdgeOrder ? (
+                          <ClassicEdgeMark size={14} />
+                        ) : (
+                          <ClassicConceptsMark size={14} />
+                        )}
+                        <span>{tracking.brandLabel}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>Updated {formatDateTimeIst(tracking.updatedAt)}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h1 className="font-mono text-2xl sm:text-3xl font-semibold tracking-tight text-neutral-900 [overflow-wrap:anywhere]">
+                        Order {displayOrderId}
+                      </h1>
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${getStageBadgeStyle(
+                          activeStep
+                        )}`}
+                      >
+                        {activeStage.label}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-neutral-600">{activeStage.hint}</p>
                   </div>
 
-                  <div className="flex flex-wrap items-baseline gap-2.5">
-                    <span className="text-xs font-medium text-[#54656f]">
-                      Order ID
-                    </span>
-                    <h1 className="font-mono text-xl sm:text-2xl font-bold tracking-tight text-[#111b21] [overflow-wrap:anywhere]">
-                      {displayOrderId}
-                    </h1>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(
+                          "LINK",
+                          typeof window !== "undefined"
+                            ? window.location.href
+                            : tracking.publicTrackingUrl
+                        )
+                      }
+                      className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      {copiedKey === "LINK" ? (
+                        <Check className="w-3.5 h-3.5 text-[#008069]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedKey === "LINK" ? "Copied Link" : "Copy Link"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshStatus()}
+                      disabled={refreshing}
+                      className="rounded-lg bg-[#008069] hover:bg-[#006b57] text-white px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
+                      />
+                      <span>{refreshing ? "Refreshing..." : "Refresh Status"}</span>
+                    </button>
                   </div>
-                  <p className="text-sm text-[#54656f]">{activeStage.hint}</p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleCopy(
-                        "LINK",
-                        typeof window !== "undefined"
-                          ? window.location.href
-                          : tracking.publicTrackingUrl
-                      )
-                    }
-                    className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
-                  >
-                    {copiedKey === "LINK" ? (
-                      <Check className="w-3.5 h-3.5 text-[#008069]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedKey === "LINK" ? "Copied Link" : "Copy Link"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRefreshStatus()}
-                    disabled={refreshing}
-                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-60"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
-                    />
-                    <span>{refreshing ? "Refreshing..." : "Refresh Status"}</span>
-                  </button>
+                {refreshError && (
+                  <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                    <span>{refreshError}</span>
+                  </div>
+                )}
+
+                <div className="border-t border-neutral-100 pt-6">
+                  <OrderTracker stages={ORDER_STAGES} activeIndex={activeStep} />
                 </div>
               </div>
-
-              {refreshError && (
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-                  <span>{refreshError}</span>
-                </div>
-              )}
-
-              {/* 6-Stage Animated Fulfillment Milestone Tracker */}
-              <OrderTracker stages={ORDER_STAGES} activeIndex={activeStep} />
             </section>
 
-            {/* Order Info & Courier Section */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Order Summary Card */}
-              <section className="lg:col-span-7 bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-6 cc-bubble-surface space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <h2 className="font-display text-base font-semibold text-[#111b21] flex items-center gap-2">
-                    <Package className="w-4 h-4 text-[#008069]" />
-                    <span>Order Summary</span>
+            {/* Full-Width 12-Column Details Grid */}
+            <div className="w-full px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Order Details & Stage List */}
+              <section className="lg:col-span-7 xl:col-span-8 bg-white border border-neutral-200 rounded-lg overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-3">
+                  <h2 className="font-display text-sm font-semibold text-neutral-900">
+                    Order Details
                   </h2>
-                  <span className="text-xs text-[#54656f]">
-                    Updated {formatDateTimeIst(tracking.updatedAt)}
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600">
+                    {isEdgeOrder ? (
+                      <ClassicEdgeMark size={14} />
+                    ) : (
+                      <ClassicConceptsMark size={14} />
+                    )}
+                    <span>{tracking.brandLabel}</span>
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
-                  <div className="sm:col-span-2 rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                    <dt className="text-xs font-medium text-[#54656f]">
-                      Product / Description
+                <dl className="divide-y divide-neutral-200 text-sm">
+                  <div className="px-5 py-4 space-y-1">
+                    <dt className="text-xs font-medium text-neutral-500">
+                      Item / Description
                     </dt>
-                    <dd className="font-semibold text-[#111b21] [overflow-wrap:anywhere]">
+                    <dd className="font-semibold text-neutral-900 [overflow-wrap:anywhere]">
                       {tracking.itemname ||
                         tracking.itemsSummary ||
                         "Custom Acrylic Order"}
                     </dd>
                   </div>
 
-                  <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                    <dt className="text-xs font-medium text-[#54656f]">
-                      Quantity
-                    </dt>
-                    <dd className="font-mono font-semibold text-[#111b21] tabular-nums">
-                      {tracking.qty || "1"}
-                    </dd>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-neutral-200">
+                    <div className="px-5 py-4 space-y-1">
+                      <dt className="text-xs font-medium text-neutral-500">
+                        Quantity
+                      </dt>
+                      <dd className="font-mono font-semibold text-neutral-900 tabular-nums">
+                        {tracking.qty || "1"}
+                      </dd>
+                    </div>
+
+                    <div className="px-5 py-4 space-y-1">
+                      <dt className="text-xs font-medium text-neutral-500">
+                        Brand
+                      </dt>
+                      <dd className="font-semibold text-neutral-900">
+                        {tracking.brandLabel}
+                      </dd>
+                    </div>
+
+                    <div className="px-5 py-4 space-y-1">
+                      <dt className="text-xs font-medium text-neutral-500">
+                        {tracking.salesperson ? "Sales Coordinator" : "Current Stage"}
+                      </dt>
+                      <dd className="font-semibold text-neutral-900">
+                        {tracking.salesperson || activeStage.label}
+                      </dd>
+                    </div>
                   </div>
 
-                  <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                    <dt className="text-xs font-medium text-[#54656f]">Brand</dt>
-                    <dd className="font-semibold text-[#111b21] flex items-center gap-1.5">
-                      {isEdgeOrder ? (
-                        <ClassicEdgeMark size={15} />
-                      ) : (
-                        <ClassicConceptsMark size={15} />
+                  {(tracking.dispatchdate || tracking.estimatedDelivery) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-neutral-200">
+                      {tracking.dispatchdate && (
+                        <div className="px-5 py-4 space-y-1">
+                          <dt className="text-xs font-medium text-neutral-500">
+                            Planned Dispatch Date
+                          </dt>
+                          <dd className="font-mono font-semibold text-neutral-900">
+                            {tracking.dispatchdate}
+                          </dd>
+                        </div>
                       )}
-                      <span>{tracking.brandLabel}</span>
-                    </dd>
-                  </div>
-
-                  {tracking.dispatchdate && (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                      <dt className="text-xs font-medium text-[#54656f] flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>Planned Dispatch Date</span>
-                      </dt>
-                      <dd className="font-mono font-semibold text-[#111b21]">
-                        {tracking.dispatchdate}
-                      </dd>
-                    </div>
-                  )}
-
-                  {tracking.estimatedDelivery && (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                      <dt className="text-xs font-medium text-[#54656f] flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>Estimated Delivery</span>
-                      </dt>
-                      <dd className="font-mono font-semibold text-[#111b21]">
-                        {tracking.estimatedDelivery}
-                      </dd>
-                    </div>
-                  )}
-
-                  {tracking.salesperson && (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                      <dt className="text-xs font-medium text-[#54656f] flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5" />
-                        <span>Sales Coordinator</span>
-                      </dt>
-                      <dd className="font-semibold text-[#111b21]">
-                        {tracking.salesperson}
-                      </dd>
+                      {tracking.estimatedDelivery && (
+                        <div className="px-5 py-4 space-y-1">
+                          <dt className="text-xs font-medium text-neutral-500">
+                            Estimated Delivery
+                          </dt>
+                          <dd className="font-mono font-semibold text-neutral-900">
+                            {tracking.estimatedDelivery}
+                          </dd>
+                        </div>
+                      )}
                     </div>
                   )}
                 </dl>
+
+                <div className="border-t border-neutral-200 px-5 py-4 space-y-3">
+                  <h3 className="text-xs font-semibold text-neutral-900">
+                    Order Stages
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 text-xs">
+                    {ORDER_STAGES.map((stage, idx) => {
+                      const isDone = idx < activeStep;
+                      const isCurrent = idx === activeStep;
+                      return (
+                        <div
+                          key={stage.key}
+                          className="flex items-start justify-between gap-3 py-1.5 border-b border-neutral-100 last:border-b-0"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div
+                              className={`font-semibold ${
+                                isCurrent
+                                  ? "text-[#008069]"
+                                  : isDone
+                                  ? "text-neutral-900"
+                                  : "text-neutral-500"
+                              }`}
+                            >
+                              {idx + 1}. {stage.label}
+                            </div>
+                            <p className="text-neutral-500 leading-snug">
+                              {stage.hint}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                              isCurrent
+                                ? "bg-[#e8f5f0] text-[#008069]"
+                                : isDone
+                                ? "bg-neutral-100 text-neutral-700"
+                                : "text-neutral-400"
+                            }`}
+                          >
+                            {isDone ? "Done" : isCurrent ? "Current" : "Upcoming"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </section>
 
-              {/* Courier & Delivery Details Card */}
-              <div className="lg:col-span-5 space-y-4">
-                <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-6 cc-bubble-surface space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <h2 className="font-display text-base font-semibold text-[#111b21] flex items-center gap-2">
-                      <Truck className="w-4 h-4 text-[#008069]" />
-                      <span>Courier &amp; Delivery</span>
-                    </h2>
-                  </div>
+              {/* Courier, AWB & Dispatch Support Panel */}
+              <aside className="lg:col-span-5 xl:col-span-4 bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-200 overflow-hidden">
+                <div className="px-5 py-3.5">
+                  <h2 className="font-display text-sm font-semibold text-neutral-900">
+                    Courier &amp; Delivery
+                  </h2>
+                </div>
 
-                  <div className="space-y-3 text-sm">
-                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
-                      <div className="text-xs font-medium text-[#54656f]">
-                        Courier Partner
-                      </div>
-                      <div className="font-semibold text-[#111b21]">
-                        {courierDisplay}
-                      </div>
+                <div className="px-5 py-4 space-y-4 text-sm">
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-neutral-500">
+                      Courier Partner
                     </div>
+                    <div className="font-semibold text-neutral-900">
+                      {courierDisplay}
+                    </div>
+                  </div>
 
-                    {awbValue ? (
-                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-[#54656f]">
-                            AWB / Tracking Number
-                          </div>
-                          <div className="font-mono font-bold text-[#111b21] truncate mt-0.5">
-                            {awbValue}
-                          </div>
+                  {awbValue ? (
+                    <div className="border-t border-neutral-100 pt-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-neutral-500">
+                          AWB / Tracking Number
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy("AWB", awbValue)}
-                          className="cc-btn cc-btn-sm cc-btn-secondary shrink-0 cursor-pointer"
-                        >
-                          {copiedKey === "AWB" ? (
-                            <Check className="w-3.5 h-3.5 text-[#008069]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          <span>{copiedKey === "AWB" ? "Copied" : "Copy"}</span>
-                        </button>
+                        <div className="font-mono font-bold text-neutral-900 truncate mt-0.5">
+                          {awbValue}
+                        </div>
                       </div>
-                    ) : (
-                      <div className="rounded-xl bg-amber-50/75 border border-amber-200 p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
-                        <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                        <p className="leading-relaxed">
-                          Your order is currently being prepared by our workshop
-                          team. Once handed over to the courier, your AWB number
-                          and live carrier tracking link will appear right here on
-                          this page.
-                        </p>
-                      </div>
-                    )}
-
-                    {hasCourierUrl && tracking.providerTrackingUrl && (
-                      <a
-                        href={tracking.providerTrackingUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="cc-btn cc-btn-primary w-full justify-center py-2.5"
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy("AWB", awbValue)}
+                        className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-2.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                       >
-                        <span>Open {tracking.providerName} Live Tracking</span>
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                    )}
-                  </div>
-                </section>
+                        {copiedKey === "AWB" ? (
+                          <Check className="w-3.5 h-3.5 text-[#008069]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedKey === "AWB" ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="border-l-2 border-amber-500 bg-amber-50/50 pl-3.5 pr-3 py-2.5 text-xs text-neutral-700 leading-relaxed">
+                      Your order is currently being prepared by our workshop team.
+                      Once handed over to the courier, your AWB number and live
+                      carrier tracking link will appear right here.
+                    </div>
+                  )}
 
-                <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 cc-bubble-surface space-y-3">
-                  <div className="text-sm font-semibold text-[#111b21]">
-                    Need dispatch help?
+                  {hasCourierUrl && tracking.providerTrackingUrl && (
+                    <a
+                      href={tracking.providerTrackingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full rounded-lg bg-[#008069] hover:bg-[#006b57] text-white py-2.5 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <span>Open {tracking.providerName} Live Tracking</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+
+                <div className="px-5 py-4 bg-neutral-50/60 space-y-2.5">
+                  <div className="text-sm font-semibold text-neutral-900">
+                    Need help with this order?
                   </div>
-                  <p className="text-xs text-[#54656f] leading-relaxed">
+                  <p className="text-xs text-neutral-600 leading-relaxed">
                     Message our dispatch desk directly on WhatsApp with Order{" "}
-                    <span className="font-mono font-semibold text-[#111b21]">
+                    <span className="font-mono font-semibold text-neutral-900">
                       {displayOrderId}
                     </span>{" "}
                     and our team will assist right away.
@@ -518,81 +575,76 @@ export function OrderTrackingDetailClient({
                     href={waSupportUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="cc-btn cc-btn-sm cc-btn-secondary w-full justify-center text-[#008069]"
+                    className="w-full rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[#008069] py-2 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <WhatsAppLogoIcon size={14} />
                     <span>Message Dispatch Desk on WhatsApp</span>
                   </a>
-                </section>
-              </div>
+                </div>
+              </aside>
             </div>
           </div>
         ) : (
-          <div className="max-w-xl mx-auto">
-            <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-6 sm:p-8 cc-bubble-surface space-y-5 text-center">
-              <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">
-                <AlertCircle className="w-6 h-6" />
-              </div>
-
+          <div className="w-full px-4 sm:px-6 lg:px-8 py-8">
+            <section className="w-full bg-white border border-neutral-200 rounded-lg p-6 sm:p-8 space-y-5">
               <div className="space-y-1.5">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#111b21]">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-700">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>Shipment Not Found</span>
+                </div>
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-neutral-900">
                   Order{" "}
                   <span className="font-mono">{requestedId || "Unknown"}</span>{" "}
                   not found
                 </h1>
-                <p className="text-sm text-[#54656f] leading-relaxed">
+                <p className="text-sm text-neutral-600 leading-relaxed">
                   Please check the Order ID or AWB number on your invoice or
-                  WhatsApp message, or try searching another Order ID below.
+                  WhatsApp confirmation, or search another Order ID below.
                 </p>
               </div>
 
-              <form onSubmit={handleSearchAnother} className="space-y-3 text-left">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  navigateToOrder(searchDraft);
+                }}
+                className="flex flex-col sm:flex-row gap-2.5"
+              >
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchDraft}
                     onChange={(e) => setSearchDraft(e.target.value)}
                     placeholder="Example: CC-2026-1089 or CE53-2026-401"
-                    className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-sm font-mono font-medium text-[#111b21] focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
+                    className="w-full rounded-lg border border-neutral-300 bg-white pl-10 pr-4 py-2.5 text-sm font-mono font-medium text-neutral-900 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
                   />
                 </div>
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <button
-                    type="submit"
-                    className="flex-1 cc-btn cc-btn-primary justify-center cursor-pointer"
-                  >
-                    <span>Look Up Order</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <a
-                    href={waSupportUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 cc-btn cc-btn-secondary justify-center text-[#008069]"
-                  >
-                    <WhatsAppLogoIcon size={14} />
-                    <span>Ask Dispatch Desk</span>
-                  </a>
-                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#008069] hover:bg-[#006b57] text-white px-5 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shrink-0"
+                >
+                  <span>Check Status</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <a
+                  href={waSupportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[#008069] px-4 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                >
+                  <WhatsAppLogoIcon size={14} />
+                  <span>Ask on WhatsApp</span>
+                </a>
               </form>
             </section>
           </div>
         )}
-
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-[#3b4a54] pt-6">
-          <span className="inline-flex items-center gap-1.5 bg-white/85 backdrop-blur-xs border border-[#d1d7db]/80 px-3.5 py-1.5 rounded-full shadow-2xs">
-            <ShieldCheck className="w-4 h-4 text-[#008069]" />
-            <span>
-              Official Shipment Portal for Classic Concepts &amp; Classic Edge 53
-            </span>
-          </span>
-        </div>
       </main>
 
-      <footer className="py-4 px-4 text-center text-xs text-slate-500 border-t border-[#d1d7db]/85 bg-white/95">
-        Classic Concepts Acrylic Private Limited · Classic Edge 53 · Hyderabad,
-        India
+      <footer className="w-full bg-white border-t border-neutral-200 px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-neutral-500">
+        <span>Official Shipment Portal for Classic Concepts &amp; Classic Edge 53</span>
+        <span>Classic Concepts Acrylic Private Limited · Hyderabad, India</span>
       </footer>
     </div>
   );

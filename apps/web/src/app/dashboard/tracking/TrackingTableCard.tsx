@@ -87,7 +87,7 @@ export function TrackingTableCard({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search orderno, customer, phone, item, AWB..."
+              placeholder="Search order number, customer, phone, item, or AWB..."
               className="w-full rounded-xl border border-neutral-300 pl-8 pr-3 py-1.5 text-xs"
             />
           </div>
