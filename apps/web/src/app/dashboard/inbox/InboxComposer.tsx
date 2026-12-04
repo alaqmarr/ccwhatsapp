@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import {
+  Calculator,
   CheckSquare,
   Clock,
   FileText,
@@ -39,6 +40,7 @@ import type {
 } from "@/lib/inbox-server-data";
 import { ComposerNonOwnerBanner } from "./ComposerNonOwnerBanner";
 import { ComposerToolbarAndBars } from "./ComposerToolbarAndBars";
+import { QuickQuotePopover } from "./QuickQuotePopover";
 import {
   shouldRouteTextAsInternalNote,
   type CustomerDetectedLanguage,
@@ -109,6 +111,7 @@ export function InboxComposer({
   customerLanguage,
   translatingDraft,
   onTranslateDraft,
+  onTypingActivity,
   onSubmit,
   onShowToast,
 }: {
@@ -182,11 +185,13 @@ export function InboxComposer({
   customerLanguage?: CustomerDetectedLanguage | null;
   translatingDraft?: boolean;
   onTranslateDraft?: () => void;
+  onTypingActivity?: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onShowToast: (msg: string) => void;
 }) {
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [showEmojiMenu, setShowEmojiMenu] = useState(false);
+  const [showQuickQuote, setShowQuickQuote] = useState(false);
   const [showSchedulePopover, setShowSchedulePopover] = useState(false);
   const [schedCustomDt, setSchedCustomDt] = useState("");
   const [schedulingBusy, setSchedulingBusy] = useState(false);
@@ -202,16 +207,21 @@ export function InboxComposer({
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!showToolsMenu && !showEmojiMenu) return;
+    setShowQuickQuote(false);
+  }, [detail.conversation.id]);
+
+  useEffect(() => {
+    if (!showToolsMenu && !showEmojiMenu && !showQuickQuote) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setShowToolsMenu(false);
         setShowEmojiMenu(false);
+        setShowQuickQuote(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showToolsMenu, showEmojiMenu]);
+  }, [showToolsMenu, showEmojiMenu, showQuickQuote]);
 
   useEffect(() => {
     return () => {
@@ -827,6 +837,7 @@ export function InboxComposer({
                   type="button"
                   onClick={() => {
                     setShowEmojiMenu(false);
+                    setShowQuickQuote(false);
                     setShowToolsMenu((v) => !v);
                   }}
                   title="Attach, template, tracking, location, or quick replies"
@@ -848,6 +859,7 @@ export function InboxComposer({
                   type="button"
                   onClick={() => {
                     setShowToolsMenu(false);
+                    setShowQuickQuote(false);
                     setShowEmojiMenu((v) => !v);
                   }}
                   title="Insert emoji"
@@ -867,6 +879,7 @@ export function InboxComposer({
                     onClick={() => {
                       setShowToolsMenu(false);
                       setShowEmojiMenu(false);
+                      setShowQuickQuote(false);
                       onToggleAttachmentPicker();
                     }}
                     title="Attach photo, video, or PDF (or press Ctrl+V / drag & drop)"
@@ -879,6 +892,40 @@ export function InboxComposer({
                   >
                     <Paperclip className="w-[18px] h-[18px]" />
                   </button>
+                )}
+
+                {windowOpen && effectiveMode !== "NOTE" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      setShowEmojiMenu(false);
+                      setShowQuickQuote((v) => !v);
+                    }}
+                    title="Quick Quote & GST Calculator"
+                    aria-label="Quick Quote & GST Calculator"
+                    className={`cc-press hidden sm:inline-flex w-10 h-10 rounded-full items-center justify-center cursor-pointer transition-colors ${
+                      showQuickQuote
+                        ? "bg-[#e7fce3] text-[#008069]"
+                        : "text-[#54656f] hover:bg-[#e2e7ea]"
+                    }`}
+                  >
+                    <Calculator className="w-[18px] h-[18px]" />
+                  </button>
+                )}
+
+                {showQuickQuote && (
+                  <QuickQuotePopover
+                    customerName={activeConv.customerName}
+                    onClose={() => setShowQuickQuote(false)}
+                    onInsertEstimate={(formatted) => {
+                      setComposerMode("REPLY");
+                      setReplyText((prev) =>
+                        prev.trim() ? `${prev.trimEnd()}\n\n${formatted}` : formatted
+                      );
+                      setTimeout(() => composerInputRef.current?.focus(), 20);
+                    }}
+                  />
                 )}
 
                 {showEmojiMenu && (
@@ -951,6 +998,21 @@ export function InboxComposer({
                         <FileText className="w-4 h-4 text-slate-600" />
                         <span>Send Template</span>
                       </button>
+
+                      {windowOpen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowToolsMenu(false);
+                            setComposerMode("REPLY");
+                            setShowQuickQuote(true);
+                          }}
+                          className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
+                        >
+                          <Calculator className="w-4 h-4 text-[#00a884]" />
+                          <span>Quick Quote &amp; GST Calculator</span>
+                        </button>
+                      )}
 
                       {windowOpen && (
                         <button
@@ -1048,7 +1110,12 @@ export function InboxComposer({
                     role: s.role,
                   }))}
                   value={replyText}
-                  onChange={(v) => setReplyText(v)}
+                  onChange={(v) => {
+                    setReplyText(v);
+                    if (v.trim() && effectiveMode === "REPLY" && onTypingActivity) {
+                      onTypingActivity();
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (matchingQuickReplies.length > 0) {
                       if (e.key === "ArrowDown") {

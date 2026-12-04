@@ -15,6 +15,8 @@ const REALTIME_DASHBOARD_EVENTS = [
   "conversation:updated",
   "callback:new",
   "staff:mention",
+  "task:updated",
+  "call_queue:updated",
   "enquiry:new",
   "enquiry:updated",
 ] as const;

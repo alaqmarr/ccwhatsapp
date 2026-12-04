@@ -98,6 +98,8 @@ export async function removeConversationCollaborator(
   return next;
 }
 
+export type StaffAvailabilityStatus = "ONLINE" | "LUNCH" | "AWAY" | "ON_LEAVE";
+
 export interface ActiveStaffRecord {
   id: string;
   name: string;
@@ -105,47 +107,188 @@ export interface ActiveStaffRecord {
   role: string;
   department: string;
   assignmentsEnabled: boolean;
+  availabilityStatus?: StaffAvailabilityStatus;
+  availabilityUntil?: string | null;
+  availabilityNote?: string;
+  isAvailableNow?: boolean;
+}
+
+let availabilityColsChecked = false;
+async function ensureUserAvailabilityColumns(): Promise<void> {
+  if (availabilityColsChecked) return;
+  const auth = getRawLibSqlClient("core_auth");
+  await auth
+    .execute(`ALTER TABLE users ADD COLUMN availability_status TEXT NOT NULL DEFAULT 'ONLINE'`)
+    .catch(() => {});
+  await auth
+    .execute(`ALTER TABLE users ADD COLUMN availability_until TEXT`)
+    .catch(() => {});
+  await auth
+    .execute(`ALTER TABLE users ADD COLUMN availability_note TEXT DEFAULT ''`)
+    .catch(() => {});
+  availabilityColsChecked = true;
+}
+
+export function resolveEffectiveAvailability(
+  rawStatus: unknown,
+  untilIso: string | null | undefined,
+  nowMs = Date.now()
+): StaffAvailabilityStatus {
+  const s = String(rawStatus || "ONLINE").toUpperCase();
+  const normalized: StaffAvailabilityStatus =
+    s === "LUNCH" || s === "AWAY" || s === "ON_LEAVE" ? s : "ONLINE";
+  if (normalized === "ONLINE") return "ONLINE";
+  if (untilIso) {
+    const untilMs = Date.parse(untilIso);
+    if (!Number.isNaN(untilMs) && untilMs <= nowMs) {
+      return "ONLINE";
+    }
+  }
+  return normalized;
+}
+
+export async function getStaffAvailability(userId: string): Promise<{
+  status: StaffAvailabilityStatus;
+  untilIso: string | null;
+  note: string;
+}> {
+  await ensureUserAvailabilityColumns();
+  const auth = getRawLibSqlClient("core_auth");
+  const res = await auth
+    .execute({
+      sql: `SELECT availability_status, availability_until, availability_note
+            FROM users WHERE id = ? LIMIT 1`,
+      args: [userId],
+    })
+    .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+  const row = res.rows[0];
+  if (!row) {
+    return { status: "ONLINE", untilIso: null, note: "" };
+  }
+  const untilRaw = row.availability_until ? String(row.availability_until) : null;
+  const effective = resolveEffectiveAvailability(row.availability_status, untilRaw);
+  if (effective === "ONLINE" && String(row.availability_status || "ONLINE") !== "ONLINE") {
+    await setStaffAvailability({ userId, status: "ONLINE", untilIso: null, note: "" }).catch(
+      () => {}
+    );
+    return { status: "ONLINE", untilIso: null, note: "" };
+  }
+  return {
+    status: effective,
+    untilIso: effective === "ONLINE" ? null : untilRaw,
+    note: effective === "ONLINE" ? "" : String(row.availability_note || ""),
+  };
+}
+
+export async function setStaffAvailability(params: {
+  userId: string;
+  status: StaffAvailabilityStatus;
+  untilIso?: string | null;
+  note?: string;
+}): Promise<{
+  status: StaffAvailabilityStatus;
+  untilIso: string | null;
+  note: string;
+}> {
+  await ensureUserAvailabilityColumns();
+  const auth = getRawLibSqlClient("core_auth");
+  const conv = getRawLibSqlClient("conversations");
+  const effective = resolveEffectiveAvailability(params.status, params.untilIso);
+  const nextUntil = effective === "ONLINE" ? null : params.untilIso || null;
+  const nextNote = effective === "ONLINE" ? "" : String(params.note || "").trim().slice(0, 120);
+
+  await auth.execute({
+    sql: `UPDATE users
+          SET availability_status = ?,
+              availability_until = ?,
+              availability_note = ?
+          WHERE id = ?`,
+    args: [effective, nextUntil, nextNote, params.userId],
+  });
+
+  await conv
+    .execute({
+      sql: `UPDATE team_members SET is_available = ? WHERE staff_id = ?`,
+      args: [effective === "ONLINE" ? 1 : 0, params.userId],
+    })
+    .catch(() => {});
+
+  return {
+    status: effective,
+    untilIso: nextUntil,
+    note: nextNote,
+  };
 }
 
 export async function listActiveNonClientStaff(): Promise<ActiveStaffRecord[]> {
+  await ensureUserAvailabilityColumns();
   const auth = getRawLibSqlClient("core_auth");
   const res = await auth.execute(
-    `SELECT id, name, email, role, department, COALESCE(assignments_enabled, 1) AS assignments_enabled
+    `SELECT id, name, email, role, department,
+            COALESCE(assignments_enabled, 1) AS assignments_enabled,
+            COALESCE(availability_status, 'ONLINE') AS availability_status,
+            availability_until,
+            COALESCE(availability_note, '') AS availability_note
      FROM users
      WHERE status = 'ACTIVE' AND role != 'CLIENT'
      ORDER BY name ASC`
   );
-  return res.rows.map((r) => ({
-    id: String(r.id),
-    name: String(r.name || "").trim(),
-    email: String(r.email || "").trim(),
-    role: String(r.role || "STAFF"),
-    department: String(r.department || "Sales & Support"),
-    assignmentsEnabled: Number(r.assignments_enabled ?? 1) !== 0,
-  }));
+  const nowMs = Date.now();
+  return res.rows.map((r) => {
+    const untilIso = r.availability_until ? String(r.availability_until) : null;
+    const effective = resolveEffectiveAvailability(
+      r.availability_status,
+      untilIso,
+      nowMs
+    );
+    const assignmentsEnabled = Number(r.assignments_enabled ?? 1) !== 0;
+    return {
+      id: String(r.id),
+      name: String(r.name || "").trim(),
+      email: String(r.email || "").trim(),
+      role: String(r.role || "STAFF"),
+      department: String(r.department || "Sales & Support"),
+      assignmentsEnabled,
+      availabilityStatus: effective,
+      availabilityUntil: effective === "ONLINE" ? null : untilIso,
+      availabilityNote: effective === "ONLINE" ? "" : String(r.availability_note || ""),
+      isAvailableNow: assignmentsEnabled && effective === "ONLINE",
+    };
+  });
 }
 
 export async function listAssignableNonClientStaff(): Promise<ActiveStaffRecord[]> {
   const all = await listActiveNonClientStaff();
-  return all.filter((s) => s.assignmentsEnabled);
+  const enabled = all.filter((s) => s.assignmentsEnabled);
+  const online = enabled.filter((s) => s.isAvailableNow);
+  return online.length > 0 ? online : enabled;
 }
 
 export async function isUserAssignmentsEnabled(staffId: string): Promise<boolean> {
   if (!staffId || staffId === "ACRIO") return true;
+  await ensureUserAvailabilityColumns();
   const auth = getRawLibSqlClient("core_auth");
   const res = await auth
     .execute({
-      sql: `SELECT status, role, COALESCE(assignments_enabled, 1) AS assignments_enabled
+      sql: `SELECT status, role,
+                   COALESCE(assignments_enabled, 1) AS assignments_enabled,
+                   COALESCE(availability_status, 'ONLINE') AS availability_status,
+                   availability_until
             FROM users WHERE id = ? LIMIT 1`,
       args: [staffId],
     })
     .catch(() => ({ rows: [] as Record<string, unknown>[] }));
   const row = res.rows[0];
   if (!row) return false;
+  const effective = resolveEffectiveAvailability(
+    row.availability_status,
+    row.availability_until ? String(row.availability_until) : null
+  );
   return (
     String(row.status) === "ACTIVE" &&
     String(row.role) !== "CLIENT" &&
-    Number(row.assignments_enabled ?? 1) !== 0
+    Number(row.assignments_enabled ?? 1) !== 0 &&
+    effective === "ONLINE"
   );
 }
 
@@ -261,11 +404,21 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
   );
   if (allActiveNonClient.length === 0) return null;
   const assignableStaff = allActiveNonClient.filter((s) => s.assignmentsEnabled);
+  const onlineAssignable = assignableStaff.filter((s) => s.isAvailableNow);
+  const onlineActive = allActiveNonClient.filter((s) => s.availabilityStatus === "ONLINE");
   const staffPoolForPref = params.allowAnyActivePreferred
-    ? allActiveNonClient
+    ? onlineActive.length > 0
+      ? onlineActive
+      : allActiveNonClient
+    : onlineActive.length > 0
+    ? onlineActive
     : allActiveNonClient;
   const staffPoolForPast = params.allowAnyActivePreferred
-    ? allActiveNonClient
+    ? onlineActive.length > 0
+      ? onlineActive
+      : allActiveNonClient
+    : onlineAssignable.length > 0
+    ? onlineAssignable
     : assignableStaff.length > 0
     ? assignableStaff
     : allActiveNonClient;

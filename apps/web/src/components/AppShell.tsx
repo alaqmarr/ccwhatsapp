@@ -28,13 +28,16 @@ import {
 import {
   forceRealtimeReconnect,
   subscribeRealtimeConnectionStatus,
+  subscribeRealtimeEvent,
   type RealtimeConnectionStatus,
 } from "@/lib/realtime-client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { QuickJumpPalette } from "@/components/shell/QuickJumpPalette";
+import { StaffAvailabilityControl } from "@/components/shell/StaffAvailabilityControl";
 import {
   buildNavSections,
   buildPinnedInboxNavItem,
+  type LiveSidebarBadges,
 } from "@/components/shell/navConfig";
 
 interface BridgeHealthSummary {
@@ -77,12 +80,58 @@ export function AppShell({
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [realtimeStatus, setRealtimeStatus] =
     useState<RealtimeConnectionStatus>("CONNECTED");
+  const [liveBadges, setLiveBadges] = useState<LiveSidebarBadges>({});
 
   useEffect(() => {
     return subscribeRealtimeConnectionStatus((next) => {
       setRealtimeStatus(next);
     });
   }, []);
+
+  useEffect(() => {
+    if (user.status !== "ACTIVE" || user.role === "CLIENT") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadBadges = () => {
+      fetch("/api/shell-badges", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!cancelled && d?.ok) {
+            setLiveBadges({
+              unreadChats: Number(d.unreadChats || 0),
+              dueTasks: Number(d.dueTasks || 0),
+              pendingCalls: Number(d.pendingCalls || 0),
+              newEnquiries: Number(d.newEnquiries || 0),
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    const scheduleReload = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(loadBadges, 700);
+    };
+
+    loadBadges();
+    const events = [
+      "message:new",
+      "conversation:updated",
+      "conversation:assigned",
+      "conversation:resolved",
+      "task:updated",
+      "call_queue:updated",
+      "enquiry:updated",
+    ] as const;
+    const unsubs = events.map((ev) => subscribeRealtimeEvent(ev, scheduleReload));
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user.id, user.role, user.status]);
 
   useEffect(() => {
     try {
@@ -215,10 +264,13 @@ export function AppShell({
   }, [pathname, checkBridgeHealth]);
 
   const isActiveAccount = user.status === "ACTIVE";
-  const pinnedInbox = useMemo(() => buildPinnedInboxNavItem(user), [user]);
+  const pinnedInbox = useMemo(
+    () => buildPinnedInboxNavItem(user, liveBadges.unreadChats || 0),
+    [user, liveBadges.unreadChats]
+  );
   const navSections = useMemo(
-    () => buildNavSections(user, pendingApprovalsCount),
-    [user, pendingApprovalsCount]
+    () => buildNavSections(user, pendingApprovalsCount, liveBadges),
+    [user, pendingApprovalsCount, liveBadges]
   );
   const quickJumpItems = useMemo(
     () => [
@@ -332,13 +384,16 @@ export function AppShell({
 
         <div
           className={`${
-            compactRail ? "px-2 py-2 flex justify-center" : "px-3.5 py-2 space-y-1"
+            compactRail ? "px-2 py-2 flex flex-col items-center" : "px-3.5 py-2 space-y-1"
           } border-b border-neutral-200 bg-slate-50/75 shrink-0`}
         >
           {compactRail ? (
             isActiveAccount &&
             user.role !== "CLIENT" && (
-              <NotificationBell userId={user.id} userName={user.name} />
+              <>
+                <NotificationBell userId={user.id} userName={user.name} />
+                <StaffAvailabilityControl userId={user.id} compactRail />
+              </>
             )
           ) : (
             <>
@@ -364,6 +419,9 @@ export function AppShell({
                 <RoleBadge role={user.role} />
                 <AccountStatusBadge status={user.status} />
               </div>
+              {isActiveAccount && user.role !== "CLIENT" && (
+                <StaffAvailabilityControl userId={user.id} compactRail={false} />
+              )}
             </>
           )}
         </div>
@@ -403,13 +461,15 @@ export function AppShell({
               </span>
               {!compactRail && (
                 <span
-                  className={`text-[11px] px-1.5 py-0.5 rounded font-semibold ${
+                  className={`text-[11px] px-1.5 py-0.5 rounded font-semibold tabular-nums ${
                     pinnedActive
                       ? "bg-white/20 text-white"
+                      : pinnedInbox.badge
+                      ? "bg-[#25d366] text-white"
                       : "bg-white text-[#008069]"
                   }`}
                 >
-                  Inbox
+                  {pinnedInbox.badge ? pinnedInbox.badge : "Inbox"}
                 </span>
               )}
             </Link>

@@ -2,6 +2,7 @@ import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 import { listAllStaffAccounts, type AuthenticatedUser } from "@cc/auth";
 import {
   ensureDatabasesBootstrapped,
+  ensureStaffTasksTable,
   getRawLibSqlClient,
   syncAndListEcosystemEnquiries,
 } from "@cc/database";
@@ -34,8 +35,13 @@ export async function loadDashboardPayload(user: AuthenticatedUser) {
   const zonedNow = toZonedTime(new Date(nowMs), TZ);
   zonedNow.setHours(0, 0, 0, 0);
   const todayStartIso = fromZonedTime(zonedNow, TZ).toISOString();
+  const zonedEnd = toZonedTime(new Date(nowMs), TZ);
+  zonedEnd.setHours(23, 59, 59, 999);
+  const todayEndIso = fromZonedTime(zonedEnd, TZ).toISOString();
   const cutoff7 = new Date(nowMs - 7 * 86400000).toISOString();
   const cutoff30 = new Date(nowMs - 30 * 86400000).toISOString();
+
+  await ensureStaffTasksTable().catch(() => {});
 
   const [
     openRes,
@@ -49,6 +55,8 @@ export async function loadDashboardPayload(user: AuthenticatedUser) {
     notif,
     accounts,
     enquiriesAll,
+    myTasksRes,
+    myCallQueueRes,
   ] = await Promise.all([
     conv.execute(
       `SELECT id, customer_name, customer_phone, status, priority, smart_category,
@@ -105,6 +113,32 @@ export async function loadDashboardPayload(user: AuthenticatedUser) {
     rememberWhatsAppCache("dashboard:enquiries:50", ["customer-history"], 30, () =>
       syncAndListEcosystemEnquiries({ limit: 50 }).catch(() => [])
     ),
+    conv
+      .execute({
+        sql: `SELECT id, conversation_id, customer_name, customer_phone, title,
+                     priority, due_at, due_label, auto_send_to_client
+              FROM staff_tasks
+              WHERE assigned_staff_id = ?
+                AND status = 'PENDING'
+                AND due_at IS NOT NULL
+                AND due_at <= ?
+              ORDER BY due_at ASC
+              LIMIT 8`,
+        args: [user.id, todayEndIso],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    conv
+      .execute({
+        sql: `SELECT id, customer_name, customer_phone, source, product_topic,
+                     priority, status, conversation_id, created_at
+              FROM call_dispatch_queue
+              WHERE status != 'RESOLVED'
+                AND (assigned_staff_id = ? OR assigned_staff_id IS NULL OR assigned_staff_id = '')
+              ORDER BY CASE priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END, created_at DESC
+              LIMIT 6`,
+        args: [user.id],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
 
   const staff = accounts.filter((a) => a.status === "ACTIVE" && a.role !== "CLIENT");
@@ -345,6 +379,35 @@ export async function loadDashboardPayload(user: AuthenticatedUser) {
   }));
   const newEnquiriesCount = enquiriesAll.filter((e) => e.status === "New").length;
 
+  const myTasks = myTasksRes.rows.map((r) => {
+    const dueAt = r.due_at ? String(r.due_at) : null;
+    const dueMs = dueAt ? Date.parse(dueAt) : Number.NaN;
+    return {
+      id: String(r.id),
+      conversationId: r.conversation_id ? String(r.conversation_id) : null,
+      customerName: String(r.customer_name || r.customer_phone || ""),
+      customerPhone: String(r.customer_phone || ""),
+      title: String(r.title || ""),
+      priority: String(r.priority || "NORMAL"),
+      dueAt,
+      dueLabel: String(r.due_label || ""),
+      isOverdue: !Number.isNaN(dueMs) && dueMs < nowMs,
+      autoSendToClient: Number(r.auto_send_to_client || 0) !== 0,
+    };
+  });
+
+  const myCallQueue = myCallQueueRes.rows.map((r) => ({
+    id: String(r.id),
+    customerName: String(r.customer_name || r.customer_phone || "Caller"),
+    customerPhone: String(r.customer_phone || ""),
+    source: String(r.source || "Direct Call"),
+    productTopic: String(r.product_topic || ""),
+    priority: String(r.priority || "NORMAL"),
+    status: String(r.status || "PENDING"),
+    conversationId: r.conversation_id ? String(r.conversation_id) : null,
+    createdAt: String(r.created_at || nowIso),
+  }));
+
   return {
     ok: true as const,
     generatedAt: nowIso,
@@ -367,6 +430,8 @@ export async function loadDashboardPayload(user: AuthenticatedUser) {
     recentChats,
     recentEnquiries,
     callRequests,
+    myTasks,
+    myCallQueue,
     team,
     notifications: notif.notifications,
     unreadNotifications: notif.unreadCount,

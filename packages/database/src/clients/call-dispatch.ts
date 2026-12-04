@@ -85,9 +85,11 @@ async function ensureCallDispatchTable(): Promise<void> {
 }
 
 export async function computePerformanceRankedStaff(): Promise<RankedStaffCandidate[]> {
-  const staffList = (await listActiveNonClientStaff()).filter(
+  const enabledStaff = (await listActiveNonClientStaff()).filter(
     (s) => s.role !== "DEV" && s.assignmentsEnabled
   );
+  const onlineStaff = enabledStaff.filter((s) => s.isAvailableNow);
+  const staffList = onlineStaff.length > 0 ? onlineStaff : enabledStaff;
   if (staffList.length === 0) return [];
   const conv = getRawLibSqlClient("conversations");
   const cutoff30 = new Date(Date.now() - 30 * 86400000).toISOString();

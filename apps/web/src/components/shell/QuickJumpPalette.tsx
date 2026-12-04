@@ -2,12 +2,58 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Search } from "lucide-react";
+import {
+  ArrowRight,
+  CheckSquare,
+  ClipboardList,
+  Contact2,
+  Loader2,
+  Mail,
+  MessageSquare,
+  Search,
+} from "lucide-react";
 import type { NavItem } from "./navConfig";
 
+interface GlobalSearchHit {
+  id: string;
+  kind: "chat" | "contact" | "order" | "enquiry" | "task";
+  title: string;
+  subtitle: string;
+  href: string;
+  badge?: string;
+}
+
+interface SearchGroups {
+  chats: GlobalSearchHit[];
+  contacts: GlobalSearchHit[];
+  orders: GlobalSearchHit[];
+  enquiries: GlobalSearchHit[];
+  tasks: GlobalSearchHit[];
+}
+
+interface FlattenedRow {
+  key: string;
+  group: string;
+  title: string;
+  subtitle?: string;
+  href: string;
+  badge?: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const KIND_META: Record<
+  GlobalSearchHit["kind"],
+  { group: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  chat: { group: "Customer Chats", icon: MessageSquare },
+  contact: { group: "Contacts", icon: Contact2 },
+  order: { group: "Orders & Tracking", icon: ClipboardList },
+  enquiry: { group: "Website Enquiries", icon: Mail },
+  task: { group: "Tasks", icon: CheckSquare },
+};
+
 /**
- * Instant 0ms keyboard-driven navigation palette (Cmd/Ctrl + K).
- * Zero open/close animation by design so high-frequency switching feels instantaneous.
+ * Keyboard-driven universal Ctrl+K command palette across pages, chats, contacts, orders, enquiries, and tasks.
  */
 export function QuickJumpPalette({
   open,
@@ -21,41 +67,123 @@ export function QuickJumpPalette({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [remoteGroups, setRemoteGroups] = useState<SearchGroups | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) {
       setQuery("");
       setActiveIdx(0);
+      setRemoteGroups(null);
+      setSearching(false);
       return;
     }
     inputRef.current?.focus();
   }, [open]);
 
-  const filtered = useMemo(() => {
+  useEffect(() => {
+    if (!open) return;
+    const clean = query.trim();
+    if (clean.length < 2) {
+      setRemoteGroups(null);
+      setSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(clean)}`, {
+        signal: controller.signal,
+        cache: "no-store",
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.ok && d.results) {
+            setRemoteGroups(d.results as SearchGroups);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setSearching(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
+
+  const rows = useMemo<FlattenedRow[]>(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) => item.label.toLowerCase().includes(q));
-  }, [items, query]);
+    const matchedPages: FlattenedRow[] = (
+      q ? items.filter((item) => item.label.toLowerCase().includes(q)) : items
+    ).map((item) => ({
+      key: `page:${item.href}`,
+      group: "Pages",
+      title: item.label,
+      href: item.href,
+      badge: item.badge,
+      icon: item.icon,
+    }));
+
+    if (!remoteGroups || q.length < 2) {
+      return matchedPages;
+    }
+
+    const hitList = [
+      ...remoteGroups.chats,
+      ...remoteGroups.contacts,
+      ...remoteGroups.orders,
+      ...remoteGroups.enquiries,
+      ...remoteGroups.tasks,
+    ];
+
+    const remoteRows: FlattenedRow[] = hitList.map((hit) => {
+      const meta = KIND_META[hit.kind];
+      return {
+        key: `${hit.kind}:${hit.id}`,
+        group: meta.group,
+        title: hit.title,
+        subtitle: hit.subtitle,
+        href: hit.href,
+        badge: hit.badge,
+        icon: meta.icon,
+      };
+    });
+
+    return [...matchedPages, ...remoteRows];
+  }, [items, query, remoteGroups]);
 
   if (!open) return null;
 
-  const choose = (item: NavItem) => {
+  const choose = (row: FlattenedRow) => {
     onClose();
-    router.push(item.href);
+    router.push(row.href);
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Quick navigation"
-      className="fixed inset-0 z-[75] flex items-start justify-center pt-[12vh] px-3 sm:px-4"
+      aria-label="Quick search and navigation"
+      className="fixed inset-0 z-[75] flex items-start justify-center pt-[10vh] px-3 sm:px-4"
     >
-      <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-md bg-white border border-[#d1d7db] rounded-2xl shadow-2xl overflow-hidden">
+      <div
+        className="fixed inset-0 bg-slate-900/35 backdrop-blur-[2px]"
+        onClick={onClose}
+      />
+      <div className="relative z-10 w-full max-w-lg bg-white border border-[#d1d7db] rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-neutral-200">
-          <Search className="w-4 h-4 text-[#54656f] shrink-0" />
+          {searching ? (
+            <Loader2 className="w-4 h-4 text-[#008069] shrink-0 animate-spin" />
+          ) : (
+            <Search className="w-4 h-4 text-[#54656f] shrink-0" />
+          )}
           <input
             ref={inputRef}
             type="text"
@@ -72,22 +200,24 @@ export function QuickJumpPalette({
               }
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setActiveIdx((i) => (filtered.length ? (i + 1) % filtered.length : 0));
+                setActiveIdx((i) => (rows.length ? (i + 1) % rows.length : 0));
                 return;
               }
               if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setActiveIdx((i) =>
-                  filtered.length ? (i - 1 + filtered.length) % filtered.length : 0
+                  rows.length ? (i - 1 + rows.length) % rows.length : 0
                 );
                 return;
               }
-              if (e.key === "Enter" && filtered[activeIdx]) {
+              const targetRow =
+                rows[Math.min(activeIdx, Math.max(0, rows.length - 1))];
+              if (e.key === "Enter" && targetRow) {
                 e.preventDefault();
-                choose(filtered[activeIdx]);
+                choose(targetRow);
               }
             }}
-            placeholder="Jump to page... (Esc to close)"
+            placeholder="Search pages, chats, contacts, orders, tasks... (Esc)"
             className="w-full text-sm text-[#111b21] placeholder:text-[#667781] focus:outline-none bg-transparent"
           />
           <button
@@ -99,41 +229,55 @@ export function QuickJumpPalette({
           </button>
         </div>
 
-        <div className="max-h-72 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
-          {filtered.length === 0 ? (
+        <div className="max-h-80 overflow-y-auto scroll-contain p-1.5 space-y-0.5">
+          {rows.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs text-[#667781]">
-              No matching pages.
+              {searching ? "Searching workspace..." : "No matching pages or records."}
             </p>
           ) : (
-            filtered.map((item, idx) => {
-              const Icon = item.icon;
-              const safeIdx = Math.min(activeIdx, Math.max(0, filtered.length - 1));
+            rows.map((row, idx) => {
+              const Icon = row.icon;
+              const safeIdx = Math.min(activeIdx, Math.max(0, rows.length - 1));
               const selected = idx === safeIdx;
+              const showGroupHeader = idx === 0 || rows[idx - 1].group !== row.group;
               return (
-                <button
-                  key={item.href}
-                  type="button"
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => choose(item)}
-                  className={`cc-press w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
-                    selected
-                      ? "bg-[#e8f5f0] text-[#008069] font-semibold"
-                      : "text-[#111b21] hover:bg-neutral-50"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  <span className="flex items-center gap-2 shrink-0">
-                    {item.badge && (
-                      <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[11px] font-semibold">
-                        <span>{item.badge}</span>
+                <React.Fragment key={row.key}>
+                  {showGroupHeader && (
+                    <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#667781]">
+                      {row.group}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => choose(row)}
+                    className={`cc-press w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
+                      selected
+                        ? "bg-[#e8f5f0] text-[#008069] font-semibold"
+                        : "text-[#111b21] hover:bg-neutral-50"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block truncate">{row.title}</span>
+                        {row.subtitle && (
+                          <span className="block text-[11px] font-normal text-[#667781] truncate">
+                            {row.subtitle}
+                          </span>
+                        )}
                       </span>
-                    )}
-                    <ArrowRight className="w-3.5 h-3.5 opacity-60" />
-                  </span>
-                </button>
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      {row.badge && (
+                        <span className="cc-pill cc-pill-sm bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                          <span>{row.badge}</span>
+                        </span>
+                      )}
+                      <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                  </button>
+                </React.Fragment>
               );
             })
           )}

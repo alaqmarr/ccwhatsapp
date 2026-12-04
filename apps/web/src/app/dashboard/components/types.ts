@@ -70,6 +70,31 @@ export interface Notif {
   createdAt: string;
 }
 
+export interface DashboardTaskItem {
+  id: string;
+  conversationId: string | null;
+  customerName: string;
+  customerPhone: string;
+  title: string;
+  priority: string;
+  dueAt: string | null;
+  dueLabel: string;
+  isOverdue: boolean;
+  autoSendToClient: boolean;
+}
+
+export interface DashboardCallQueueItem {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  source: string;
+  productTopic: string;
+  priority: string;
+  status: string;
+  conversationId: string | null;
+  createdAt: string;
+}
+
 export interface DashboardData {
   generatedAt: string;
   viewer: { id: string; name: string; role: string };
@@ -91,6 +116,8 @@ export interface DashboardData {
   recentChats?: Lead[];
   recentEnquiries?: RecentEnquiry[];
   callRequests: CallReq[];
+  myTasks?: DashboardTaskItem[];
+  myCallQueue?: DashboardCallQueueItem[];
   team: Metrics[];
   notifications: Notif[];
   unreadNotifications: number;

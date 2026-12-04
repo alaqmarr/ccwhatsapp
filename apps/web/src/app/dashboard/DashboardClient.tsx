@@ -8,6 +8,7 @@ import { ClipboardList, Mail, RefreshCw } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
 import { DashboardKpiStrip } from "./components/DashboardKpiStrip";
 import { DashboardLeadsAndCallbacks } from "./components/DashboardLeadsAndCallbacks";
+import { DashboardMorningCockpit } from "./components/DashboardMorningCockpit";
 import { DashboardEnquiriesAndTeam } from "./components/DashboardEnquiriesAndTeam";
 import { DashboardRightRail } from "./components/DashboardRightRail";
 import { useDashboardQuery } from "./components/useDashboardQuery";
@@ -29,6 +30,7 @@ export function DashboardClient({
   });
   const [didAutoSelectTab, setDidAutoSelectTab] = useState(Boolean(initialData));
   const [busyCb, setBusyCb] = useState<string | null>(null);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data || didAutoSelectTab) return;
@@ -54,6 +56,20 @@ export function DashboardClient({
       await invalidateDashboard();
     } finally {
       setBusyCb(null);
+    }
+  }
+
+  async function markTaskDone(id: string) {
+    setBusyTaskId(id);
+    try {
+      await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status: "DONE" }),
+      });
+      await invalidateDashboard();
+    } finally {
+      setBusyTaskId(null);
     }
   }
 
@@ -202,6 +218,13 @@ export function DashboardClient({
       </div>
 
       <DashboardKpiStrip data={data} />
+
+      <DashboardMorningCockpit
+        myTasks={data.myTasks || []}
+        myCallQueue={data.myCallQueue || []}
+        busyTaskId={busyTaskId}
+        onMarkTaskDone={(id) => void markTaskDone(id)}
+      />
 
       <div className="grid lg:grid-cols-3 gap-4 items-start">
         <div className="lg:col-span-2 space-y-4">

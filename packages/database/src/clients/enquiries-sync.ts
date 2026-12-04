@@ -28,6 +28,9 @@ export interface EcosystemEnquiryRecord {
   repliedByName: string;
   repliedAt: string | null;
   conversationId: string | null;
+  claimedById?: string;
+  claimedByName?: string;
+  claimedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -56,6 +59,9 @@ export async function ensureEcosystemEnquiriesTable(): Promise<void> {
         replied_by_name TEXT DEFAULT '',
         replied_at TEXT,
         conversation_id TEXT,
+        claimed_by_id TEXT DEFAULT '',
+        claimed_by_name TEXT DEFAULT '',
+        claimed_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
@@ -65,6 +71,15 @@ export async function ensureEcosystemEnquiriesTable(): Promise<void> {
     ],
     "write"
   );
+  await crm
+    .execute(`ALTER TABLE ecosystem_enquiries ADD COLUMN claimed_by_id TEXT DEFAULT ''`)
+    .catch(() => {});
+  await crm
+    .execute(`ALTER TABLE ecosystem_enquiries ADD COLUMN claimed_by_name TEXT DEFAULT ''`)
+    .catch(() => {});
+  await crm
+    .execute(`ALTER TABLE ecosystem_enquiries ADD COLUMN claimed_at TEXT`)
+    .catch(() => {});
   ecoEnqTableChecked = true;
 }
 
@@ -95,6 +110,9 @@ function mapEcosystemEnquiryRow(r: Record<string, unknown>): EcosystemEnquiryRec
     repliedByName: String(r.replied_by_name || ""),
     repliedAt: r.replied_at ? String(r.replied_at) : null,
     conversationId: r.conversation_id ? String(r.conversation_id) : null,
+    claimedById: r.claimed_by_id ? String(r.claimed_by_id) : "",
+    claimedByName: r.claimed_by_name ? String(r.claimed_by_name) : "",
+    claimedAt: r.claimed_at ? String(r.claimed_at) : null,
     createdAt: String(r.created_at || new Date().toISOString()),
     updatedAt: String(r.updated_at || new Date().toISOString()),
   };

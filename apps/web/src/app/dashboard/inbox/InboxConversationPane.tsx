@@ -27,7 +27,8 @@ import type {
   QuotedMessageRef,
   StaffOption,
 } from "@/lib/inbox-server-data";
-import { InboxChatHeader } from "./InboxChatHeader";
+import { InboxChatHeader, type HeaderPresenceViewer } from "./InboxChatHeader";
+import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { MessageTimeline } from "./MessageTimeline";
 import { InboxComposer, type CombinedQuickReplyItem } from "./InboxComposer";
 import { InboxComposerPopoversSlot } from "./InboxComposerPopoversSlot";
@@ -343,6 +344,85 @@ export function InboxConversationPane({
   const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
   const activeConvIdRef = useRef<string | null>(selectedId);
   activeConvIdRef.current = selectedId;
+
+  const [otherViewers, setOtherViewers] = useState<HeaderPresenceViewer[]>([]);
+  const lastTypingPingRef = useRef(0);
+
+  useEffect(() => {
+    const convId = activeConv?.id;
+    if (!convId || isMyLeadsSelected) {
+      setOtherViewers([]);
+      return;
+    }
+    let cancelled = false;
+    const applyViewers = (raw: unknown) => {
+      if (cancelled || !Array.isArray(raw)) return;
+      const filtered = (raw as HeaderPresenceViewer[]).filter(
+        (v) => v && v.userId && v.userId !== currentUserId
+      );
+      setOtherViewers(filtered);
+    };
+
+    const ping = (state: "VIEWING" | "LEFT") => {
+      void fetch("/api/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: convId, state }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.viewers) applyViewers(d.viewers);
+        })
+        .catch(() => {});
+    };
+
+    ping("VIEWING");
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        ping("VIEWING");
+      }
+    }, 15_000);
+
+    const unsub = subscribeRealtimeEvent("chat:presence", (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.data || "{}"));
+        const p = (parsed?.payload ?? parsed) as {
+          conversationId?: string;
+          viewers?: HeaderPresenceViewer[];
+        };
+        if (p?.conversationId === convId && p.viewers) {
+          applyViewers(p.viewers);
+        }
+      } catch {
+        // ignore malformed presence payload
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      unsub();
+      void fetch("/api/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: convId, state: "LEFT" }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+  }, [activeConv?.id, currentUserId, isMyLeadsSelected]);
+
+  const reportTypingActivity = useCallback(() => {
+    const convId = activeConvIdRef.current;
+    if (!convId || isMyLeadsSelected) return;
+    const now = Date.now();
+    if (now - lastTypingPingRef.current < 4000) return;
+    lastTypingPingRef.current = now;
+    void fetch("/api/presence", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversationId: convId, state: "TYPING" }),
+    }).catch(() => {});
+  }, [isMyLeadsSelected]);
 
   const syncTranslationsToQueryCache = useCallback(
     (
@@ -1025,6 +1105,7 @@ export function InboxConversationPane({
             hasUnreadOutboundByCustomer={hasUnreadOutboundByCustomer}
             summarizingChat={summarizingChat}
             takingOver={takingOver}
+            otherViewers={otherViewers}
             onGenerateSummary={() => void handleGenerateSummary()}
             onTakeOverChat={() => void handleTakeOverChat()}
             onSmartAssignSalesP0={() => void handleSmartAssignSalesP0()}
@@ -1346,6 +1427,7 @@ export function InboxConversationPane({
             customerLanguage={customerDetectedLanguage}
             translatingDraft={translatingDraft}
             onTranslateDraft={() => void handleTranslateDraftInComposer()}
+            onTypingActivity={reportTypingActivity}
             onSubmit={(e) => void handleComposerSubmit(e)}
             onShowToast={showToast}
           />

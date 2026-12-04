@@ -3,6 +3,8 @@ export type RealtimeEventType =
   | "message:new"
   | "note:new"
   | "staff:mention"
+  | "staff:availability_changed"
+  | "chat:presence"
   | "callback:new"
   | "task:updated"
   | "message:status"

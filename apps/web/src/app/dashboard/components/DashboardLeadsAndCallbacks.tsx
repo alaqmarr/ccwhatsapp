@@ -89,6 +89,7 @@ export function DashboardLeadsAndCallbacks({
             {(
               [
                 ["MINE", `Mine (${tabCounts.MINE})`],
+                ["WAITING", `Needs reply (${tabCounts.WAITING})`],
                 ["HOT", `Hot (${tabCounts.HOT})`],
                 ["ALL", `Open (${tabCounts.ALL})`],
                 ["RECENT", `Recent (${tabCounts.RECENT})`],

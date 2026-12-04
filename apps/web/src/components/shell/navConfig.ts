@@ -47,19 +47,31 @@ export interface NavSection {
   items: NavItem[];
 }
 
-export function buildPinnedInboxNavItem(user: AuthenticatedUser): NavItem {
+export interface LiveSidebarBadges {
+  unreadChats?: number;
+  dueTasks?: number;
+  pendingCalls?: number;
+  newEnquiries?: number;
+}
+
+export function buildPinnedInboxNavItem(
+  user: AuthenticatedUser,
+  unreadChatsCount = 0
+): NavItem {
   const isInternalStaff = user.status === "ACTIVE" && user.role !== "CLIENT";
   return {
     href: "/dashboard/inbox",
     label: "Chats",
     icon: WhatsAppLogoIcon,
     visible: isInternalStaff,
+    badge: unreadChatsCount > 0 ? String(unreadChatsCount) : undefined,
   };
 }
 
 export function buildNavSections(
   user: AuthenticatedUser,
-  pendingApprovalsCount: number
+  pendingApprovalsCount: number,
+  liveBadges: LiveSidebarBadges = {}
 ): NavSection[] {
   const isActiveAccount = user.status === "ACTIVE";
   const canSuperAdmin = isSuperAdminCapable(user.role) && isActiveAccount;
@@ -86,18 +98,30 @@ export function buildNavSections(
           label: "Call Queue",
           icon: PhoneCall,
           visible: isInternalStaff,
+          badge:
+            (liveBadges.pendingCalls ?? 0) > 0
+              ? String(liveBadges.pendingCalls)
+              : undefined,
         },
         {
           href: "/dashboard/tasks",
           label: "Tasks",
           icon: CheckSquare,
           visible: isInternalStaff,
+          badge:
+            (liveBadges.dueTasks ?? 0) > 0
+              ? String(liveBadges.dueTasks)
+              : undefined,
         },
         {
           href: "/dashboard/enquiries",
           label: "Web Enquiries",
           icon: Mail,
           visible: isInternalStaff,
+          badge:
+            (liveBadges.newEnquiries ?? 0) > 0
+              ? String(liveBadges.newEnquiries)
+              : undefined,
         },
         {
           href: "/dashboard/contacts",

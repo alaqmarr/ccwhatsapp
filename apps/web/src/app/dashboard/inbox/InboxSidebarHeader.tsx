@@ -290,6 +290,7 @@ export function InboxSidebarHeader({
               : ([
                   { key: "ALL", label: "All" },
                   { key: "MINE", label: "Mine" },
+                  { key: "NEEDS_REPLY", label: "Needs Reply" },
                   { key: "UNREAD", label: "Unread" },
                   { key: "EXPIRING_SOON", label: "Expiring" },
                   { key: "ACTIVE", label: "Open" },
@@ -302,6 +303,7 @@ export function InboxSidebarHeader({
               ] as const)
             : ([
                 { key: "MINE", label: "Mine" },
+                { key: "NEEDS_REPLY", label: "Needs Reply" },
                 { key: "UNREAD", label: "Unread" },
                 { key: "EXPIRING_SOON", label: "Expiring" },
               ] as const)

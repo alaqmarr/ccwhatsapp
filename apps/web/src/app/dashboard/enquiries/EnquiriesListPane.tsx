@@ -122,6 +122,11 @@ export function EnquiriesListPane({
                           )}
                           <span>{enq.status}</span>
                         </span>
+                        {enq.claimedByName && enq.status !== "Replied" && (
+                          <span className="cc-pill cc-pill-sm bg-sky-100 text-sky-800 text-[10px] font-semibold">
+                            <span>Claimed: {enq.claimedByName.split(" ")[0]}</span>
+                          </span>
+                        )}
                       </div>
                       <span className="text-[11px] text-slate-400 shrink-0">
                         {formatDateTimeIst(enq.createdAt)}

@@ -1,6 +1,7 @@
 export const INBOX_QUICK_FILTERS = [
   "ALL",
   "MINE",
+  "NEEDS_REPLY",
   "ACTIVE",
   "LEAD_ASSIGNED",
   "WAITING",
@@ -85,6 +86,13 @@ export function matchesInboxQuickFilter(
 ): boolean {
   if (quickFilter === "MINE") {
     return isConversationMine(t, currentUserId);
+  }
+  if (quickFilter === "NEEDS_REPLY") {
+    return (
+      t.status !== "RESOLVED" &&
+      isConversationMine(t, currentUserId) &&
+      (t.unreadCount > 0 || Boolean(t.waitingSince))
+    );
   }
   if (quickFilter === "ACTIVE") {
     return t.status !== "RESOLVED";

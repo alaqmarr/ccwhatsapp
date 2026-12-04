@@ -37,8 +37,10 @@ export default function EnquiryDetailPane({
   customTone,
   setCustomTone,
   aiDrafting,
+  claiming = false,
   sendingChannel,
   banner,
+  onToggleClaim,
   onDraftWithAcrio,
   onSendReply,
 }: {
@@ -50,8 +52,10 @@ export default function EnquiryDetailPane({
   customTone: string;
   setCustomTone: (v: string) => void;
   aiDrafting: boolean;
+  claiming?: boolean;
   sendingChannel: "EMAIL" | "WHATSAPP" | "BOTH" | null;
   banner: { type: "success" | "error"; text: string } | null;
+  onToggleClaim?: (enq: EcosystemEnquiry, unclaim: boolean) => void;
   onDraftWithAcrio: (toneInstruction?: string) => void;
   onSendReply: (channel: "EMAIL" | "WHATSAPP" | "BOTH") => void;
 }) {
@@ -97,6 +101,11 @@ export default function EnquiryDetailPane({
                   )}
                   <span>{selectedEnquiry.status}</span>
                 </span>
+                {selectedEnquiry.claimedByName && (
+                  <span className="cc-pill cc-pill-sm bg-sky-100 text-sky-800 text-xs font-bold">
+                    <span>Handling: {selectedEnquiry.claimedByName}</span>
+                  </span>
+                )}
               </div>
               <h2 className="text-xl font-extrabold text-slate-900 pt-1">
                 {selectedEnquiry.customerName}
@@ -108,6 +117,29 @@ export default function EnquiryDetailPane({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {onToggleClaim && selectedEnquiry.status !== "Replied" && (
+                <>
+                  {selectedEnquiry.claimedByName ? (
+                    <button
+                      type="button"
+                      disabled={claiming}
+                      onClick={() => onToggleClaim(selectedEnquiry, true)}
+                      className="cc-pill cc-pill-sm bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{claiming ? "Updating..." : "Release Claim"}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={claiming}
+                      onClick={() => onToggleClaim(selectedEnquiry, false)}
+                      className="cc-pill cc-pill-sm bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{claiming ? "Claiming..." : "Claim Enquiry"}</span>
+                    </button>
+                  )}
+                </>
+              )}
               {selectedEnquiry.conversationId && (
                 <Link
                   href={`/dashboard/inbox?chat=${encodeURIComponent(

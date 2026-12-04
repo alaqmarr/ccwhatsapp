@@ -16,6 +16,9 @@ export interface EcosystemEnquiry {
   repliedByName: string;
   repliedAt: string | null;
   conversationId: string | null;
+  claimedById?: string;
+  claimedByName?: string;
+  claimedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -71,6 +71,7 @@ export function EnquiriesClient({
   const [pendingAiDraft, setPendingAiDraft] = useState<string | null>(null);
   const [customTone, setCustomTone] = useState("");
   const [aiDrafting, setAiDrafting] = useState(false);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
   const [sendingChannel, setSendingChannel] = useState<
     "EMAIL" | "WHATSAPP" | "BOTH" | null
   >(null);
@@ -196,6 +197,37 @@ export function EnquiriesClient({
       });
     } finally {
       setAiDrafting(false);
+    }
+  }
+
+  async function handleToggleClaim(enq: EcosystemEnquiry, unclaim: boolean) {
+    setClaimingId(enq.id);
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: unclaim ? "unclaim" : "claim",
+          id: enq.id,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
+        setEnquiries((prev) =>
+          prev.map((item) =>
+            item.id === enq.id
+              ? {
+                  ...item,
+                  claimedById: String(data.claimedById || ""),
+                  claimedByName: String(data.claimedByName || ""),
+                  claimedAt: data.claimedAt || null,
+                }
+              : item
+          )
+        );
+      }
+    } finally {
+      setClaimingId(null);
     }
   }
 
@@ -336,8 +368,10 @@ export function EnquiriesClient({
           customTone={customTone}
           setCustomTone={setCustomTone}
           aiDrafting={aiDrafting}
+          claiming={claimingId === selectedEnquiry?.id}
           sendingChannel={sendingChannel}
           banner={banner}
+          onToggleClaim={(enq, unclaim) => void handleToggleClaim(enq, unclaim)}
           onDraftWithAcrio={(tone) => void handleDraftWithAcrio(tone)}
           onSendReply={(ch) => void handleSendReply(ch)}
         />

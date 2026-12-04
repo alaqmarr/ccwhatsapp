@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
+  listActiveNonClientStaff,
   pickNextSequentialStaffAtoZ,
   resolveRequestedOrPreferredStaffForInbound,
 } from "@cc/database";
@@ -259,20 +260,39 @@ export async function smartAssignConversation(params: {
 
   const teamId = String(chosenTeam.id);
   const teamName = String(chosenTeam.name);
-  const auth = getRawLibSqlClient("core_auth");
 
-  // Load team members (excluding DEV roles and accounts with assignments turned off)
-  const [membersRes, devUsersRes] = await Promise.all([
+  // Load team members, open chat counts, and active staff availability
+  const [membersRes, activeStaff, openCountsRes] = await Promise.all([
     conv.execute({
       sql: `SELECT * FROM team_members WHERE team_id = ? AND is_available = 1`,
       args: [teamId],
     }),
-    auth.execute(
-      `SELECT id FROM users WHERE role = 'DEV' OR COALESCE(assignments_enabled, 1) = 0`
-    ),
+    listActiveNonClientStaff().catch(() => []),
+    conv
+      .execute(
+        `SELECT assigned_staff_id, COUNT(*) AS cnt
+         FROM conversations
+         WHERE status != 'RESOLVED' AND assigned_staff_id IS NOT NULL AND assigned_staff_id != 'ACRIO'
+         GROUP BY assigned_staff_id`
+      )
+      .catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
 
-  const devUserIds = new Set(devUsersRes.rows.map((u) => String(u.id)));
+  const unavailableStaffIds = new Set(
+    activeStaff
+      .filter((s) => s.role === "DEV" || !s.assignmentsEnabled || !s.isAvailableNow)
+      .map((s) => s.id)
+  );
+  const disabledOrDevIds = new Set(
+    activeStaff
+      .filter((s) => s.role === "DEV" || !s.assignmentsEnabled)
+      .map((s) => s.id)
+  );
+  const openCountByStaff = new Map<string, number>();
+  for (const r of openCountsRes.rows) {
+    const sid = String(r.assigned_staff_id || "");
+    if (sid) openCountByStaff.set(sid, Number(r.cnt || 0));
+  }
 
   const tierOrder: ("P0" | "P1" | "P2")[] =
     params.preferredTier === "P1"
@@ -293,7 +313,12 @@ export async function smartAssignConversation(params: {
     conversationId: params.conversationId,
     allowAnyActivePreferred: true,
   }).catch(() => null);
-  if (stickyMatch && !devUserIds.has(stickyMatch.staffId)) {
+  const stickyBlocked =
+    stickyMatch &&
+    (disabledOrDevIds.has(stickyMatch.staffId) ||
+      (stickyMatch.matchType !== "REQUESTED_BY_CUSTOMER" &&
+        unavailableStaffIds.has(stickyMatch.staffId)));
+  if (stickyMatch && !stickyBlocked) {
     chosenMember = {
       staff_id: stickyMatch.staffId,
       staff_name: stickyMatch.staffName,
@@ -304,12 +329,26 @@ export async function smartAssignConversation(params: {
 
   for (const tier of tierOrder) {
     if (chosenMember) break;
-    const candidates = (membersRes.rows as Record<string, unknown>[]).filter(
-      (m) => String(m.tier) === tier && !devUserIds.has(String(m.staff_id))
+    const onlineCandidates = (membersRes.rows as Record<string, unknown>[]).filter(
+      (m) => String(m.tier) === tier && !unavailableStaffIds.has(String(m.staff_id))
     );
-    if (candidates.length === 0) continue;
+    const tierCandidates =
+      onlineCandidates.length > 0
+        ? onlineCandidates
+        : (membersRes.rows as Record<string, unknown>[]).filter(
+            (m) => String(m.tier) === tier && !disabledOrDevIds.has(String(m.staff_id))
+          );
+    if (tierCandidates.length === 0) continue;
 
-    // Assign sequentially in A-to-Z order irrespective of current load, wrapping back to start when complete.
+    // Enforce max_active_chats workload cap when configured (> 0) and under-cap staff exist
+    const underCap = tierCandidates.filter((m) => {
+      const cap = Number(m.max_active_chats || 0);
+      if (cap <= 0) return true;
+      return (openCountByStaff.get(String(m.staff_id)) || 0) < cap;
+    });
+    const candidates = underCap.length > 0 ? underCap : tierCandidates;
+
+    // Assign sequentially in A-to-Z order within eligible tier candidates, wrapping back to start when complete.
     const seqPick = await pickNextSequentialStaffAtoZ(
       candidates.map((m) => ({
         id: String(m.staff_id),
@@ -331,9 +370,15 @@ export async function smartAssignConversation(params: {
     const anyTeamMemberRes = await conv.execute(
       `SELECT * FROM team_members WHERE is_available = 1`
     );
-    const anyPool = (anyTeamMemberRes.rows as Record<string, unknown>[]).filter(
-      (m) => !devUserIds.has(String(m.staff_id))
+    const anyOnlinePool = (anyTeamMemberRes.rows as Record<string, unknown>[]).filter(
+      (m) => !unavailableStaffIds.has(String(m.staff_id))
     );
+    const anyPool =
+      anyOnlinePool.length > 0
+        ? anyOnlinePool
+        : (anyTeamMemberRes.rows as Record<string, unknown>[]).filter(
+            (m) => !disabledOrDevIds.has(String(m.staff_id))
+          );
     if (anyPool.length > 0) {
       const seqPick = await pickNextSequentialStaffAtoZ(
         anyPool.map((m) => ({
@@ -346,16 +391,18 @@ export async function smartAssignConversation(params: {
       chosenMember = seqPick ? seqPick.chosen.row : anyPool[0];
       chosenTier = String(chosenMember.tier || "P0") as "P0" | "P1" | "P2";
     } else {
-      const activeUsersRes = await auth.execute(
-        `SELECT id, name FROM users
-         WHERE status = 'ACTIVE' AND role != 'DEV' AND COALESCE(assignments_enabled, 1) = 1
-         ORDER BY name ASC`
+      const onlineFallbackUsers = activeStaff.filter(
+        (u) => u.role !== "DEV" && u.assignmentsEnabled && u.isAvailableNow
       );
-      if (activeUsersRes.rows.length > 0) {
+      const fallbackUsers =
+        onlineFallbackUsers.length > 0
+          ? onlineFallbackUsers
+          : activeStaff.filter((u) => u.role !== "DEV" && u.assignmentsEnabled);
+      if (fallbackUsers.length > 0) {
         const seqPick = await pickNextSequentialStaffAtoZ(
-          activeUsersRes.rows.map((u) => ({
-            id: String(u.id),
-            name: String(u.name || ""),
+          fallbackUsers.map((u) => ({
+            id: u.id,
+            name: u.name,
           })),
           "smart_team_fallback_users"
         );

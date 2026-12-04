@@ -8,6 +8,7 @@ import {
   ensureEcosystemEnquiriesTable,
   getRawLibSqlClient,
 } from "@cc/database";
+import { socketHub } from "@cc/sockets";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,51 @@ export async function POST(req: Request) {
 
   if (action === "send_reply") {
     return handleEnquirySendReply(user, body);
+  }
+
+  if (action === "claim" || action === "unclaim") {
+    const id = String(body.id || "").trim();
+    if (!id) {
+      return NextResponse.json({ ok: false, error: "Enquiry id required" }, { status: 400 });
+    }
+    const crm = getRawLibSqlClient("crm_orders");
+    const nowIso = new Date().toISOString();
+    if (action === "claim") {
+      await crm.execute({
+        sql: `UPDATE ecosystem_enquiries
+              SET claimed_by_id = ?, claimed_by_name = ?, claimed_at = ?, updated_at = ?
+              WHERE id = ?`,
+        args: [user.id, user.name, nowIso, nowIso, id],
+      });
+      socketHub.emit("enquiry:updated", {
+        id,
+        claimedById: user.id,
+        claimedByName: user.name,
+      });
+      return NextResponse.json({
+        ok: true,
+        claimedById: user.id,
+        claimedByName: user.name,
+        claimedAt: nowIso,
+      });
+    }
+    await crm.execute({
+      sql: `UPDATE ecosystem_enquiries
+            SET claimed_by_id = '', claimed_by_name = '', claimed_at = NULL, updated_at = ?
+            WHERE id = ?`,
+      args: [nowIso, id],
+    });
+    socketHub.emit("enquiry:updated", {
+      id,
+      claimedById: "",
+      claimedByName: "",
+    });
+    return NextResponse.json({
+      ok: true,
+      claimedById: "",
+      claimedByName: "",
+      claimedAt: null,
+    });
   }
 
   return NextResponse.json(

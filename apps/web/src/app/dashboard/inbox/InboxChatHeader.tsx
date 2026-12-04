@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  AlarmClock,
   ArrowLeft,
   Check,
   Copy,
@@ -31,6 +32,12 @@ import {
   getInitials,
 } from "./inbox-helpers";
 
+export interface HeaderPresenceViewer {
+  userId: string;
+  userName: string;
+  state: "VIEWING" | "TYPING";
+}
+
 export function InboxChatHeader({
   detail,
   messages,
@@ -40,6 +47,7 @@ export function InboxChatHeader({
   hasUnreadOutboundByCustomer,
   summarizingChat,
   takingOver,
+  otherViewers = [],
   onGenerateSummary,
   onTakeOverChat,
   onSmartAssignSalesP0,
@@ -61,6 +69,7 @@ export function InboxChatHeader({
   hasUnreadOutboundByCustomer: boolean;
   summarizingChat: boolean;
   takingOver: boolean;
+  otherViewers?: HeaderPresenceViewer[];
   onGenerateSummary: () => void;
   onTakeOverChat: () => void;
   onSmartAssignSalesP0: () => void;
@@ -75,19 +84,59 @@ export function InboxChatHeader({
   onCopyToast: (msg: string) => void;
 }) {
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
+  const [snoozeBusy, setSnoozeBusy] = useState(false);
+  const [snoozeCustomDt, setSnoozeCustomDt] = useState("");
   const [copiedPhone, setCopiedPhone] = useState(false);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
   const showRightDrawer = useInboxStore((s) => s.showRightDrawer);
   const setShowRightDrawer = useInboxStore((s) => s.setShowRightDrawer);
 
   useEffect(() => {
-    if (!showHeaderMenu) return;
+    setShowSnoozeMenu(false);
+    setShowHeaderMenu(false);
+  }, [detail.conversation.id]);
+
+  useEffect(() => {
+    if (!showHeaderMenu && !showSnoozeMenu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowHeaderMenu(false);
+      if (e.key === "Escape") {
+        setShowHeaderMenu(false);
+        setShowSnoozeMenu(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showHeaderMenu]);
+  }, [showHeaderMenu, showSnoozeMenu]);
+
+  async function scheduleChatSnooze(dueAtIso: string, friendlyLabel: string) {
+    setSnoozeBusy(true);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversationId: detail.conversation.id,
+          customerName: detail.conversation.customerName,
+          customerPhone: detail.conversation.customerPhone,
+          title: `Follow up with ${detail.conversation.customerName}`,
+          taskType: "FOLLOW_UP",
+          priority: "NORMAL",
+          dueAt: dueAtIso,
+        }),
+      });
+      if (res.ok) {
+        onCopyToast(`Reminder set for ${friendlyLabel}.`);
+        setShowSnoozeMenu(false);
+      } else {
+        onCopyToast("Could not set reminder right now.");
+      }
+    } catch {
+      onCopyToast("Could not set reminder right now.");
+    } finally {
+      setSnoozeBusy(false);
+    }
+  }
 
   const activeConv = detail.conversation;
   const windowStatus = formatWindowCountdown(activeConv.windowExpiresAt, nowMs);
@@ -151,6 +200,34 @@ export function InboxChatHeader({
               {syncingThread && (
                 <span className="text-[10.5px] text-[#667781] shrink-0">Syncing...</span>
               )}
+              {otherViewers.length > 0 && (() => {
+                const typingUser = otherViewers.find((v) => v.state === "TYPING");
+                const primary = typingUser || otherViewers[0];
+                const firstName = primary.userName.split(" ")[0] || primary.userName;
+                const extraCount = otherViewers.length - 1;
+                const label = typingUser
+                  ? `${firstName} is typing...`
+                  : extraCount > 0
+                  ? `${firstName} +${extraCount} viewing`
+                  : `${firstName} is viewing`;
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
+                      typingUser
+                        ? "bg-amber-100 text-amber-900 border border-amber-200"
+                        : "bg-sky-50 text-sky-800 border border-sky-200"
+                    }`}
+                    title={otherViewers.map((v) => `${v.userName} (${v.state.toLowerCase()})`).join(", ")}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        typingUser ? "bg-amber-500 animate-pulse" : "bg-sky-500"
+                      }`}
+                    />
+                    <span>{label}</span>
+                  </span>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-1.5 text-[11.5px] text-[#54656f] truncate">
               <span className="truncate">
@@ -243,6 +320,116 @@ export function InboxChatHeader({
               <span className="hidden sm:inline">Done</span>
             </button>
           )
+        )}
+
+        {activeConv.status !== "RESOLVED" && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowHeaderMenu(false);
+                setShowSnoozeMenu((v) => !v);
+              }}
+              title="Snooze chat and set follow-up reminder"
+              aria-label="Snooze chat reminder"
+              className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
+                showSnoozeMenu
+                  ? "bg-[#e8f5f0] text-[#008069]"
+                  : "text-[#54656f] hover:bg-[#e9edef]"
+              }`}
+            >
+              <AlarmClock className="w-4 h-4" />
+            </button>
+
+            {showSnoozeMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setShowSnoozeMenu(false)}
+                />
+                <div
+                  style={{ ["--transform-origin" as string]: "top right" }}
+                  className="cc-popover-in absolute right-0 top-full mt-1.5 w-60 rounded-2xl bg-white border border-[#d1d7db] shadow-xl p-2.5 z-40 space-y-1.5 text-xs"
+                >
+                  <div className="px-1.5 py-0.5 text-[11px] font-semibold text-[#54656f]">
+                    Remind me about this chat
+                  </div>
+                  <button
+                    type="button"
+                    disabled={snoozeBusy}
+                    onClick={() =>
+                      void scheduleChatSnooze(
+                        new Date(Date.now() + 3600000).toISOString(),
+                        "1 hour"
+                      )
+                    }
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#f0f2f5] text-[#111b21] font-medium cursor-pointer"
+                  >
+                    In 1 hour
+                  </button>
+                  <button
+                    type="button"
+                    disabled={snoozeBusy}
+                    onClick={() => {
+                      const ist = new Date(Date.now() + 19800000);
+                      ist.setUTCHours(16, 0, 0, 0);
+                      let targetMs = ist.getTime() - 19800000;
+                      let label = "Today 4:00 PM";
+                      if (targetMs <= Date.now()) {
+                        const tmrw = new Date(Date.now() + 19800000 + 86400000);
+                        tmrw.setUTCHours(16, 0, 0, 0);
+                        targetMs = tmrw.getTime() - 19800000;
+                        label = "Tomorrow 4:00 PM";
+                      }
+                      void scheduleChatSnooze(new Date(targetMs).toISOString(), label);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#f0f2f5] text-[#111b21] font-medium cursor-pointer"
+                  >
+                    Today 4:00 PM
+                  </button>
+                  <button
+                    type="button"
+                    disabled={snoozeBusy}
+                    onClick={() => {
+                      const tmrw = new Date(Date.now() + 19800000 + 86400000);
+                      tmrw.setUTCHours(10, 0, 0, 0);
+                      void scheduleChatSnooze(
+                        new Date(tmrw.getTime() - 19800000).toISOString(),
+                        "Tomorrow 10:00 AM"
+                      );
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#f0f2f5] text-[#111b21] font-medium cursor-pointer"
+                  >
+                    Tomorrow 10:00 AM
+                  </button>
+                  <div className="pt-1.5 border-t border-neutral-100 space-y-1.5">
+                    <input
+                      type="datetime-local"
+                      value={snoozeCustomDt}
+                      onChange={(e) => setSnoozeCustomDt(e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-neutral-200 bg-neutral-50 text-[11px] text-slate-800"
+                    />
+                    <button
+                      type="button"
+                      disabled={snoozeBusy || !snoozeCustomDt}
+                      onClick={() => {
+                        const parsed = Date.parse(`${snoozeCustomDt}:00+05:30`);
+                        if (!Number.isNaN(parsed)) {
+                          void scheduleChatSnooze(
+                            new Date(parsed).toISOString(),
+                            formatDateTimeShortIst(new Date(parsed).toISOString())
+                          );
+                        }
+                      }}
+                      className="w-full py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f6f] disabled:opacity-45 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Set Custom Reminder
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         {onTogglePinChat && (
