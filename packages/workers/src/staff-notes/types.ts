@@ -15,6 +15,8 @@ export interface StaffNotification {
   customerName: string;
   text: string;
   isRead: boolean;
+  isArchived?: boolean;
+  archivedAt?: string | null;
   createdAt: string;
 }
 

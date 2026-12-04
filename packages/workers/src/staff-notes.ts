@@ -10,7 +10,9 @@ export type {
 } from "./staff-notes/types";
 
 export {
+  archiveStaffNotifications,
   createNotification,
+  deleteStaffNotifications,
   ensureStaffNotificationsTable,
   listStaffNotifications,
   markStaffNotificationsRead,

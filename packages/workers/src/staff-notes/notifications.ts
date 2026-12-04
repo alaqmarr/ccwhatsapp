@@ -30,10 +30,21 @@ export async function ensureStaffNotificationsTable(): Promise<void> {
     customer_name TEXT NOT NULL DEFAULT '',
     text TEXT NOT NULL DEFAULT '',
     is_read INTEGER NOT NULL DEFAULT 0,
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT,
     created_at TEXT NOT NULL
   )`);
+  await conv
+    .execute(`ALTER TABLE staff_notifications ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0`)
+    .catch(() => {});
+  await conv
+    .execute(`ALTER TABLE staff_notifications ADD COLUMN archived_at TEXT`)
+    .catch(() => {});
   await conv.execute(
     `CREATE INDEX IF NOT EXISTS idx_staff_notif_staff ON staff_notifications (staff_id, is_read, created_at)`
+  );
+  await conv.execute(
+    `CREATE INDEX IF NOT EXISTS idx_staff_notif_staff_arch ON staff_notifications (staff_id, is_archived, created_at)`
   );
   tableReady = true;
 }
@@ -371,45 +382,145 @@ function rowToNotification(r: Record<string, unknown>): StaffNotification {
     customerName: String(r.customer_name || ""),
     text: String(r.text || ""),
     isRead: Number(r.is_read) === 1,
+    isArchived: Number(r.is_archived || 0) === 1,
+    archivedAt: r.archived_at ? String(r.archived_at) : null,
     createdAt: String(r.created_at),
   };
 }
 
 export async function listStaffNotifications(
   staffId: string,
-  limit = 30
-): Promise<{ notifications: StaffNotification[]; unreadCount: number }> {
+  limit = 30,
+  opts?: { archived?: boolean }
+): Promise<{
+  notifications: StaffNotification[];
+  unreadCount: number;
+  archivedCount: number;
+}> {
   await ensureStaffNotificationsTable();
   const conv = getRawLibSqlClient("conversations");
-  const [list, unread] = await Promise.all([
+  const showArchived = Boolean(opts?.archived);
+  const [list, unread, archived] = await Promise.all([
     conv.execute({
-      sql: `SELECT * FROM staff_notifications WHERE staff_id = ? ORDER BY created_at DESC LIMIT ?`,
+      sql: showArchived
+        ? `SELECT * FROM staff_notifications
+           WHERE staff_id = ? AND COALESCE(is_archived, 0) = 1
+           ORDER BY COALESCE(archived_at, created_at) DESC LIMIT ?`
+        : `SELECT * FROM staff_notifications
+           WHERE staff_id = ? AND COALESCE(is_archived, 0) = 0
+           ORDER BY created_at DESC LIMIT ?`,
       args: [staffId, limit],
     }),
     conv.execute({
-      sql: `SELECT COUNT(*) AS c FROM staff_notifications WHERE staff_id = ? AND is_read = 0`,
+      sql: `SELECT COUNT(*) AS c FROM staff_notifications
+            WHERE staff_id = ? AND is_read = 0 AND COALESCE(is_archived, 0) = 0`,
+      args: [staffId],
+    }),
+    conv.execute({
+      sql: `SELECT COUNT(*) AS c FROM staff_notifications
+            WHERE staff_id = ? AND COALESCE(is_archived, 0) = 1`,
       args: [staffId],
     }),
   ]);
   return {
     notifications: list.rows.map((r) => rowToNotification(r as Record<string, unknown>)),
     unreadCount: Number(unread.rows[0]?.c || 0),
+    archivedCount: Number(archived.rows[0]?.c || 0),
   };
 }
 
-export async function markStaffNotificationsRead(staffId: string, ids?: string[]): Promise<void> {
+export async function markStaffNotificationsRead(staffId: string, ids?: string[]): Promise<number> {
   await ensureStaffNotificationsTable();
   const conv = getRawLibSqlClient("conversations");
+  let res;
   if (ids && ids.length > 0) {
     const marks = ids.map(() => "?").join(",");
-    await conv.execute({
+    res = await conv.execute({
       sql: `UPDATE staff_notifications SET is_read = 1 WHERE staff_id = ? AND id IN (${marks})`,
       args: [staffId, ...ids],
     });
   } else {
-    await conv.execute({
-      sql: `UPDATE staff_notifications SET is_read = 1 WHERE staff_id = ?`,
+    res = await conv.execute({
+      sql: `UPDATE staff_notifications SET is_read = 1 WHERE staff_id = ? AND COALESCE(is_archived, 0) = 0`,
       args: [staffId],
     });
   }
+  socketHub.emit("staff:mention", { staffId, action: "read", silent: true });
+  return Number(res.rowsAffected ?? 0);
+}
+
+export async function archiveStaffNotifications(
+  staffId: string,
+  ids?: string[],
+  restore = false
+): Promise<number> {
+  await ensureStaffNotificationsTable();
+  const conv = getRawLibSqlClient("conversations");
+  const nowIso = new Date().toISOString();
+  let res;
+  if (restore) {
+    if (ids && ids.length > 0) {
+      const marks = ids.map(() => "?").join(",");
+      res = await conv.execute({
+        sql: `UPDATE staff_notifications SET is_archived = 0, archived_at = NULL WHERE staff_id = ? AND id IN (${marks})`,
+        args: [staffId, ...ids],
+      });
+    } else {
+      res = await conv.execute({
+        sql: `UPDATE staff_notifications SET is_archived = 0, archived_at = NULL WHERE staff_id = ? AND COALESCE(is_archived, 0) = 1`,
+        args: [staffId],
+      });
+    }
+  } else if (ids && ids.length > 0) {
+    const marks = ids.map(() => "?").join(",");
+    res = await conv.execute({
+      sql: `UPDATE staff_notifications SET is_archived = 1, is_read = 1, archived_at = ? WHERE staff_id = ? AND id IN (${marks})`,
+      args: [nowIso, staffId, ...ids],
+    });
+  } else {
+    res = await conv.execute({
+      sql: `UPDATE staff_notifications SET is_archived = 1, is_read = 1, archived_at = ? WHERE staff_id = ? AND COALESCE(is_archived, 0) = 0`,
+      args: [nowIso, staffId],
+    });
+  }
+  socketHub.emit("staff:mention", {
+    staffId,
+    action: restore ? "restored" : "archived",
+    silent: true,
+  });
+  return Number(res.rowsAffected ?? 0);
+}
+
+export async function deleteStaffNotifications(
+  staffId: string,
+  opts?: { ids?: string[]; scope?: "ACTIVE" | "ARCHIVED" | "ALL" }
+): Promise<number> {
+  await ensureStaffNotificationsTable();
+  const conv = getRawLibSqlClient("conversations");
+  const ids = opts?.ids?.filter(Boolean) || [];
+  let res;
+  if (ids.length > 0) {
+    const marks = ids.map(() => "?").join(",");
+    res = await conv.execute({
+      sql: `DELETE FROM staff_notifications WHERE staff_id = ? AND id IN (${marks})`,
+      args: [staffId, ...ids],
+    });
+  } else if (opts?.scope === "ARCHIVED") {
+    res = await conv.execute({
+      sql: `DELETE FROM staff_notifications WHERE staff_id = ? AND COALESCE(is_archived, 0) = 1`,
+      args: [staffId],
+    });
+  } else if (opts?.scope === "ACTIVE") {
+    res = await conv.execute({
+      sql: `DELETE FROM staff_notifications WHERE staff_id = ? AND COALESCE(is_archived, 0) = 0`,
+      args: [staffId],
+    });
+  } else {
+    res = await conv.execute({
+      sql: `DELETE FROM staff_notifications WHERE staff_id = ?`,
+      args: [staffId],
+    });
+  }
+  socketHub.emit("staff:mention", { staffId, action: "deleted", silent: true });
+  return Number(res.rowsAffected ?? 0);
 }

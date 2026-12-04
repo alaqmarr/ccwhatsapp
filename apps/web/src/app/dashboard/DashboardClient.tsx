@@ -66,6 +66,24 @@ export function DashboardClient({
     await invalidateDashboard();
   }
 
+  async function archiveAllNotifications() {
+    await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "archive" }),
+    });
+    await invalidateDashboard();
+  }
+
+  async function deleteAllNotifications() {
+    await fetch("/api/notifications", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope: "ACTIVE" }),
+    });
+    await invalidateDashboard();
+  }
+
   const tabCounts = useMemo<Record<LeadTabKey, number>>(() => {
     if (!data) return { MINE: 0, HOT: 0, WAITING: 0, ALL: 0, RECENT: 0 };
     const all = data.openLeads;
@@ -209,6 +227,8 @@ export function DashboardClient({
           notifications={data.notifications}
           unreadNotifications={data.unreadNotifications}
           onMarkNotificationsRead={() => void markNotificationsRead()}
+          onArchiveNotifications={() => void archiveAllNotifications()}
+          onDeleteNotifications={() => void deleteAllNotifications()}
           inboundLast7Days={data.inboundLast7Days}
           leadsByCategory={data.leadsByCategory}
         />
