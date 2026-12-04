@@ -2,6 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import type {
+  StaffTaskScheduledAction,
+  StaffTaskScheduledAttachment,
+} from "@cc/database";
 import { ChevronDown, ChevronUp, Search, Upload, X } from "lucide-react";
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
@@ -302,6 +306,8 @@ export function InboxConversationPane({
     assignedStaffName: string;
     source: string;
     scheduledMessageText: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
+    scheduledAction?: StaffTaskScheduledAction | null;
     autoSendToClient: boolean;
     sentAt: string | null;
     sendError: string;
@@ -311,7 +317,8 @@ export function InboxConversationPane({
   onSendTaskNow?: (taskId: string) => Promise<void>;
   onCancelTask?: (taskId: string) => Promise<void>;
   onScheduleReplyMessage?: (params: {
-    messageText: string;
+    messageText?: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
     dueAt?: string | null;
     dueText?: string | null;
   }) => Promise<boolean>;

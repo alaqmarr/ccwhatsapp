@@ -597,10 +597,7 @@ export async function syncScheduledTaskNoteState(params: {
     } catch {
       continue;
     }
-    const st = meta.scheduledTask as ScheduledTaskNoteMetadata | undefined;
-    if (!st || st.id !== params.taskId) continue;
-
-    const nextTaskMeta: ScheduledTaskNoteMetadata = {
+    const patchTaskObj = (st: ScheduledTaskNoteMetadata): ScheduledTaskNoteMetadata => ({
       ...st,
       status: params.status,
       ...(params.sentAt !== undefined ? { sentAt: params.sentAt } : {}),
@@ -616,9 +613,27 @@ export async function syncScheduledTaskNoteState(params: {
       ...(params.scheduledMessageText !== undefined
         ? { scheduledMessageText: params.scheduledMessageText || "" }
         : {}),
-    };
+    });
 
-    meta.scheduledTask = nextTaskMeta;
+    let matchedAny = false;
+    const st = meta.scheduledTask as ScheduledTaskNoteMetadata | undefined;
+    if (st && st.id === params.taskId) {
+      meta.scheduledTask = patchTaskObj(st);
+      matchedAny = true;
+    }
+    if (Array.isArray(meta.scheduledTasks)) {
+      meta.scheduledTasks = (meta.scheduledTasks as ScheduledTaskNoteMetadata[]).map(
+        (entry) => {
+          if (entry && entry.id === params.taskId) {
+            matchedAny = true;
+            return patchTaskObj(entry);
+          }
+          return entry;
+        }
+      );
+    }
+    if (!matchedAny) continue;
+
     const noteId = String(r.id);
     await conv.execute({
       sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,

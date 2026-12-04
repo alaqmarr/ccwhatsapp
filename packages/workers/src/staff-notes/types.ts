@@ -98,6 +98,9 @@ export interface ScheduledTaskNoteMetadata {
   dueAt: string | null;
   dueLabel: string;
   scheduledMessageText: string;
+  scheduledAttachment?: (NoteAttachmentPayload & { title?: string }) | null;
+  scheduledAction?: { type: string; label?: string } | null;
+  actionKindLabel?: string;
   assignedStaffName: string;
   customerName: string;
   sentAt?: string | null;

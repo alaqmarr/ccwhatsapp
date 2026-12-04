@@ -2,6 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
+import type {
+  StaffTaskScheduledAction,
+  StaffTaskScheduledAttachment,
+} from "@cc/database";
 import {
   Calculator,
   CheckSquare,
@@ -160,6 +164,8 @@ export function InboxComposer({
     assignedStaffName: string;
     source: string;
     scheduledMessageText: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
+    scheduledAction?: StaffTaskScheduledAction | null;
     autoSendToClient: boolean;
     sentAt: string | null;
     sendError: string;
@@ -169,7 +175,8 @@ export function InboxComposer({
   onSendTaskNow?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
   onScheduleReplyMessage?: (params: {
-    messageText: string;
+    messageText?: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
     dueAt?: string | null;
     dueText?: string | null;
   }) => Promise<boolean>;
@@ -497,9 +504,16 @@ export function InboxComposer({
       {pendingTasks.length > 0 && (
         <div className="px-4 py-2.5 bg-[#f4fbf8] border-t border-[#008069]/25 space-y-2 text-xs shrink-0">
           {pendingTasks.map((tsk) => {
+            const hasAttachment = Boolean(tsk.scheduledAttachment?.url);
+            const isCrmAction = Boolean(
+              tsk.scheduledAction?.type &&
+                !hasAttachment &&
+                !tsk.scheduledMessageText?.trim()
+            );
             const isAutoScheduled =
-              Boolean(tsk.autoSendToClient) &&
-              Boolean(tsk.scheduledMessageText?.trim());
+              Boolean(tsk.scheduledAction?.type) ||
+              (Boolean(tsk.autoSendToClient) &&
+                Boolean(tsk.scheduledMessageText?.trim() || hasAttachment));
             const isOverdue =
               Boolean(tsk.dueAt) &&
               !Number.isNaN(Date.parse(tsk.dueAt!)) &&
@@ -518,7 +532,13 @@ export function InboxComposer({
                         <CheckSquare className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {isAutoScheduled ? "Scheduled message" : "Task"}
+                        {isCrmAction
+                          ? "Scheduled action"
+                          : hasAttachment
+                          ? "Scheduled file"
+                          : isAutoScheduled
+                          ? "Scheduled message"
+                          : "Task"}
                       </span>
                     </span>
                     <span className="font-semibold text-[#111b21] truncate max-w-full">
@@ -527,9 +547,19 @@ export function InboxComposer({
                     {tsk.dueAt && (
                       <LiveCountdownBadge
                         targetIso={tsk.dueAt}
-                        prefix={isAutoScheduled ? "Sends in" : "Due in"}
+                        prefix={
+                          isCrmAction
+                            ? "Runs in"
+                            : isAutoScheduled
+                            ? "Sends in"
+                            : "Due in"
+                        }
                         dueNowLabel={
-                          isAutoScheduled ? "Sending now..." : "Due now"
+                          isCrmAction
+                            ? "Running now..."
+                            : isAutoScheduled
+                            ? "Sending now..."
+                            : "Due now"
                         }
                         overduePrefix="Overdue by"
                         mode={isAutoScheduled ? "sending" : "due"}
@@ -559,7 +589,7 @@ export function InboxComposer({
                         onClick={() => onSendTaskNow(tsk.id)}
                         className="cc-press px-2.5 py-1 rounded-full bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
                       >
-                        Send Now
+                        {isCrmAction ? "Run Now" : "Send Now"}
                       </button>
                     )}
                     {onSnoozeTask && (
@@ -594,7 +624,43 @@ export function InboxComposer({
                   </div>
                 </div>
 
-                {isAutoScheduled && (
+                {tsk.scheduledAttachment?.url && (
+                  <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Paperclip className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                      <span className="text-[12px] font-medium text-[#111b21] truncate">
+                        {tsk.scheduledAttachment.title ||
+                          tsk.scheduledAttachment.fileName ||
+                          "Attached file"}
+                      </span>
+                      {tsk.scheduledAttachment.mediaType && (
+                        <span className="px-1.5 py-0.5 rounded bg-neutral-200/70 text-neutral-700 text-[10px] font-semibold shrink-0">
+                          {tsk.scheduledAttachment.mediaType === "DOCUMENT" &&
+                          (/\.pdf$/i.test(tsk.scheduledAttachment.fileName || "") ||
+                            tsk.scheduledAttachment.mimeType === "application/pdf")
+                            ? "PDF"
+                            : tsk.scheduledAttachment.mediaType}
+                        </span>
+                      )}
+                    </div>
+                    <a
+                      href={tsk.scheduledAttachment.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-semibold text-[#008069] hover:underline shrink-0"
+                    >
+                      View
+                    </a>
+                  </div>
+                )}
+
+                {tsk.scheduledAction?.type && (
+                  <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5 text-[12px] font-medium text-[#111b21]">
+                    {tsk.scheduledAction.label || tsk.title}
+                  </div>
+                )}
+
+                {isAutoScheduled && tsk.scheduledMessageText?.trim() && (
                   <div className="rounded-md bg-[#f8fafc] border border-neutral-200 px-2.5 py-1.5">
                     <WhatsAppFormattedText
                       text={tsk.scheduledMessageText}
@@ -1188,13 +1254,32 @@ export function InboxComposer({
                   <div className="flex items-center gap-1 shrink-0 relative">
                     {windowOpen &&
                       !isAtNote &&
-                      replyText.trim().length > 0 &&
-                      onScheduleReplyMessage && (
+                      (replyText.trim().length > 0 || Boolean(stagedAttachment?.url)) &&
+                      onScheduleReplyMessage && (() => {
+                        const schedAtt: StaffTaskScheduledAttachment | null =
+                          stagedAttachment?.url
+                            ? {
+                                mediaId: stagedAttachment.mediaId,
+                                waMediaId: stagedAttachment.waMediaId,
+                                mediaType: stagedAttachment.mediaType,
+                                url: stagedAttachment.url,
+                                fileName: stagedAttachment.fileName,
+                                mimeType: stagedAttachment.mimeType,
+                                title:
+                                  stagedAttachment.productName ||
+                                  stagedAttachment.fileName,
+                              }
+                            : null;
+                        return (
                         <>
                           <button
                             type="button"
                             onClick={() => setShowSchedulePopover((v) => !v)}
-                            title="Schedule message to send later"
+                            title={
+                              schedAtt
+                                ? "Schedule message & file to send later"
+                                : "Schedule message to send later"
+                            }
                             aria-label="Schedule message to send later"
                             className={`cc-press w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
                               showSchedulePopover
@@ -1220,7 +1305,11 @@ export function InboxComposer({
                               >
                                 <div className="font-semibold text-[#111b21] flex items-center gap-1.5">
                                   <Clock className="w-3.5 h-3.5 text-[#008069]" />
-                                  <span>Schedule Message (IST)</span>
+                                  <span>
+                                    {schedAtt
+                                      ? "Schedule File & Message (IST)"
+                                      : "Schedule Message (IST)"}
+                                  </span>
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                   {[
@@ -1244,10 +1333,14 @@ export function InboxComposer({
                                           const ok =
                                             await onScheduleReplyMessage({
                                               messageText: replyText.trim(),
+                                              scheduledAttachment: schedAtt,
                                               dueText: opt.dueText,
                                             });
                                           if (ok) {
                                             setReplyText("");
+                                            if (schedAtt) {
+                                              setStagedAttachment(null);
+                                            }
                                             setShowSchedulePopover(false);
                                           }
                                         } finally {
@@ -1291,10 +1384,14 @@ export function InboxComposer({
                                           const ok =
                                             await onScheduleReplyMessage({
                                               messageText: replyText.trim(),
+                                              scheduledAttachment: schedAtt,
                                               dueAt: dueIso,
                                             });
                                           if (ok) {
                                             setReplyText("");
+                                            if (schedAtt) {
+                                              setStagedAttachment(null);
+                                            }
                                             setSchedCustomDt("");
                                             setShowSchedulePopover(false);
                                           }
@@ -1312,7 +1409,8 @@ export function InboxComposer({
                             </>
                           )}
                         </>
-                      )}
+                        );
+                      })()}
 
                     <button
                       type="submit"

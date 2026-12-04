@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Pencil,
   Phone,
+  Paperclip,
   Plus,
   Search,
   Send,
@@ -443,9 +444,14 @@ export function TasksClient({
         setTasks((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
-        notify("Scheduled message sent to client.");
+        notify(
+          data?.summary ||
+            (t.scheduledAction?.type
+              ? "Scheduled action executed."
+              : "Scheduled item sent to client.")
+        );
       } else {
-        notify(data?.error || "Could not send message.");
+        notify(data?.error || "Could not execute scheduled task.");
       }
     } finally {
       setBusyId(null);
@@ -859,6 +865,16 @@ export function TasksClient({
                     const isRowBusy = busyId === t.id;
                     const isEditing = editingTaskId === t.id;
                     const isConfirmingDelete = confirmDeleteId === t.id;
+                    const hasAttachment = Boolean(t.scheduledAttachment?.url);
+                    const isCrmAction = Boolean(
+                      t.scheduledAction?.type &&
+                        !hasAttachment &&
+                        !t.scheduledMessageText?.trim()
+                    );
+                    const isAutoScheduled =
+                      Boolean(t.scheduledAction?.type) ||
+                      (Boolean(t.autoSendToClient) &&
+                        Boolean(t.scheduledMessageText?.trim() || hasAttachment));
 
                     return (
                       <div
@@ -931,32 +947,84 @@ export function TasksClient({
                                 </p>
                               )}
 
-                              {t.autoSendToClient && t.scheduledMessageText && (
+                              {isAutoScheduled && (
                                 <div className="rounded-lg bg-[#f4fbf8] border border-[#008069]/25 px-3 py-2 space-y-1.5">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-[11px] font-semibold text-[#008069]">
-                                      Scheduled WhatsApp message
+                                      {isCrmAction
+                                        ? "Scheduled action"
+                                        : hasAttachment
+                                        ? "Scheduled file share"
+                                        : "Scheduled WhatsApp message"}
                                     </span>
-                                    {t.sentAt ? (
+                                    {t.sentAt || (isDone && isCrmAction) ? (
                                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
                                         <Check className="w-3 h-3" />
-                                        <span>Sent to client</span>
+                                        <span>
+                                          {isCrmAction
+                                            ? "Executed"
+                                            : "Sent to client"}
+                                        </span>
                                       </span>
                                     ) : !isDone ? (
                                       <LiveCountdownBadge
                                         targetIso={t.dueAt}
-                                        prefix="Sends in"
-                                        dueNowLabel="Sending now..."
+                                        prefix={isCrmAction ? "Runs in" : "Sends in"}
+                                        dueNowLabel={
+                                          isCrmAction
+                                            ? "Running now..."
+                                            : "Sending now..."
+                                        }
                                         mode="sending"
                                       />
                                     ) : null}
                                   </div>
-                                  <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5">
-                                    <WhatsAppFormattedText
-                                      text={t.scheduledMessageText}
-                                      className="text-xs leading-relaxed text-neutral-900"
-                                    />
-                                  </div>
+                                  {t.scheduledAttachment?.url && (
+                                    <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <Paperclip className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                                        <span className="text-xs font-medium text-neutral-900 truncate">
+                                          {t.scheduledAttachment.title ||
+                                            t.scheduledAttachment.fileName ||
+                                            "Attached file"}
+                                        </span>
+                                        {t.scheduledAttachment.mediaType && (
+                                          <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold shrink-0">
+                                            {t.scheduledAttachment.mediaType ===
+                                              "DOCUMENT" &&
+                                            (/\.pdf$/i.test(
+                                              t.scheduledAttachment.fileName || ""
+                                            ) ||
+                                              t.scheduledAttachment.mimeType ===
+                                                "application/pdf")
+                                              ? "PDF"
+                                              : t.scheduledAttachment.mediaType}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <a
+                                        href={t.scheduledAttachment.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-[11px] font-semibold text-[#008069] hover:underline shrink-0"
+                                      >
+                                        View
+                                      </a>
+                                    </div>
+                                  )}
+                                  {t.scheduledAction?.type && (
+                                    <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5 text-xs font-medium text-neutral-900">
+                                      {t.scheduledAction.label || t.title}
+                                    </div>
+                                  )}
+                                  {t.scheduledMessageText?.trim() && (
+                                    <div className="rounded-md bg-white border border-neutral-200 px-2.5 py-1.5">
+                                      <WhatsAppFormattedText
+                                        text={t.scheduledMessageText}
+                                        className="text-xs leading-relaxed text-neutral-900"
+                                      />
+                                    </div>
+                                  )}
                                   {t.sendError && !t.sentAt && (
                                     <p className="text-[11px] text-rose-700 font-medium">
                                       {t.sendError}
@@ -1013,7 +1081,7 @@ export function TasksClient({
                                     </span>
                                   </span>
                                 )}
-                                {!t.autoSendToClient && !isDone && t.dueAt && (
+                                {!isAutoScheduled && !isDone && t.dueAt && (
                                   <LiveCountdownBadge
                                     targetIso={t.dueAt}
                                     prefix="Due in"
@@ -1045,8 +1113,7 @@ export function TasksClient({
                             </select>
 
                             {!isDone &&
-                              t.autoSendToClient &&
-                              t.scheduledMessageText &&
+                              isAutoScheduled &&
                               t.conversationId && (
                                 <button
                                   type="button"
@@ -1055,7 +1122,7 @@ export function TasksClient({
                                   className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
                                 >
                                   <Send className="w-3 h-3" />
-                                  <span>Send Now</span>
+                                  <span>{isCrmAction ? "Run Now" : "Send Now"}</span>
                                 </button>
                               )}
 

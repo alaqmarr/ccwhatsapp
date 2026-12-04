@@ -27,6 +27,35 @@ function isSendClaimActionLabel(act: Record<string, unknown> | string): boolean 
   );
 }
 
+interface ScheduledTaskCardItem {
+  id?: string;
+  title?: string;
+  status?: "PENDING" | "DONE" | "CANCELLED";
+  dueAt?: string | null;
+  dueLabel?: string;
+  scheduledMessageText?: string;
+  scheduledAttachment?: {
+    url: string;
+    fileName?: string;
+    mediaType?: "DOCUMENT" | "IMAGE" | "VIDEO" | "AUDIO";
+    title?: string;
+    mimeType?: string;
+  } | null;
+  scheduledAction?: {
+    type: "ASSIGN_STAFF" | "RESOLVE_CHAT" | "RETURN_TO_ACRIO" | "SET_PRIORITY";
+    staffId?: string;
+    staffName?: string;
+    priority?: string;
+    label?: string;
+  } | null;
+  actionKindLabel?: string;
+  assignedStaffName?: string;
+  customerName?: string;
+  sentMessageId?: string | null;
+  completedByName?: string | null;
+  lastSendError?: string | null;
+}
+
 interface PendingActionData {
   id?: string;
   status?: string;
@@ -85,39 +114,50 @@ export function InternalNoteAcrioActions({
   onCopyToast: (msg: string) => void;
   onUseSuggestedReply: (reply: string) => void;
 }) {
-  const [schedLocalStatus, setSchedLocalStatus] = useState<
-    "PENDING" | "DONE" | "CANCELLED" | null
-  >(null);
-  const [schedBusy, setSchedBusy] = useState(false);
+  const [schedLocalStatusById, setSchedLocalStatusById] = useState<
+    Record<string, "PENDING" | "DONE" | "CANCELLED">
+  >({});
+  const [schedBusyById, setSchedBusyById] = useState<Record<string, boolean>>({});
 
   const meta = m.metadata;
-  const scheduledTask =
-    meta && typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
-      ? (meta.scheduledTask as {
-          id?: string;
-          title?: string;
-          status?: "PENDING" | "DONE" | "CANCELLED";
-          dueAt?: string | null;
-          dueLabel?: string;
-          scheduledMessageText?: string;
-          assignedStaffName?: string;
-          customerName?: string;
-          sentMessageId?: string | null;
-          completedByName?: string | null;
-          lastSendError?: string | null;
-        })
-      : null;
+  const rawScheduledTasks: ScheduledTaskCardItem[] =
+    meta && Array.isArray(meta.scheduledTasks) && meta.scheduledTasks.length > 0
+      ? (meta.scheduledTasks as ScheduledTaskCardItem[])
+      : meta && typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
+      ? [meta.scheduledTask as ScheduledTaskCardItem]
+      : [];
+
+  const scheduledTasksList = rawScheduledTasks.filter((item) =>
+    Boolean(
+      item &&
+        (item.scheduledMessageText?.trim() ||
+          item.scheduledAttachment?.url ||
+          item.scheduledAction?.type)
+    )
+  );
+
+  const scheduledSyncKey = scheduledTasksList
+    .map((t) => `${t.id || ""}:${t.status || ""}:${t.dueAt || ""}`)
+    .join("|");
 
   useEffect(() => {
-    setSchedLocalStatus(null);
-  }, [scheduledTask?.id, scheduledTask?.status, scheduledTask?.dueAt]);
+    setSchedLocalStatusById({});
+  }, [scheduledSyncKey]);
 
   if (!meta) return null;
 
-  const effectiveSchedStatus: "PENDING" | "DONE" | "CANCELLED" =
-    scheduledTask?.status === "DONE" || scheduledTask?.status === "CANCELLED"
-      ? scheduledTask.status
-      : schedLocalStatus ?? "PENDING";
+  const getEffectiveSchedStatus = (
+    st: ScheduledTaskCardItem,
+    idx: number
+  ): "PENDING" | "DONE" | "CANCELLED" => {
+    if (st.status === "DONE" || st.status === "CANCELLED") return st.status;
+    const key = st.id || String(idx);
+    return schedLocalStatusById[key] ?? "PENDING";
+  };
+
+  const allScheduledResolved =
+    scheduledTasksList.length > 0 &&
+    scheduledTasksList.every((st, idx) => getEffectiveSchedStatus(st, idx) !== "PENDING");
 
   const pa =
     typeof meta.pendingAction === "object" && meta.pendingAction !== null
@@ -172,11 +212,7 @@ export function InternalNoteAcrioActions({
     ) {
       return false;
     }
-    if (
-      scheduledTask &&
-      effectiveSchedStatus !== "PENDING" &&
-      /^Scheduled follow-up message for /i.test(label.trim())
-    ) {
+    if (allScheduledResolved && /^Scheduled /i.test(label.trim())) {
       return false;
     }
     return true;
@@ -455,159 +491,236 @@ export function InternalNoteAcrioActions({
         </div>
       )}
 
-      {scheduledTask && scheduledTask.scheduledMessageText && (
-        <div
-          className={`mt-2.5 rounded-xl border p-3 space-y-2 ${
-            effectiveSchedStatus === "DONE"
-              ? "bg-emerald-50/60 border-emerald-200"
-              : effectiveSchedStatus === "CANCELLED"
-              ? "bg-neutral-50 border-neutral-200"
-              : "bg-[#f4fbf8] border-[#008069]/30"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 text-[11.5px] font-semibold ${
-                effectiveSchedStatus === "CANCELLED"
-                  ? "text-neutral-600"
-                  : "text-[#008069]"
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 shrink-0" />
+      {scheduledTasksList.map((st, idx) => {
+        const key = st.id || String(idx);
+        const effStatus = getEffectiveSchedStatus(st, idx);
+        const isBusy = Boolean(schedBusyById[key]);
+        const hasAttachment = Boolean(st.scheduledAttachment?.url);
+        const hasMessage = Boolean(st.scheduledMessageText?.trim());
+        const isCrmAction = Boolean(
+          st.scheduledAction?.type && !hasAttachment && !hasMessage
+        );
+        const headingLabel = st.actionKindLabel
+          ? st.actionKindLabel
+          : hasAttachment
+          ? "Scheduled file share"
+          : isCrmAction
+          ? "Scheduled action"
+          : "Scheduled follow-up";
+
+        return (
+          <div
+            key={`sched_card_${key}`}
+            className={`mt-2.5 rounded-xl border p-3 space-y-2 ${
+              effStatus === "DONE"
+                ? "bg-emerald-50/60 border-emerald-200"
+                : effStatus === "CANCELLED"
+                ? "bg-neutral-50 border-neutral-200"
+                : "bg-[#f4fbf8] border-[#008069]/30"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11.5px] font-semibold ${
+                  effStatus === "CANCELLED"
+                    ? "text-neutral-600"
+                    : "text-[#008069]"
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {headingLabel}
+                  {st.customerName && !isCrmAction
+                    ? ` for ${st.customerName}`
+                    : ""}
+                </span>
+              </span>
+              {effStatus === "DONE" ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
+                  <Check className="w-3 h-3" />
+                  <span>
+                    {st.sentMessageId
+                      ? "Sent to client"
+                      : isCrmAction
+                      ? "Executed"
+                      : "Completed"}
+                    {st.completedByName ? ` by ${st.completedByName}` : ""}
+                  </span>
+                </span>
+              ) : effStatus === "CANCELLED" ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[10.5px] font-semibold">
+                  <X className="w-3 h-3" />
+                  <span>
+                    Cancelled
+                    {st.completedByName ? ` by ${st.completedByName}` : ""}
+                  </span>
+                </span>
+              ) : (
+                <LiveCountdownBadge
+                  targetIso={st.dueAt}
+                  prefix={isCrmAction ? "Runs in" : "Sends in"}
+                  dueNowLabel={isCrmAction ? "Running now..." : "Sending now..."}
+                  mode="sending"
+                />
+              )}
+            </div>
+
+            {st.scheduledAttachment?.url && (
+              <div className="rounded-lg bg-white border border-neutral-200 px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Paperclip className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                  <span className="font-semibold text-[12px] text-[#111b21] truncate">
+                    {st.scheduledAttachment.title ||
+                      st.scheduledAttachment.fileName ||
+                      "Attached file"}
+                  </span>
+                  {st.scheduledAttachment.mediaType && (
+                    <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold shrink-0">
+                      {st.scheduledAttachment.mediaType === "DOCUMENT" &&
+                      (/\.pdf$/i.test(st.scheduledAttachment.fileName || "") ||
+                        st.scheduledAttachment.mimeType === "application/pdf")
+                        ? "PDF"
+                        : st.scheduledAttachment.mediaType}
+                    </span>
+                  )}
+                </div>
+                <a
+                  href={st.scheduledAttachment.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-semibold text-[#008069] hover:underline shrink-0"
+                >
+                  View
+                </a>
+              </div>
+            )}
+
+            {st.scheduledAction?.type && (
+              <div className="rounded-lg bg-white border border-neutral-200 px-3 py-2 text-[12px] font-medium text-[#111b21]">
+                {st.scheduledAction.label || st.title || st.scheduledAction.type}
+              </div>
+            )}
+
+            {st.scheduledMessageText?.trim() && (
+              <div className="rounded-lg bg-white border border-neutral-200 px-3 py-2">
+                <WhatsAppFormattedText
+                  text={st.scheduledMessageText}
+                  className="text-[12.5px] leading-relaxed text-[#111b21]"
+                />
+              </div>
+            )}
+
+            {effStatus === "PENDING" && st.lastSendError && (
+              <p className="text-[11px] text-rose-700">
+                {sanitizeWindowErrorText(st.lastSendError)}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54656f]">
               <span>
-                Scheduled follow-up
-                {scheduledTask.customerName
-                  ? ` for ${scheduledTask.customerName}`
+                {st.dueLabel ? `Scheduled: ${st.dueLabel}` : ""}
+                {st.assignedStaffName
+                  ? `${st.dueLabel ? " • " : ""}Owner: ${st.assignedStaffName}`
                   : ""}
               </span>
-            </span>
-            {effectiveSchedStatus === "DONE" ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold">
-                <Check className="w-3 h-3" />
-                <span>
-                  {scheduledTask.sentMessageId ? "Sent to client" : "Completed"}
-                  {scheduledTask.completedByName
-                    ? ` by ${scheduledTask.completedByName}`
-                    : ""}
-                </span>
-              </span>
-            ) : effectiveSchedStatus === "CANCELLED" ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[10.5px] font-semibold">
-                <X className="w-3 h-3" />
-                <span>
-                  Cancelled
-                  {scheduledTask.completedByName
-                    ? ` by ${scheduledTask.completedByName}`
-                    : ""}
-                </span>
-              </span>
-            ) : (
-              <LiveCountdownBadge
-                targetIso={scheduledTask.dueAt}
-                prefix="Sends in"
-                dueNowLabel="Sending now..."
-                mode="sending"
-              />
-            )}
-          </div>
-
-          <div className="rounded-lg bg-white border border-neutral-200 px-3 py-2">
-            <WhatsAppFormattedText
-              text={scheduledTask.scheduledMessageText}
-              className="text-[12.5px] leading-relaxed text-[#111b21]"
-            />
-          </div>
-
-          {effectiveSchedStatus === "PENDING" && scheduledTask.lastSendError && (
-            <p className="text-[11px] text-rose-700">
-              {sanitizeWindowErrorText(scheduledTask.lastSendError)}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54656f]">
-            <span>
-              {scheduledTask.dueLabel ? `Scheduled: ${scheduledTask.dueLabel}` : ""}
-              {scheduledTask.assignedStaffName
-                ? `${scheduledTask.dueLabel ? " • " : ""}Owner: ${scheduledTask.assignedStaffName}`
-                : ""}
-            </span>
-            {effectiveSchedStatus === "PENDING" && scheduledTask.id && (
-              <div className="flex items-center gap-1.5">
-                {windowOpen === false && onOpenTemplateDialog ? (
+              {effStatus === "PENDING" && st.id && (
+                <div className="flex items-center gap-1.5">
+                  {windowOpen === false && !isCrmAction && onOpenTemplateDialog ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={onOpenTemplateDialog}
+                      className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Send Template</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        if (!st.id || isBusy) return;
+                        setSchedBusyById((prev) => ({ ...prev, [key]: true }));
+                        try {
+                          const res = await fetch("/api/tasks", {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              id: st.id,
+                              action: "send_now",
+                            }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (res.ok && data?.ok) {
+                            setSchedLocalStatusById((prev) => ({
+                              ...prev,
+                              [key]: "DONE",
+                            }));
+                            onCopyToast(
+                              isCrmAction
+                                ? "Scheduled action executed."
+                                : "Scheduled item sent to client."
+                            );
+                          } else {
+                            onCopyToast(
+                              data?.error || "Could not execute scheduled task."
+                            );
+                          }
+                        } finally {
+                          setSchedBusyById((prev) => ({ ...prev, [key]: false }));
+                        }
+                      }}
+                      className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>
+                        {isCrmAction
+                          ? isBusy
+                            ? "Running..."
+                            : "Run Now"
+                          : isBusy
+                          ? "Sending..."
+                          : "Send Now"}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    disabled={schedBusy}
-                    onClick={onOpenTemplateDialog}
-                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
-                  >
-                    <Send className="w-3 h-3" />
-                    <span>Send Template</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={schedBusy}
+                    disabled={isBusy}
                     onClick={async () => {
-                      if (!scheduledTask.id || schedBusy) return;
-                      setSchedBusy(true);
+                      if (!st.id || isBusy) return;
+                      setSchedBusyById((prev) => ({ ...prev, [key]: true }));
                       try {
                         const res = await fetch("/api/tasks", {
                           method: "PATCH",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({
-                            id: scheduledTask.id,
-                            action: "send_now",
+                            id: st.id,
+                            status: "CANCELLED",
                           }),
                         });
-                        const data = await res.json().catch(() => ({}));
-                        if (res.ok && data?.ok) {
-                          setSchedLocalStatus("DONE");
-                          onCopyToast("Scheduled follow-up sent to client.");
-                        } else {
-                          onCopyToast(data?.error || "Could not send message.");
+                        if (res.ok) {
+                          setSchedLocalStatusById((prev) => ({
+                            ...prev,
+                            [key]: "CANCELLED",
+                          }));
+                          onCopyToast("Scheduled task cancelled.");
                         }
                       } finally {
-                        setSchedBusy(false);
+                        setSchedBusyById((prev) => ({ ...prev, [key]: false }));
                       }
                     }}
-                    className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+                    className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-50"
                   >
-                    <Send className="w-3 h-3" />
-                    <span>{schedBusy ? "Sending..." : "Send Now"}</span>
+                    <span>Cancel</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={schedBusy}
-                  onClick={async () => {
-                    if (!scheduledTask.id || schedBusy) return;
-                    setSchedBusy(true);
-                    try {
-                      const res = await fetch("/api/tasks", {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          id: scheduledTask.id,
-                          status: "CANCELLED",
-                        }),
-                      });
-                      if (res.ok) {
-                        setSchedLocalStatus("CANCELLED");
-                        onCopyToast("Scheduled follow-up cancelled.");
-                      }
-                    } finally {
-                      setSchedBusy(false);
-                    }
-                  }}
-                  className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-50"
-                >
-                  <span>Cancel</span>
-                </button>
-              </div>
-            )}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })}
 
       {actionsExecuted.length > 0 && (
         <div className="mt-2 pt-2 border-t border-neutral-200/80 flex flex-wrap gap-1.5">

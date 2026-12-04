@@ -30,6 +30,8 @@ export interface AcrioStaffAction {
   taskPriority?: "URGENT" | "HIGH" | "NORMAL";
   scheduledMessageText?: string;
   autoSendToClient?: boolean;
+  scheduledActionType?: "ASSIGN_STAFF" | "RESOLVE_CHAT" | "RETURN_TO_ACRIO" | "SET_PRIORITY";
+  scheduledActionStaffQuery?: string;
   messageText?: string;
   companyDocId?: string;
   companyDocTitle?: string;

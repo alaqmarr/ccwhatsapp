@@ -3,23 +3,23 @@ import {
   createStaffTask,
   deleteStaffTask,
   ensureDatabasesBootstrapped,
-  getRawLibSqlClient,
   getStaffTaskById,
   listActiveNonClientStaff,
   listStaffTasks,
-  markStaffTaskAutoSent,
   resolveTaskDueAtIst,
   updateStaffTask,
   type StaffTaskPriority,
+  type StaffTaskScheduledAction,
+  type StaffTaskScheduledAttachment,
   type StaffTaskStatus,
   type StaffTaskType,
 } from "@cc/database";
 import { formatWhatsAppOutboundText } from "@cc/connections";
 import { hasPermission, isSuperAdminCapable } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
+import { executeScheduledStaffTask } from "@cc/workers";
 import {
   createNotification,
-  dispatchStaffCustomerReply,
   syncScheduledTaskNoteState,
 } from "@cc/workers/staff-notes";
 import { getCurrentUser } from "@/lib/session";
@@ -91,6 +91,8 @@ export async function POST(req: Request) {
     assignedStaffId?: string | null;
     assignedStaffName?: string;
     scheduledMessageText?: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
+    scheduledAction?: StaffTaskScheduledAction | null;
     autoSendToClient?: boolean;
   };
 
@@ -131,11 +133,25 @@ export async function POST(req: Request) {
     if (matched) assigneeName = matched.name;
   }
 
+  const scheduledAttachment: StaffTaskScheduledAttachment | null =
+    body.scheduledAttachment && body.scheduledAttachment.url
+      ? body.scheduledAttachment
+      : null;
+  const scheduledAction: StaffTaskScheduledAction | null =
+    body.scheduledAction && body.scheduledAction.type
+      ? body.scheduledAction
+      : null;
   const scheduledMessageText = body.scheduledMessageText
     ? formatWhatsAppOutboundText(String(body.scheduledMessageText)).trim()
+    : scheduledAttachment && body.autoSendToClient
+    ? `Please find attached *${
+        scheduledAttachment.title || scheduledAttachment.fileName || "document"
+      }* for your reference. Let us know if you need anything else.`
     : "";
   const autoSendToClient = Boolean(
-    body.autoSendToClient && scheduledMessageText && parsedDue.dueAtIso
+    body.autoSendToClient &&
+      parsedDue.dueAtIso &&
+      (scheduledMessageText || scheduledAttachment?.url)
   );
 
   const task = await createStaffTask({
@@ -154,6 +170,8 @@ export async function POST(req: Request) {
     createdByName: user.name,
     source: "MANUAL",
     scheduledMessageText,
+    scheduledAttachment,
+    scheduledAction,
     autoSendToClient,
   });
 
@@ -221,93 +239,56 @@ export async function PATCH(req: Request) {
   }
 
   if (body.action === "send_now") {
-    const textToSend = (
+    const overriddenText =
       typeof body.scheduledMessageText === "string" &&
       body.scheduledMessageText.trim()
-        ? formatWhatsAppOutboundText(body.scheduledMessageText)
-        : existing.scheduledMessageText
-    ).trim();
+        ? formatWhatsAppOutboundText(body.scheduledMessageText).trim()
+        : existing.scheduledMessageText;
 
-    if (!existing.conversationId || !existing.customerPhone || !textToSend) {
-      return NextResponse.json(
-        { ok: false, error: "No scheduled customer message found on this task." },
-        { status: 400 }
+    const targetTask =
+      overriddenText !== existing.scheduledMessageText
+        ? (await updateStaffTask(id, { scheduledMessageText: overriddenText })) || {
+            ...existing,
+            scheduledMessageText: overriddenText,
+          }
+        : existing;
+
+    const canExecute =
+      Boolean(targetTask.scheduledAction?.type) ||
+      Boolean(
+        targetTask.conversationId &&
+          targetTask.customerPhone &&
+          (targetTask.scheduledMessageText.trim() ||
+            targetTask.scheduledAttachment?.url)
       );
-    }
 
-    const conv = getRawLibSqlClient("conversations");
-    const cRes = await conv.execute({
-      sql: `SELECT window_expires_at FROM conversations WHERE id = ? LIMIT 1`,
-      args: [existing.conversationId],
-    });
-    const winExp = cRes.rows[0]?.window_expires_at
-      ? String(cRes.rows[0].window_expires_at)
-      : "";
-    if (winExp && Date.parse(winExp) <= Date.now()) {
+    if (!canExecute) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            "24-hour WhatsApp window is closed. Send a template to reopen this chat.",
+          error: "Nothing is configured on this task to execute automatically.",
         },
         { status: 400 }
       );
     }
 
-    const sendRes = await dispatchStaffCustomerReply({
-      conversationId: existing.conversationId,
-      customerPhone: existing.customerPhone,
+    const res = await executeScheduledStaffTask(targetTask, {
       actorStaffId: user.id,
       actorStaffName: user.name,
-      messageText: textToSend,
-      actionTagId: "acrio_scheduled_followup_manual",
-      usePlainStaffSenderName: true,
-      deferRealtimeEmit: true,
+      isManualTrigger: true,
     });
-    if (!sendRes.ok) {
-      socketHub.emit("message:new", {
-        conversationId: existing.conversationId,
-        messageId: sendRes.messageId,
-        senderName: user.name,
-        text: textToSend,
-      });
+    if (!res.ok) {
       return NextResponse.json(
-        { ok: false, error: sendRes.error || "Failed to send message." },
-        { status: 500 }
+        { ok: false, error: res.error || "Failed to execute scheduled task." },
+        { status: res.windowClosed ? 400 : 500 }
       );
     }
-
-    const nowIso = new Date().toISOString();
-    const updatedTask = await markStaffTaskAutoSent(id, {
-      sentAt: nowIso,
-      sentMessageId: sendRes.messageId,
-      completedByName: user.name,
-    });
-    await syncScheduledTaskNoteState({
-      conversationId: existing.conversationId,
-      taskId: id,
-      status: "DONE",
-      sentAt: nowIso,
-      sentMessageId: sendRes.messageId,
-      completedByName: user.name,
-    }).catch(() => {});
-    socketHub.emit("message:new", {
-      conversationId: existing.conversationId,
-      messageId: sendRes.messageId,
-      senderName: user.name,
-      text: textToSend,
-    });
-    socketHub.emit("task:updated", {
-      conversationId: existing.conversationId,
-      taskId: id,
-      assignedStaffId: existing.assignedStaffId || "",
-      status: "DONE",
-      sent: true,
-    });
+    const updatedTask = await getStaffTaskById(id);
     return NextResponse.json({
       ok: true,
       task: updatedTask,
-      messageId: sendRes.messageId,
+      messageId: res.messageId,
+      summary: res.summary,
     });
   }
 

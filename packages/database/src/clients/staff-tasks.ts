@@ -13,6 +13,26 @@ export type StaffTaskType =
   | "SEND_DETAILS"
   | "GENERAL";
 
+export interface StaffTaskScheduledAttachment {
+  mediaId?: string;
+  waMediaId?: string;
+  mediaType: "DOCUMENT" | "IMAGE" | "VIDEO" | "AUDIO";
+  url: string;
+  fileName?: string;
+  mimeType?: string;
+  title?: string;
+  companyDocId?: string;
+}
+
+export interface StaffTaskScheduledAction {
+  type: "ASSIGN_STAFF" | "RESOLVE_CHAT" | "RETURN_TO_ACRIO" | "SET_PRIORITY";
+  staffId?: string;
+  staffName?: string;
+  summary?: string;
+  priority?: "URGENT" | "HIGH" | "NORMAL";
+  label?: string;
+}
+
 export interface StaffTaskRecord {
   id: string;
   conversationId: string | null;
@@ -32,6 +52,8 @@ export interface StaffTaskRecord {
   source: string;
   sourceNoteId: string | null;
   scheduledMessageText: string;
+  scheduledAttachment: StaffTaskScheduledAttachment | null;
+  scheduledAction: StaffTaskScheduledAction | null;
   autoSendToClient: boolean;
   sentAt: string | null;
   sentMessageId: string | null;
@@ -69,6 +91,8 @@ export async function ensureStaffTasksTable(): Promise<void> {
         source TEXT NOT NULL DEFAULT 'ACRIO_NOTE',
         source_note_id TEXT,
         scheduled_message_text TEXT NOT NULL DEFAULT '',
+        scheduled_attachment_json TEXT NOT NULL DEFAULT '',
+        scheduled_action_json TEXT NOT NULL DEFAULT '',
         auto_send_to_client INTEGER NOT NULL DEFAULT 0,
         sent_at TEXT,
         sent_message_id TEXT,
@@ -87,6 +111,8 @@ export async function ensureStaffTasksTable(): Promise<void> {
   );
   for (const ddl of [
     `ALTER TABLE staff_tasks ADD COLUMN scheduled_message_text TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE staff_tasks ADD COLUMN scheduled_attachment_json TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE staff_tasks ADD COLUMN scheduled_action_json TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE staff_tasks ADD COLUMN auto_send_to_client INTEGER NOT NULL DEFAULT 0`,
     `ALTER TABLE staff_tasks ADD COLUMN sent_at TEXT`,
     `ALTER TABLE staff_tasks ADD COLUMN sent_message_id TEXT`,
@@ -311,6 +337,30 @@ function mapStaffTaskRow(r: Record<string, unknown>): StaffTaskRecord {
   const dueLabel =
     dueAt ? formatTaskDueLabelIst(dueAt) : String(r.due_label || "");
 
+  let scheduledAttachment: StaffTaskScheduledAttachment | null = null;
+  if (r.scheduled_attachment_json) {
+    try {
+      const parsedAtt = JSON.parse(String(r.scheduled_attachment_json));
+      if (parsedAtt && typeof parsedAtt === "object" && parsedAtt.url) {
+        scheduledAttachment = parsedAtt as StaffTaskScheduledAttachment;
+      }
+    } catch {
+      scheduledAttachment = null;
+    }
+  }
+
+  let scheduledAction: StaffTaskScheduledAction | null = null;
+  if (r.scheduled_action_json) {
+    try {
+      const parsedAct = JSON.parse(String(r.scheduled_action_json));
+      if (parsedAct && typeof parsedAct === "object" && parsedAct.type) {
+        scheduledAction = parsedAct as StaffTaskScheduledAction;
+      }
+    } catch {
+      scheduledAction = null;
+    }
+  }
+
   return {
     id: String(r.id),
     conversationId: r.conversation_id ? String(r.conversation_id) : null,
@@ -330,6 +380,8 @@ function mapStaffTaskRow(r: Record<string, unknown>): StaffTaskRecord {
     source: String(r.source || "ACRIO_NOTE"),
     sourceNoteId: r.source_note_id ? String(r.source_note_id) : null,
     scheduledMessageText: String(r.scheduled_message_text || ""),
+    scheduledAttachment,
+    scheduledAction,
     autoSendToClient: Number(r.auto_send_to_client ?? 0) === 1,
     sentAt: r.sent_at ? String(r.sent_at) : null,
     sentMessageId: r.sent_message_id ? String(r.sent_message_id) : null,
@@ -359,6 +411,8 @@ export async function createStaffTask(params: {
   source?: string;
   sourceNoteId?: string | null;
   scheduledMessageText?: string;
+  scheduledAttachment?: StaffTaskScheduledAttachment | null;
+  scheduledAction?: StaffTaskScheduledAction | null;
   autoSendToClient?: boolean;
 }): Promise<StaffTaskRecord> {
   await ensureStaffTasksTable();
@@ -369,6 +423,12 @@ export async function createStaffTask(params: {
     ? params.dueLabel || formatTaskDueLabelIst(params.dueAt)
     : params.dueLabel || "";
   const scheduledText = String(params.scheduledMessageText || "").trim();
+  const scheduledAttJson = params.scheduledAttachment
+    ? JSON.stringify(params.scheduledAttachment)
+    : "";
+  const scheduledActJson = params.scheduledAction
+    ? JSON.stringify(params.scheduledAction)
+    : "";
   const autoSend = params.autoSendToClient ? 1 : 0;
 
   await conv.execute({
@@ -376,9 +436,10 @@ export async function createStaffTask(params: {
       id, conversation_id, customer_phone, customer_name, title, description,
       task_type, priority, status, due_at, due_label,
       assigned_staff_id, assigned_staff_name, created_by_id, created_by_name,
-      source, source_note_id, scheduled_message_text, auto_send_to_client,
+      source, source_note_id, scheduled_message_text, scheduled_attachment_json,
+      scheduled_action_json, auto_send_to_client,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       id,
       params.conversationId || null,
@@ -397,6 +458,8 @@ export async function createStaffTask(params: {
       String(params.source || "ACRIO_NOTE"),
       params.sourceNoteId || null,
       scheduledText,
+      scheduledAttJson,
+      scheduledActJson,
       autoSend,
       nowIso,
       nowIso,
@@ -424,6 +487,8 @@ export async function createStaffTask(params: {
     source: String(params.source || "ACRIO_NOTE"),
     sourceNoteId: params.sourceNoteId || null,
     scheduledMessageText: scheduledText,
+    scheduledAttachment: params.scheduledAttachment || null,
+    scheduledAction: params.scheduledAction || null,
     autoSendToClient: Boolean(params.autoSendToClient),
     sentAt: null,
     sentMessageId: null,
@@ -503,6 +568,8 @@ export async function updateStaffTask(
     assignedStaffName?: string;
     completedByName?: string | null;
     scheduledMessageText?: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
+    scheduledAction?: StaffTaskScheduledAction | null;
     autoSendToClient?: boolean;
     resetReminder?: boolean;
   }
@@ -551,6 +618,16 @@ export async function updateStaffTask(
   if (typeof patch.scheduledMessageText === "string") {
     sets.push("scheduled_message_text = ?");
     args.push(patch.scheduledMessageText.trim());
+  }
+  if (patch.scheduledAttachment !== undefined) {
+    sets.push("scheduled_attachment_json = ?");
+    args.push(
+      patch.scheduledAttachment ? JSON.stringify(patch.scheduledAttachment) : ""
+    );
+  }
+  if (patch.scheduledAction !== undefined) {
+    sets.push("scheduled_action_json = ?");
+    args.push(patch.scheduledAction ? JSON.stringify(patch.scheduledAction) : "");
   }
   if (typeof patch.autoSendToClient === "boolean") {
     sets.push("auto_send_to_client = ?");

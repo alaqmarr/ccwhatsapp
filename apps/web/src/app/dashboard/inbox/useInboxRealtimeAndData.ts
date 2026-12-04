@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  StaffTaskScheduledAction,
+  StaffTaskScheduledAttachment,
+} from "@cc/database";
+import type {
   ChatMessage,
   ConversationDetailBundle,
   ConversationSummary,
@@ -85,6 +89,8 @@ export function useInboxRealtimeAndData({
       assignedStaffName: string;
       source: string;
       scheduledMessageText: string;
+      scheduledAttachment?: StaffTaskScheduledAttachment | null;
+      scheduledAction?: StaffTaskScheduledAction | null;
       autoSendToClient: boolean;
       sentAt: string | null;
       sendError: string;
@@ -396,7 +402,7 @@ export function useInboxRealtimeAndData({
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.ok) {
       setPendingTasksList((prev) => prev.filter((t) => t.id !== taskId));
-      showToast("Scheduled message sent to client.");
+      showToast(data?.summary || "Scheduled task executed.");
       if (selectedIdRef.current) {
         void queryClient.invalidateQueries({
           queryKey: inboxKeys.detail(selectedIdRef.current),
@@ -404,7 +410,7 @@ export function useInboxRealtimeAndData({
       }
       return;
     }
-    showToast(data?.error || "Could not send scheduled message right now.");
+    showToast(data?.error || "Could not execute scheduled task right now.");
   }
 
   async function cancelScheduledTask(taskId: string) {
@@ -420,12 +426,20 @@ export function useInboxRealtimeAndData({
   }
 
   async function scheduleReplyMessage(params: {
-    messageText: string;
+    messageText?: string;
+    scheduledAttachment?: StaffTaskScheduledAttachment | null;
     dueAt?: string | null;
     dueText?: string | null;
   }): Promise<boolean> {
     if (!selectedId || !detail?.conversation) return false;
     const conv = detail.conversation;
+    const attachmentName =
+      params.scheduledAttachment?.title ||
+      params.scheduledAttachment?.fileName ||
+      "";
+    const taskTitle = attachmentName
+      ? `Share ${attachmentName} with ${conv.customerName || "customer"}`
+      : `Follow up with ${conv.customerName || "customer"}`;
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -433,8 +447,10 @@ export function useInboxRealtimeAndData({
         conversationId: conv.id,
         customerName: conv.customerName,
         customerPhone: conv.customerPhone,
-        title: `Follow up with ${conv.customerName || "customer"}`,
-        description: "Scheduled message from inbox composer.",
+        title: taskTitle,
+        description: attachmentName
+          ? "Scheduled file share from inbox composer."
+          : "Scheduled message from inbox composer.",
         taskType: "FOLLOW_UP",
         priority: "NORMAL",
         dueAt: params.dueAt || null,
@@ -447,7 +463,8 @@ export function useInboxRealtimeAndData({
           conv.assignedStaffId && conv.assignedStaffId !== "ACRIO"
             ? conv.assignedStaffName || initialData.currentUserName
             : initialData.currentUserName,
-        scheduledMessageText: params.messageText,
+        scheduledMessageText: params.messageText || "",
+        scheduledAttachment: params.scheduledAttachment || null,
         autoSendToClient: true,
       }),
     });
@@ -456,12 +473,12 @@ export function useInboxRealtimeAndData({
       setPendingTasksList((prev) => [data.task, ...prev]);
       showToast(
         data.task.dueLabel
-          ? `Message scheduled for ${data.task.dueLabel}`
-          : "Message scheduled."
+          ? `Scheduled for ${data.task.dueLabel}`
+          : "Scheduled successfully."
       );
       return true;
     }
-    showToast(data?.error || "Could not schedule message.");
+    showToast(data?.error || "Could not schedule.");
     return false;
   }
 

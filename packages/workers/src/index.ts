@@ -30,7 +30,10 @@ export { processInboundAutomations } from "./core/inbound-ai-orchestrator";
 export { smartAssignConversation } from "./core/routing-and-escalation";
 
 export { checkAndEscalateWaitingChats } from "./core/wait-time-escalation";
-export { checkAndSendDueTaskReminders } from "./core/task-reminders";
+export {
+  checkAndSendDueTaskReminders,
+  executeScheduledStaffTask,
+} from "./core/task-reminders";
 export { postAutoHandoffBriefIfNeeded } from "./core/handoff-brief";
 export { checkAndSendDailyShiftDigest } from "./core/shift-digest";
 

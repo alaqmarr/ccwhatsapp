@@ -3,12 +3,15 @@ import {
   addConversationCollaborators,
   createStaffTask,
   ensureDatabasesBootstrapped,
+  findMatchingEcosystemDocuments,
   getRawLibSqlClient,
   listActiveNonClientStaff,
   resolveRequestedOrPreferredStaffForInbound,
   resolveStaffMemberByQuery,
   resolveTaskDueAtIst,
   upsertSyncedContact,
+  type StaffTaskScheduledAction,
+  type StaffTaskScheduledAttachment,
 } from "@cc/database";
 import {
   formatWhatsAppOutboundText,
@@ -30,6 +33,7 @@ import {
   type MissingCompanyDocPrompt,
   type NoteAttachmentPayload,
   type PendingAcrioNoteAction,
+  type ScheduledTaskNoteMetadata,
 } from "./types";
 
 async function ensureCallbackRequestsTableInline(): Promise<void> {
@@ -166,16 +170,7 @@ async function answerAcrioNote(params: {
   const nowActionIso = new Date().toISOString();
   let pendingAction: PendingAcrioNoteAction | null = null;
   let missingCompanyDoc: MissingCompanyDocPrompt | null = null;
-  let createdScheduledTask: {
-    id: string;
-    title: string;
-    status: "PENDING" | "DONE" | "CANCELLED";
-    dueAt: string | null;
-    dueLabel: string;
-    scheduledMessageText: string;
-    assignedStaffName: string;
-    customerName: string;
-  } | null = null;
+  const createdScheduledTasks: ScheduledTaskNoteMetadata[] = [];
 
   for (const act of result.actions || []) {
     try {
@@ -452,11 +447,112 @@ async function answerAcrioNote(params: {
             : "NORMAL"
         ) as "URGENT" | "HIGH" | "NORMAL";
 
-        const scheduledMessageText = act.scheduledMessageText
+        let scheduledAttachment: StaffTaskScheduledAttachment | null = null;
+        if (act.mediaUrl) {
+          const upperMedia = String(act.mediaType || "DOCUMENT").toUpperCase();
+          scheduledAttachment = {
+            mediaId: act.mediaId || undefined,
+            waMediaId: act.waMediaId || undefined,
+            mediaType: (["DOCUMENT", "IMAGE", "VIDEO", "AUDIO"].includes(upperMedia)
+              ? upperMedia
+              : "DOCUMENT") as StaffTaskScheduledAttachment["mediaType"],
+            url: act.mediaUrl,
+            fileName: act.fileName || act.companyDocTitle || "Document.pdf",
+            mimeType: act.mimeType || "application/pdf",
+            title: act.companyDocTitle || act.fileName || undefined,
+            companyDocId: act.companyDocId || undefined,
+          };
+        } else if (
+          params.noteAttachment?.url &&
+          /\b(send|share|attach|forward|catalogue|catalog|pdf|file|photo|image|video|voice)\b/i.test(
+            `${cleanTitle} ${cleanDesc} ${params.question}`
+          )
+        ) {
+          const upperMedia = String(params.noteAttachment.mediaType || "DOCUMENT").toUpperCase();
+          scheduledAttachment = {
+            mediaId: params.noteAttachment.mediaId || undefined,
+            waMediaId: params.noteAttachment.waMediaId || undefined,
+            mediaType: (["DOCUMENT", "IMAGE", "VIDEO", "AUDIO"].includes(upperMedia)
+              ? upperMedia
+              : "DOCUMENT") as StaffTaskScheduledAttachment["mediaType"],
+            url: params.noteAttachment.url,
+            fileName: params.noteAttachment.fileName || "Attachment",
+            mimeType: params.noteAttachment.mimeType || "application/pdf",
+          };
+        } else if (
+          act.companyDocId ||
+          act.companyDocTitle ||
+          /\b(share|send|forward|attach)\b.*\b(catalogue|catalog|brochure|pdf|certificate|gst|iso|msme|udyam|document)\b/i.test(
+            `${cleanTitle} ${cleanDesc}`
+          )
+        ) {
+          const matchedDocs = await findMatchingEcosystemDocuments(
+            `${act.companyDocTitle || ""} ${cleanTitle} ${cleanDesc}`.trim()
+          ).catch(() => []);
+          const exactDoc =
+            (act.companyDocId
+              ? matchedDocs.find((d) => d.id === act.companyDocId)
+              : null) || (matchedDocs.length >= 1 ? matchedDocs[0] : null);
+          if (exactDoc) {
+            scheduledAttachment = {
+              mediaId: exactDoc.mediaId || undefined,
+              waMediaId: exactDoc.waMediaId || undefined,
+              mediaType: exactDoc.mediaType,
+              url: exactDoc.mediaUrl,
+              fileName: exactDoc.fileName,
+              mimeType: exactDoc.mimeType,
+              title: exactDoc.title,
+              companyDocId: exactDoc.id,
+            };
+          }
+        }
+
+        let scheduledAction: StaffTaskScheduledAction | null = null;
+        if (act.scheduledActionType) {
+          const rawType = String(act.scheduledActionType).toUpperCase();
+          if (rawType === "ASSIGN_STAFF") {
+            const targetStaff = act.scheduledActionStaffQuery
+              ? resolveStaffMemberByQuery(act.scheduledActionStaffQuery, availableStaff)
+              : null;
+            if (targetStaff) {
+              scheduledAction = {
+                type: "ASSIGN_STAFF",
+                staffId: targetStaff.id,
+                staffName: targetStaff.name,
+                label: `Assign chat to ${targetStaff.name}`,
+              };
+            }
+          } else if (rawType === "RESOLVE_CHAT") {
+            scheduledAction = {
+              type: "RESOLVE_CHAT",
+              summary: act.summary || cleanTitle || "Resolved per scheduled task",
+              label: "Mark chat as Done",
+            };
+          } else if (rawType === "RETURN_TO_ACRIO") {
+            scheduledAction = {
+              type: "RETURN_TO_ACRIO",
+              label: "Return chat to ACRIO",
+            };
+          } else if (rawType === "SET_PRIORITY" && act.priority) {
+            scheduledAction = {
+              type: "SET_PRIORITY",
+              priority: act.priority,
+              label: `Set priority to ${act.priority}`,
+            };
+          }
+        }
+
+        let scheduledMessageText = act.scheduledMessageText
           ? formatWhatsAppOutboundText(String(act.scheduledMessageText)).trim()
           : "";
+        if (scheduledAttachment && !scheduledMessageText) {
+          scheduledMessageText = `Please find attached *${
+            scheduledAttachment.title || scheduledAttachment.fileName || "document"
+          }* for your reference. Let us know if you need anything else.`;
+        }
         const autoSendToClient = Boolean(
-          act.autoSendToClient && scheduledMessageText && parsedDue.dueAtIso
+          parsedDue.dueAtIso &&
+            (scheduledAttachment || (act.autoSendToClient && scheduledMessageText))
         );
 
         const createdTask = await createStaffTask({
@@ -465,7 +561,7 @@ async function answerAcrioNote(params: {
           customerName: params.customerName,
           title: cleanTitle,
           description: cleanDesc,
-          taskType,
+          taskType: scheduledAttachment ? "SEND_DETAILS" : taskType,
           priority: taskPriority,
           dueAt: parsedDue.dueAtIso,
           dueLabel: parsedDue.dueLabel,
@@ -476,27 +572,46 @@ async function answerAcrioNote(params: {
           source: "ACRIO_NOTE",
           sourceNoteId: params.noteId,
           scheduledMessageText,
+          scheduledAttachment,
+          scheduledAction,
           autoSendToClient,
         });
 
-        if (autoSendToClient) {
-          createdScheduledTask = {
+        if (autoSendToClient || Boolean(scheduledAction)) {
+          createdScheduledTasks.push({
             id: createdTask.id,
             title: createdTask.title,
             status: "PENDING",
             dueAt: createdTask.dueAt,
             dueLabel: createdTask.dueLabel,
             scheduledMessageText: createdTask.scheduledMessageText,
+            scheduledAttachment: createdTask.scheduledAttachment,
+            scheduledAction: createdTask.scheduledAction
+              ? {
+                  type: createdTask.scheduledAction.type,
+                  label: createdTask.scheduledAction.label,
+                }
+              : null,
+            actionKindLabel: scheduledAttachment
+              ? `Scheduled ${scheduledAttachment.title || scheduledAttachment.fileName || "file"}`
+              : scheduledAction?.label
+              ? `Scheduled action: ${scheduledAction.label}`
+              : undefined,
             assignedStaffName: assigneeName,
             customerName: params.customerName,
-          };
+          });
         }
 
+        const itemLabel = scheduledAttachment
+          ? scheduledAttachment.title || scheduledAttachment.fileName || cleanTitle
+          : scheduledAction?.label || cleanTitle;
         executedSummaries.push(
           autoSendToClient
-            ? `Scheduled follow-up message for ${params.customerName}${
+            ? `Scheduled "${itemLabel}" to auto-send to ${params.customerName}${
                 createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
               }`
+            : scheduledAction
+            ? `Scheduled "${itemLabel}"${createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""}`
             : `Created task "${createdTask.title}"${
                 createdTask.dueLabel ? ` (${createdTask.dueLabel})` : ""
               }, assigned to ${assigneeName}`
@@ -651,7 +766,12 @@ async function answerAcrioNote(params: {
         suggestedReply: effectiveSuggestedReply,
         ...(pendingAction ? { pendingAction } : {}),
         ...(missingCompanyDoc ? { missingCompanyDoc } : {}),
-        ...(createdScheduledTask ? { scheduledTask: createdScheduledTask } : {}),
+        ...(createdScheduledTasks.length > 0
+          ? {
+              scheduledTask: createdScheduledTasks[0],
+              scheduledTasks: createdScheduledTasks,
+            }
+          : {}),
       }),
       nowIso,
     ],

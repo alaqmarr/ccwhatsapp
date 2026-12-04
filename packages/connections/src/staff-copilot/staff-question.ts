@@ -195,7 +195,11 @@ const TASK_INTENT_REGEX =
 
 function buildDeterministicTaskAction(
   question: string,
-  customerName: string
+  customerName: string,
+  opts?: {
+    matchedEcoDocs?: EcosystemDocumentRecord[];
+    noteAttachment?: StaffNoteAttachmentInput | null;
+  }
 ): { action: AcrioStaffAction; answer: string } | null {
   if (!TASK_INTENT_REGEX.test(question)) return null;
   const cleanQ = question.replace(/@acrio\b/gi, "").replace(/\s+/g, " ").trim();
@@ -214,13 +218,6 @@ function buildDeterministicTaskAction(
     ? "HIGH"
     : "NORMAL";
 
-  const verbPrefix =
-    taskType === "CALL"
-      ? `Call ${customerName}`
-      : taskType === "QUOTE"
-      ? `Follow up on quote with ${customerName}`
-      : `Follow up with ${customerName}`;
-
   const timeSnippet =
     /\b((?:by|at|on|before)\s+(?:today|tomorrow|tmrw|\d{1,2}(?::\d{2})?\s*(?:am|pm)?|(?:mon|tue|wed|thu|fri|sat|sun)\w*|in\s+\d+\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours|day|days))[^.\n]{0,30})/i.exec(
       cleanQ
@@ -228,10 +225,55 @@ function buildDeterministicTaskAction(
 
   const hasFutureSchedule =
     /(?:\bby\b|\bat\b|\btoday\b|\btomorrow\b|\btmrw\b|\bin\s+\d+)/i.test(cleanQ) &&
-    /\b(customer|client|follow[\s-]?up|followup|message|send)\b/i.test(cleanQ);
+    /\b(customer|client|follow[\s-]?up|followup|message|send|share|catalogue|catalog|pdf|brochure|certificate)\b/i.test(
+      cleanQ
+    );
+
+  const attachedFile = opts?.noteAttachment || null;
+  const matchedDoc =
+    !attachedFile && opts?.matchedEcoDocs && opts.matchedEcoDocs.length === 1
+      ? opts.matchedEcoDocs[0]
+      : null;
+
+  const attFields: Partial<AcrioStaffAction> = attachedFile
+    ? {
+        mediaUrl: attachedFile.url,
+        mediaType: (["DOCUMENT", "IMAGE", "VIDEO", "AUDIO"].includes(
+          String(attachedFile.mediaType || "").toUpperCase()
+        )
+          ? String(attachedFile.mediaType).toUpperCase()
+          : "DOCUMENT") as AcrioStaffAction["mediaType"],
+        mediaId: attachedFile.mediaId,
+        waMediaId: attachedFile.waMediaId,
+        fileName: attachedFile.fileName || "Attachment",
+        mimeType: attachedFile.mimeType || "application/pdf",
+      }
+    : matchedDoc
+    ? {
+        companyDocId: matchedDoc.id,
+        companyDocTitle: matchedDoc.title,
+        mediaUrl: matchedDoc.mediaUrl,
+        mediaType: matchedDoc.mediaType,
+        mediaId: matchedDoc.mediaId || undefined,
+        waMediaId: matchedDoc.waMediaId || undefined,
+        fileName: matchedDoc.fileName,
+        mimeType: matchedDoc.mimeType,
+      }
+    : {};
+
+  const docLabel = matchedDoc?.title || attachedFile?.fileName || "";
+  const verbPrefix = docLabel
+    ? `Share ${docLabel} with ${customerName}`
+    : taskType === "CALL"
+    ? `Call ${customerName}`
+    : taskType === "QUOTE"
+    ? `Follow up on quote with ${customerName}`
+    : `Follow up with ${customerName}`;
 
   const scheduledMessageText = hasFutureSchedule
-    ? `Hello ${customerName},\n\nJust checking in regarding your enquiry with Classic Concepts.\n\nPlease let us know if there is any update or if we can help with anything else.`
+    ? docLabel
+      ? `Hello ${customerName},\n\nPlease find attached *${docLabel}* for your reference. Let us know if you need anything else.`
+      : `Hello ${customerName},\n\nJust checking in regarding your enquiry with Classic Concepts.\n\nPlease let us know if there is any update or if we can help with anything else.`
     : undefined;
 
   return {
@@ -240,8 +282,9 @@ function buildDeterministicTaskAction(
       taskTitle: verbPrefix,
       taskDescription: cleanQ.slice(0, 600),
       taskDueText: timeSnippet,
-      taskType,
+      taskType: docLabel ? "SEND_DETAILS" : taskType,
       taskPriority: priority,
+      ...attFields,
       ...(hasFutureSchedule && scheduledMessageText
         ? {
             autoSendToClient: true,
@@ -250,7 +293,9 @@ function buildDeterministicTaskAction(
         : {}),
     },
     answer: hasFutureSchedule
-      ? `Scheduled a follow-up message for *${customerName}* (${timeSnippet}).`
+      ? docLabel
+        ? `Scheduled *${docLabel}* to auto-send to *${customerName}* (${timeSnippet}).`
+        : `Scheduled a follow-up message for *${customerName}* (${timeSnippet}).`
       : `Created task: *${verbPrefix}*. I will remind the team when it is due.`,
   };
 }
@@ -369,18 +414,18 @@ You can both answer questions AND perform actions by returning structured "actio
 - "reopen_chat": reopen a resolved chat.
 - "update_customer": update "city", "companyName", "notes", or "preferredStaffQuery" on customer profile.
 - "create_callback": log a pending callback with "callbackSlot" and "callbackTopic".
-- "create_task": Use this WHENEVER a teammate asks to follow up later, set a reminder, create/add a task, schedule a message, or check back with a customer (e.g. "please follow-up with the customer by 4pm today", "remind me tomorrow at 11am", "send follow-up at 5pm").
-  - Set "taskTitle" (short action naming the customer and item, e.g. "Follow up with Sunita Jain on Teak wood podium").
-  - Set "taskDescription" (useful context from the note, e.g. "Shared images and podium details with Principal and will update us").
-  - Set "taskDueAt" (exact ISO timestamp in +05:30 IST calculated from CURRENT IST DATE & TIME, e.g. "2026-12-04T16:00:00+05:30") AND "taskDueText" (plain readable time like "Today, 4:00 PM IST").
+- "create_task": Use this WHENEVER a teammate asks to follow up later, schedule ANY WhatsApp send (text, PDF, catalogue, certificate, image, or product details), schedule a CRM workflow action, or set a reminder (e.g. "follow up at 4pm", "send podium catalogue at 7:05 PM", "share this PDF in 30 mins", "resolve chat tomorrow at 6pm", "assign to Rahul at 11am").
+  - Set "taskTitle" (short action naming customer and item, e.g. "Share Acrylic Podium - Catalogue with AL AQMAR").
+  - Set "taskDescription" (useful context from the note).
+  - Set "taskDueAt" (exact ISO timestamp in +05:30 IST calculated from CURRENT IST DATE & TIME, e.g. "2026-12-04T19:05:00+05:30") AND "taskDueText" (plain readable time like "Today, 7:05 PM IST").
   - Set "taskType" ("FOLLOW_UP" | "CALL" | "QUOTE" | "SEND_DETAILS" | "GENERAL") and "taskPriority" ("URGENT" | "HIGH" | "NORMAL").
-  - WHEN the teammate asks to follow up with or message the customer at a scheduled future time (for example "follow-up with the customer by 4pm today"), ALSO set:
-    - "autoSendToClient": true
-    - "scheduledMessageText": Write a straight, short, cleanly formatted WhatsApp message (3 short paragraphs separated by blank lines):
-      Line 1: Simple greeting ("Hello <Name>,")
-      Line 2: One direct line on the exact item ("Just checking in regarding the *<Product / Topic>* details shared with your team.")
-      Line 3: One simple question ("Has there been any update, or can we help with anything else?")
-    - Do NOT also emit "send_customer_reply" when scheduling for a future time.
+  - ANY scheduled task can auto-execute at its scheduled time:
+    1) **Scheduled Follow-up Text / Product Details**: Set "autoSendToClient": true and write "scheduledMessageText" (2 to 4 short lines separated by blank lines: "Hello <Name>,", one direct line on the exact topic, one simple question or verified details).
+    2) **Scheduled PDF, Catalogue, Certificate, or Attached File**: YOU CAN attach files to scheduled tasks! Set "autoSendToClient": true, copy "companyDocId", "companyDocTitle", "mediaUrl", "mediaType", "mediaId", "waMediaId", "fileName", and "mimeType" directly from [VERIFIED COMPANY DOCUMENTS LIBRARY] or [FILE ATTACHED BY TEAMMATE IN THIS NOTE], AND write a short plain-English "scheduledMessageText" caption. NEVER say you cannot attach a PDF or file to a scheduled task!
+    3) **Scheduled CRM Workflow Action** (when teammate asks to assign/resolve/hand back/set priority later): Set "scheduledActionType" ("ASSIGN_STAFF" | "RESOLVE_CHAT" | "RETURN_TO_ACRIO" | "SET_PRIORITY"), plus "scheduledActionStaffQuery" (for ASSIGN_STAFF), "summary" (for RESOLVE_CHAT), or "priority" (for SET_PRIORITY).
+    4) **Multiple scheduled items in one note** (for example "send follow-up at 7pm and send podium catalogue PDF at 7:05pm"): emit MULTIPLE "create_task" actions in the "actions" array, each with its own exact "taskDueAt", "autoSendToClient": true, and matching text/attachment!
+    5) Only leave "autoSendToClient": false when the teammate purely asks for a personal reminder (like "remind me to call customer at 4pm").
+  - Do NOT emit an immediate "send_customer_reply" for actions that are scheduled for the future.
   - Optionally set "taskAssigneeQuery" ONLY if the teammate asked to assign the task to a specific colleague; leave it empty otherwise so it assigns to the chat owner or requesting teammate.
   - Pair with "update_customer" if the note shares new organization/school/company/city details, and leave "suggestedReply": "" EMPTY unless the teammate asked you to draft a manual customer reply.
 
@@ -489,7 +534,45 @@ ${question}`,
       question
     );
 
-  if (asksSpecificallyForDocument && asksToShareWithClient && matchedEcoDocs.length === 1) {
+  const hasFutureTaskAction = actions.some((a) => a.type === "create_task");
+  const asksFutureSchedule =
+    /\b(at\s+\d|by\s+\d|\bin\s+\d+\s*(?:min|hr|hour|day)|later|tomorrow|tmrw|schedule)\b/i.test(
+      question
+    );
+
+  if (hasFutureTaskAction && asksSpecificallyForDocument && matchedEcoDocs.length === 1) {
+    const exactDoc = matchedEcoDocs[0];
+    for (const act of actions) {
+      if (
+        act.type === "create_task" &&
+        !act.mediaUrl &&
+        /\b(share|send|catalogue|catalog|pdf|brochure|certificate|doc|file|attach)\b/i.test(
+          `${act.taskTitle || ""} ${act.taskDescription || ""}`
+        )
+      ) {
+        act.autoSendToClient = true;
+        act.companyDocId = act.companyDocId || exactDoc.id;
+        act.companyDocTitle = act.companyDocTitle || exactDoc.title;
+        act.mediaUrl = exactDoc.mediaUrl;
+        act.mediaType = exactDoc.mediaType;
+        act.mediaId = exactDoc.mediaId || undefined;
+        act.waMediaId = exactDoc.waMediaId || undefined;
+        act.fileName = exactDoc.fileName;
+        act.mimeType = exactDoc.mimeType;
+        if (!act.scheduledMessageText) {
+          act.scheduledMessageText = `Hello ${params.customerName},\n\nPlease find attached *${exactDoc.title}* for your reference. Let us know if you need anything else.`;
+        }
+      }
+    }
+  }
+
+  if (
+    !hasFutureTaskAction &&
+    !asksFutureSchedule &&
+    asksSpecificallyForDocument &&
+    asksToShareWithClient &&
+    matchedEcoDocs.length === 1
+  ) {
     const exactDoc = matchedEcoDocs[0];
     if (actions.length > 0) {
       for (const act of actions) {
@@ -523,7 +606,13 @@ ${question}`,
       }
       suggestedReply = null;
     }
-  } else if (asksSpecificallyForDocument && actions.length > 0 && matchedEcoDocs.length > 1) {
+  } else if (
+    !hasFutureTaskAction &&
+    !asksFutureSchedule &&
+    asksSpecificallyForDocument &&
+    actions.length > 0 &&
+    matchedEcoDocs.length > 1
+  ) {
     for (const act of actions) {
       if (act.type === "send_customer_reply" && !act.autoExecute && (!act.candidateOptions || act.candidateOptions.length === 0)) {
         act.shareKind = "DOCUMENT";
@@ -532,7 +621,15 @@ ${question}`,
     }
   }
 
-  if (asksToShareWithClient && !asksSpecificallyForDocument && !params.noteAttachment && actions.length === 0 && suggestedReply) {
+  if (
+    !hasFutureTaskAction &&
+    !asksFutureSchedule &&
+    asksToShareWithClient &&
+    !asksSpecificallyForDocument &&
+    !params.noteAttachment &&
+    actions.length === 0 &&
+    suggestedReply
+  ) {
     actions = [
       {
         type: "send_customer_reply",
@@ -551,7 +648,12 @@ ${question}`,
       answer
     );
 
-  if ((asksToShareWithClient || claimsStagedConfirmation) && actions.length === 0) {
+  if (
+    !hasFutureTaskAction &&
+    !asksFutureSchedule &&
+    (asksToShareWithClient || claimsStagedConfirmation) &&
+    actions.length === 0
+  ) {
     const fb = buildDeterministicShareFallback({
       question,
       customerName: params.customerName,
@@ -570,7 +672,10 @@ ${question}`,
   }
 
   if (!actions.some((a) => a.type === "create_task")) {
-    const taskFb = buildDeterministicTaskAction(question, params.customerName);
+    const taskFb = buildDeterministicTaskAction(question, params.customerName, {
+      matchedEcoDocs,
+      noteAttachment: params.noteAttachment,
+    });
     if (taskFb) {
       actions = [...actions, taskFb.action];
       if (!answer) {
