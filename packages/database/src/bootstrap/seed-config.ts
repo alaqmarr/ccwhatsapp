@@ -367,6 +367,29 @@ export async function seedCoreConfigurationAndTemplates(
         sql: `INSERT OR IGNORE INTO templates (
           id, meta_template_id, name, language, category, header_type, header_text, body_text, footer_text,
           buttons_json, variables_schema_json, approval_status, meta_quality_score, sent_count, created_at, updated_at
+        ) VALUES (?, ?, ?, 'en', ?, 'TEXT', ?, ?, ?, ?, ?, 'DRAFT', 'UNKNOWN', 0, ?, ?)`,
+        args: [
+          "tpl_meta_staff_assignment_utility",
+          "2371761796972766",
+          "cc_staff_assignment_notice",
+          "UTILITY",
+          "Ticket Assignment Update",
+          "Hello {{1}},\n\nA customer ticket has been assigned to your queue on Classic Concepts.\n\n*Customer Name:* {{2}}\n*Customer Phone:* {{3}}\n\nPlease open your Classic Concepts desk to review the ticket details and respond to the customer.",
+          "Classic Concepts",
+          "[]",
+          JSON.stringify([
+            { index: 1, label: "Staff Name", sourceField: "custom", sampleValue: "Priya" },
+            { index: 2, label: "Customer Name", sourceField: "customer.fullName", sampleValue: "Rahul Mehta" },
+            { index: 3, label: "Customer Phone", sourceField: "custom", sampleValue: "+91 98765 43210" },
+          ]),
+          isoNow,
+          isoNow,
+        ],
+      },
+      {
+        sql: `INSERT OR IGNORE INTO templates (
+          id, meta_template_id, name, language, category, header_type, header_text, body_text, footer_text,
+          buttons_json, variables_schema_json, approval_status, meta_quality_score, sent_count, created_at, updated_at
         ) VALUES (?, ?, ?, 'en', ?, 'TEXT', ?, ?, ?, ?, ?, 'APPROVED', 'GREEN', 0, ?, ?)`,
         args: [
           "tpl_meta_callback_alert",

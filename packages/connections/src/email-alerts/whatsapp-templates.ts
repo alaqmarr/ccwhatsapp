@@ -196,7 +196,46 @@ export async function sendQuoteRequestAlertTemplate(params: {
   return { ok: res.ok, error: res.error };
 }
 
-/** Sends `cc_staff_client_assignment` (Meta-approved MARKETING template: {{1}}=staffName, {{2}}=clientName, {{3}}=clientPhone). */
+export const STAFF_ASSIGNMENT_UTILITY_TEMPLATE = "cc_staff_assignment_notice";
+export const STAFF_ASSIGNMENT_LEGACY_TEMPLATE = "cc_staff_client_assignment";
+
+let utilityAssignCache: { approved: boolean; checkedAt: number } | null = null;
+const UTILITY_ASSIGN_CACHE_TTL_MS = 30_000;
+
+async function isUtilityStaffAssignmentApproved(): Promise<boolean> {
+  const now = Date.now();
+  if (
+    utilityAssignCache &&
+    now - utilityAssignCache.checkedAt < UTILITY_ASSIGN_CACHE_TTL_MS
+  ) {
+    return utilityAssignCache.approved;
+  }
+  try {
+    await ensureDatabasesBootstrapped();
+    const mkt = getRawLibSqlClient("marketing");
+    const row = await mkt.execute({
+      sql: `SELECT approval_status, category FROM templates WHERE name = ? LIMIT 1`,
+      args: [STAFF_ASSIGNMENT_UTILITY_TEMPLATE],
+    });
+    const approved = Boolean(
+      row.rows[0] &&
+        String(row.rows[0].approval_status || "").toUpperCase() === "APPROVED" &&
+        String(row.rows[0].category || "").toUpperCase() === "UTILITY"
+    );
+    utilityAssignCache = { approved, checkedAt: now };
+    return approved;
+  } catch {
+    utilityAssignCache = { approved: false, checkedAt: now };
+    return false;
+  }
+}
+
+/**
+ * Sends staff assignment WhatsApp template alert.
+ * Uses `cc_staff_assignment_notice` (UTILITY) automatically once Meta approves it,
+ * with automatic fallback to `cc_staff_client_assignment` while pending or unapproved.
+ * Template parameters: {{1}}=staffName, {{2}}=clientName, {{3}}=clientPhone.
+ */
 export async function sendStaffClientAssignmentTemplate(params: {
   toPhone?: string | null;
   staffId?: string | null;
@@ -210,8 +249,59 @@ export async function sendStaffClientAssignmentTemplate(params: {
   const staffVar = cleanMetaTemplateParam(params.staffName, 80);
   const clientVar = cleanMetaTemplateParam(params.customerName || params.customerPhone, 100);
   const phoneVar = cleanMetaTemplateParam(params.customerPhone || "Not provided", 40);
+  const bodyParams = [staffVar, clientVar, phoneVar].map((text) => ({
+    type: "text" as const,
+    text,
+  }));
 
-  const renderedBody = [
+  if (await isUtilityStaffAssignmentApproved()) {
+    const renderedUtilityBody = [
+      "Ticket Assignment Update",
+      "",
+      `Hello ${staffVar},`,
+      "",
+      "A customer ticket has been assigned to your queue on Classic Concepts.",
+      "",
+      `*Customer Name:* ${clientVar}`,
+      `*Customer Phone:* ${phoneVar}`,
+      "",
+      "Please open your Classic Concepts desk to review the ticket details and respond to the customer.",
+    ].join("\n");
+
+    const utilRes = await sendWhatsAppCloudMessage({
+      toPhone,
+      bodyText: renderedUtilityBody,
+      templateName: STAFF_ASSIGNMENT_UTILITY_TEMPLATE,
+      languageCode: "en",
+      recordBillingCategory: "UTILITY",
+      recordSenderName: "ACRIO • Assignment Alert",
+      recordMetadata: {
+        alertType: "STAFF_ASSIGNMENT",
+        alertCustomerPhone: params.customerPhone || "",
+        alertCustomerName: params.customerName || "",
+      },
+      templateComponents: [
+        {
+          type: "body",
+          parameters: bodyParams,
+        },
+      ],
+    });
+    if (utilRes.ok) {
+      return { ok: true };
+    }
+    const errStr = String(utilRes.error || "");
+    const shouldFallback =
+      utilRes.metaErrorCode === 132001 ||
+      /132001|not approved|does not exist/i.test(errStr);
+    if (!shouldFallback) {
+      console.warn(`[WA] ${STAFF_ASSIGNMENT_UTILITY_TEMPLATE} failed:`, errStr);
+      return { ok: false, error: utilRes.error };
+    }
+    utilityAssignCache = null;
+  }
+
+  const renderedLegacyBody = [
     "New Client Assigned to You",
     "",
     `Hello ${staffVar},`,
@@ -230,8 +320,8 @@ export async function sendStaffClientAssignmentTemplate(params: {
 
   const res = await sendWhatsAppCloudMessage({
     toPhone,
-    bodyText: renderedBody,
-    templateName: "cc_staff_client_assignment",
+    bodyText: renderedLegacyBody,
+    templateName: STAFF_ASSIGNMENT_LEGACY_TEMPLATE,
     languageCode: "en",
     recordBillingCategory: "MARKETING",
     recordSenderName: "ACRIO • Assignment Alert",
@@ -243,14 +333,11 @@ export async function sendStaffClientAssignmentTemplate(params: {
     templateComponents: [
       {
         type: "body",
-        parameters: [staffVar, clientVar, phoneVar].map((text) => ({
-          type: "text",
-          text,
-        })),
+        parameters: bodyParams,
       },
     ],
   });
-  if (!res.ok) console.warn("[WA] cc_staff_client_assignment failed:", res.error);
+  if (!res.ok) console.warn(`[WA] ${STAFF_ASSIGNMENT_LEGACY_TEMPLATE} failed:`, res.error);
   return { ok: res.ok, error: res.error };
 }
 
