@@ -28,7 +28,6 @@ export function OrderTracker({
 
   if (safeCount === 0) return null;
 
-  const progressRatio = safeCount <= 1 ? 1 : clampedActive / (safeCount - 1);
   const shownIdx =
     inspectedIdx !== null && inspectedIdx >= 0 && inspectedIdx < safeCount
       ? inspectedIdx
@@ -39,36 +38,43 @@ export function OrderTracker({
     <div className={`space-y-3.5 ${className}`}>
       {/* Desktop connected horizontal stepper */}
       <div className="hidden md:block">
-        <div className="relative pt-1">
-          <div
-            className="absolute left-5 right-5 top-4 h-1 rounded-full bg-slate-200 overflow-hidden"
-            aria-hidden="true"
-          >
-            <div
-              className="h-full w-full rounded-full bg-[#008069] origin-left"
-              style={{
-                transform: `scaleX(${progressRatio})`,
-                transition: "transform 420ms var(--spring-fluid)",
-              }}
-            />
-          </div>
-
-          <div
-            className="relative grid gap-2"
-            style={{ gridTemplateColumns: `repeat(${safeCount}, minmax(0, 1fr))` }}
-          >
-            {stages.map((st, idx) => {
-              const isCompleted = idx < clampedActive;
-              const isCurrent = idx === clampedActive;
-              const isSelected = inspectedIdx === idx;
-              return (
+        <div
+          className="relative grid gap-0"
+          style={{ gridTemplateColumns: `repeat(${safeCount}, minmax(0, 1fr))` }}
+        >
+          {stages.map((st, idx) => {
+            const isCompleted = idx < clampedActive;
+            const isCurrent = idx === clampedActive;
+            const isSelected = inspectedIdx === idx;
+            const hasNext = idx < safeCount - 1;
+            const isSegmentDone = idx < clampedActive;
+            return (
+              <div
+                key={st.key}
+                className="relative flex flex-col items-center"
+              >
+                {hasNext && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute z-0"
+                    style={{
+                      top: "18px",
+                      left: "calc(50% + 18px)",
+                      width: "calc(100% - 36px)",
+                      borderTop: isSegmentDone
+                        ? "2.5px solid #008069"
+                        : "2.5px dotted #94a3b8",
+                      opacity: isSegmentDone ? 1 : 0.75,
+                      transform: "translateY(-50%)",
+                    }}
+                  />
+                )}
                 <button
-                  key={st.key}
                   type="button"
                   onClick={() =>
                     setInspectedIdx((prev) => (prev === idx ? null : idx))
                   }
-                  className={`cc-no-press flex flex-col items-center text-center group cursor-pointer focus-visible:rounded-lg px-1 py-0.5 ${
+                  className={`relative z-10 w-full cc-no-press flex flex-col items-center text-center group cursor-pointer focus-visible:rounded-lg px-1 pt-1 pb-0.5 ${
                     isSelected ? "rounded-lg bg-[#e8f5f0]/55" : ""
                   }`}
                 >
@@ -117,9 +123,9 @@ export function OrderTracker({
                     </span>
                   )}
                 </button>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -162,10 +168,14 @@ export function OrderTracker({
                 </span>
                 {hasNext && (
                   <span
-                    className={`w-0.5 h-5 mt-1 rounded-full ${
-                      isCompleted ? "bg-[#008069]" : "bg-slate-200"
-                    }`}
                     aria-hidden="true"
+                    className="h-5 mt-1"
+                    style={{
+                      borderLeft: isCompleted
+                        ? "2.5px solid #008069"
+                        : "2.5px dotted #94a3b8",
+                      opacity: isCompleted ? 1 : 0.75,
+                    }}
                   />
                 )}
               </div>

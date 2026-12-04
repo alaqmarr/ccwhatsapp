@@ -2,6 +2,7 @@
 @layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 
 @import "tailwindcss";
+@source "../../../../packages/ui/src";
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 @import "../themes/ccdesk/ccdesk.css";
