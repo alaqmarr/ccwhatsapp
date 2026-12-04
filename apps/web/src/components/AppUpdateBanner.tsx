@@ -2,68 +2,182 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { RefreshCw, X } from "lucide-react";
+import { RefreshCw, Wifi, WifiOff } from "lucide-react";
 import {
+  forceRealtimeReconnect,
   parseRealtimeEventPayload,
+  subscribeRealtimeConnectionStatus,
   subscribeRealtimeEvent,
 } from "@/lib/realtime-client";
 
-const POLL_INTERVAL_MS = 45_000;
+const ONLINE_POLL_INTERVAL_MS = 30_000;
+const OFFLINE_POLL_INTERVAL_MS = 3_000;
+const CONFIRM_PROBE_DELAY_MS = 1_500;
+const VERSION_FETCH_TIMEOUT_MS = 6_000;
+
+type OverlayMode = "NONE" | "OFFLINE" | "BACK_ONLINE" | "UPDATE_REQUIRED";
+type OfflineReason = "NO_INTERNET" | "SERVER_UNREACHABLE";
 
 export function AppUpdateBanner() {
   const pathname = usePathname();
   const baselineBuildRef = useRef<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
-  const [updateAvailable, setUpdateAvailable] = useState<boolean>(false);
-  const [minimized, setMinimized] = useState<boolean>(false);
+  const wasOfflineRef = useRef<boolean>(false);
+  const consecutiveFailuresRef = useRef<number>(0);
+  const retryTimerRef = useRef<number | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  const [overlayMode, setOverlayMode] = useState<OverlayMode>("NONE");
+  const [offlineReason, setOfflineReason] =
+    useState<OfflineReason>("NO_INTERNET");
   const [reloading, setReloading] = useState<boolean>(false);
 
-  const observeBuildId = useCallback((observed: unknown) => {
-    const clean = typeof observed === "string" ? observed.trim() : "";
-    if (!clean) return;
-    if (!baselineBuildRef.current) {
-      baselineBuildRef.current = clean;
-      return;
-    }
-    if (baselineBuildRef.current !== clean) {
-      setUpdateAvailable(true);
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
     }
   }, []);
 
-  const checkServerVersion = useCallback(async () => {
-    if (typeof window === "undefined" || inFlightRef.current) return;
+  const enterOfflineLock = useCallback(
+    (reason: OfflineReason) => {
+      clearRetryTimer();
+      wasOfflineRef.current = true;
+      setOfflineReason(reason);
+      setOverlayMode("OFFLINE");
+      if (typeof document !== "undefined") {
+        const active = document.activeElement as HTMLElement | null;
+        active?.blur?.();
+      }
+    },
+    [clearRetryTimer]
+  );
+
+  const observeBuildId = useCallback((observed: unknown) => {
+    const clean = typeof observed === "string" ? observed.trim() : "";
+    if (!clean) return false;
+    if (!baselineBuildRef.current) {
+      baselineBuildRef.current = clean;
+      return false;
+    }
+    if (baselineBuildRef.current !== clean) {
+      wasOfflineRef.current = false;
+      setOverlayMode("UPDATE_REQUIRED");
+      return true;
+    }
+    return false;
+  }, []);
+
+  const checkServerHealthAndVersion = useCallback(async () => {
+    if (typeof window === "undefined") return;
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      enterOfflineLock("NO_INTERNET");
+      return;
+    }
+
+    if (inFlightRef.current) return;
     inFlightRef.current = true;
+
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, VERSION_FETCH_TIMEOUT_MS);
+
     try {
       const res = await fetch(`/api/version?t=${Date.now()}`, {
         cache: "no-store",
         headers: { "Cache-Control": "no-cache" },
+        signal: controller.signal,
       });
-      if (!res.ok) return;
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         buildId?: string;
       } | null;
-      if (json?.ok && json.buildId) {
-        observeBuildId(json.buildId);
+
+      if (!json?.ok || !json.buildId) {
+        throw new Error("Invalid version response");
+      }
+
+      clearRetryTimer();
+      consecutiveFailuresRef.current = 0;
+
+      const changed = observeBuildId(json.buildId);
+      if (!changed && wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        if (pathname && pathname.startsWith("/dashboard")) {
+          forceRealtimeReconnect();
+        }
+        setOverlayMode("BACK_ONLINE");
       }
     } catch {
-      // Ignore transient network errors while server is restarting
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        enterOfflineLock("NO_INTERNET");
+      } else {
+        consecutiveFailuresRef.current += 1;
+        if (consecutiveFailuresRef.current >= 2 || wasOfflineRef.current) {
+          enterOfflineLock("SERVER_UNREACHABLE");
+        } else if (retryTimerRef.current === null) {
+          retryTimerRef.current = window.setTimeout(() => {
+            retryTimerRef.current = null;
+            void checkServerHealthAndVersion();
+          }, CONFIRM_PROBE_DELAY_MS);
+        }
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
       inFlightRef.current = false;
     }
-  }, [observeBuildId]);
+  }, [clearRetryTimer, enterOfflineLock, observeBuildId, pathname]);
 
   useEffect(() => {
-    void checkServerVersion();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      enterOfflineLock("NO_INTERNET");
+    } else {
+      void checkServerHealthAndVersion();
+    }
+
+    const intervalMs =
+      overlayMode === "OFFLINE"
+        ? OFFLINE_POLL_INTERVAL_MS
+        : ONLINE_POLL_INTERVAL_MS;
 
     const timer = window.setInterval(() => {
-      void checkServerVersion();
-    }, POLL_INTERVAL_MS);
+      if (
+        overlayMode !== "OFFLINE" &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      void checkServerHealthAndVersion();
+    }, intervalMs);
 
-    const onWake = () => {
-      if (document.visibilityState === "hidden") return;
-      void checkServerVersion();
+    const onOffline = () => {
+      enterOfflineLock("NO_INTERNET");
     };
+
+    const onWakeOrOnline = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        enterOfflineLock("NO_INTERNET");
+        return;
+      }
+      void checkServerHealthAndVersion();
+    };
+
     const onChunkOrDeployError = (event: ErrorEvent | PromiseRejectionEvent) => {
       const text =
         event instanceof ErrorEvent
@@ -74,25 +188,29 @@ export function AppUpdateBanner() {
           text
         )
       ) {
-        void checkServerVersion();
+        void checkServerHealthAndVersion();
       }
     };
 
-    window.addEventListener("focus", onWake);
-    window.addEventListener("online", onWake);
-    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onWakeOrOnline);
+    window.addEventListener("focus", onWakeOrOnline);
+    document.addEventListener("visibilitychange", onWakeOrOnline);
     window.addEventListener("error", onChunkOrDeployError);
     window.addEventListener("unhandledrejection", onChunkOrDeployError);
 
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", onWake);
-      window.removeEventListener("online", onWake);
-      document.removeEventListener("visibilitychange", onWake);
+      clearRetryTimer();
+      activeAbortRef.current?.abort();
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onWakeOrOnline);
+      window.removeEventListener("focus", onWakeOrOnline);
+      document.removeEventListener("visibilitychange", onWakeOrOnline);
       window.removeEventListener("error", onChunkOrDeployError);
       window.removeEventListener("unhandledrejection", onChunkOrDeployError);
     };
-  }, [checkServerVersion]);
+  }, [checkServerHealthAndVersion, clearRetryTimer, enterOfflineLock, overlayMode]);
 
   useEffect(() => {
     if (!pathname || !pathname.startsWith("/dashboard")) return;
@@ -102,75 +220,190 @@ export function AppUpdateBanner() {
         observeBuildId(payload.buildId);
       }
     });
+    const unsubStatus = subscribeRealtimeConnectionStatus((nextStatus) => {
+      if (nextStatus === "OFFLINE") {
+        enterOfflineLock("NO_INTERNET");
+      } else if (nextStatus === "RECONNECTING") {
+        void checkServerHealthAndVersion();
+      } else if (nextStatus === "CONNECTED" && wasOfflineRef.current) {
+        void checkServerHealthAndVersion();
+      }
+    });
     return () => {
       unsubConnected();
+      unsubStatus();
     };
-  }, [pathname, observeBuildId]);
+  }, [
+    pathname,
+    observeBuildId,
+    enterOfflineLock,
+    checkServerHealthAndVersion,
+  ]);
+
+  useEffect(() => {
+    if (overlayMode === "NONE") return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    if (overlayMode !== "OFFLINE") {
+      modalRef.current?.focus();
+    }
+
+    const handleKeyDownCapture = (e: KeyboardEvent) => {
+      if (overlayMode === "OFFLINE") {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const targetNode = e.target as Node | null;
+      if (modalRef.current && targetNode && modalRef.current.contains(targetNode)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    window.addEventListener("keydown", handleKeyDownCapture, { capture: true });
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDownCapture, {
+        capture: true,
+      });
+    };
+  }, [overlayMode]);
 
   function handleRefreshPage() {
     setReloading(true);
     window.location.reload();
   }
 
-  if (!updateAvailable) return null;
-
-  if (minimized) {
-    return (
-      <div className="fixed bottom-4 right-4 z-[1200] cc-toast-in">
-        <button
-          type="button"
-          onClick={handleRefreshPage}
-          disabled={reloading}
-          className="cc-btn bg-[#008069] hover:bg-[#006b57] text-white shadow-lg cursor-pointer disabled:opacity-70"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} />
-          <span>{reloading ? "Refreshing..." : "New update released · Refresh Page"}</span>
-        </button>
-      </div>
-    );
+  function handleContinueWorking() {
+    setOverlayMode("NONE");
   }
+
+  if (overlayMode === "NONE") return null;
 
   return (
     <div
-      role="alert"
+      role="dialog"
+      aria-modal="true"
       aria-live="assertive"
-      className="fixed top-3 left-1/2 -translate-x-1/2 z-[1200] w-[calc(100%-1.5rem)] max-w-2xl"
+      aria-labelledby="cc-connection-overlay-title"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-neutral-900/55 backdrop-blur-[2px]"
     >
-      <div className="cc-toast-in bg-white border border-[#00a884]/70 rounded-2xl px-4 py-3 shadow-lg flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-full bg-[#e8f5f0] text-[#008069] flex items-center justify-center shrink-0">
-            <RefreshCw className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`} />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-semibold text-[#111b21]">
-              New update released
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="w-full max-w-md bg-white border border-neutral-200 rounded-lg shadow-xl p-6 text-center space-y-4 focus:outline-none"
+      >
+        {overlayMode === "OFFLINE" && (
+          <>
+            <div
+              className={`mx-auto w-11 h-11 rounded-lg border flex items-center justify-center ${
+                offlineReason === "NO_INTERNET"
+                  ? "bg-rose-50 border-rose-200 text-rose-700"
+                  : "bg-amber-50 border-amber-200 text-amber-700"
+              }`}
+            >
+              <WifiOff className="w-5 h-5" />
             </div>
-            <p className="text-xs text-[#54656f] leading-snug">
-              A new update has been released. Please refresh the page to load the latest changes.
-            </p>
-          </div>
-        </div>
+            <div className="space-y-1.5">
+              <h2
+                id="cc-connection-overlay-title"
+                className="font-display text-lg font-semibold text-neutral-900"
+              >
+                {offlineReason === "NO_INTERNET"
+                  ? "You Are Offline"
+                  : "Site Temporarily Unavailable"}
+              </h2>
+              <p className="text-sm text-neutral-600 leading-relaxed">
+                {offlineReason === "NO_INTERNET"
+                  ? "Your internet connection is down. Everything is paused until your connection comes back."
+                  : "The site is restarting or being updated right now. Everything is paused until it comes back online."}
+              </p>
+            </div>
+            <div className="border-t border-neutral-100 pt-3 flex items-center justify-center gap-2 text-xs font-medium text-neutral-500">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-neutral-400" />
+              <span>Waiting for connection...</span>
+            </div>
+          </>
+        )}
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto">
-          <button
-            type="button"
-            onClick={handleRefreshPage}
-            disabled={reloading}
-            className="cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006b57] text-white cursor-pointer disabled:opacity-70 whitespace-nowrap"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`} />
-            <span>{reloading ? "Refreshing..." : "Refresh Page"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMinimized(true)}
-            aria-label="Minimize update alert"
-            title="Minimize for a moment"
-            className="cc-press w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#54656f] hover:bg-neutral-100 hover:text-[#111b21] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        {overlayMode === "UPDATE_REQUIRED" && (
+          <>
+            <div className="mx-auto w-11 h-11 rounded-lg bg-emerald-50 border border-emerald-200 text-[#008069] flex items-center justify-center">
+              <RefreshCw
+                className={`w-5 h-5 ${reloading ? "animate-spin" : ""}`}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <h2
+                id="cc-connection-overlay-title"
+                className="font-display text-lg font-semibold text-neutral-900"
+              >
+                New update released
+              </h2>
+              <p className="text-sm text-neutral-600 leading-relaxed">
+                The site has been updated with the latest changes. Refresh the
+                page to continue your work.
+              </p>
+            </div>
+            <div className="pt-1 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={handleRefreshPage}
+                disabled={reloading}
+                className="w-full rounded-lg bg-[#008069] hover:bg-[#006b57] text-white px-4 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 transition-colors"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${reloading ? "animate-spin" : ""}`}
+                />
+                <span>{reloading ? "Refreshing..." : "Refresh Page"}</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {overlayMode === "BACK_ONLINE" && (
+          <>
+            <div className="mx-auto w-11 h-11 rounded-lg bg-emerald-50 border border-emerald-200 text-[#008069] flex items-center justify-center">
+              <Wifi className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2
+                id="cc-connection-overlay-title"
+                className="font-display text-lg font-semibold text-neutral-900"
+              >
+                Back Online
+              </h2>
+              <p className="text-sm text-neutral-600 leading-relaxed">
+                Your connection is back and live updates are syncing. Continue
+                your work or refresh the page.
+              </p>
+            </div>
+            <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleContinueWorking}
+                className="w-full sm:w-auto flex-1 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white px-4 py-2.5 text-sm font-semibold inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <span>Continue Working</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRefreshPage}
+                disabled={reloading}
+                className="w-full sm:w-auto flex-1 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-4 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 transition-colors"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${reloading ? "animate-spin" : ""}`}
+                />
+                <span>{reloading ? "Refreshing..." : "Refresh Page"}</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

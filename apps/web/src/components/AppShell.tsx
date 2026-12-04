@@ -25,12 +25,7 @@ import {
   RoleBadge,
   WhatsAppLogoIcon,
 } from "@cc/ui";
-import {
-  forceRealtimeReconnect,
-  subscribeRealtimeConnectionStatus,
-  subscribeRealtimeEvent,
-  type RealtimeConnectionStatus,
-} from "@/lib/realtime-client";
+import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { QuickJumpPalette } from "@/components/shell/QuickJumpPalette";
 import { StaffAvailabilityControl } from "@/components/shell/StaffAvailabilityControl";
@@ -78,15 +73,7 @@ export function AppShell({
   const [navigatingTo, setNavigatingTo] = useState<string | null>(null);
   const [checkingBridge, setCheckingBridge] = useState(false);
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
-  const [realtimeStatus, setRealtimeStatus] =
-    useState<RealtimeConnectionStatus>("CONNECTED");
   const [liveBadges, setLiveBadges] = useState<LiveSidebarBadges>({});
-
-  useEffect(() => {
-    return subscribeRealtimeConnectionStatus((next) => {
-      setRealtimeStatus(next);
-    });
-  }, []);
 
   useEffect(() => {
     if (user.status !== "ACTIVE" || user.role === "CLIENT") return;
@@ -745,30 +732,6 @@ export function AppShell({
 
       {/* Independent Scrollable Main Workspace */}
       <main className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden flex flex-col scroll-contain">
-        {realtimeStatus !== "CONNECTED" && (
-          <div
-            role="status"
-            className={`px-3 py-1.5 text-xs font-medium flex flex-wrap items-center justify-between gap-2 border-b shrink-0 ${
-              realtimeStatus === "OFFLINE"
-                ? "bg-rose-50 text-rose-900 border-rose-200"
-                : "bg-amber-50 text-amber-900 border-amber-200"
-            }`}
-          >
-            <span>
-              {realtimeStatus === "OFFLINE"
-                ? "You appear to be offline. New WhatsApp messages will sync once internet returns."
-                : "Live connection interrupted. Reconnecting to keep chats in sync..."}
-            </span>
-            <button
-              type="button"
-              onClick={() => forceRealtimeReconnect()}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 text-[11px] font-semibold cursor-pointer"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>Reconnect</span>
-            </button>
-          </div>
-        )}
         {children}
       </main>
     </div>
