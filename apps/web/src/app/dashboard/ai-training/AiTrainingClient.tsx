@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { BookOpen, Bot, FileText, FlaskConical, RefreshCw, ShieldAlert } from "lucide-react";
-import { CardListSkeleton, ConfirmDialog } from "@cc/ui";
+import { BookOpen, FileText, FlaskConical, RefreshCw, ShieldAlert } from "lucide-react";
+import { AiThinkingOrb, CardListSkeleton, ConfirmDialog } from "@cc/ui";
 import { AiTrainingExamplesTab } from "./AiTrainingExamplesTab";
 import type {
   AiTrainingInitialData,
@@ -321,8 +321,14 @@ export function AiTrainingClient({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center">
-            <Bot className="w-5 h-5" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/80 text-neutral-800 flex items-center justify-center shrink-0">
+            <AiThinkingOrb
+              state="shaping"
+              size={20}
+              theme="light"
+              paused={!loading && !saving && !simBusy}
+              label="ACRIO AI Training Studio"
+            />
           </div>
           <div>
             <h1 className="font-display text-xl font-bold text-neutral-900">

@@ -36,6 +36,14 @@ export {
 } from "./brand";
 
 export {
+  AiThinkingOrb,
+  AiStatusRow,
+  type AiOrbState,
+  type AiOrbSize,
+  type AiOrbTheme,
+} from "./ai-orb";
+
+export {
   RoleBadge,
   AccountStatusBadge,
   MetricStatCard,

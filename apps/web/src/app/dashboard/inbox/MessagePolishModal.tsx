@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Languages, Loader2, Send, X } from "lucide-react";
-import { WhatsAppLogoIcon } from "@cc/ui";
+import { Check, Languages, Send, X } from "lucide-react";
+import { AiThinkingOrb, WhatsAppLogoIcon } from "@cc/ui";
 import type {
   CustomerDetectedLanguage,
   MessageAiTranslationData,
@@ -90,26 +90,40 @@ export function MessagePolishModal({
         className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto scroll-contain rounded-t-2xl sm:rounded-2xl bg-white border border-[#d1d7db] shadow-2xl cc-modal-in pb-safe"
       >
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 bg-neutral-50">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-neutral-900 truncate">
-              {hasNativeOption
-                ? `Choose Reply Language (${langName} or English)`
-                : "Quick Spelling & Tone Check"}
-            </h3>
-            <p className="text-[11px] text-neutral-500 truncate">
-              {hasNativeOption
-                ? `${state.recipientName} wrote in ${langName}. Choose which version to send.`
-                : `Choose which version to send to ${state.recipientName}`}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AiThinkingOrb
+              state="composing"
+              size={20}
+              theme="light"
+              paused={!state.loading}
+              label="Reply formatting assistant"
+            />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-neutral-900 truncate">
+                {hasNativeOption
+                  ? `Choose Reply Language (${langName} or English)`
+                  : "Quick Spelling & Tone Check"}
+              </h3>
+              <p className="text-[11px] text-neutral-500 truncate">
+                {hasNativeOption
+                  ? `${state.recipientName} wrote in ${langName}. Choose which version to send.`
+                  : `Choose which version to send to ${state.recipientName}`}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-neutral-500 cursor-pointer shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline-block text-[10.5px] font-mono text-neutral-400">
+              Esc
+            </span>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="p-1.5 rounded-lg hover:bg-neutral-200/70 text-neutral-500 cursor-pointer shrink-0"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 space-y-3 bg-white">
@@ -119,7 +133,12 @@ export function MessagePolishModal({
                 <span className="text-xs font-semibold text-[#008069] inline-flex items-center gap-1.5">
                   {state.loading ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <AiThinkingOrb
+                        state="connecting"
+                        size={20}
+                        theme="light"
+                        label={`Translating into ${langName}`}
+                      />
                       <span>Translating into {langName}...</span>
                     </>
                   ) : (
@@ -188,7 +207,12 @@ export function MessagePolishModal({
               >
                 {state.loading ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <AiThinkingOrb
+                      state="composing"
+                      size={20}
+                      theme="light"
+                      label="Formatting your reply"
+                    />
                     <span>Formatting your reply...</span>
                   </>
                 ) : (

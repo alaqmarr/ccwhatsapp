@@ -6,11 +6,11 @@ import {
   CornerUpLeft,
   ExternalLink,
   Languages,
-  Loader2,
   MapPin,
   StickyNote,
 } from "lucide-react";
 import {
+  AiThinkingOrb,
   WhatsAppFormattedText,
   WhatsAppMessageTicks,
   explainMetaWhatsAppError,
@@ -288,8 +288,13 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
         )}
 
         {isTranslating && !hasTranslation && (
-          <div className="mt-2 pt-1.5 border-t border-black/10 flex items-center gap-1.5 text-[11.5px] text-[#008069]">
-            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+          <div className="mt-2 pt-1.5 border-t border-black/10 flex items-center gap-2 text-[12px] font-medium text-[#008069]">
+            <AiThinkingOrb
+              state="connecting"
+              size={20}
+              theme="light"
+              label="Translating to English"
+            />
             <span>Translating to English...</span>
           </div>
         )}

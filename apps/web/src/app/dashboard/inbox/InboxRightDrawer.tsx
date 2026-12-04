@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { ArrowLeft, Bot, ChevronsRight, Copy, FileText, Plus } from "lucide-react";
-import { ElementErrorState, RightDrawerSkeleton } from "@cc/ui";
+import { ArrowLeft, ChevronsRight, Copy, FileText, Plus } from "lucide-react";
+import { AiThinkingOrb, ElementErrorState, RightDrawerSkeleton } from "@cc/ui";
 import type { NormalizedMessageMedia } from "@/components/MediaAttachmentTools";
 import type {
   ChatMessage,
@@ -188,8 +188,14 @@ export function InboxRightDrawer({
               onClick={onGenerateSummary}
               className="px-2 py-1 rounded-md bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
-              <Bot className="w-3 h-3" />
-              <span>{summarizingChat ? "..." : "Summary"}</span>
+              <AiThinkingOrb
+                state="weaving"
+                size={20}
+                theme="light"
+                paused={!summarizingChat}
+                label="Generate AI summary"
+              />
+              <span>{summarizingChat ? "Summarizing..." : "Summary"}</span>
             </button>
             <button
               type="button"
@@ -216,7 +222,13 @@ export function InboxRightDrawer({
                 title="Insert ACRIO's suggested reply into the composer"
                 className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
-                <Bot className="w-3 h-3" />
+                <AiThinkingOrb
+                  state="composing"
+                  size={20}
+                  theme="light"
+                  paused
+                  label="AI Draft"
+                />
                 <span>AI Draft</span>
               </button>
             )}

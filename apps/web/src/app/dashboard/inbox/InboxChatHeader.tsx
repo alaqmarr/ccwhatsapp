@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
-  Bot,
   Check,
   Copy,
   Download,
@@ -21,6 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import {
+  AiThinkingOrb,
   WhatsAppMessageTicks,
   formatDateTimeShortIst,
 } from "@cc/ui";
@@ -342,7 +342,13 @@ export function InboxChatHeader({
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#111b21] cursor-pointer disabled:opacity-50"
                 >
-                  <Bot className="w-3.5 h-3.5 text-[#008069]" />
+                  <AiThinkingOrb
+                    state="weaving"
+                    size={20}
+                    theme="light"
+                    paused={!summarizingChat}
+                    label="Create AI summary note"
+                  />
                   <span>{summarizingChat ? "Summarizing..." : "Create AI summary note"}</span>
                 </button>
 

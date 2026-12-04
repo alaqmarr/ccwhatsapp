@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Check, FileText, Loader2, Paperclip, X } from "lucide-react";
+import { AiThinkingOrb } from "@cc/ui";
 import type { ChatMessage, QuotedMessageRef } from "@/lib/inbox-server-data";
 
 interface PendingActionData {
@@ -195,7 +196,12 @@ export function InternalNoteAcrioActions({
                         className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
                       >
                         {isBusy ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <AiThinkingOrb
+                            state="working"
+                            size={20}
+                            theme="dark"
+                            label="Executing ACRIO action"
+                          />
                         ) : (
                           <Check className="w-3 h-3" />
                         )}
@@ -233,7 +239,12 @@ export function InternalNoteAcrioActions({
                   className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
                 >
                   {isBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <AiThinkingOrb
+                      state="working"
+                      size={20}
+                      theme="dark"
+                      label="Sharing with client"
+                    />
                   ) : (
                     <Check className="w-3.5 h-3.5" />
                   )}

@@ -21,6 +21,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { AiThinkingOrb } from "@cc/ui";
 import { MentionTextarea } from "@/components/MentionTextarea";
 import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
 import type {
@@ -494,7 +495,12 @@ export function InboxComposer({
                   >
                     {translatingDraft ? (
                       <>
-                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <AiThinkingOrb
+                          state="connecting"
+                          size={20}
+                          theme="light"
+                          label={`Translating draft to ${customerLanguage.languageName}`}
+                        />
                         <span>Translating...</span>
                       </>
                     ) : (

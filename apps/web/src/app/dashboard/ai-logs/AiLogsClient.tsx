@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { ConfirmDialog, TableRowsSkeleton } from "@cc/ui";
+import { AiThinkingOrb, ConfirmDialog, TableRowsSkeleton } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
   formatBytes,
@@ -200,12 +200,19 @@ export function AiLogsClient({
             type="button"
             onClick={() => void handleRefresh()}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
           >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
-            />
-            Refresh
+            {refreshing || logsQuery.isFetching ? (
+              <AiThinkingOrb
+                state="searching"
+                size={20}
+                theme="light"
+                label="Refreshing AI trace logs"
+              />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            <span>{refreshing ? "Scanning..." : "Refresh"}</span>
           </button>
 
           <a
@@ -254,7 +261,16 @@ export function AiLogsClient({
       />
 
       {loading ? (
-        <div className="bg-white rounded-2xl border border-neutral-200/80 p-5 cc-bubble-surface">
+        <div className="bg-white rounded-2xl border border-neutral-200/80 p-5 cc-bubble-surface space-y-4">
+          <div className="flex items-center justify-center gap-3 py-2 text-xs font-semibold text-slate-700">
+            <AiThinkingOrb
+              state="searching"
+              size={64}
+              theme="light"
+              label="Loading AI trace logs"
+            />
+            <span>Scanning workspace AI trace logs...</span>
+          </div>
           <TableRowsSkeleton rows={7} cols={6} />
         </div>
       ) : viewMode === "raw" ? (

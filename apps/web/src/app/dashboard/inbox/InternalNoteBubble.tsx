@@ -10,6 +10,7 @@ import {
   Paperclip,
 } from "lucide-react";
 import {
+  AiThinkingOrb,
   WhatsAppFormattedText,
   formatTimeIst,
   sanitizeLeakedAiJsonText,
@@ -125,11 +126,17 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
       >
         <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold mb-1.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 min-w-0">
-            <Lock
-              className={`w-3.5 h-3.5 shrink-0 ${
-                isAcrioNote ? "text-[#008069]" : "text-amber-700"
-              }`}
-            />
+            {isAcrioNote ? (
+              <AiThinkingOrb
+                state={isBusy ? "working" : "breathing"}
+                size={20}
+                theme="light"
+                paused={!isBusy}
+                label="ACRIO private answer"
+              />
+            ) : (
+              <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+            )}
             <span
               className={`truncate ${
                 isAcrioNote ? "text-[#008069]" : "text-amber-900"

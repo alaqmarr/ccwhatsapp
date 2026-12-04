@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
-  Bot,
   Copy,
   Download,
   ExternalLink,
@@ -17,6 +16,7 @@ import {
   Video,
 } from "lucide-react";
 import {
+  AiThinkingOrb,
   TRACKING_PUBLIC_ORIGIN,
   WhatsAppFormattedText,
   formatDateIst,
@@ -225,8 +225,14 @@ export function RightDrawerNotesTab({
           onClick={onGenerateSummary}
           className="shrink-0 cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
         >
-          <Bot className="w-3 h-3" />
-          <span>{summarizingChat ? "Working..." : "Generate Summary"}</span>
+          <AiThinkingOrb
+            state="weaving"
+            size={20}
+            theme="dark"
+            paused={!summarizingChat}
+            label="Generate ACRIO summary"
+          />
+          <span>{summarizingChat ? "Summarizing..." : "Generate Summary"}</span>
         </button>
       </div>
 

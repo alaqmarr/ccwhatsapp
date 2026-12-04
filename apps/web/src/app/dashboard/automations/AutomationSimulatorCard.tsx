@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { Bot, Play, ShieldCheck } from "lucide-react";
+import { Play, ShieldCheck } from "lucide-react";
+import { AiThinkingOrb } from "@cc/ui";
 import { ACTION_LABELS, type DryRunResult } from "./automations-types";
 
 export function AutomationSimulatorCard({
@@ -72,7 +73,16 @@ export function AutomationSimulatorCard({
             disabled={simLoading}
             className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
           >
-            <Play className="w-3.5 h-3.5" />
+            {simLoading ? (
+              <AiThinkingOrb
+                state="solving"
+                size={20}
+                theme="dark"
+                label="Testing pipeline"
+              />
+            ) : (
+              <Play className="w-3.5 h-3.5" />
+            )}
             <span>{simLoading ? "Testing..." : "Test Pipeline"}</span>
           </button>
         </div>
@@ -107,7 +117,13 @@ export function AutomationSimulatorCard({
                 </>
               ) : (
                 <>
-                  <Bot className="w-3.5 h-3.5" />
+                  <AiThinkingOrb
+                    state="working"
+                    size={20}
+                    theme="light"
+                    paused
+                    label="ACRIO AI"
+                  />
                   <span>Continues to ACRIO AI (Claude Haiku 5.5)</span>
                 </>
               )}

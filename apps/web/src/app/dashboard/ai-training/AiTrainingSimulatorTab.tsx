@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, FlaskConical, Loader2, RotateCcw, Send } from "lucide-react";
+import { CheckCircle2, FlaskConical, RotateCcw, Send } from "lucide-react";
+import { AiThinkingOrb } from "@cc/ui";
 import type { SimTurn } from "./ai-training-types";
 
 export default function AiTrainingSimulatorTab({
@@ -43,11 +44,24 @@ export default function AiTrainingSimulatorTab({
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 bg-[#efeae2]">
           {simTurns.length === 0 ? (
-            <div className="text-center py-8 sm:py-12 space-y-2">
-              <p className="text-xs font-semibold text-neutral-700">
-                Start typing customer messages below to test ACRIO with your latest training pairs and rules.
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 pt-2">
+            <div className="text-center py-6 sm:py-10 px-3 space-y-3">
+              <div className="mx-auto w-20 h-20 rounded-full bg-white/95 border border-black/10 cc-bubble-surface flex items-center justify-center">
+                <AiThinkingOrb
+                  state="shaping"
+                  size={64}
+                  theme="light"
+                  label="ACRIO Training Simulator ready"
+                />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-neutral-900">
+                  Test ACRIO with your latest rules and Q&amp;A examples
+                </p>
+                <p className="text-[11px] text-neutral-600 max-w-md mx-auto">
+                  Start typing customer messages below or pick a quick test prompt.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
                 {[
                   "Tell me about CCP054 podium",
                   "What is the price of CCP065 instead?",
@@ -57,7 +71,7 @@ export default function AiTrainingSimulatorTab({
                     key={sample}
                     type="button"
                     onClick={() => setSimInput(sample)}
-                    className="cc-pill cc-pill-sm bg-white border border-neutral-300 text-[11px] text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+                    className="cc-press cc-pill cc-pill-sm bg-white border border-neutral-300 text-[11px] text-neutral-800 hover:bg-neutral-50 hover:border-[#008069] hover:text-[#008069] transition-colors cursor-pointer"
                   >
                     <span>{sample}</span>
                   </button>
@@ -103,9 +117,14 @@ export default function AiTrainingSimulatorTab({
           )}
           {simBusy && (
             <div className="flex justify-end">
-              <div className="px-3 py-2 rounded-lg bg-[#d9fdd3] text-xs text-neutral-700 inline-flex items-center gap-1.5">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>ACRIO thinking...</span>
+              <div className="px-3.5 py-2.5 rounded-xl bg-white border border-emerald-200/90 cc-bubble-surface text-xs font-medium text-[#008069] inline-flex items-center gap-2">
+                <AiThinkingOrb
+                  state="solving"
+                  size={20}
+                  theme="light"
+                  label="ACRIO solving test turn"
+                />
+                <span>ACRIO is solving your test turn...</span>
               </div>
             </div>
           )}

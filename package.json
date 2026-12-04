@@ -36,6 +36,7 @@
     "nodemailer": "^7.0.3",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "thinking-orbs": "^0.3.2",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
