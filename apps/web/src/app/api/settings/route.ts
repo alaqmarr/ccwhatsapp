@@ -51,7 +51,6 @@ async function handleSaveSettings(req: Request) {
       groqApiKey?: string;
       clearOpenAiKey?: boolean;
       clearGroqKey?: boolean;
-      providerMode?: string;
     };
   };
 
@@ -65,7 +64,6 @@ async function handleSaveSettings(req: Request) {
       groqApiKey: body.voiceStt.groqApiKey,
       clearOpenAiKey: Boolean(body.voiceStt.clearOpenAiKey),
       clearGroqKey: Boolean(body.voiceStt.clearGroqKey),
-      providerMode: body.voiceStt.providerMode,
       updatedByName: user.name,
     });
     if (!vRes.ok) {

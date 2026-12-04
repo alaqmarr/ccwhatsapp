@@ -163,12 +163,7 @@ export async function saveSharedAnthropicApiKey(
 
 export const VOICE_STT_CONFIG_KEY = "voice_stt_config";
 
-export type VoiceSttProviderMode =
-  | "RANDOM"
-  | "GROQ_FIRST"
-  | "OPENAI_FIRST"
-  | "GROQ_ONLY"
-  | "OPENAI_ONLY";
+export type VoiceSttProviderMode = "LOWEST_COST_FIRST";
 
 export interface VoiceSttConfigStatus {
   providerMode: VoiceSttProviderMode;
@@ -195,25 +190,10 @@ export interface ResolvedVoiceSttConfig {
 }
 
 interface StoredVoiceSttRow {
-  providerMode?: string;
   openaiApiKey?: string;
   groqApiKey?: string;
   updatedAt?: string | null;
   updatedByName?: string | null;
-}
-
-function normalizeVoiceProviderMode(raw: unknown): VoiceSttProviderMode {
-  const upper = String(raw || "").trim().toUpperCase();
-  if (
-    upper === "RANDOM" ||
-    upper === "GROQ_FIRST" ||
-    upper === "OPENAI_FIRST" ||
-    upper === "GROQ_ONLY" ||
-    upper === "OPENAI_ONLY"
-  ) {
-    return upper;
-  }
-  return "RANDOM";
 }
 
 function maskProviderKey(raw: string): string {
@@ -264,7 +244,7 @@ export async function resolveVoiceSttConfig(): Promise<ResolvedVoiceSttConfig> {
     : "none";
 
   return {
-    providerMode: normalizeVoiceProviderMode(stored.providerMode),
+    providerMode: "LOWEST_COST_FIRST",
     openaiApiKey,
     openaiSource,
     groqApiKey,
@@ -296,7 +276,6 @@ export async function saveVoiceSttConfig(input: {
   groqApiKey?: string;
   clearOpenAiKey?: boolean;
   clearGroqKey?: boolean;
-  providerMode?: string;
   updatedByName?: string;
 }): Promise<
   | { ok: true; status: VoiceSttConfigStatus }
@@ -335,10 +314,6 @@ export async function saveVoiceSttConfig(input: {
     nextGroq = clean;
   }
 
-  const nextMode =
-    input.providerMode !== undefined
-      ? normalizeVoiceProviderMode(input.providerMode)
-      : normalizeVoiceProviderMode(prev.providerMode);
   const nowIso = new Date().toISOString();
 
   const auth = getRawLibSqlClient("core_auth");
@@ -349,7 +324,7 @@ export async function saveVoiceSttConfig(input: {
     args: [
       VOICE_STT_CONFIG_KEY,
       JSON.stringify({
-        providerMode: nextMode,
+        providerMode: "LOWEST_COST_FIRST",
         openaiApiKey: nextOpenAi,
         groqApiKey: nextGroq,
         updatedAt: nowIso,

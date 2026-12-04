@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import {
   resolveSharedAnthropicApiKey,
   resolveVoiceSttConfig,
-  type VoiceSttProviderMode,
 } from "@cc/database";
 import {
   LOCKED_CLAUDE_MODEL,
@@ -40,7 +39,6 @@ export interface ExtractedRfqSpecs {
 }
 
 const OPENAI_STT_MODEL = "gpt-4o-mini-transcribe";
-const OPENAI_STT_FALLBACK_MODEL = "whisper-1";
 const GROQ_STT_MODEL = "whisper-large-v3-turbo";
 
 const MAX_VOICE_CACHE = 300;
@@ -141,43 +139,27 @@ export async function hasConfiguredVoiceSttKeyAsync(): Promise<boolean> {
 }
 
 function getOrderedSttProviders(cfg: {
-  providerMode: VoiceSttProviderMode;
   groqApiKey: string;
   openaiApiKey: string;
-}): Array<{ provider: "groq" | "openai"; apiKey: string }> {
-  const hasGroq = Boolean(cfg.groqApiKey);
-  const hasOpenAi = Boolean(cfg.openaiApiKey);
-  const groqEntry = { provider: "groq" as const, apiKey: cfg.groqApiKey };
-  const openAiEntry = { provider: "openai" as const, apiKey: cfg.openaiApiKey };
-
-  if (cfg.providerMode === "GROQ_ONLY") {
-    return hasGroq ? [groqEntry] : [];
+}): Array<{ provider: "groq" | "openai"; apiKey: string; model: string }> {
+  // Always prioritize the lowest-cost model first (Groq whisper-large-v3-turbo),
+  // followed by the second lowest (OpenAI gpt-4o-mini-transcribe).
+  const out: Array<{ provider: "groq" | "openai"; apiKey: string; model: string }> = [];
+  if (cfg.groqApiKey) {
+    out.push({
+      provider: "groq",
+      apiKey: cfg.groqApiKey,
+      model: GROQ_STT_MODEL,
+    });
   }
-  if (cfg.providerMode === "OPENAI_ONLY") {
-    return hasOpenAi ? [openAiEntry] : [];
+  if (cfg.openaiApiKey) {
+    out.push({
+      provider: "openai",
+      apiKey: cfg.openaiApiKey,
+      model: OPENAI_STT_MODEL,
+    });
   }
-  if (cfg.providerMode === "GROQ_FIRST") {
-    const out: Array<{ provider: "groq" | "openai"; apiKey: string }> = [];
-    if (hasGroq) out.push(groqEntry);
-    if (hasOpenAi) out.push(openAiEntry);
-    return out;
-  }
-  if (cfg.providerMode === "OPENAI_FIRST") {
-    const out: Array<{ provider: "groq" | "openai"; apiKey: string }> = [];
-    if (hasOpenAi) out.push(openAiEntry);
-    if (hasGroq) out.push(groqEntry);
-    return out;
-  }
-
-  // Default RANDOM: randomly choose between Groq and OpenAI when both keys are present
-  if (hasGroq && hasOpenAi) {
-    return Math.random() < 0.5
-      ? [groqEntry, openAiEntry]
-      : [openAiEntry, groqEntry];
-  }
-  if (hasGroq) return [groqEntry];
-  if (hasOpenAi) return [openAiEntry];
-  return [];
+  return out;
 }
 
 function resolveUploadExtension(mimeType: string, fileName: string): {
@@ -260,10 +242,10 @@ async function runSingleSttAttempt(params: {
 }
 
 /**
- * Transcribes a customer or staff voice note using lightweight Whisper models
- * (Groq `whisper-large-v3-turbo` / OpenAI `gpt-4o-mini-transcribe` selected
- * via Settings with random selection when both exist + automatic failover),
- * then lets ACRIO (`claude-haiku-5-5` with prompt caching) stay master for summaries.
+ * Transcribes a customer or staff voice note always prioritizing the lowest-cost
+ * option first (Groq `whisper-large-v3-turbo`), followed by the second lowest
+ * (OpenAI `gpt-4o-mini-transcribe`), then lets ACRIO (`claude-haiku-5-5` with
+ * prompt caching) stay master for summaries.
  */
 export async function transcribeVoiceNoteMedia(params: {
   audioBytes: Uint8Array | Buffer;
@@ -306,47 +288,20 @@ export async function transcribeVoiceNoteMedia(params: {
   let lastSttError = "Could not transcribe voice note right now.";
 
   for (const candidate of candidates) {
-    if (candidate.provider === "groq") {
-      const attempt = await runSingleSttAttempt({
-        provider: "groq",
-        apiKey: candidate.apiKey,
-        model: GROQ_STT_MODEL,
-        audioBytes: rawBytes,
-        cleanMime,
-        uploadName,
-      });
-      if (attempt.ok) {
-        rawTranscript = attempt.transcript;
-        sttModelUsed = attempt.model;
-        break;
-      }
-      lastSttError = attempt.error;
-    } else {
-      let attempt = await runSingleSttAttempt({
-        provider: "openai",
-        apiKey: candidate.apiKey,
-        model: OPENAI_STT_MODEL,
-        audioBytes: rawBytes,
-        cleanMime,
-        uploadName,
-      });
-      if (!attempt.ok && (attempt.statusCode === 400 || attempt.statusCode === 404)) {
-        attempt = await runSingleSttAttempt({
-          provider: "openai",
-          apiKey: candidate.apiKey,
-          model: OPENAI_STT_FALLBACK_MODEL,
-          audioBytes: rawBytes,
-          cleanMime,
-          uploadName,
-        });
-      }
-      if (attempt.ok) {
-        rawTranscript = attempt.transcript;
-        sttModelUsed = attempt.model;
-        break;
-      }
-      lastSttError = attempt.error;
+    const attempt = await runSingleSttAttempt({
+      provider: candidate.provider,
+      apiKey: candidate.apiKey,
+      model: candidate.model,
+      audioBytes: rawBytes,
+      cleanMime,
+      uploadName,
+    });
+    if (attempt.ok) {
+      rawTranscript = attempt.transcript;
+      sttModelUsed = attempt.model;
+      break;
     }
+    lastSttError = attempt.error;
   }
 
   if (!sttModelUsed) {
