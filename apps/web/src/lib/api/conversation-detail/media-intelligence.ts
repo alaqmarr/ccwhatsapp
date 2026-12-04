@@ -1,0 +1,181 @@
+import { NextResponse } from "next/server";
+import {
+  downloadAndPersistMetaMediaToDisk,
+  extractRfqSpecsFromMedia,
+  readLocalCachedMedia,
+  transcribeVoiceNoteMedia,
+} from "@cc/connections";
+import { socketHub } from "@cc/sockets";
+import type { ConversationActionContext } from "./shared";
+
+function parseJsonMeta(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+async function resolveMessageMediaBytes(
+  meta: Record<string, unknown>,
+  customerPhone: string
+): Promise<{
+  bytes: Uint8Array;
+  fileName: string;
+  mimeType: string;
+  caption: string;
+} | null> {
+  const nested =
+    meta.media && typeof meta.media === "object"
+      ? (meta.media as Record<string, unknown>)
+      : {};
+  const rawUrl = String(nested.downloadUrl || nested.download_url || nested.url || "");
+  const urlMatch = /\/api\/media\/([^/?#]+)/i.exec(rawUrl);
+  const mediaId = String(
+    nested.mediaId ||
+      nested.media_id ||
+      meta.mediaId ||
+      meta.media_id ||
+      (urlMatch ? decodeURIComponent(urlMatch[1]) : "")
+  ).trim();
+  const fileName = String(
+    nested.filename || nested.fileName || meta.filename || mediaId || "attachment"
+  );
+  const mimeType = String(
+    nested.mimeType || nested.mime_type || meta.mimeType || meta.mime_type || ""
+  );
+  const caption = String(nested.caption || meta.caption || "");
+
+  if (!mediaId) return null;
+
+  let cached = await readLocalCachedMedia(mediaId);
+  if (!cached) {
+    await downloadAndPersistMetaMediaToDisk({
+      mediaId,
+      customerPhone: customerPhone || undefined,
+      fileName,
+      mimeType,
+    }).catch(() => null);
+    cached = await readLocalCachedMedia(mediaId);
+  }
+  if (!cached) return null;
+
+  return {
+    bytes: cached.buffer,
+    fileName: cached.fileName || fileName,
+    mimeType: mimeType || cached.mimeType || "application/octet-stream",
+    caption,
+  };
+}
+
+export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) {
+  const { id, body, conv, customerPhone } = ctx;
+  const messageId = String(body.messageId || "").trim();
+  if (!messageId) {
+    return NextResponse.json(
+      { ok: false, error: "messageId is required." },
+      { status: 400 }
+    );
+  }
+
+  const msgRes = await conv.execute({
+    sql: `SELECT id, body, metadata_json FROM messages WHERE id = ? AND conversation_id = ? LIMIT 1`,
+    args: [messageId, id],
+  });
+  const row = msgRes.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
+    return NextResponse.json(
+      { ok: false, error: "Message not found." },
+      { status: 404 }
+    );
+  }
+
+  const meta = parseJsonMeta(row.metadata_json);
+  const resolved = await resolveMessageMediaBytes(meta, customerPhone);
+  if (!resolved) {
+    return NextResponse.json(
+      { ok: false, error: "Voice note audio file is not available locally." },
+      { status: 404 }
+    );
+  }
+
+  const res = await transcribeVoiceNoteMedia({
+    audioBytes: resolved.bytes,
+    mimeType: resolved.mimeType || "audio/ogg",
+    fileName: resolved.fileName,
+  });
+  if (!res.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        needsProviderKey: res.needsProviderKey,
+        error: res.error,
+      },
+      { status: res.needsProviderKey ? 400 : 502 }
+    );
+  }
+
+  meta.voiceTranscript = res.data;
+  await conv.execute({
+    sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+    args: [JSON.stringify(meta), messageId],
+  });
+
+  socketHub.emit("conversation:updated", { conversationId: id });
+  return NextResponse.json({ ok: true, voiceTranscript: res.data });
+}
+
+export async function handleExtractMediaSpecs(ctx: ConversationActionContext) {
+  const { id, body, conv, customerPhone } = ctx;
+  const messageId = String(body.messageId || "").trim();
+  if (!messageId) {
+    return NextResponse.json(
+      { ok: false, error: "messageId is required." },
+      { status: 400 }
+    );
+  }
+
+  const msgRes = await conv.execute({
+    sql: `SELECT id, body, metadata_json FROM messages WHERE id = ? AND conversation_id = ? LIMIT 1`,
+    args: [messageId, id],
+  });
+  const row = msgRes.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
+    return NextResponse.json(
+      { ok: false, error: "Message not found." },
+      { status: 404 }
+    );
+  }
+
+  const meta = parseJsonMeta(row.metadata_json);
+  const resolved = await resolveMessageMediaBytes(meta, customerPhone);
+  if (!resolved) {
+    return NextResponse.json(
+      { ok: false, error: "Attachment file is not available locally." },
+      { status: 404 }
+    );
+  }
+
+  const res = await extractRfqSpecsFromMedia({
+    bytes: resolved.bytes,
+    mimeType: resolved.mimeType,
+    fileName: resolved.fileName,
+    caption: resolved.caption || String(row.body || ""),
+  });
+  if (!res.ok) {
+    return NextResponse.json({ ok: false, error: res.error }, { status: 400 });
+  }
+
+  meta.extractedSpecs = res.specs;
+  await conv.execute({
+    sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+    args: [JSON.stringify(meta), messageId],
+  });
+
+  socketHub.emit("conversation:updated", { conversationId: id });
+  return NextResponse.json({ ok: true, extractedSpecs: res.specs });
+}

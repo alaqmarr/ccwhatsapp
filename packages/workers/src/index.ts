@@ -31,6 +31,8 @@ export { smartAssignConversation } from "./core/routing-and-escalation";
 
 export { checkAndEscalateWaitingChats } from "./core/wait-time-escalation";
 export { checkAndSendDueTaskReminders } from "./core/task-reminders";
+export { postAutoHandoffBriefIfNeeded } from "./core/handoff-brief";
+export { checkAndSendDailyShiftDigest } from "./core/shift-digest";
 
 export {
   getBroadcastQueueSettings,

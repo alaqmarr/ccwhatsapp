@@ -339,6 +339,12 @@ export function InboxConversationPane({
   const [translatingMsgIds, setTranslatingMsgIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [transcribingVoiceMsgIds, setTranscribingVoiceMsgIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [extractingSpecMsgIds, setExtractingSpecMsgIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const queryClient = useQueryClient();
   const [translatingDraft, setTranslatingDraft] = useState(false);
   const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
@@ -815,6 +821,106 @@ export function InboxConversationPane({
       showToast,
       syncTranslationsToQueryCache,
     ]
+  );
+
+  const handleTranscribeVoiceNote = useCallback(
+    async (msgId: string) => {
+      if (!selectedId) return;
+      const convIdForReq = selectedId;
+      setTranscribingVoiceMsgIds((prev) => new Set(prev).add(msgId));
+      try {
+        const res = await fetch(`/api/conversations/${convIdForReq}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "transcribe_voice_note", messageId: msgId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.ok && data?.voiceTranscript) {
+          queryClient.setQueryData<ConversationDetailBundle>(
+            inboxKeys.detail(convIdForReq),
+            (prev) =>
+              prev
+                ? {
+                    ...prev,
+                    messages: prev.messages.map((m) =>
+                      m.id === msgId
+                        ? {
+                            ...m,
+                            metadata: {
+                              ...(m.metadata || {}),
+                              voiceTranscript: data.voiceTranscript,
+                            },
+                          }
+                        : m
+                    ),
+                  }
+                : prev
+          );
+          showToast("Voice note transcribed.");
+        } else {
+          showToast(data?.error || "Could not transcribe voice note.");
+        }
+      } catch {
+        showToast("Network error while transcribing voice note.");
+      } finally {
+        setTranscribingVoiceMsgIds((prev) => {
+          const next = new Set(prev);
+          next.delete(msgId);
+          return next;
+        });
+      }
+    },
+    [queryClient, selectedId, showToast]
+  );
+
+  const handleExtractMediaSpecs = useCallback(
+    async (msgId: string) => {
+      if (!selectedId) return;
+      const convIdForReq = selectedId;
+      setExtractingSpecMsgIds((prev) => new Set(prev).add(msgId));
+      try {
+        const res = await fetch(`/api/conversations/${convIdForReq}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "extract_media_specs", messageId: msgId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.ok && data?.extractedSpecs) {
+          queryClient.setQueryData<ConversationDetailBundle>(
+            inboxKeys.detail(convIdForReq),
+            (prev) =>
+              prev
+                ? {
+                    ...prev,
+                    messages: prev.messages.map((m) =>
+                      m.id === msgId
+                        ? {
+                            ...m,
+                            metadata: {
+                              ...(m.metadata || {}),
+                              extractedSpecs: data.extractedSpecs,
+                            },
+                          }
+                        : m
+                    ),
+                  }
+                : prev
+          );
+          showToast("Extracted product & quote specs.");
+        } else {
+          showToast(data?.error || "Could not extract specifications.");
+        }
+      } catch {
+        showToast("Network error while reading file.");
+      } finally {
+        setExtractingSpecMsgIds((prev) => {
+          const next = new Set(prev);
+          next.delete(msgId);
+          return next;
+        });
+      }
+    },
+    [queryClient, selectedId, showToast]
   );
 
   const handleTranslateDraftInComposer = useCallback(async () => {
@@ -1302,6 +1408,10 @@ export function InboxConversationPane({
             attachmentTranslationsByMsgId={attachmentTranslationsByMsgId}
             translatingMsgIds={translatingMsgIds}
             onTranslateMessage={(msgId) => void handleTranslateSingleMessage(msgId)}
+            transcribingVoiceMsgIds={transcribingVoiceMsgIds}
+            onTranscribeVoiceNote={(msgId) => void handleTranscribeVoiceNote(msgId)}
+            extractingSpecMsgIds={extractingSpecMsgIds}
+            onExtractMediaSpecs={(msgId) => void handleExtractMediaSpecs(msgId)}
             scrollTargetRef={timelineScrollRef}
           />
 

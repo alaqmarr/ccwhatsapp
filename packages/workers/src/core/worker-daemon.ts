@@ -18,6 +18,7 @@ import {
 } from "./broadcast-processor";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
 import { checkAndSendDueTaskReminders } from "./task-reminders";
+import { checkAndSendDailyShiftDigest } from "./shift-digest";
 import { getCurrentIstDateAndTime } from "./time-ist";
 
 const ACTIVE_BROADCAST_POLL_MS = 2000;
@@ -205,8 +206,9 @@ export function ensureBackgroundWorkersRunning(): void {
   }, 10000);
   taskReminderTimer.unref();
 
-  // Midnight IST Google Drive Backup scheduler loop
+  // Midnight IST Google Drive Backup + Morning/Evening Shift Digest loop
   const backupTimer = setInterval(async () => {
+    void checkAndSendDailyShiftDigest().catch(() => {});
     try {
       await ensureDatabasesBootstrapped();
       const bill = getRawLibSqlClient("billing_ops");

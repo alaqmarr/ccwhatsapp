@@ -290,6 +290,30 @@ export function StagedAttachmentBar({
     "Add an optional caption below and press Send",
   ].filter(Boolean);
 
+  if (attachment.mediaType === "AUDIO") {
+    return (
+      <div className="rounded-xl bg-white px-3 py-2.5 border border-[#008069]/45 shadow-2xs space-y-2 cc-msg-in">
+        <div className="flex items-center justify-between gap-2">
+          <span className="px-2 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold">
+            Ready to send • Voice preview{sizeText ? ` (${sizeText})` : ""}
+          </span>
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+          >
+            Remove
+          </button>
+        </div>
+        <VoiceNotePlayer
+          url={attachment.url}
+          downloadUrl={attachment.url}
+          fileName={attachment.fileName || "Voice note preview"}
+        />
+      </div>
+    );
+  }
+
   return (
     <UploadCard
       fileName={attachment.productName || attachment.fileName}

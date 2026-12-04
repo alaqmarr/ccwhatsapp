@@ -158,6 +158,8 @@ export function InboxClient({
         setShowRightDrawer(false);
       } else if (savedDrawer === "1") {
         setShowRightDrawer(true);
+      } else if (window.innerWidth >= 1024 && window.innerWidth < 1280) {
+        setShowRightDrawer(false);
       }
     } catch {
       // ignore storage errors

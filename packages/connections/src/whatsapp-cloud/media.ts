@@ -429,7 +429,7 @@ function resolveVaultUploadPaths(mediaId: string): {
   return { uploadsDir, localMetaPath };
 }
 
-async function readLocalCachedMedia(mediaId: string): Promise<{
+export async function readLocalCachedMedia(mediaId: string): Promise<{
   buffer: Uint8Array;
   fileName: string;
   mimeType: string;

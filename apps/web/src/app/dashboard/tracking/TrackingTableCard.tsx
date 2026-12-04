@@ -151,7 +151,86 @@ export function TrackingTableCard({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+          <div className="md:hidden divide-y divide-neutral-100">
+            {filteredRows.map((row) => {
+              const displayOrderNo = row.orderno || row.orderId;
+              const publicLink = `${trackingOrigin}/${encodeURIComponent(displayOrderNo)}`;
+              const stageKey = normalizeTrackingStageKey(row.orderstatus || row.shipmentStatus);
+              const phone = row.custmobile || row.customerPhone || "";
+              return (
+                <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900 min-w-0">
+                      {row.brand === "CLASSIC_EDGE_53" ? (
+                        <ClassicEdgeMark size={13} />
+                      ) : (
+                        <ClassicConceptsMark size={13} />
+                      )}
+                      <span className="truncate">{displayOrderNo}</span>
+                    </div>
+                    <span
+                      className={`inline-flex px-2 py-0.5 rounded-full border font-semibold text-[10.5px] capitalize shrink-0 ${trackingStageBadgeClass(
+                        stageKey
+                      )}`}
+                    >
+                      {stageKey}
+                    </span>
+                  </div>
+                  <div className="text-slate-900 font-semibold">
+                    {row.custname || row.customerName || "Direct Order"}
+                    {phone && (
+                      <a
+                        href={`tel:${phone}`}
+                        className="ml-2 font-mono font-normal text-[#008069] hover:underline"
+                      >
+                        {phone}
+                      </a>
+                    )}
+                  </div>
+                  <div className="text-slate-600 truncate">
+                    {row.itemname || row.itemsSummary || "Acrylic Order"} • Qty {row.qty || "1"} • ₹{row.ordamt || "0"}
+                  </div>
+                  {(row.courierName || row.awbNo || row.awbNumber) && (
+                    <div className="text-[11px] text-slate-500">
+                      {row.courierName || row.providerName}
+                      {(row.awbNo || row.awbNumber) ? ` • AWB ${row.awbNo || row.awbNumber}` : ""}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onCopyLink(publicLink)}
+                      className="cc-press inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e8f5f0] text-[#008069] text-[11px] font-semibold cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copy Link</span>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onEdit(row)}
+                        className="cc-press inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-neutral-200 bg-white text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(row)}
+                        className="cc-press p-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 cursor-pointer"
+                        aria-label="Delete tracking record"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full table-fixed text-left text-xs min-w-[1060px]">
             <colgroup>
               <col className="w-[14%]" />
@@ -320,6 +399,7 @@ export function TrackingTableCard({
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

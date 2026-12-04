@@ -1,5 +1,10 @@
 import crypto from "node:crypto";
-import { downloadAndPersistMetaMediaToDisk } from "@cc/connections";
+import {
+  downloadAndPersistMetaMediaToDisk,
+  hasConfiguredVoiceSttKey,
+  readLocalCachedMedia,
+  transcribeVoiceNoteMedia,
+} from "@cc/connections";
 import {
   extractGoogleMapsLinksFromText,
   getRawLibSqlClient,
@@ -336,13 +341,54 @@ export async function handleInboundMessage(
   const staffMatch = await resolveInternalStaffCallerByPhone(e164).catch(() => null);
   const isInternalCaller = isOwnerWhatsAppPhone(e164) || Boolean(staffMatch);
   if (parsed.mediaMeta?.mediaId) {
+    const mediaMeta = parsed.mediaMeta;
     void downloadAndPersistMetaMediaToDisk({
-      mediaId: parsed.mediaMeta.mediaId,
+      mediaId: mediaMeta.mediaId,
       customerPhone: isInternalCaller ? undefined : e164,
-      fileName: parsed.mediaMeta.filename,
-      mimeType: parsed.mediaMeta.mimeType,
-      sourceLabel: isInternalCaller ? `Owner/Staff (${staffMatch?.name || contactName})` : `Client (${contactName})`,
-    }).catch(() => {});
+      fileName: mediaMeta.filename,
+      mimeType: mediaMeta.mimeType,
+      sourceLabel: isInternalCaller
+        ? `Owner/Staff (${staffMatch?.name || contactName})`
+        : `Client (${contactName})`,
+    })
+      .then(async (dl) => {
+        if (
+          parsed.messageType !== "AUDIO" ||
+          !dl?.ok ||
+          !hasConfiguredVoiceSttKey()
+        ) {
+          return;
+        }
+        const cached = await readLocalCachedMedia(mediaMeta.mediaId);
+        if (!cached) return;
+        const stt = await transcribeVoiceNoteMedia({
+          audioBytes: cached.buffer,
+          mimeType: cached.mimeType || mediaMeta.mimeType || "audio/ogg",
+          fileName: cached.fileName || mediaMeta.filename || "voice.ogg",
+        });
+        if (!stt.ok) return;
+        const conv = getRawLibSqlClient("conversations");
+        const existingMsgRes = await conv.execute({
+          sql: `SELECT metadata_json FROM messages WHERE id = ? LIMIT 1`,
+          args: [inboundMsgId],
+        });
+        let nextMeta: Record<string, unknown> = {};
+        const rawJson = existingMsgRes.rows[0]?.metadata_json;
+        if (rawJson) {
+          try {
+            nextMeta = JSON.parse(String(rawJson)) as Record<string, unknown>;
+          } catch {
+            nextMeta = {};
+          }
+        }
+        nextMeta.voiceTranscript = stt.data;
+        await conv.execute({
+          sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+          args: [JSON.stringify(nextMeta), inboundMsgId],
+        });
+        socketHub.emit("conversation:updated", { conversationId: convId });
+      })
+      .catch(() => {});
   }
   if (!isInternalCaller) {
     if (parsed.mediaMeta?.mediaId && (parsed.messageType === "IMAGE" || parsed.messageType === "VIDEO" || parsed.messageType === "DOCUMENT" || parsed.messageType === "AUDIO")) {

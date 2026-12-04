@@ -9,6 +9,7 @@ import { socketHub } from "@cc/sockets";
 import {
   closeActiveAssignmentOnResolve,
   logConversationAssignment,
+  postAutoHandoffBriefIfNeeded,
   processInboundAutomations,
   smartAssignConversation,
 } from "@cc/workers";
@@ -205,6 +206,24 @@ export async function handleAssignStaff(ctx: ConversationActionContext) {
       reason: `Assigned to you by ${user.name}`,
       latestMessage: String(cRow.last_message_preview || ""),
       conversationId: id,
+    }).catch(() => {});
+  }
+
+  if (
+    staffId &&
+    staffId !== "ACRIO" &&
+    staffId !== String(cRow.assigned_staff_id || "")
+  ) {
+    void postAutoHandoffBriefIfNeeded({
+      conversationId: id,
+      customerName: String(cRow.customer_name || customerPhone),
+      customerPhone,
+      fromStaffName: cRow.assigned_staff_name
+        ? String(cRow.assigned_staff_name)
+        : "ACRIO",
+      toStaffId: staffId,
+      toStaffName: staffName,
+      reason: `Assigned by ${user.name}`,
     }).catch(() => {});
   }
 

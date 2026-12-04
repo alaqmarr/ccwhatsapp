@@ -75,3 +75,44 @@ export async function loginWithPassword(params: {
   const sessionToken = await createSessionForUser(user.id);
   return { ok: true, sessionToken, user };
 }
+
+export async function changeOwnPassword(params: {
+  userId: string;
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!params.currentPassword) {
+    return { ok: false, error: "Please enter your current password." };
+  }
+  if (!params.newPassword || params.newPassword.length < 8) {
+    return { ok: false, error: "New password must be at least 8 characters long." };
+  }
+  if (params.currentPassword === params.newPassword) {
+    return { ok: false, error: "New password must be different from your current password." };
+  }
+
+  await ensureDatabasesBootstrapped();
+  const auth = getRawLibSqlClient("core_auth");
+  const res = await auth.execute({
+    sql: `SELECT id, password_hash FROM users WHERE id = ? LIMIT 1`,
+    args: [params.userId],
+  });
+  const row = res.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
+    return { ok: false, error: "Account not found." };
+  }
+  const valid = await verifyPassword(
+    params.currentPassword,
+    String(row.password_hash || "")
+  );
+  if (!valid) {
+    return { ok: false, error: "Current password is incorrect." };
+  }
+
+  const nextHash = await hashPassword(params.newPassword);
+  await auth.execute({
+    sql: `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
+    args: [nextHash, new Date().toISOString(), params.userId],
+  });
+  return { ok: true };
+}

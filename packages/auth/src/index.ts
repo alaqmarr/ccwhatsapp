@@ -5,7 +5,7 @@ export {
   type FacebookWhatsAppSetupConfig,
 } from "./types";
 
-export { loginWithPassword } from "./passwords";
+export { changeOwnPassword, loginWithPassword } from "./passwords";
 
 export {
   getSetupStatus,

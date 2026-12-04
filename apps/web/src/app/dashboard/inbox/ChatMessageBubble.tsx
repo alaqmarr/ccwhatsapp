@@ -2,10 +2,13 @@
 
 import React, { useState } from "react";
 import {
+  ClipboardList,
   Copy,
   CornerUpLeft,
   ExternalLink,
+  FileAudio2,
   Languages,
+  Loader2,
   MapPin,
   RefreshCw,
   StickyNote,
@@ -47,6 +50,10 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   onCopyToast,
   onRetryFailedMessage,
   onOpenTemplateDialog,
+  onTranscribeVoiceNote,
+  isTranscribingVoice,
+  onExtractMediaSpecs,
+  isExtractingSpecs,
 }: {
   message: ChatMessage;
   isHighlighted: boolean;
@@ -61,8 +68,14 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   onCopyToast: (msg: string) => void;
   onRetryFailedMessage?: (messageId: string, opts?: { asDocument?: boolean }) => void;
   onOpenTemplateDialog?: () => void;
+  onTranscribeVoiceNote?: (msgId: string) => void;
+  isTranscribingVoice?: boolean;
+  onExtractMediaSpecs?: (msgId: string) => void;
+  isExtractingSpecs?: boolean;
 }) {
   const [hideTranslation, setHideTranslation] = useState(false);
+  const [showRawVoiceText, setShowRawVoiceText] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const isOutbound = m.direction === "OUTBOUND";
   const quotedReply = extractQuotedReply(m);
   const ctaButton = extractCtaButton(m);
@@ -94,6 +107,12 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
     >
       <div
         onDoubleClick={() => onStartReplyToMessage(m)}
+        onClick={(ev) => {
+          if (typeof window !== "undefined" && window.innerWidth >= 640) return;
+          const target = ev.target as HTMLElement | null;
+          if (target?.closest("a,button,video,audio,input")) return;
+          setMobileActionsOpen((v) => !v);
+        }}
         title="Double-click or press Reply to quote this message"
         className={`max-w-[92%] sm:max-w-[80%] lg:max-w-[70%] rounded-2xl px-3.5 py-2 cc-bubble-surface relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isHighlighted
@@ -224,6 +243,162 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             onOpenPreview={onOpenMediaPreview}
           />
         )}
+
+        {msgMedia?.mediaType === "AUDIO" &&
+          (() => {
+            const vt = m.metadata?.voiceTranscript as
+              | {
+                  transcript?: string;
+                  englishSummary?: string;
+                  detectedLanguage?: string;
+                }
+              | undefined;
+            if (vt?.englishSummary || vt?.transcript) {
+              const summaryText = vt.englishSummary || vt.transcript || "";
+              const hasDifferentTranscript =
+                Boolean(vt.transcript) && vt.transcript !== vt.englishSummary;
+              return (
+                <div className="my-1.5 rounded-lg bg-black/[0.04] border border-black/10 px-2.5 py-2 text-[12px] space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069]">
+                      <FileAudio2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Voice note summary
+                        {vt.detectedLanguage ? ` (${vt.detectedLanguage})` : ""}
+                      </span>
+                    </span>
+                    {hasDifferentTranscript && (
+                      <button
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setShowRawVoiceText((v) => !v);
+                        }}
+                        className="text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                      >
+                        {showRawVoiceText ? "Hide text" : "Original text"}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[#111b21] leading-snug">{summaryText}</p>
+                  {hasDifferentTranscript && showRawVoiceText && (
+                    <p className="text-[11px] text-[#54656f] pt-1 border-t border-black/8 leading-snug">
+                      {vt.transcript}
+                    </p>
+                  )}
+                </div>
+              );
+            }
+            if (onTranscribeVoiceNote) {
+              return (
+                <div className="mb-1.5">
+                  <button
+                    type="button"
+                    disabled={isTranscribingVoice}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onTranscribeVoiceNote(m.id);
+                    }}
+                    className="cc-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-black/10 text-[11px] font-semibold text-[#008069] cursor-pointer disabled:opacity-50"
+                  >
+                    {isTranscribingVoice ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <FileAudio2 className="w-3 h-3" />
+                    )}
+                    <span>
+                      {isTranscribingVoice ? "Transcribing..." : "Transcribe Voice Note"}
+                    </span>
+                  </button>
+                </div>
+              );
+            }
+            return null;
+          })()}
+
+        {msgMedia &&
+          (msgMedia.mediaType === "IMAGE" || msgMedia.mediaType === "DOCUMENT") &&
+          (() => {
+            const specs = m.metadata?.extractedSpecs as
+              | {
+                  productType?: string;
+                  material?: string;
+                  thickness?: string;
+                  dimensions?: string;
+                  quantity?: string;
+                  finishOrColor?: string;
+                  deliveryCity?: string;
+                  customNotes?: string;
+                  missingDetails?: string[];
+                }
+              | undefined;
+            if (specs?.productType || specs?.dimensions || specs?.material) {
+              const fields: Array<[string, string | undefined]> = [
+                ["Product", specs.productType],
+                ["Material", specs.material],
+                ["Thickness", specs.thickness],
+                ["Size", specs.dimensions],
+                ["Qty", specs.quantity],
+                ["Finish", specs.finishOrColor],
+                ["City", specs.deliveryCity],
+              ];
+              return (
+                <div className="my-1.5 rounded-lg bg-emerald-50/85 border border-emerald-200 px-2.5 py-2 text-[11.5px] space-y-1">
+                  <div className="flex items-center justify-between gap-2 font-semibold text-[#008069]">
+                    <span className="inline-flex items-center gap-1">
+                      <ClipboardList className="w-3.5 h-3.5" />
+                      <span>Extracted Quote Specs</span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-0.5 text-[#111b21]">
+                    {fields
+                      .filter(([, val]) => Boolean(val && val.trim()))
+                      .map(([label, val]) => (
+                        <div key={label}>
+                          <span className="font-semibold text-[#54656f]">{label}:</span>{" "}
+                          <span>{val}</span>
+                        </div>
+                      ))}
+                    {specs.customNotes && (
+                      <div className="text-[11px] text-[#3b4a54] pt-0.5">
+                        {specs.customNotes}
+                      </div>
+                    )}
+                    {specs.missingDetails && specs.missingDetails.length > 0 && (
+                      <div className="text-[10.5px] text-amber-800 pt-0.5">
+                        Ask customer: {specs.missingDetails.join(", ")}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+            if (!isOutbound && onExtractMediaSpecs) {
+              return (
+                <div className="mb-1.5">
+                  <button
+                    type="button"
+                    disabled={isExtractingSpecs}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onExtractMediaSpecs(m.id);
+                    }}
+                    className="cc-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-black/10 text-[11px] font-semibold text-[#008069] cursor-pointer disabled:opacity-50"
+                  >
+                    {isExtractingSpecs ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <ClipboardList className="w-3 h-3" />
+                    )}
+                    <span>
+                      {isExtractingSpecs ? "Extracting specs..." : "Extract Specs"}
+                    </span>
+                  </button>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
         {locationPin ? (
           <div className="mb-1 rounded-md border border-[#008069]/30 bg-[#e8f5f0]/50 p-2.5 space-y-1.5">
@@ -400,6 +575,61 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             />
           )}
         </div>
+        {mobileActionsOpen && (
+          <div className="sm:hidden flex flex-wrap items-center gap-1 mt-1.5 pt-1.5 border-t border-black/10">
+            <button
+              type="button"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setMobileActionsOpen(false);
+                onStartReplyToMessage(m);
+              }}
+              className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-black/10 text-[11px] font-medium text-[#111b21]"
+            >
+              <CornerUpLeft className="w-3 h-3" />
+              <span>Reply</span>
+            </button>
+            <button
+              type="button"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setMobileActionsOpen(false);
+                onStartNoteReplyToMessage(m);
+              }}
+              className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900"
+            >
+              <StickyNote className="w-3 h-3" />
+              <span>Note</span>
+            </button>
+            {canTranslateManual && (
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setMobileActionsOpen(false);
+                  onTranslateMessage?.(m.id);
+                }}
+                className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-[#008069]"
+              >
+                <Languages className="w-3 h-3" />
+                <span>Translate</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setMobileActionsOpen(false);
+                void navigator.clipboard?.writeText(stripWhatsAppFormatting(m.body));
+                onCopyToast("Message text copied.");
+              }}
+              className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-black/10 text-[11px] font-medium text-[#54656f]"
+            >
+              <Copy className="w-3 h-3" />
+              <span>Copy</span>
+            </button>
+          </div>
+        )}
         {isOutbound &&
           m.deliveryStatus === "FAILED" &&
           (() => {

@@ -112,10 +112,116 @@ export function VirtualizedContactList({
   }
 
   return (
-    <div
-      ref={scrollParentRef}
-      className="overflow-auto max-h-[68vh] min-h-[320px]"
-    >
+    <>
+      <div className="md:hidden divide-y divide-neutral-200/80 max-h-[68vh] overflow-y-auto">
+        {list.map((c) => {
+          const st = stageMeta(c.stage);
+          const checked = selectedSet.has(c.id);
+          return (
+            <div
+              key={c.id}
+              className={`p-3.5 space-y-2 text-[13px] ${
+                checked ? "bg-emerald-50/40" : "bg-white"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => onToggleRow(c.id)}
+                    className="mt-1 rounded border-neutral-300 accent-[#00a884] cursor-pointer shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenContact360(c.id)}
+                      className="font-bold text-slate-900 text-left truncate block hover:text-[#008069] cursor-pointer"
+                    >
+                      {c.name || c.phone}
+                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-600">
+                      <a
+                        href={`tel:${c.phone}`}
+                        className="font-mono text-[#008069] hover:underline"
+                      >
+                        {c.phone}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(c.phone);
+                          setCopiedPhone(c.phone);
+                          setTimeout(() => setCopiedPhone(""), 1400);
+                        }}
+                        aria-label={`Copy ${c.phone}`}
+                        className="p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        {copiedPhone === c.phone ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${st.badge}`}>
+                  {st.label}
+                </span>
+              </div>
+
+              {(c.companyName || c.city) && (
+                <div className="text-xs text-slate-500 pl-6 truncate">
+                  {[c.companyName, c.city].filter(Boolean).join(" • ")}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pl-6 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onQuickToggleOptIn(c)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                    c.optInMarketing
+                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      : "bg-slate-100 text-slate-600 border border-slate-200"
+                  }`}
+                >
+                  {c.optInMarketing ? (
+                    <CheckCircle2 className="w-3 h-3" />
+                  ) : (
+                    <XCircle className="w-3 h-3" />
+                  )}
+                  <span>{c.optInMarketing ? "Opted in" : "Opted out"}</span>
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={openingChatPhone === c.phone}
+                    onClick={() => onOpenChat(c)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e7fce3] text-[#008069] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    <WhatsAppLogoIcon size={13} />
+                    <span>Chat</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenContact360(c.id)}
+                    className="px-2.5 py-1 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Details
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        ref={scrollParentRef}
+        className="hidden md:block overflow-auto max-h-[68vh] min-h-[320px]"
+      >
       <div className="min-w-[1055px]">
         <div
           className={`${GRID_COLUMNS_CLASS} sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs border-b border-neutral-200 text-xs font-semibold text-slate-500`}
@@ -338,5 +444,6 @@ export function VirtualizedContactList({
         </div>
       </div>
     </div>
+    </>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "@cc/connections";
 import { socketHub } from "@cc/sockets";
 import { logConversationAssignment } from "./assignment-tracking";
+import { postAutoHandoffBriefIfNeeded } from "./handoff-brief";
 
 /**
  * Staff Preference, Explicit Person Request, or Previous Handler Sticky Auto-Assign.
@@ -490,6 +491,18 @@ export async function smartAssignConversation(params: {
       quoteQuantity: params.quoteQuantity,
       conversationId: params.conversationId,
       isEscalation: false,
+    }).catch(() => {});
+
+    void postAutoHandoffBriefIfNeeded({
+      conversationId: params.conversationId,
+      customerName: String(current.customer_name || current.customer_phone || "Customer"),
+      customerPhone: String(current.customer_phone || ""),
+      fromStaffName: current.assigned_staff_name
+        ? String(current.assigned_staff_name)
+        : "ACRIO",
+      toStaffId: staffId,
+      toStaffName: staffName || "Team Member",
+      reason: assignmentReason,
     }).catch(() => {});
   }
 

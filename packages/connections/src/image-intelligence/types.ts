@@ -15,6 +15,14 @@ export type AnthropicContentBlock =
         media_type: SupportedVisionMimeType;
         data: string;
       };
+    }
+  | {
+      type: "document";
+      source: {
+        type: "base64";
+        media_type: "application/pdf";
+        data: string;
+      };
     };
 
 export interface CustomerImageAttachmentInput {

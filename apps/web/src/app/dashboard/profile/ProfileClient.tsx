@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Mail, ShieldCheck, UserCircle2 } from "lucide-react";
+import { CheckCircle2, KeyRound, Mail, ShieldCheck, UserCircle2 } from "lucide-react";
 
 interface Profile {
   name: string;
@@ -45,6 +45,12 @@ export function ProfileClient({ initial }: { initial: Profile }) {
   const [busy, setBusy] = useState(false);
   const [emailErr, setEmailErr] = useState("");
   const [emailInfo, setEmailInfo] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (step !== "ENTER_CODES" || !expiresAt) return;
@@ -128,6 +134,39 @@ export function ProfileClient({ initial }: { initial: Profile }) {
       setEmailErr((err as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function savePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwMsg(null);
+    if (newPassword.length < 8) {
+      setPwMsg({ ok: false, text: "New password must be at least 8 characters long." });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwMsg({ ok: false, text: "New passwords do not match." });
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await fetch("/api/profile/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Could not update password.");
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwMsg({ ok: true, text: "Password updated successfully." });
+    } catch (err) {
+      setPwMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setPwSaving(false);
     }
   }
 
@@ -326,6 +365,67 @@ export function ProfileClient({ initial }: { initial: Profile }) {
         {emailInfo && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{emailInfo}</p>}
         {emailErr && <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{emailErr}</p>}
       </section>
+
+      <form onSubmit={savePassword} className="rounded-xl bg-white border border-neutral-200 shadow-2xs p-4 md:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#008069]" /> Change password
+            </h2>
+            <p className="text-xs text-slate-500">Use at least 8 characters with your current password to confirm.</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <label className="block space-y-1 text-xs font-medium text-slate-600">
+            Current password
+            <input
+              type="password"
+              required
+              className={inputCls}
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </label>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="block space-y-1 text-xs font-medium text-slate-600">
+              New password
+              <input
+                type="password"
+                required
+                minLength={8}
+                className={inputCls}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </label>
+            <label className="block space-y-1 text-xs font-medium text-slate-600">
+              Confirm new password
+              <input
+                type="password"
+                required
+                minLength={8}
+                className={inputCls}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            disabled={pwSaving}
+            className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            {pwSaving ? "Updating..." : "Update password"}
+          </button>
+          {pwMsg && (
+            <span className={`text-xs ${pwMsg.ok ? "text-emerald-700" : "text-rose-700"}`}>
+              {pwMsg.text}
+            </span>
+          )}
+        </div>
+      </form>
       </div>
     </div>
   );

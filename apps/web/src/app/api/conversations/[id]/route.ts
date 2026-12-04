@@ -39,6 +39,10 @@ import {
   handleTranslateConversationMessages,
   handleTranslateDraftReply,
 } from "@/lib/api/conversation-detail/translate-messages";
+import {
+  handleExtractMediaSpecs,
+  handleTranscribeVoiceNote,
+} from "@/lib/api/conversation-detail/media-intelligence";
 import type { ConversationActionContext } from "@/lib/api/conversation-detail/shared";
 
 export const dynamic = "force-dynamic";
@@ -107,6 +111,10 @@ export async function POST(
       return handleTranslateConversationMessages(ctx);
     case "translate_draft":
       return handleTranslateDraftReply(ctx);
+    case "transcribe_voice_note":
+      return handleTranscribeVoiceNote(ctx);
+    case "extract_media_specs":
+      return handleExtractMediaSpecs(ctx);
     case "send_message":
       return handleSendMessage(ctx);
     case "retry_message":

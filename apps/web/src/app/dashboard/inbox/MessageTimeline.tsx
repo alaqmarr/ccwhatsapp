@@ -84,6 +84,10 @@ export function MessageTimeline({
   attachmentTranslationsByMsgId,
   translatingMsgIds,
   onTranslateMessage,
+  transcribingVoiceMsgIds,
+  onTranscribeVoiceNote,
+  extractingSpecMsgIds,
+  onExtractMediaSpecs,
   scrollTargetRef,
 }: {
   conversationId: string;
@@ -133,6 +137,10 @@ export function MessageTimeline({
   attachmentTranslationsByMsgId?: Record<string, Record<string, MessageAiTranslationData>>;
   translatingMsgIds?: ReadonlySet<string>;
   onTranslateMessage?: (msgId: string) => void;
+  transcribingVoiceMsgIds?: ReadonlySet<string>;
+  onTranscribeVoiceNote?: (msgId: string) => void;
+  extractingSpecMsgIds?: ReadonlySet<string>;
+  onExtractMediaSpecs?: (msgId: string) => void;
   scrollTargetRef?: React.MutableRefObject<((msgId: string) => void) | null>;
 }) {
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -502,6 +510,14 @@ export function MessageTimeline({
                     onCopyToast={onCopyToast}
                     onRetryFailedMessage={onRetryFailedMessage}
                     onOpenTemplateDialog={onOpenTemplateDialog}
+                    onTranscribeVoiceNote={onTranscribeVoiceNote}
+                    isTranscribingVoice={Boolean(
+                      transcribingVoiceMsgIds?.has(row.message.id)
+                    )}
+                    onExtractMediaSpecs={onExtractMediaSpecs}
+                    isExtractingSpecs={Boolean(
+                      extractingSpecMsgIds?.has(row.message.id)
+                    )}
                   />
                 ))}
             </div>
