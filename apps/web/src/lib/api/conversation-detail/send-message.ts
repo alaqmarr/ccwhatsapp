@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
+  detectMessageLanguageHint,
   formatWhatsAppOutboundText,
   isWhatsAppServiceWindowOpen,
   sendWhatsAppCloudMessage,
+  translateInboundMessageToEnglish,
 } from "@cc/connections";
 import {
   getRawLibSqlClient,
@@ -222,22 +224,84 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
       }
     | null
     | undefined;
-  if (
-    rawAiTranslation &&
-    typeof rawAiTranslation.englishText === "string" &&
-    rawAiTranslation.englishText.trim()
-  ) {
+  const textNormKey = text.trim().toLowerCase().replace(/\s+/g, " ");
+  const textLangHint = !isTemplate ? detectMessageLanguageHint(text) : null;
+  const isValidEnglishCandidate = (candidate: string): boolean => {
+    const clean = candidate.trim();
+    if (!clean) return false;
+    const hint = detectMessageLanguageHint(clean);
+    if (hint.script === "NATIVE") return false;
+    if (
+      textLangHint?.isNonEnglish &&
+      clean.toLowerCase().replace(/\s+/g, " ") === textNormKey
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  let resolvedAiTranslation: {
+    sourceLanguage: string;
+    sourceLanguageCode: string;
+    englishText: string;
+    direction: "INBOUND_TO_EN" | "OUTBOUND_NATIVE";
+  } | null = null;
+
+  const suppliedEnglish =
+    rawAiTranslation && typeof rawAiTranslation.englishText === "string"
+      ? rawAiTranslation.englishText.trim()
+      : "";
+
+  if (suppliedEnglish && isValidEnglishCandidate(suppliedEnglish)) {
+    resolvedAiTranslation = {
+      sourceLanguage: String(
+        rawAiTranslation?.sourceLanguage ||
+          textLangHint?.languageName ||
+          "Customer Language"
+      ).trim(),
+      sourceLanguageCode: String(
+        rawAiTranslation?.sourceLanguageCode ||
+          textLangHint?.languageCode ||
+          "und"
+      )
+        .trim()
+        .toLowerCase(),
+      englishText: suppliedEnglish.slice(0, 1200),
+      direction:
+        rawAiTranslation?.direction === "INBOUND_TO_EN"
+          ? "INBOUND_TO_EN"
+          : "OUTBOUND_NATIVE",
+    };
+  } else if (!isTemplate && textLangHint?.isNonEnglish) {
+    const fallbackTr = await translateInboundMessageToEnglish({
+      text,
+      hint: textLangHint,
+    }).catch(() => null);
+    const translatedEn = String(fallbackTr?.englishText || "").trim();
+    if (translatedEn && isValidEnglishCandidate(translatedEn)) {
+      resolvedAiTranslation = {
+        sourceLanguage:
+          fallbackTr?.sourceLanguage || textLangHint.languageName,
+        sourceLanguageCode:
+          fallbackTr?.sourceLanguageCode || textLangHint.languageCode,
+        englishText: translatedEn.slice(0, 1200),
+        direction: "OUTBOUND_NATIVE",
+      };
+    }
+  }
+
+  if (resolvedAiTranslation) {
     try {
-      const parsedMeta = JSON.parse(baseMetadataJson || "{}") as Record<string, unknown>;
+      const parsedMeta = JSON.parse(baseMetadataJson || "{}") as Record<
+        string,
+        unknown
+      >;
       parsedMeta.aiTranslation = {
-        sourceLanguage: String(rawAiTranslation.sourceLanguage || "Customer Language").trim(),
-        sourceLanguageCode: String(rawAiTranslation.sourceLanguageCode || "und").trim().toLowerCase(),
-        englishText: rawAiTranslation.englishText.trim().slice(0, 1200),
+        sourceLanguage: resolvedAiTranslation.sourceLanguage,
+        sourceLanguageCode: resolvedAiTranslation.sourceLanguageCode,
+        englishText: resolvedAiTranslation.englishText,
         translatedAt: nowIso,
-        direction:
-          rawAiTranslation.direction === "INBOUND_TO_EN"
-            ? "INBOUND_TO_EN"
-            : "OUTBOUND_NATIVE",
+        direction: resolvedAiTranslation.direction,
       };
       metadataJson = JSON.stringify(parsedMeta);
     } catch {

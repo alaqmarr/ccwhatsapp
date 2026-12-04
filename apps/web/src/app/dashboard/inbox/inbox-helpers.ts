@@ -797,3 +797,27 @@ export function detectClientNonEnglishHint(
 
   return null;
 }
+
+/**
+ * Verifies that a stored or proposed `englishText` is a genuine English translation
+ * of `sourceText`, rejecting empty text, exact duplicates of non-English messages,
+ * or strings that still contain native non-Latin script.
+ */
+export function isValidEnglishTranslation(
+  sourceText: string | null | undefined,
+  englishText: string | null | undefined
+): boolean {
+  const cleanEn = String(englishText || "").trim();
+  if (!cleanEn) return false;
+  const enHint = detectClientNonEnglishHint(cleanEn);
+  if (enHint && enHint.script === "NATIVE") return false;
+  const cleanSrc = String(sourceText || "").trim();
+  if (
+    cleanSrc &&
+    normalizeTranslationTextKey(cleanEn) === normalizeTranslationTextKey(cleanSrc) &&
+    Boolean(detectClientNonEnglishHint(cleanSrc))
+  ) {
+    return false;
+  }
+  return true;
+}

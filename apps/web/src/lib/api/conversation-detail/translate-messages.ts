@@ -35,6 +35,22 @@ function normalizeCaptionKey(text: string): string {
     .replace(/\s+/g, " ");
 }
 
+function isValidServerEnglishTranslation(
+  sourceText: string,
+  englishText: unknown
+): englishText is string {
+  const cleanEn = String(englishText || "").trim();
+  if (!cleanEn) return false;
+  const enHint = detectMessageLanguageHint(cleanEn);
+  if (enHint.script === "NATIVE") return false;
+  const cleanSrc = String(sourceText || "").trim();
+  if (cleanSrc && normalizeCaptionKey(cleanEn) === normalizeCaptionKey(cleanSrc)) {
+    const srcHint = detectMessageLanguageHint(cleanSrc);
+    if (srcHint.isNonEnglish) return false;
+  }
+  return true;
+}
+
 function getCaptionHintFromAttachmentsMeta(meta: Record<string, unknown>): string[] {
   const out: string[] = [];
   if (Array.isArray(meta.attachments)) {
@@ -164,6 +180,7 @@ export async function handleTranslateConversationMessages(
   const toTranslateBody: Array<{
     id: string;
     body: string;
+    direction: string;
     hint: DetectedLanguageHint;
   }> = [];
   const toTranslateCaptions: Array<{
@@ -183,7 +200,11 @@ export async function handleTranslateConversationMessages(
     const explicitlyRequested = requestedIds.includes(msgId);
 
     const existing = meta.aiTranslation as MessageAiTranslation | undefined;
-    if (existing?.englishText && !force) {
+    const hasValidExistingBody = Boolean(
+      existing?.englishText &&
+        isValidServerEnglishTranslation(msgBody, existing.englishText)
+    );
+    if (hasValidExistingBody && existing && !force) {
       translations[msgId] = existing;
     }
 
@@ -234,14 +255,16 @@ export async function handleTranslateConversationMessages(
       });
     }
 
-    if ((!existing?.englishText || force) && msgBody.length >= 2) {
+    if ((!hasValidExistingBody || force) && msgBody.length >= 2) {
       const hint = detectMessageLanguageHint(msgBody);
       const isInternalNote = direction === "INTERNAL";
-      const shouldTranslateBody = isInternalNote
-        ? hint.isNonEnglish || (explicitlyRequested && combinedCaptions.length === 0)
-        : hint.isNonEnglish || explicitlyRequested || force;
+      const isOutbound = direction === "OUTBOUND";
+      const shouldTranslateBody =
+        isInternalNote || isOutbound
+          ? hint.isNonEnglish || (explicitlyRequested && (isOutbound || combinedCaptions.length === 0))
+          : hint.isNonEnglish || explicitlyRequested || force;
       if (shouldTranslateBody) {
-        toTranslateBody.push({ id: msgId, body: msgBody, hint });
+        toTranslateBody.push({ id: msgId, body: msgBody, direction, hint });
       }
     }
   }
@@ -272,15 +295,23 @@ export async function handleTranslateConversationMessages(
 
   const failedIds: string[] = [];
   for (const { item, translated } of bodyResults) {
-    if (!translated) {
+    if (
+      !translated ||
+      !isValidServerEnglishTranslation(item.body, translated.englishText)
+    ) {
       failedIds.push(item.id);
       continue;
     }
-    translations[item.id] = translated;
+    const stampedTranslation: MessageAiTranslation = {
+      ...translated,
+      direction:
+        item.direction === "OUTBOUND" ? "OUTBOUND_NATIVE" : "INBOUND_TO_EN",
+    };
+    translations[item.id] = stampedTranslation;
     const prevMeta = metaByMsgId.get(item.id) || {};
     metaByMsgId.set(item.id, {
       ...prevMeta,
-      aiTranslation: translated,
+      aiTranslation: stampedTranslation,
     });
     dirtyMsgIds.add(item.id);
   }

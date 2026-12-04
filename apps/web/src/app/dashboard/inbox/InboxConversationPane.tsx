@@ -40,6 +40,7 @@ import type { VerifiedLocationInfo } from "./ComposerPopovers";
 import {
   detectClientNonEnglishHint,
   extractNoteAttachments,
+  isValidEnglishTranslation,
   normalizeTranslationTextKey,
   stripRedundantPanelAttachmentLine,
   type CustomerDetectedLanguage,
@@ -577,7 +578,10 @@ export function InboxConversationPane({
       const isStaffNote =
         (m.direction === "INTERNAL" || m.messageType === "INTERNAL_NOTE") &&
         m.senderName !== "ACRIO";
-      if (!isInbound && !isStaffNote) continue;
+      const isNonEnglishOutbound =
+        m.direction === "OUTBOUND" &&
+        Boolean(detectClientNonEnglishHint(m.body));
+      if (!isInbound && !isStaffNote && !isNonEnglishOutbound) continue;
 
       const savedBody =
         translationsByMsgId[m.id] ||
@@ -593,7 +597,8 @@ export function InboxConversationPane({
         ? stripRedundantPanelAttachmentLine(m.body)
         : m.body;
       const needsBody =
-        !savedBody?.englishText && Boolean(detectClientNonEnglishHint(bodyTextToCheck));
+        !isValidEnglishTranslation(bodyTextToCheck, savedBody?.englishText) &&
+        Boolean(detectClientNonEnglishHint(bodyTextToCheck));
 
       const noteAtts = isStaffNote
         ? extractNoteAttachments(m, detail?.sharedMediaVault, messages)

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import {
+  detectMessageLanguageHint,
   polishStaffOutboundMessage,
+  translateInboundMessageToEnglish,
   translateStaffReplyToLanguage,
 } from "@cc/connections";
 import { detectConversationCustomerLanguage } from "./translate-messages";
@@ -16,6 +18,7 @@ export async function handlePolishOutboundMessage(ctx: ConversationActionContext
     );
   }
 
+  const inputHint = detectMessageLanguageHint(rawText);
   const customerName = cRow.customer_name ? String(cRow.customer_name) : undefined;
   const res = await polishStaffOutboundMessage({
     rawText,
@@ -24,7 +27,7 @@ export async function handlePolishOutboundMessage(ctx: ConversationActionContext
 
   const requestedLangName = String(body.targetLanguage || "").trim();
   const requestedLangCode = String(body.targetLanguageCode || "").trim().toLowerCase();
-  const customerLanguage =
+  const detectedConvLang =
     requestedLangName && requestedLangCode && requestedLangCode !== "en"
       ? {
           languageName: requestedLangName,
@@ -33,8 +36,37 @@ export async function handlePolishOutboundMessage(ctx: ConversationActionContext
         }
       : await detectConversationCustomerLanguage(conv, id).catch(() => null);
 
+  const customerLanguage =
+    detectedConvLang ||
+    (inputHint.isNonEnglish
+      ? {
+          languageName: inputHint.languageName,
+          languageCode: inputHint.languageCode,
+          script: inputHint.script,
+        }
+      : null);
+
+  let enhancedText = res.enhancedText;
   let nativeText: string | null = null;
-  if (customerLanguage && customerLanguage.languageCode !== "en") {
+
+  if (inputHint.isNonEnglish) {
+    // Staff typed directly (or pre-translated) in Hindi / another non-English language.
+    // Keep the polished non-English text as nativeText and produce a real English translation for enhancedText.
+    nativeText = (res.enhancedText || rawText).trim();
+    const trToEn = await translateInboundMessageToEnglish({
+      text: nativeText,
+      hint: inputHint,
+    }).catch(() => null);
+    const enCandidate = String(trToEn?.englishText || "").trim();
+    const enCandidateHint = detectMessageLanguageHint(enCandidate);
+    const sameAsNative =
+      enCandidate.toLowerCase().replace(/\s+/g, " ") ===
+      nativeText.toLowerCase().replace(/\s+/g, " ");
+    enhancedText =
+      enCandidate && enCandidateHint.script !== "NATIVE" && !sameAsNative
+        ? enCandidate
+        : "";
+  } else if (customerLanguage && customerLanguage.languageCode !== "en") {
     const tr = await translateStaffReplyToLanguage({
       text: res.enhancedText,
       targetLanguage: customerLanguage.languageName,
@@ -50,7 +82,7 @@ export async function handlePolishOutboundMessage(ctx: ConversationActionContext
   return NextResponse.json({
     ok: true,
     originalText: res.originalText,
-    enhancedText: res.enhancedText,
+    enhancedText,
     changed: res.changed,
     customerLanguage,
     nativeText,

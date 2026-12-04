@@ -3,9 +3,11 @@
 import React, { useEffect, useState } from "react";
 import { Check, Languages, Send, X } from "lucide-react";
 import { AiThinkingOrb, WhatsAppLogoIcon } from "@cc/ui";
-import type {
-  CustomerDetectedLanguage,
-  MessageAiTranslationData,
+import {
+  detectClientNonEnglishHint,
+  isValidEnglishTranslation,
+  type CustomerDetectedLanguage,
+  type MessageAiTranslationData,
 } from "./inbox-helpers";
 
 export interface MessagePolishModalState {
@@ -36,7 +38,10 @@ export function MessagePolishModal({
 
   useEffect(() => {
     if (state) {
-      setEditedEnhanced(state.enhancedText || state.originalText);
+      const origHint = detectClientNonEnglishHint(state.originalText);
+      setEditedEnhanced(
+        state.enhancedText || (origHint ? "" : state.originalText)
+      );
       setEditedNative(state.nativeText || state.originalText);
     }
   }, [state]);
@@ -55,8 +60,13 @@ export function MessagePolishModal({
 
   if (!state) return null;
 
+  const originalIsNonEnglish = Boolean(
+    detectClientNonEnglishHint(state.originalText)
+  );
   const trimmedEnhanced =
-    editedEnhanced.trim() || state.enhancedText || state.originalText;
+    editedEnhanced.trim() ||
+    state.enhancedText ||
+    (originalIsNonEnglish ? "" : state.originalText);
   const hasNativeOption = Boolean(
     state.customerLanguage &&
       state.customerLanguage.languageCode !== "en" &&
@@ -68,7 +78,8 @@ export function MessagePolishModal({
     editedNative.trim() || state.nativeText || state.enhancedText || state.originalText;
 
   const buildNativeMeta = (): MessageAiTranslationData | null =>
-    state.customerLanguage
+    state.customerLanguage &&
+    isValidEnglishTranslation(trimmedNative, trimmedEnhanced)
       ? {
           sourceLanguage: langName,
           sourceLanguageCode: langCode,

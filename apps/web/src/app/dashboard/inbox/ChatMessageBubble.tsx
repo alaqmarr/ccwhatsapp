@@ -30,9 +30,11 @@ import {
 } from "@/components/MediaAttachmentTools";
 import type { ChatMessage, QuotedMessageRef } from "@/lib/inbox-server-data";
 import {
+  detectClientNonEnglishHint,
   extractCtaButton,
   extractLocationPin,
   extractQuotedReply,
+  isValidEnglishTranslation,
   type MessageAiTranslationData,
 } from "./inbox-helpers";
 
@@ -84,9 +86,12 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   const savedTranslation =
     aiTranslation ||
     ((m.metadata?.aiTranslation as MessageAiTranslationData | undefined) ?? null);
-  const hasTranslation = Boolean(savedTranslation?.englishText?.trim());
+  const hasTranslation = isValidEnglishTranslation(
+    m.body,
+    savedTranslation?.englishText
+  );
   const canTranslateManual =
-    !isOutbound &&
+    (!isOutbound || Boolean(detectClientNonEnglishHint(m.body))) &&
     !hasTranslation &&
     Boolean(onTranslateMessage) &&
     String(m.body || "").trim().length >= 3 &&
