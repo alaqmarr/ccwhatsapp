@@ -10,7 +10,6 @@ import {
   Globe,
   Loader2,
   Mail,
-  MessageSquare,
   Package,
   Phone,
   Send,
@@ -18,7 +17,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { formatDateTimeIst } from "@cc/ui";
+import { WhatsAppLogoIcon, formatDateTimeIst } from "@cc/ui";
 import {
   buildDirectWaMeLink,
   type EcosystemEnquiry,
@@ -106,7 +105,7 @@ export default function EnquiryDetailPane({
                   )}`}
                   className="cc-pill cc-pill-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
+                  <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                   <span>Open in Customer Chats</span>
                 </Link>
               )}

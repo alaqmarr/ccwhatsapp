@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { ClipboardList, Mail, MessageSquare, RefreshCw } from "lucide-react";
+import { ClipboardList, Mail, RefreshCw } from "lucide-react";
+import { WhatsAppLogoIcon } from "@cc/ui";
 import { DashboardKpiStrip } from "./components/DashboardKpiStrip";
 import { DashboardLeadsAndCallbacks } from "./components/DashboardLeadsAndCallbacks";
 import { DashboardEnquiriesAndTeam } from "./components/DashboardEnquiriesAndTeam";
@@ -176,7 +177,7 @@ export function DashboardClient({
             href="/dashboard/inbox"
             className="cc-press cc-pill cc-pill-sm bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008f6f]"
           >
-            <MessageSquare className="w-3.5 h-3.5" />
+            <WhatsAppLogoIcon className="w-3.5 h-3.5" />
             <span>Open chats</span>
           </Link>
         </div>

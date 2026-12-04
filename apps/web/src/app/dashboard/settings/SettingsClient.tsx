@@ -9,12 +9,10 @@ import {
   ExternalLink,
   FileUp,
   Link2,
-  MessageSquarePlus,
   RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
-  Star,
   Trash2,
 } from "lucide-react";
 import {
@@ -23,6 +21,7 @@ import {
   RATING_PUBLIC_DOMAIN,
   RATING_PUBLIC_ORIGIN,
   RATING_SECONDARY_DOMAIN,
+  WhatsAppLogoIcon,
 } from "@cc/ui";
 import { formatDateTimeIst } from "@cc/ui/dates";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
@@ -280,17 +279,11 @@ export function SettingsClient({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="cc-pill cc-pill-sm text-xs font-semibold text-[#008069] bg-[#e7fce3] mb-2">
-            <Star className="w-3.5 h-3.5" />
-            <span>
-              {RATING_PUBLIC_DOMAIN} &amp; {RATING_SECONDARY_DOMAIN}
-            </span>
-          </div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
             Settings
           </h1>
-          <p className="text-sm text-neutral-600 mt-1">
-            Control where your public links send customers so WhatsApp messages never break when a destination changes.
+          <p className="text-sm text-neutral-600 mt-0.5">
+            Control public link redirects ({RATING_PUBLIC_DOMAIN} &amp; {RATING_SECONDARY_DOMAIN}), whitelisted desk numbers, and WhatsApp chat imports.
           </p>
         </div>
 
@@ -580,7 +573,7 @@ export function SettingsClient({
                 href={`/dashboard/inbox?chat=${encodeURIComponent(importResult.conversationId)}`}
                 className="cc-press cc-pill cc-pill-sm bg-[#008069] hover:bg-[#006e5a] text-white text-[11px] font-semibold"
               >
-                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                 <span>Open Chat</span>
               </Link>
             </div>

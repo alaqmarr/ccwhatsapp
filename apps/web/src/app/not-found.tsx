@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowLeft, MessageSquare } from "lucide-react";
-import { ClassicConceptsMark } from "@cc/ui";
+import { ArrowLeft } from "lucide-react";
+import { ClassicConceptsMark, WhatsAppLogoIcon } from "@cc/ui";
 
 export default function NotFoundPage() {
   return (
@@ -26,7 +26,7 @@ export default function NotFoundPage() {
             href="/dashboard/inbox"
             className="cc-press inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold"
           >
-            <MessageSquare className="w-4 h-4" />
+            <WhatsAppLogoIcon className="w-4 h-4" />
             <span>Open Customer Chats</span>
           </Link>
           <Link

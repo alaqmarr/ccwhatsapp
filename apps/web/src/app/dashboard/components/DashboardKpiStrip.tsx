@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { Bot, CheckCircle2, Flame, Mail, MessageSquare } from "lucide-react";
+import { Bot, CheckCircle2, Flame, Mail } from "lucide-react";
+import { WhatsAppLogoIcon } from "@cc/ui";
 import { Kpi } from "./DashboardPrimitives";
 import type { DashboardData } from "./types";
 
@@ -13,7 +14,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
         label="My open chats"
         value={me.openChats}
         hint={`${me.repliesToday} replies sent today`}
-        icon={<MessageSquare className="w-4 h-4" />}
+        icon={<WhatsAppLogoIcon className="w-4 h-4" />}
         tone="emerald"
         href="/dashboard/inbox?filter=MINE"
       />

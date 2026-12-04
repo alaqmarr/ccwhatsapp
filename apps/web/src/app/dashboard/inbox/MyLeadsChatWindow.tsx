@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Forward,
-  MessageSquare,
   Paperclip,
   Phone,
   Pin,
@@ -18,6 +17,7 @@ import {
 import {
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
   CardListSkeleton,
+  WhatsAppLogoIcon,
   formatDateTimeShortIst,
 } from "@cc/ui";
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
@@ -324,7 +324,7 @@ export function MyLeadsChatWindow({
                         onClick={() => onOpenChat(lead.conversationId!)}
                         className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
                       >
-                        <MessageSquare className="w-3 h-3" />
+                        <WhatsAppLogoIcon className="w-3 h-3" />
                         <span>Open Chat</span>
                       </button>
                     )}

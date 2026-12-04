@@ -5,14 +5,15 @@ import Link from "next/link";
 import {
   BarChart3,
   CheckSquare,
-  MessageSquarePlus,
   MoreVertical,
+  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Users,
   X,
 } from "lucide-react";
+import { WhatsAppLogoIcon } from "@cc/ui";
 import type { StaffOption, TeamOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 
@@ -83,7 +84,8 @@ export function InboxSidebarHeader({
             title="Start a new WhatsApp chat"
             className="cc-press cc-pill bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <MessageSquarePlus className="w-4 h-4" />
+            <WhatsAppLogoIcon className="w-3.5 h-3.5" />
+            <Plus className="w-3 h-3 -ml-0.5" />
             <span>New</span>
           </button>
 

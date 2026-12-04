@@ -3,13 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Check, Loader2, MessageSquare, Send, Truck, X } from "lucide-react";
-import { formatDateTimeShortIst } from "@cc/ui";
+import { Check, Loader2, Truck, X } from "lucide-react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { WhatsAppLogoIcon, formatDateTimeShortIst } from "@cc/ui";
 import {
   ORDER_PROCESS_STEPS,
-  msgStatusBadgeClass,
+  msgStatusBadgeVariant,
   normalizeStageKey,
-  orderStatusBadgeClass,
+  orderStageBadgeVariant,
   type OrderItemRow,
 } from "./orders-types";
 
@@ -93,13 +94,13 @@ export function OrderDetailModal({
       onClick={() => {
         if (!saving) onClose();
       }}
-      className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden my-auto cc-modal-in"
+        className="w-full sm:max-w-2xl max-h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl flex flex-col overflow-hidden cc-modal-in"
       >
         <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -108,24 +109,16 @@ export function OrderDetailModal({
                 {order.orderno}
               </h3>
               {order.externalOrderId !== null && (
-                <span className="cc-pill cc-pill-sm bg-white border border-neutral-300 text-[10.5px] font-mono text-slate-700">
-                  <span>ID #{order.externalOrderId}</span>
-                </span>
+                <Badge variant="neutral" label={`ID #${order.externalOrderId}`} />
               )}
-              <span
-                className={`cc-pill cc-pill-sm text-[10.5px] font-semibold capitalize ${orderStatusBadgeClass(
-                  order.orderstatus
-                )}`}
-              >
-                <span>{order.orderstatus}</span>
-              </span>
-              <span
-                className={`cc-pill cc-pill-sm text-[10.5px] font-semibold capitalize ${msgStatusBadgeClass(
-                  order.msgstatus
-                )}`}
-              >
-                <span>Msg: {order.msgstatus}</span>
-              </span>
+              <Badge
+                variant={orderStageBadgeVariant(order.orderstatus)}
+                label={order.orderstatus}
+              />
+              <Badge
+                variant={msgStatusBadgeVariant(order.msgstatus)}
+                label={`Msg: ${order.msgstatus}`}
+              />
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               {order.custname} ({order.custmobile}) • Added {formatDateTimeShortIst(order.orderedAt)}
@@ -142,7 +135,8 @@ export function OrderDetailModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-contain p-5 space-y-5">
           {/* 6-Stage Order Workflow Bar */}
           <div className="rounded-xl border border-neutral-200/80 bg-slate-50/70 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -293,14 +287,16 @@ export function OrderDetailModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-neutral-200">
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onOpenSendTemplate(order)}
                 className="cc-pill bg-[#25d366]/15 hover:bg-[#25d366]/25 text-[#008069] font-semibold cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" />
+                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                 <span>Send Template Message</span>
               </button>
               {order.conversationId && (
@@ -308,7 +304,7 @@ export function OrderDetailModal({
                   href={`/dashboard/inbox?chat=${encodeURIComponent(order.conversationId)}`}
                   className="cc-pill border border-neutral-300 bg-white hover:bg-neutral-50 text-slate-700 font-semibold"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
+                  <WhatsAppLogoIcon className="w-3.5 h-3.5 text-[#008069]" />
                   <span>Open Chat</span>
                 </Link>
               )}

@@ -2,7 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { AtSign, Flame, MessageSquare } from "lucide-react";
+import { AtSign, Flame } from "lucide-react";
+import { WhatsAppLogoIcon } from "@cc/ui";
 import { Panel } from "./DashboardPrimitives";
 import { ago, dayLabel, type Notif } from "./types";
 
@@ -72,7 +73,7 @@ export function DashboardRightRail({
         )}
       </Panel>
 
-      <Panel title="Customer messages, last 7 days" icon={<MessageSquare className="w-4 h-4 text-sky-600" />}>
+      <Panel title="Customer messages, last 7 days" icon={<WhatsAppLogoIcon className="w-4 h-4 text-[#008069]" />}>
         <div className="p-4 flex items-end gap-2 h-36">
           {inboundLast7Days.map((d, idx) => {
             const isToday = idx === inboundLast7Days.length - 1;

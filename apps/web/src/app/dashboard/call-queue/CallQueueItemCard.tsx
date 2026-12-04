@@ -6,12 +6,11 @@ import {
   ExternalLink,
   FileAudio,
   FileText,
-  MessageSquare,
   RotateCcw,
   UserCheck,
   Users,
 } from "lucide-react";
-import { formatDateTimeIst } from "@cc/ui";
+import { WhatsAppLogoIcon, formatDateTimeIst } from "@cc/ui";
 import type { CallDispatchItem, StaffMember } from "./call-queue-types";
 
 export function CallQueueItemCard({
@@ -196,7 +195,7 @@ export function CallQueueItemCard({
               onClick={() => onRunAction(item.id, "open_in_inbox")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#e7fce3] hover:bg-[#d3f7cb] text-[#008069] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              <MessageSquare className="w-3.5 h-3.5" />
+              <WhatsAppLogoIcon className="w-3.5 h-3.5" />
               <span>
                 {item.conversationId
                   ? "View in WhatsApp Inbox"

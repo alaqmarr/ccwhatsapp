@@ -145,7 +145,17 @@ export function TrackingTableCard({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[960px]">
+          <table className="w-full table-fixed text-left text-xs min-w-[980px]">
+            <colgroup>
+              <col className="w-[15%]" />
+              <col className="w-[16%]" />
+              <col className="w-[18%]" />
+              <col className="w-[12%]" />
+              <col className="w-[14%]" />
+              <col className="w-[13%]" />
+              <col className="w-[5%]" />
+              <col className="w-[7%]" />
+            </colgroup>
             <thead className="bg-slate-50 border-b border-neutral-200 text-slate-600 uppercase text-[11px]">
               <tr>
                 <th className="px-4 py-3 font-semibold">Order No &amp; Link</th>
@@ -164,7 +174,7 @@ export function TrackingTableCard({
                 const publicLink = `${trackingOrigin}/${encodeURIComponent(displayOrderNo)}`;
                 const stageKey = normalizeTrackingStageKey(row.orderstatus || row.shipmentStatus);
                 return (
-                  <tr key={row.id} className="hover:bg-slate-50/75 transition-colors">
+                  <tr key={row.id} className="hover:bg-slate-50/75 transition-colors align-top">
                     <td className="px-4 py-3">
                       <div className="font-mono font-bold text-slate-900">
                         {displayOrderNo}

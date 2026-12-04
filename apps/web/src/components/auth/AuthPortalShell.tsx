@@ -4,16 +4,15 @@ import React from "react";
 import Link from "next/link";
 import {
   FolderOpen,
-  MessageSquare,
   PackageCheck,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
-import { ClassicConceptsWordmark } from "@cc/ui";
+import { ClassicConceptsWordmark, WhatsAppLogoIcon } from "@cc/ui";
 
 const PORTAL_HIGHLIGHTS = [
   {
-    icon: MessageSquare,
+    icon: WhatsAppLogoIcon,
     title: "Shared Customer Chats",
     description:
       "Reply to WhatsApp enquiries from one team desk with ready templates, message polish, and 24-hour window reminders.",

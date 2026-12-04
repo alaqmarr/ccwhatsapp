@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -12,17 +12,25 @@ import {
   FileSpreadsheet,
   FileText,
   KeyRound,
-  MessageSquare,
   Plus,
   RefreshCw,
   Search,
-  Send,
   Truck,
   X,
 } from "lucide-react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
+import {
+  Table,
+  pixel,
+  proportional,
+  type TableColumn,
+} from "@astryxdesign/core/Table";
 import {
   ElementErrorState,
   TableRowsSkeleton,
+  WhatsAppLogoIcon,
   formatDateTimeShortIst,
 } from "@cc/ui";
 import {
@@ -34,13 +42,16 @@ import { OrderDetailModal } from "./OrderDetailModal";
 import { OrdersApiGuidePanel } from "./OrdersApiGuidePanel";
 import {
   ORDER_PROCESS_STEPS,
-  msgStatusBadgeClass,
+  msgStatusBadgeVariant,
   normalizeStageKey,
-  orderStatusBadgeClass,
+  orderStageBadgeVariant,
   type OrderItemRow,
   type OrdersDashboardPayload,
   type QuotationItemRow,
 } from "./orders-types";
+
+type OrderTableRow = OrderItemRow & Record<string, unknown>;
+type QuotationTableRow = QuotationItemRow & Record<string, unknown>;
 
 export function OrdersClient({
   initialData,
@@ -357,8 +368,283 @@ export function OrdersClient({
       .includes(q);
   });
 
+  const orderColumns = useMemo<TableColumn<OrderTableRow>[]>(
+    () => [
+      {
+        key: "orderno",
+        header: "Order No",
+        width: pixel(145),
+        renderCell: (o) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-mono font-bold text-slate-900 truncate" title={o.orderno}>
+              {o.orderno}
+            </div>
+            <div className="text-[11px] text-slate-500 font-mono truncate">
+              {o.externalOrderId !== null ? `ID #${o.externalOrderId}` : o.source}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "custname",
+        header: "Customer",
+        width: proportional(1.25, { minWidth: 165 }),
+        renderCell: (o) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-semibold text-slate-900 truncate" title={o.custname}>
+              {o.custname}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 tabular-nums truncate">
+              {o.custmobile}
+            </div>
+            {o.salesperson && (
+              <div className="text-[10.5px] text-slate-500 truncate">
+                By {o.salesperson}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "itemname",
+        header: "Item & Qty",
+        width: proportional(1.6, { minWidth: 195 }),
+        renderCell: (o) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-slate-900 font-medium truncate" title={o.itemname}>
+              {o.itemname}
+            </div>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              Qty: {o.qty}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "ordamt",
+        header: "Amounts (₹)",
+        width: pixel(135),
+        renderCell: (o) => (
+          <div className="font-mono text-[11.5px] tabular-nums space-y-0.5">
+            <div className="font-bold text-slate-900">₹{o.ordamt}</div>
+            <div className="text-emerald-700">Paid: ₹{o.paidamt}</div>
+            <div className={Number(o.dueamt) > 0 ? "text-amber-700 font-semibold" : "text-slate-400"}>
+              Due: ₹{o.dueamt}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "dispatch",
+        header: "Dispatch & Courier",
+        width: proportional(1.2, { minWidth: 160 }),
+        renderCell: (o) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-slate-800 font-medium truncate" title={o.courierName || "Courier not set"}>
+              {o.courierName || "Courier not set"}
+            </div>
+            {o.awbNo && (
+              <div className="font-mono text-[11px] text-[#008069] truncate" title={o.awbNo}>
+                AWB: {o.awbNo}
+              </div>
+            )}
+            {o.dispatchdate && (
+              <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                {o.dispatchdate}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "orderstatus",
+        header: "Order Status",
+        width: pixel(128),
+        renderCell: (o) => (
+          <Badge
+            variant={orderStageBadgeVariant(o.orderstatus)}
+            label={o.orderstatus}
+          />
+        ),
+      },
+      {
+        key: "msgstatus",
+        header: "Msg Status",
+        width: pixel(110),
+        renderCell: (o) => (
+          <Badge
+            variant={msgStatusBadgeVariant(o.msgstatus)}
+            label={o.msgstatus}
+          />
+        ),
+      },
+      {
+        key: "actions",
+        header: "Actions",
+        width: pixel(195),
+        align: "end",
+        renderCell: (o) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedOrder(o)}
+              className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+            >
+              <span>Details</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
+              className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+            >
+              <WhatsAppLogoIcon className="w-3 h-3" />
+              <span>Template</span>
+            </button>
+            {o.conversationId && (
+              <Link
+                href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
+                title="Open WhatsApp Chat"
+                aria-label={`Open WhatsApp chat for ${o.custname}`}
+                className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-[#e7fce3] text-[#008069] shrink-0"
+              >
+                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
+              </Link>
+            )}
+          </div>
+        ),
+      },
+    ],
+    []
+  );
+
+  const quotationColumns = useMemo<TableColumn<QuotationTableRow>[]>(
+    () => [
+      {
+        key: "custname",
+        header: "Customer",
+        width: proportional(1.2, { minWidth: 165 }),
+        renderCell: (qt) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-semibold text-slate-900 truncate" title={qt.custname}>
+              {qt.custname}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 tabular-nums truncate">
+              {qt.custmobile}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "quotationLink",
+        header: "Quotation Link",
+        width: proportional(1.9, { minWidth: 230 }),
+        renderCell: (qt) => (
+          <div className="flex items-center gap-1.5 min-w-0">
+            <a
+              href={qt.quotationLink}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[#008069] hover:underline truncate min-w-0"
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{qt.quotationLink}</span>
+              <ExternalLink className="w-3 h-3 shrink-0" />
+            </a>
+            <button
+              type="button"
+              onClick={() => handleCopy(qt.id, qt.quotationLink)}
+              title="Copy quotation link"
+              aria-label="Copy quotation link"
+              className="p-1 rounded hover:bg-neutral-100 text-slate-500 cursor-pointer shrink-0"
+            >
+              {copiedKey === qt.id ? (
+                <Check className="w-3 h-3 text-[#008069]" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+        ),
+      },
+      {
+        key: "info",
+        header: "Quotation Info",
+        width: proportional(1.2, { minWidth: 165 }),
+        renderCell: (qt) => (
+          <div className="min-w-0 space-y-0.5">
+            {qt.quotationNo && (
+              <div className="font-mono font-semibold text-slate-800 truncate">
+                {qt.quotationNo}
+              </div>
+            )}
+            {qt.amount && (
+              <div className="text-[11px] font-mono text-slate-700 tabular-nums">
+                ₹{qt.amount}
+              </div>
+            )}
+            {qt.notes && (
+              <div className="text-[11px] text-slate-500 truncate" title={qt.notes}>
+                {qt.notes}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "msgstatus",
+        header: "Msg Status",
+        width: pixel(115),
+        renderCell: (qt) => (
+          <Badge
+            variant={msgStatusBadgeVariant(qt.msgstatus)}
+            label={qt.msgstatus}
+          />
+        ),
+      },
+      {
+        key: "createdAt",
+        header: "Received",
+        width: pixel(155),
+        renderCell: (qt) => (
+          <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+            {formatDateTimeShortIst(qt.createdAt)}
+          </span>
+        ),
+      },
+      {
+        key: "actions",
+        header: "Actions",
+        width: pixel(190),
+        align: "end",
+        renderCell: (qt) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
+              className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+            >
+              <WhatsAppLogoIcon className="w-3 h-3" />
+              <span>Template</span>
+            </button>
+            {qt.conversationId && (
+              <Link
+                href={`/dashboard/inbox?chat=${encodeURIComponent(qt.conversationId)}`}
+                title="Open WhatsApp Chat"
+                aria-label={`Open WhatsApp chat for ${qt.custname}`}
+                className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-[#e7fce3] text-[#008069] shrink-0"
+              >
+                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
+              </Link>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [copiedKey]
+  );
+
   return (
-    <div className="w-full px-4 sm:px-6 py-5 space-y-5 cc-page-in">
+    <div className="w-full min-w-0 flex-1 px-4 sm:px-6 py-5 space-y-4 cc-page-in">
       {(refreshing || savingOrder) && (
         <div
           aria-hidden="true"
@@ -372,22 +658,18 @@ export function OrdersClient({
         </div>
       )}
 
-      {/* Header */}
+      {/* Clean Header (Zero Decorative Eyebrow) */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="cc-pill cc-pill-sm text-xs font-semibold text-[#008069] bg-[#e7fce3] mb-2">
-            <ClipboardList className="w-3.5 h-3.5" />
-            <span>Orders &amp; Quotations Desk</span>
-          </div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Orders &amp; Quotations
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Inspect incoming orders across every stage (Pending to Delivered), send approved WhatsApp templates, and manage incoming quotation links.
+          <p className="text-sm text-slate-600 mt-0.5">
+            Track order progress from Pending to Delivered, update courier tracking, and send WhatsApp order or quotation templates.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setShowApiPanel((v) => !v)}
@@ -432,87 +714,89 @@ export function OrdersClient({
         />
       )}
 
-      {/* Primary View Tabs: Orders vs Quotations */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="cc-segmented">
-          <button
-            type="button"
-            onClick={() => setActiveTab("ORDERS")}
-            className={`cc-segmented-item inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer ${
-              activeTab === "ORDERS"
-                ? "bg-white text-slate-900 shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <ClipboardList className="w-3.5 h-3.5" />
-            <span>Orders ({data.orders.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("QUOTATIONS")}
-            className={`cc-segmented-item inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer ${
-              activeTab === "QUOTATIONS"
-                ? "bg-white text-slate-900 shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Quotations ({data.quotations.length})</span>
-          </button>
-        </div>
-
-        <div className="relative w-full sm:w-80">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              activeTab === "ORDERS"
-                ? "Search order #, customer, phone, item, AWB..."
-                : "Search quotation customer, phone, link..."
-            }
-            className="w-full rounded-xl border border-neutral-300 bg-white pl-8 pr-3 py-2 text-xs"
-          />
-        </div>
-      </div>
-
-      {/* 6-Stage Order Filter Bar */}
-      {activeTab === "ORDERS" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("ALL")}
-            className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
-              statusFilter === "ALL"
-                ? "bg-slate-900 text-white shadow-2xs"
-                : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
-            }`}
-          >
-            <span>All ({data.orders.length})</span>
-          </button>
-          {ORDER_PROCESS_STEPS.map((st) => (
-            <button
-              key={st.key}
-              type="button"
-              onClick={() => setStatusFilter(st.key)}
-              title={st.hint}
-              className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
-                statusFilter === st.key
-                  ? "bg-[#00a884] text-white shadow-2xs"
-                  : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
-              }`}
+      {/* Unified Full-Width Control & Table Frame (Locks Column & Page Width Across Tabs) */}
+      <div className="w-full min-w-0 rounded-2xl border border-neutral-200/85 bg-white cc-bubble-surface overflow-hidden">
+        <div className="p-4 border-b border-neutral-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TabList
+              value={activeTab}
+              onChange={(val) => setActiveTab(val as "ORDERS" | "QUOTATIONS")}
+              size="sm"
             >
-              <span>
-                {st.label} ({data.stageCounts[st.key] ?? 0})
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+              <Tab
+                value="ORDERS"
+                label="Orders"
+                icon={<ClipboardList className="w-3.5 h-3.5" />}
+                endContent={
+                  <Badge
+                    variant={activeTab === "ORDERS" ? "teal" : "neutral"}
+                    label={data.orders.length}
+                  />
+                }
+              />
+              <Tab
+                value="QUOTATIONS"
+                label="Quotations"
+                icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+                endContent={
+                  <Badge
+                    variant={activeTab === "QUOTATIONS" ? "teal" : "neutral"}
+                    label={data.quotations.length}
+                  />
+                }
+              />
+            </TabList>
 
-      {/* Main Table Surface */}
-      <div className="rounded-2xl border border-neutral-200/80 bg-white cc-bubble-surface overflow-hidden">
+            <div className="relative w-full sm:w-80">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  activeTab === "ORDERS"
+                    ? "Search order #, customer, phone, item, AWB..."
+                    : "Search quotation customer, phone, link..."
+                }
+                className="w-full rounded-xl border border-neutral-300 bg-white pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#00a884]"
+              />
+            </div>
+          </div>
+
+          {activeTab === "ORDERS" && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-neutral-100">
+              <button
+                type="button"
+                onClick={() => setStatusFilter("ALL")}
+                className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
+                  statusFilter === "ALL"
+                    ? "bg-slate-900 text-white shadow-2xs"
+                    : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+                }`}
+              >
+                <span>All ({data.orders.length})</span>
+              </button>
+              {ORDER_PROCESS_STEPS.map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setStatusFilter(st.key)}
+                  title={st.hint}
+                  className={`cc-press cc-pill cc-pill-sm text-xs font-semibold tabular-nums cursor-pointer ${
+                    statusFilter === st.key
+                      ? "bg-[#00a884] text-white shadow-2xs"
+                      : "bg-white border border-neutral-200 text-slate-700 hover:bg-neutral-50"
+                  }`}
+                >
+                  <span>
+                    {st.label} ({data.stageCounts[st.key] ?? 0})
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {loadError ? (
           <div className="p-6">
             <ElementErrorState
@@ -527,276 +811,198 @@ export function OrdersClient({
             <TableRowsSkeleton rows={5} />
           </div>
         ) : activeTab === "ORDERS" ? (
-          filteredOrders.length === 0 ? (
-            <div className="p-10 text-center space-y-2.5">
-              <ClipboardList className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-slate-800">
-                No orders yet
-              </p>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Orders sent from your third-party billing software via{" "}
-                <code className="font-mono text-slate-700">POST api.ccapl.cc/v1/orders/insert</code>{" "}
-                will show up here right away.
-              </p>
-              <div className="pt-1 flex justify-center gap-2">
-                <a
-                  href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                  download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                  className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Setup PDF</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setShowAddOrder(true)}
-                  className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Test Order</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[920px]">
-                <thead className="bg-slate-50 border-b border-neutral-200 text-slate-600 uppercase text-[11px]">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Order No</th>
-                    <th className="px-4 py-3 font-semibold">Customer</th>
-                    <th className="px-4 py-3 font-semibold">Item &amp; Qty</th>
-                    <th className="px-4 py-3 font-semibold">Amounts (₹)</th>
-                    <th className="px-4 py-3 font-semibold">Dispatch &amp; Courier</th>
-                    <th className="px-4 py-3 font-semibold">Order Status</th>
-                    <th className="px-4 py-3 font-semibold">Msg Status</th>
-                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-100">
-                  {filteredOrders.map((o) => (
-                    <tr key={o.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <div className="font-mono font-bold text-slate-900">
-                          {o.orderno}
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          {o.externalOrderId !== null ? `ID #${o.externalOrderId}` : o.source}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">
-                          {o.custname}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-500">
-                          {o.custmobile}
-                        </div>
-                        {o.salesperson && (
-                          <div className="text-[10.5px] text-slate-500">
-                            By {o.salesperson}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 max-w-[230px]">
-                        <div className="text-slate-900 font-medium truncate" title={o.itemname}>
-                          {o.itemname}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          Qty: {o.qty}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[11.5px]">
-                        <div className="font-bold text-slate-900">₹{o.ordamt}</div>
-                        <div className="text-emerald-700">Paid: ₹{o.paidamt}</div>
-                        <div className={Number(o.dueamt) > 0 ? "text-amber-700 font-semibold" : "text-slate-400"}>
-                          Due: ₹{o.dueamt}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="text-slate-800 font-medium">
-                          {o.courierName || "Courier not set"}
-                        </div>
-                        {o.awbNo && (
-                          <div className="font-mono text-[11px] text-[#008069]">
-                            AWB: {o.awbNo}
-                          </div>
-                        )}
-                        {o.dispatchdate && (
-                          <div className="text-[11px] text-slate-500">
-                            Date: {o.dispatchdate}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`cc-pill cc-pill-sm text-[10.5px] font-semibold capitalize ${orderStatusBadgeClass(
-                            o.orderstatus
-                          )}`}
-                        >
-                          <span>{o.orderstatus}</span>
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`cc-pill cc-pill-sm text-[10.5px] font-semibold capitalize ${msgStatusBadgeClass(
-                            o.msgstatus
-                          )}`}
-                        >
-                          <span>{o.msgstatus}</span>
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOrder(o)}
-                            className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                          >
-                            <span>Details</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-                            className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            <Send className="w-3 h-3" />
-                            <span>Template</span>
-                          </button>
-                          {o.conversationId && (
-                            <Link
-                              href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
-                              title="Open Customer Chat"
-                              className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-[#008069]"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5" />
-                            </Link>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : filteredQuotations.length === 0 ? (
-          <div className="p-10 text-center space-y-2.5">
-            <FileSpreadsheet className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-sm font-semibold text-slate-800">
-              No quotations received yet
-            </p>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Quotations sent via{" "}
-              <code className="font-mono text-slate-700">POST api.ccapl.cc/v1/quotations/insert</code>{" "}
-              with quotation link, customer name, and phone number will appear here ready to send.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[760px]">
-              <thead className="bg-slate-50 border-b border-neutral-200 text-slate-600 uppercase text-[11px]">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Customer</th>
-                  <th className="px-4 py-3 font-semibold">Quotation Link</th>
-                  <th className="px-4 py-3 font-semibold">Info</th>
-                  <th className="px-4 py-3 font-semibold">Msg Status</th>
-                  <th className="px-4 py-3 font-semibold">Received</th>
-                  <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100">
-                {filteredQuotations.map((qt) => (
-                  <tr key={qt.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{qt.custname}</div>
-                      <div className="font-mono text-[11px] text-slate-500">
-                        {qt.custmobile}
+          <>
+            {/* Mobile Cards (< md) */}
+            <div className="md:hidden divide-y divide-neutral-200">
+              {filteredOrders.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    title="No orders match"
+                    description="Orders sent from your billing software via POST api.ccapl.cc/v1/orders/insert will appear here."
+                    icon={<ClipboardList className="w-7 h-7 text-slate-400" />}
+                    isCompact
+                    actions={
+                      <button
+                        type="button"
+                        onClick={() => setShowAddOrder(true)}
+                        className="cc-pill cc-pill-sm bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Test Order</span>
+                      </button>
+                    }
+                  />
+                </div>
+              ) : (
+                filteredOrders.map((o) => (
+                  <div key={o.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-slate-900">{o.orderno}</div>
+                        <div className="font-semibold text-slate-800 truncate">{o.custname}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{o.custmobile}</div>
                       </div>
-                    </td>
-                    <td className="px-4 py-3 max-w-[260px]">
-                      <div className="flex items-center gap-1.5">
-                        <a
-                          href={qt.quotationLink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[#008069] hover:underline truncate"
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <Badge variant={orderStageBadgeVariant(o.orderstatus)} label={o.orderstatus} />
+                        <Badge variant={msgStatusBadgeVariant(o.msgstatus)} label={`Msg: ${o.msgstatus}`} />
+                      </div>
+                    </div>
+                    <div className="text-slate-700 font-medium [overflow-wrap:anywhere]">
+                      {o.itemname} <span className="text-slate-500 font-normal">(Qty: {o.qty})</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600">
+                      <span>Order: ₹{o.ordamt} • Due: ₹{o.dueamt}</span>
+                      <span>{o.courierName || "Courier not set"}{o.awbNo ? ` • ${o.awbNo}` : ""}</span>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(o)}
+                        className="flex-1 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <WhatsAppLogoIcon className="w-3.5 h-3.5" />
+                        <span>Template</span>
+                      </button>
+                      {o.conversationId && (
+                        <Link
+                          href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
+                          aria-label={`Open WhatsApp chat for ${o.custname}`}
+                          className="p-2 rounded-lg border border-neutral-200 bg-white text-[#008069]"
                         >
-                          <FileText className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{qt.quotationLink}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <WhatsAppLogoIcon className="w-4 h-4" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Astryx Fixed-Column Table (md+) */}
+            <div className="hidden md:block">
+              <Table
+                data={filteredOrders as OrderTableRow[]}
+                columns={orderColumns}
+                idKey="id"
+                density="balanced"
+                dividers="rows"
+                verticalAlign="top"
+                textOverflow="wrap"
+                hasHover
+                emptyState={
+                  <EmptyState
+                    title="No orders yet"
+                    description="Orders sent via POST api.ccapl.cc/v1/orders/insert will show up here right away."
+                    icon={<ClipboardList className="w-8 h-8 text-slate-400" />}
+                    actions={
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <a
+                          href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
+                          download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
+                          className="cc-pill cc-pill-sm border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download Setup PDF</span>
                         </a>
                         <button
                           type="button"
-                          onClick={() => handleCopy(qt.id, qt.quotationLink)}
-                          title="Copy quotation link"
-                          className="p-1 rounded hover:bg-neutral-100 text-slate-500 cursor-pointer shrink-0"
+                          onClick={() => setShowAddOrder(true)}
+                          className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-xs font-semibold cursor-pointer"
                         >
-                          {copiedKey === qt.id ? (
-                            <Check className="w-3 h-3 text-[#008069]" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )}
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Test Order</span>
                         </button>
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {qt.quotationNo && (
-                        <div className="font-mono font-semibold text-slate-800">
-                          {qt.quotationNo}
-                        </div>
-                      )}
-                      {qt.amount && (
-                        <div className="text-[11px] font-mono text-slate-700">
-                          ₹{qt.amount}
-                        </div>
-                      )}
-                      {qt.notes && (
-                        <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
-                          {qt.notes}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`cc-pill cc-pill-sm text-[10.5px] font-semibold capitalize ${msgStatusBadgeClass(
-                          qt.msgstatus
-                        )}`}
+                    }
+                  />
+                }
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Mobile Quotation Cards (< md) */}
+            <div className="md:hidden divide-y divide-neutral-200">
+              {filteredQuotations.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    title="No quotations received yet"
+                    description="Quotations sent via POST api.ccapl.cc/v1/quotations/insert will appear here ready to send."
+                    icon={<FileSpreadsheet className="w-7 h-7 text-slate-400" />}
+                    isCompact
+                  />
+                </div>
+              ) : (
+                filteredQuotations.map((qt) => (
+                  <div key={qt.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 truncate">{qt.custname}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{qt.custmobile}</div>
+                      </div>
+                      <Badge variant={msgStatusBadgeVariant(qt.msgstatus)} label={qt.msgstatus} />
+                    </div>
+                    <a
+                      href={qt.quotationLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1.5 font-mono text-[11px] text-[#008069] [overflow-wrap:anywhere]"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>{qt.quotationLink}</span>
+                    </a>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#00a884] text-white text-xs font-semibold cursor-pointer"
                       >
-                        <span>{qt.msgstatus}</span>
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-[11px] text-slate-500 whitespace-nowrap">
-                      {formatDateTimeShortIst(qt.createdAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTemplateTarget({ kind: "QUOTATION", quotation: qt })
-                          }
-                          className="cc-pill cc-pill-sm bg-[#00a884] hover:bg-[#008f6f] text-white text-[11px] font-semibold cursor-pointer"
+                        <WhatsAppLogoIcon className="w-3.5 h-3.5" />
+                        <span>Send Template</span>
+                      </button>
+                      {qt.conversationId && (
+                        <Link
+                          href={`/dashboard/inbox?chat=${encodeURIComponent(qt.conversationId)}`}
+                          aria-label={`Open WhatsApp chat for ${qt.custname}`}
+                          className="p-2 rounded-lg border border-neutral-200 bg-white text-[#008069]"
                         >
-                          <Send className="w-3 h-3" />
-                          <span>Send Template</span>
-                        </button>
-                        {qt.conversationId && (
-                          <Link
-                            href={`/dashboard/inbox?chat=${encodeURIComponent(
-                              qt.conversationId
-                            )}`}
-                            title="Open Customer Chat"
-                            className="p-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-[#008069]"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                          </Link>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          <WhatsAppLogoIcon className="w-4 h-4" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Astryx Fixed-Column Quotations Table (md+) */}
+            <div className="hidden md:block">
+              <Table
+                data={filteredQuotations as QuotationTableRow[]}
+                columns={quotationColumns}
+                idKey="id"
+                density="balanced"
+                dividers="rows"
+                verticalAlign="top"
+                textOverflow="wrap"
+                hasHover
+                emptyState={
+                  <EmptyState
+                    title="No quotations received yet"
+                    description="Quotations sent via POST api.ccapl.cc/v1/quotations/insert with link, name, and phone will appear here."
+                    icon={<FileSpreadsheet className="w-8 h-8 text-slate-400" />}
+                  />
+                }
+              />
+            </div>
+          </>
         )}
       </div>
 
@@ -848,14 +1054,14 @@ export function OrdersClient({
           const addModal = (
             <div
               onClick={() => !savingOrder && setShowAddOrder(false)}
-              className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+              className="fixed inset-0 z-[900] bg-slate-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
               role="dialog"
               aria-modal="true"
             >
               <form
                 onClick={(e) => e.stopPropagation()}
                 onSubmit={handleCreateManualOrder}
-                className="w-full sm:max-w-xl max-h-[92dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl overflow-hidden my-auto cc-modal-in text-xs"
+                className="w-full sm:max-w-xl max-h-[88dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in text-xs"
               >
                 <div className="px-5 py-3.5 border-b border-neutral-200 bg-[#f0f2f5] flex items-center justify-between shrink-0">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -872,7 +1078,7 @@ export function OrdersClient({
                   </button>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+                <div className="flex-1 min-h-0 overflow-y-auto scroll-contain p-5 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
@@ -1029,7 +1235,9 @@ export function OrdersClient({
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setShowAddOrder(false)}
@@ -1044,7 +1252,6 @@ export function OrdersClient({
                   >
                     <span>{savingOrder ? "Saving..." : "Save Order"}</span>
                   </button>
-                </div>
                 </div>
               </form>
             </div>

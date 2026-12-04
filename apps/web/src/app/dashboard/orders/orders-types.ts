@@ -129,3 +129,37 @@ export function msgStatusBadgeClass(raw: string): string {
   }
   return "bg-slate-100 text-slate-600 border border-slate-200";
 }
+
+export type AstryxBadgeVariant =
+  | "neutral"
+  | "info"
+  | "success"
+  | "warning"
+  | "error"
+  | "teal"
+  | "green";
+
+export function orderStageBadgeVariant(raw: string): AstryxBadgeVariant {
+  const s = normalizeStageKey(raw);
+  switch (s) {
+    case "delivered":
+      return "success";
+    case "shipped":
+      return "info";
+    case "ready to ship":
+      return "teal";
+    case "under cutting":
+      return "warning";
+    case "new":
+      return "green";
+    default:
+      return "neutral";
+  }
+}
+
+export function msgStatusBadgeVariant(raw: string): AstryxBadgeVariant {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "sent" || s === "delivered" || s === "read") return "success";
+  if (s === "failed" || s === "error") return "error";
+  return "neutral";
+}
