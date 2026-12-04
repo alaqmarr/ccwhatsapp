@@ -145,7 +145,15 @@ export function CsvImportModal({
             <div className="text-xs text-slate-600">
               Upload a <code>.csv</code> file or download the sample sheet format first.
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-neutral-300 text-xs font-semibold text-[#008069] hover:bg-emerald-50"
+              >
+                Staff Guide (PDF)
+              </a>
               <button
                 type="button"
                 onClick={handleDownloadSampleCsv}

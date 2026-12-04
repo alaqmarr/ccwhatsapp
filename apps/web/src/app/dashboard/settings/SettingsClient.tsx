@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Check,
   Copy,
+  Download,
   ExternalLink,
   FileUp,
   Link2,
@@ -531,14 +532,25 @@ export function SettingsClient({
         </section>
 
         <section className="xl:col-span-7 cc-glass rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4">
-          <div className="space-y-1 border-b border-neutral-100 pb-3.5">
-            <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-              <FileUp className="w-4 h-4 text-[#008069]" />
-              <span>Import WhatsApp Chat History (.txt / .zip)</span>
-            </h2>
-            <p className="text-xs text-neutral-600">
-              Meta WhatsApp Cloud API does not pull old chat history automatically after onboarding, except via initial WhatsApp Coexistence linking. Upload an exported chat here to bring customer history straight into your inbox.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3.5">
+            <div className="space-y-1 max-w-xl">
+              <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
+                <FileUp className="w-4 h-4 text-[#008069]" />
+                <span>Import WhatsApp Chat History (.txt / .zip)</span>
+              </h2>
+              <p className="text-xs text-neutral-600">
+                Meta WhatsApp Cloud API does not pull old chat history automatically after onboarding, except via initial WhatsApp Coexistence linking. Upload an exported chat here to bring customer history straight into your inbox.
+              </p>
+            </div>
+            <a
+              href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
+              target="_blank"
+              rel="noreferrer"
+              className="cc-press inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-800 shrink-0"
+            >
+              <Download className="w-3.5 h-3.5 text-[#008069]" />
+              <span>Staff Guide (PDF)</span>
+            </a>
           </div>
 
           {importError && (
