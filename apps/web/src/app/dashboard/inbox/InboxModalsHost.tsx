@@ -19,6 +19,7 @@ import type {
   TeamOption,
 } from "@/lib/inbox-server-data";
 import { CANNED_QUICK_REPLIES } from "./inbox-helpers";
+import type { MessageAiTranslationData } from "./inbox-helpers";
 import type { MessagePolishModalState } from "./MessagePolishModal";
 
 const MessagePolishModal = dynamic(
@@ -131,7 +132,10 @@ export function InboxModalsHost({
   stagedAttachment: StagedComposerAttachment | null;
   replyText: string;
   pendingPolish: MessagePolishModalState | null;
-  onSendPolishedChoice: (chosenText: string) => Promise<void>;
+  onSendPolishedChoice: (
+    chosenText: string,
+    aiTranslationMeta?: MessageAiTranslationData | null
+  ) => Promise<void>;
   onCancelPolish: () => void;
   executeComposerSend: (opts?: {
     overrideAttachment?: StagedComposerAttachment | null;
@@ -212,7 +216,7 @@ export function InboxModalsHost({
       {pendingPolish && (
         <MessagePolishModal
           state={pendingPolish}
-          onSendChosen={(txt) => void onSendPolishedChoice(txt)}
+          onSendChosen={(txt, aiTr) => void onSendPolishedChoice(txt, aiTr)}
           onCancel={onCancelPolish}
         />
       )}

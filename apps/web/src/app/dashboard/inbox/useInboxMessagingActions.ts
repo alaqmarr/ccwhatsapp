@@ -18,6 +18,8 @@ import type { MessagePolishModalState } from "./MessagePolishModal";
 import {
   describeNoteResult,
   shouldRouteTextAsInternalNote,
+  type CustomerDetectedLanguage,
+  type MessageAiTranslationData,
 } from "./inbox-helpers";
 import { useInboxMediaAndTemplateActions } from "./useInboxMediaAndTemplateActions";
 
@@ -121,6 +123,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     overrideAttachments?: StagedComposerAttachment[];
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
+    aiTranslation?: MessageAiTranslationData | null;
   }) {
     const rawCaptionText = (
       opts?.overrideCaption !== undefined ? opts.overrideCaption : p.replyText
@@ -189,9 +192,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       const nowIso = new Date().toISOString();
       const stepReplyRef = idx === 0 ? activeReplyRef : null;
       const optimisticMetadata: Record<string, unknown> | null =
-        stepReplyRef || activeAtt
+        stepReplyRef || activeAtt || opts?.aiTranslation
           ? {
               ...(stepReplyRef ? { replyTo: stepReplyRef } : {}),
+              ...(opts?.aiTranslation ? { aiTranslation: opts.aiTranslation } : {}),
               ...(activeAtt
                 ? {
                     media: {
@@ -275,6 +279,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
               attachment: activeAtt || undefined,
               replyToMessageId: stepReplyRef?.messageId || undefined,
               replyTo: stepReplyRef || undefined,
+              aiTranslation: opts?.aiTranslation || undefined,
             }),
           });
           const data = await res.json().catch(() => ({}));
@@ -414,11 +419,19 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             typeof data?.enhancedText === "string" && data.enhancedText.trim()
               ? data.enhancedText.trim()
               : trimmedDraft;
+          const customerLanguage =
+            (data?.customerLanguage as CustomerDetectedLanguage | null | undefined) ?? null;
+          const nativeText =
+            typeof data?.nativeText === "string" && data.nativeText.trim()
+              ? data.nativeText.trim()
+              : null;
           setPendingPolish((prev) =>
             prev && prev.convId === convId && prev.originalText === trimmedDraft
               ? {
                   ...prev,
                   enhancedText: nextEnhanced,
+                  nativeText,
+                  customerLanguage,
                   changed: Boolean(data?.changed ?? nextEnhanced !== trimmedDraft),
                   loading: false,
                 }
@@ -446,7 +459,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     setPendingPolish(null);
   }
 
-  async function handleSendPolishedChoice(chosenText: string) {
+  async function handleSendPolishedChoice(
+    chosenText: string,
+    aiTranslationMeta?: MessageAiTranslationData | null
+  ) {
     const cleanChoice = chosenText.trim();
     polishAbortRef.current?.abort();
     polishAbortRef.current = null;
@@ -455,6 +471,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     await executeComposerSend({
       overrideCaption: cleanChoice,
       modeOverride: "REPLY",
+      aiTranslation: aiTranslationMeta || null,
     });
   }
 

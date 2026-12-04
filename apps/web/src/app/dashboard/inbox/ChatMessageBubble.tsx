@@ -1,10 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   Copy,
   CornerUpLeft,
   ExternalLink,
+  Languages,
+  Loader2,
   MapPin,
   StickyNote,
 } from "lucide-react";
@@ -26,11 +28,15 @@ import {
   extractCtaButton,
   extractLocationPin,
   extractQuotedReply,
+  type MessageAiTranslationData,
 } from "./inbox-helpers";
 
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: m,
   isHighlighted,
+  aiTranslation,
+  isTranslating,
+  onTranslateMessage,
   onStartReplyToMessage,
   onStartNoteReplyToMessage,
   onJumpToQuotedMessage,
@@ -40,6 +46,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 }: {
   message: ChatMessage;
   isHighlighted: boolean;
+  aiTranslation?: MessageAiTranslationData | null;
+  isTranslating?: boolean;
+  onTranslateMessage?: (msgId: string) => void;
   onStartReplyToMessage: (m: ChatMessage) => void;
   onStartNoteReplyToMessage: (m: ChatMessage) => void;
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
@@ -47,11 +56,23 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   onOpenNewChatWithPhone: (phone: string, rawDisplay: string) => void;
   onCopyToast: (msg: string) => void;
 }) {
+  const [hideTranslation, setHideTranslation] = useState(false);
   const isOutbound = m.direction === "OUTBOUND";
   const quotedReply = extractQuotedReply(m);
   const ctaButton = extractCtaButton(m);
   const locationPin = extractLocationPin(m);
   const msgMedia = extractMessageMedia(m);
+  const savedTranslation =
+    aiTranslation ||
+    ((m.metadata?.aiTranslation as MessageAiTranslationData | undefined) ?? null);
+  const hasTranslation = Boolean(savedTranslation?.englishText?.trim());
+  const canTranslateManual =
+    !isOutbound &&
+    Boolean(onTranslateMessage) &&
+    String(m.body || "").trim().length >= 3 &&
+    !/^\[(?:Image|Video|Document|Audio|Sticker|Location)\]$/i.test(
+      String(m.body || "").trim()
+    );
 
   const isAcrioBubble = m.billingCategory === "ACRIO";
   const isTemplateBubble = m.messageType === "TEMPLATE";
@@ -105,6 +126,20 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             <StickyNote className="w-3 h-3" />
             <span>Note</span>
           </button>
+          {canTranslateManual && (
+            <button
+              type="button"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onTranslateMessage?.(m.id);
+              }}
+              title={hasTranslation ? "Refresh English translation" : "Translate message to English"}
+              className="cc-press cc-pill cc-pill-sm text-[10.5px] font-medium text-[#008069] hover:bg-emerald-50 cursor-pointer"
+            >
+              <Languages className="w-3 h-3" />
+              <span>Translate</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(ev) => {
@@ -249,6 +284,47 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             className="text-[14px] leading-[1.52] tracking-[-0.006em]"
             onPhoneClick={onOpenNewChatWithPhone}
           />
+        )}
+
+        {isTranslating && !hasTranslation && (
+          <div className="mt-2 pt-1.5 border-t border-black/10 flex items-center gap-1.5 text-[11.5px] text-[#008069]">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>Translating to English...</span>
+          </div>
+        )}
+
+        {hasTranslation && savedTranslation && (
+          <div className="mt-2 pt-1.5 border-t border-black/10 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069]">
+                <Languages className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isOutbound
+                    ? `English meaning (sent in ${savedTranslation.sourceLanguage})`
+                    : `English translation (from ${savedTranslation.sourceLanguage})`}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setHideTranslation((v) => !v);
+                }}
+                className="text-[10.5px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+              >
+                {hideTranslation ? "Show" : "Hide"}
+              </button>
+            </div>
+            {!hideTranslation && (
+              <div className="rounded-lg bg-black/[0.035] px-2.5 py-1.5 text-[13px] leading-relaxed text-[#1f2c33]">
+                <WhatsAppFormattedText
+                  text={savedTranslation.englishText}
+                  className="text-[13px] leading-relaxed"
+                  onPhoneClick={onOpenNewChatWithPhone}
+                />
+              </div>
+            )}
+          </div>
         )}
 
         {ctaButton && (

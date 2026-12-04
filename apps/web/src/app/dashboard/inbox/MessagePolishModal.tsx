@@ -1,14 +1,20 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Loader2, Send, X } from "lucide-react";
+import { Check, Languages, Loader2, Send, X } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
+import type {
+  CustomerDetectedLanguage,
+  MessageAiTranslationData,
+} from "./inbox-helpers";
 
 export interface MessagePolishModalState {
   convId: string;
   recipientName: string;
   originalText: string;
   enhancedText: string;
+  nativeText?: string | null;
+  customerLanguage?: CustomerDetectedLanguage | null;
   loading: boolean;
   changed: boolean;
 }
@@ -19,14 +25,19 @@ export function MessagePolishModal({
   onCancel,
 }: {
   state: MessagePolishModalState | null;
-  onSendChosen: (chosenText: string) => void;
+  onSendChosen: (
+    chosenText: string,
+    aiTranslationMeta?: MessageAiTranslationData | null
+  ) => void;
   onCancel: () => void;
 }) {
   const [editedEnhanced, setEditedEnhanced] = useState("");
+  const [editedNative, setEditedNative] = useState("");
 
   useEffect(() => {
     if (state) {
       setEditedEnhanced(state.enhancedText || state.originalText);
+      setEditedNative(state.nativeText || state.originalText);
     }
   }, [state]);
 
@@ -44,7 +55,27 @@ export function MessagePolishModal({
 
   if (!state) return null;
 
-  const trimmedEnhanced = editedEnhanced.trim() || state.enhancedText || state.originalText;
+  const trimmedEnhanced =
+    editedEnhanced.trim() || state.enhancedText || state.originalText;
+  const hasNativeOption = Boolean(
+    state.customerLanguage &&
+      state.customerLanguage.languageCode !== "en" &&
+      (state.loading || (state.nativeText && state.nativeText.trim()))
+  );
+  const langName = state.customerLanguage?.languageName || "Customer Language";
+  const langCode = state.customerLanguage?.languageCode || "und";
+  const trimmedNative =
+    editedNative.trim() || state.nativeText || state.enhancedText || state.originalText;
+
+  const buildNativeMeta = (): MessageAiTranslationData | null =>
+    state.customerLanguage
+      ? {
+          sourceLanguage: langName,
+          sourceLanguageCode: langCode,
+          englishText: trimmedEnhanced,
+          direction: "OUTBOUND_NATIVE",
+        }
+      : null;
 
   return (
     <div
@@ -61,10 +92,14 @@ export function MessagePolishModal({
         <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-3 bg-neutral-50">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-neutral-900 truncate">
-              Quick Spelling &amp; Tone Check
+              {hasNativeOption
+                ? `Choose Reply Language (${langName} or English)`
+                : "Quick Spelling & Tone Check"}
             </h3>
             <p className="text-[11px] text-neutral-500 truncate">
-              Choose which version to send to {state.recipientName}
+              {hasNativeOption
+                ? `${state.recipientName} wrote in ${langName}. Choose which version to send.`
+                : `Choose which version to send to ${state.recipientName}`}
             </p>
           </div>
           <button
@@ -78,10 +113,79 @@ export function MessagePolishModal({
         </div>
 
         <div className="p-4 space-y-3 bg-white">
-          {/* Option 1: Enhanced Version */}
-          <div className="rounded-xl border border-[#00a884]/50 bg-emerald-50/45 p-3 space-y-2">
+          {hasNativeOption && (
+            <div className="rounded-xl border border-[#00a884]/60 bg-emerald-50/55 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#008069] inline-flex items-center gap-1.5">
+                  {state.loading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Translating into {langName}...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Languages className="w-3.5 h-3.5" />
+                      <span>In {langName} (Customer&apos;s Language)</span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              {state.loading ? (
+                <div className="space-y-2 py-1">
+                  <div className="h-4 w-5/6 rounded-lg cc-skeleton" />
+                  <div className="h-4 w-2/3 rounded-lg cc-skeleton" />
+                </div>
+              ) : (
+                <textarea
+                  rows={3}
+                  value={editedNative}
+                  onChange={(e) => setEditedNative(e.target.value)}
+                  className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus:outline-none focus:border-[#00a884] resize-none"
+                />
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={state.loading || !trimmedNative || !trimmedEnhanced}
+                  onClick={() =>
+                    onSendChosen(
+                      `${trimmedNative}\n\n${trimmedEnhanced}`,
+                      buildNativeMeta()
+                    )
+                  }
+                  className="text-xs font-medium text-[#008069] hover:bg-emerald-100/70 px-2.5 py-1 rounded-lg border border-emerald-200 bg-white disabled:opacity-45 cursor-pointer"
+                >
+                  Send Both ({langName} + English)
+                </button>
+                <button
+                  type="button"
+                  disabled={state.loading || !trimmedNative}
+                  onClick={() => onSendChosen(trimmedNative, buildNativeMeta())}
+                  className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-45 cursor-pointer"
+                >
+                  <WhatsAppLogoIcon size={13} />
+                  <span>Send in {langName}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* English Enhanced Version */}
+          <div
+            className={`rounded-xl border p-3 space-y-2 ${
+              hasNativeOption
+                ? "border-neutral-200 bg-neutral-50/60"
+                : "border-[#00a884]/50 bg-emerald-50/45"
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#008069] inline-flex items-center gap-1.5">
+              <span
+                className={`text-xs font-semibold inline-flex items-center gap-1.5 ${
+                  hasNativeOption ? "text-neutral-800" : "text-[#008069]"
+                }`}
+              >
                 {state.loading ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -89,8 +193,12 @@ export function MessagePolishModal({
                   </>
                 ) : (
                   <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Enhanced Reply (Recommended)</span>
+                    <Check className="w-3.5 h-3.5 text-[#008069]" />
+                    <span>
+                      {hasNativeOption
+                        ? "In English"
+                        : "Enhanced Reply (Recommended)"}
+                    </span>
                   </>
                 )}
               </span>
@@ -112,12 +220,12 @@ export function MessagePolishModal({
                 value={editedEnhanced}
                 onChange={(e) => setEditedEnhanced(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !hasNativeOption) {
                     e.preventDefault();
-                    onSendChosen(trimmedEnhanced);
+                    onSendChosen(trimmedEnhanced, null);
                   }
                 }}
-                className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus:outline-none focus:border-[#00a884] resize-none"
+                className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-[13.5px] text-neutral-900 leading-relaxed focus:outline-none focus:border-[#00a884] resize-none"
               />
             )}
 
@@ -125,16 +233,18 @@ export function MessagePolishModal({
               <button
                 type="button"
                 disabled={state.loading || !trimmedEnhanced}
-                onClick={() => onSendChosen(trimmedEnhanced)}
-                className="cc-btn cc-btn-sm cc-btn-primary disabled:opacity-45 cursor-pointer"
+                onClick={() => onSendChosen(trimmedEnhanced, null)}
+                className={`cc-btn cc-btn-sm ${
+                  hasNativeOption ? "cc-btn-secondary" : "cc-btn-primary"
+                } disabled:opacity-45 cursor-pointer`}
               >
                 <WhatsAppLogoIcon size={13} />
-                <span>Send Enhanced</span>
+                <span>{hasNativeOption ? "Send in English" : "Send Enhanced"}</span>
               </button>
             </div>
           </div>
 
-          {/* Option 2: Original Message */}
+          {/* Original Message */}
           <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-neutral-700">
@@ -154,7 +264,7 @@ export function MessagePolishModal({
               </button>
               <button
                 type="button"
-                onClick={() => onSendChosen(state.originalText)}
+                onClick={() => onSendChosen(state.originalText, null)}
                 className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
               >
                 <Send className="w-3 h-3" />

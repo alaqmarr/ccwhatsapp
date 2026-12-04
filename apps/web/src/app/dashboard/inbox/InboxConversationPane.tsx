@@ -30,6 +30,11 @@ import { MessageTimeline } from "./MessageTimeline";
 import { InboxComposer, type CombinedQuickReplyItem } from "./InboxComposer";
 import { InboxComposerPopoversSlot } from "./InboxComposerPopoversSlot";
 import type { VerifiedLocationInfo } from "./ComposerPopovers";
+import {
+  detectClientNonEnglishHint,
+  type CustomerDetectedLanguage,
+  type MessageAiTranslationData,
+} from "./inbox-helpers";
 import { MyLeadsChatWindow } from "./MyLeadsChatWindow";
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
 
@@ -285,11 +290,171 @@ export function InboxConversationPane({
   const [chatSearchIdx, setChatSearchIdx] = useState(0);
   const chatSearchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [translationsByMsgId, setTranslationsByMsgId] = useState<
+    Record<string, MessageAiTranslationData>
+  >({});
+  const [translatingMsgIds, setTranslatingMsgIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [translatingDraft, setTranslatingDraft] = useState(false);
+  const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     setChatSearchOpen(false);
     setChatSearchQuery("");
     setChatSearchIdx(0);
+    setTranslationsByMsgId({});
+    setTranslatingMsgIds(new Set());
+    requestedTranslateIdsRef.current.clear();
   }, [selectedId]);
+
+  const customerDetectedLanguage = useMemo<CustomerDetectedLanguage | null>(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.direction !== "INBOUND") continue;
+      const saved =
+        translationsByMsgId[m.id] ||
+        (m.metadata?.aiTranslation as MessageAiTranslationData | undefined);
+      if (saved?.sourceLanguage && saved?.sourceLanguageCode && saved.sourceLanguageCode !== "en") {
+        const hint = detectClientNonEnglishHint(m.body);
+        return {
+          languageName: saved.sourceLanguage,
+          languageCode: saved.sourceLanguageCode,
+          script: hint?.script || "NATIVE",
+        };
+      }
+      const hint = detectClientNonEnglishHint(m.body);
+      if (hint) {
+        return hint;
+      }
+    }
+    return null;
+  }, [messages, translationsByMsgId]);
+
+  useEffect(() => {
+    if (!selectedId || messages.length === 0) return;
+    const pendingIds: string[] = [];
+    for (const m of messages) {
+      if (m.direction !== "INBOUND") continue;
+      const saved = m.metadata?.aiTranslation as MessageAiTranslationData | undefined;
+      if (saved?.englishText || translationsByMsgId[m.id]) continue;
+      if (requestedTranslateIdsRef.current.has(m.id)) continue;
+      if (detectClientNonEnglishHint(m.body)) {
+        pendingIds.push(m.id);
+      }
+    }
+    if (pendingIds.length === 0) return;
+
+    const batch = pendingIds.slice(-6);
+    for (const id of batch) requestedTranslateIdsRef.current.add(id);
+    setTranslatingMsgIds((prev) => {
+      const next = new Set(prev);
+      for (const id of batch) next.add(id);
+      return next;
+    });
+
+    let cancelled = false;
+    void fetch(`/api/conversations/${selectedId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "translate_messages",
+        messageIds: batch,
+      }),
+    })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (cancelled || !data?.ok || !data?.translations) return;
+        setTranslationsByMsgId((prev) => ({
+          ...prev,
+          ...(data.translations as Record<string, MessageAiTranslationData>),
+        }));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (cancelled) return;
+        setTranslatingMsgIds((prev) => {
+          const next = new Set(prev);
+          for (const id of batch) next.delete(id);
+          return next;
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, messages, translationsByMsgId]);
+
+  const handleTranslateSingleMessage = useCallback(
+    async (msgId: string) => {
+      if (!selectedId) return;
+      setTranslatingMsgIds((prev) => {
+        const next = new Set(prev);
+        next.add(msgId);
+        return next;
+      });
+      try {
+        const res = await fetch(`/api/conversations/${selectedId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "translate_messages",
+            messageIds: [msgId],
+            force: true,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.ok && data?.translations) {
+          setTranslationsByMsgId((prev) => ({
+            ...prev,
+            ...(data.translations as Record<string, MessageAiTranslationData>),
+          }));
+        } else {
+          showToast(data?.error || "Could not translate message right now.");
+        }
+      } catch {
+        showToast("Network error while translating message.");
+      } finally {
+        setTranslatingMsgIds((prev) => {
+          const next = new Set(prev);
+          next.delete(msgId);
+          return next;
+        });
+      }
+    },
+    [selectedId, showToast]
+  );
+
+  const handleTranslateDraftInComposer = useCallback(async () => {
+    if (!selectedId || !customerDetectedLanguage || !replyText.trim() || translatingDraft) {
+      return;
+    }
+    setTranslatingDraft(true);
+    try {
+      const res = await fetch(`/api/conversations/${selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "translate_draft",
+          text: replyText.trim(),
+          targetLanguage: customerDetectedLanguage.languageName,
+          targetLanguageCode: customerDetectedLanguage.languageCode,
+          script: customerDetectedLanguage.script,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && typeof data?.translatedText === "string" && data.translatedText.trim()) {
+        setReplyText(data.translatedText.trim());
+        showToast(`Draft translated to ${customerDetectedLanguage.languageName}.`);
+      } else {
+        showToast(data?.error || "Could not translate reply right now.");
+      }
+    } catch {
+      showToast("Network error while translating draft.");
+    } finally {
+      setTranslatingDraft(false);
+    }
+  }, [selectedId, customerDetectedLanguage, replyText, translatingDraft, setReplyText, showToast]);
 
   const chatSearchMatches = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
@@ -693,6 +858,9 @@ export function InboxConversationPane({
               setComposerMode("TEMPLATE");
               setTemplateDialogOpen(true);
             }}
+            translationsByMsgId={translationsByMsgId}
+            translatingMsgIds={translatingMsgIds}
+            onTranslateMessage={(msgId) => void handleTranslateSingleMessage(msgId)}
             scrollTargetRef={timelineScrollRef}
           />
 
@@ -798,6 +966,9 @@ export function InboxConversationPane({
             onOpenQuickRepliesModal={() => setShowQuickRepliesModal(true)}
             onJumpToQuotedMessage={jumpToQuotedMessage}
             onMoveDraftToNote={moveDraftToNote}
+            customerLanguage={customerDetectedLanguage}
+            translatingDraft={translatingDraft}
+            onTranslateDraft={() => void handleTranslateDraftInComposer()}
             onSubmit={(e) => void handleComposerSubmit(e)}
             onShowToast={showToast}
           />

@@ -392,3 +392,99 @@ export function mergeChatAndVaultSharedMedia(
     b.createdAt.localeCompare(a.createdAt)
   );
 }
+
+export interface MessageAiTranslationData {
+  sourceLanguage: string;
+  sourceLanguageCode: string;
+  englishText: string;
+  translatedAt?: string;
+  direction?: "INBOUND_TO_EN" | "OUTBOUND_NATIVE";
+}
+
+export interface CustomerDetectedLanguage {
+  languageCode: string;
+  languageName: string;
+  script: "NATIVE" | "ROMANIZED" | "ENGLISH";
+}
+
+const CLIENT_MARATHI_MARKERS = [
+  "आहे",
+  "तुम्ही",
+  "पाहिजे",
+  "मला",
+  "सांगा",
+  "आम्ही",
+  "कसे",
+];
+
+const CLIENT_ROMANIZED_HI = [
+  "namaste",
+  "mujhe",
+  "chahiye",
+  "chahie",
+  "banwana",
+  "bataiye",
+  "batao",
+  "kitna",
+  "kimat",
+  "keemat",
+  "kya aap",
+  "bhej do",
+  "bhejo",
+  "bhaiya",
+  "karna hai",
+  "milega",
+];
+
+export function detectClientNonEnglishHint(
+  rawText: string | null | undefined
+): CustomerDetectedLanguage | null {
+  const text = String(rawText || "").trim();
+  if (!text) return null;
+
+  if (/[\u0900-\u097F]/.test(text)) {
+    const isMarathi = CLIENT_MARATHI_MARKERS.some((w) => text.includes(w));
+    return {
+      languageCode: isMarathi ? "mr" : "hi",
+      languageName: isMarathi ? "Marathi" : "Hindi",
+      script: "NATIVE",
+    };
+  }
+  if (/[\u0C00-\u0C7F]/.test(text)) {
+    return { languageCode: "te", languageName: "Telugu", script: "NATIVE" };
+  }
+  if (/[\u0B80-\u0BFF]/.test(text)) {
+    return { languageCode: "ta", languageName: "Tamil", script: "NATIVE" };
+  }
+  if (/[\u0C80-\u0CFF]/.test(text)) {
+    return { languageCode: "kn", languageName: "Kannada", script: "NATIVE" };
+  }
+  if (/[\u0D00-\u0D7F]/.test(text)) {
+    return { languageCode: "ml", languageName: "Malayalam", script: "NATIVE" };
+  }
+  if (/[\u0A80-\u0AFF]/.test(text)) {
+    return { languageCode: "gu", languageName: "Gujarati", script: "NATIVE" };
+  }
+  if (/[\u0980-\u09FF]/.test(text)) {
+    return { languageCode: "bn", languageName: "Bengali", script: "NATIVE" };
+  }
+  if (/[\u0A00-\u0A7F]/.test(text)) {
+    return { languageCode: "pa", languageName: "Punjabi", script: "NATIVE" };
+  }
+  if (/[\u0B00-\u0B7F]/.test(text)) {
+    return { languageCode: "or", languageName: "Odia", script: "NATIVE" };
+  }
+  if (/[\u0600-\u06FF]/.test(text)) {
+    return { languageCode: "ur", languageName: "Urdu", script: "NATIVE" };
+  }
+
+  const lower = text.toLowerCase();
+  const hiMatches = CLIENT_ROMANIZED_HI.filter((m) =>
+    new RegExp(`\\b${m.replace(/\s+/g, "\\s+")}\\b`, "i").test(lower)
+  ).length;
+  if (hiMatches >= 2) {
+    return { languageCode: "hi", languageName: "Hindi", script: "ROMANIZED" };
+  }
+
+  return null;
+}

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import {
   FileText,
+  Languages,
   Link2,
   Loader2,
   Lock,
@@ -29,7 +30,10 @@ import type {
 } from "@/lib/inbox-server-data";
 import { ComposerNonOwnerBanner } from "./ComposerNonOwnerBanner";
 import { ComposerToolbarAndBars } from "./ComposerToolbarAndBars";
-import { shouldRouteTextAsInternalNote } from "./inbox-helpers";
+import {
+  shouldRouteTextAsInternalNote,
+  type CustomerDetectedLanguage,
+} from "./inbox-helpers";
 import {
   extractFilesFromClipboard,
   uploadChatFileToStage,
@@ -86,6 +90,9 @@ export function InboxComposer({
   onOpenTemplateDialog,
   onOpenQuickRepliesModal,
   onJumpToQuotedMessage,
+  customerLanguage,
+  translatingDraft,
+  onTranslateDraft,
   onSubmit,
   onShowToast,
 }: {
@@ -132,6 +139,9 @@ export function InboxComposer({
   onOpenQuickRepliesModal: () => void;
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
   onMoveDraftToNote: (text: string) => void;
+  customerLanguage?: CustomerDetectedLanguage | null;
+  translatingDraft?: boolean;
+  onTranslateDraft?: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onShowToast: (msg: string) => void;
 }) {
@@ -458,6 +468,38 @@ export function InboxComposer({
               )}
             </div>
           )}
+
+          {!isAtNote &&
+            windowOpen &&
+            customerLanguage &&
+            customerLanguage.languageCode !== "en" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-emerald-50/95 border border-emerald-200 text-[11.5px] text-emerald-950">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Languages className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                  <span className="truncate">
+                    Customer wrote in <strong>{customerLanguage.languageName}</strong>. Choose{" "}
+                    {customerLanguage.languageName} or English when sending.
+                  </span>
+                </span>
+                {onTranslateDraft && (
+                  <button
+                    type="button"
+                    disabled={translatingDraft || !replyText.trim()}
+                    onClick={onTranslateDraft}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-45 text-[11px] font-semibold text-[#008069] cursor-pointer shrink-0 transition-colors"
+                  >
+                    {translatingDraft ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Translating...</span>
+                      </>
+                    ) : (
+                      <span>Translate draft to {customerLanguage.languageName}</span>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
 
           {recording ? (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-rose-200 px-3.5 py-2 cc-page-in shadow-2xs">

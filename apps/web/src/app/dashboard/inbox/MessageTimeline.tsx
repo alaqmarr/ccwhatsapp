@@ -20,6 +20,7 @@ import type { TemplateCustomerContext } from "@/lib/template-variables";
 import { AssignmentEventCard } from "./AssignmentEventCard";
 import { ChatMessageBubble } from "./ChatMessageBubble";
 import { EmptyChatStarterTemplates } from "./EmptyChatStarterTemplates";
+import type { MessageAiTranslationData } from "./inbox-helpers";
 import { InternalNoteBubble } from "./InternalNoteBubble";
 
 type TimelineRow =
@@ -60,6 +61,9 @@ export function MessageTimeline({
   customerContext,
   onSendReadyTemplate,
   onOpenTemplateDialog,
+  translationsByMsgId,
+  translatingMsgIds,
+  onTranslateMessage,
   scrollTargetRef,
 }: {
   conversationId: string;
@@ -99,6 +103,9 @@ export function MessageTimeline({
   customerContext: TemplateCustomerContext;
   onSendReadyTemplate: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
   onOpenTemplateDialog: () => void;
+  translationsByMsgId?: Record<string, MessageAiTranslationData>;
+  translatingMsgIds?: ReadonlySet<string>;
+  onTranslateMessage?: (msgId: string) => void;
   scrollTargetRef?: React.MutableRefObject<((msgId: string) => void) | null>;
 }) {
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -368,6 +375,9 @@ export function MessageTimeline({
                   <ChatMessageBubble
                     message={row.message}
                     isHighlighted={highlightedMsgId === row.message.id}
+                    aiTranslation={translationsByMsgId?.[row.message.id] || null}
+                    isTranslating={Boolean(translatingMsgIds?.has(row.message.id))}
+                    onTranslateMessage={onTranslateMessage}
                     onStartReplyToMessage={onStartReplyToMessage}
                     onStartNoteReplyToMessage={onStartNoteReplyToMessage}
                     onJumpToQuotedMessage={onJumpToQuotedMessage}

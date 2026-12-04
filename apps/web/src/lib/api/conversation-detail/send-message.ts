@@ -196,7 +196,7 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
   const friendlySendError = !sendRes.ok
     ? explainMetaWhatsAppError(sendRes.metaErrorCode, sendRes.error)
     : null;
-  const metadataJson = buildOutboundMetadataJson({
+  const baseMetadataJson = buildOutboundMetadataJson({
     replyMeta,
     ctaButtonMeta,
     locationPin,
@@ -210,6 +210,39 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
         }
       : null,
   });
+
+  let metadataJson = baseMetadataJson;
+  const rawAiTranslation = body.aiTranslation as
+    | {
+        sourceLanguage?: unknown;
+        sourceLanguageCode?: unknown;
+        englishText?: unknown;
+        direction?: unknown;
+      }
+    | null
+    | undefined;
+  if (
+    rawAiTranslation &&
+    typeof rawAiTranslation.englishText === "string" &&
+    rawAiTranslation.englishText.trim()
+  ) {
+    try {
+      const parsedMeta = JSON.parse(baseMetadataJson || "{}") as Record<string, unknown>;
+      parsedMeta.aiTranslation = {
+        sourceLanguage: String(rawAiTranslation.sourceLanguage || "Customer Language").trim(),
+        sourceLanguageCode: String(rawAiTranslation.sourceLanguageCode || "und").trim().toLowerCase(),
+        englishText: rawAiTranslation.englishText.trim().slice(0, 1200),
+        translatedAt: nowIso,
+        direction:
+          rawAiTranslation.direction === "INBOUND_TO_EN"
+            ? "INBOUND_TO_EN"
+            : "OUTBOUND_NATIVE",
+      };
+      metadataJson = JSON.stringify(parsedMeta);
+    } catch {
+      // keep baseMetadataJson
+    }
+  }
 
   let pinMsgId: string | null = null;
   if (pinSend && locationPin) {
