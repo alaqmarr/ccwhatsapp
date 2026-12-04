@@ -4,7 +4,10 @@ import type {
   OrderTrackingRecord,
 } from "@cc/database";
 import type { UserRole } from "@cc/rbac";
-import type { InboxQuickFilter } from "../inbox-filter-helpers";
+import type {
+  InboxAudienceTab,
+  InboxQuickFilter,
+} from "../inbox-filter-helpers";
 
 export type { CustomerSharedMediaRecord };
 
@@ -35,6 +38,8 @@ export interface ConversationSummary {
   tags: string[];
   pinnedAt?: string | null;
   collaborators: ConversationCollaborator[];
+  isInternalTeamChat?: boolean;
+  internalTeamRole?: string | null;
 }
 
 export interface QuotedMessageRef {
@@ -270,6 +275,7 @@ export interface InitialInboxPayload {
   initialSelectedId: string | null;
   initialDetail: ConversationDetailBundle | null;
   initialFilter?: InboxQuickFilter;
+  initialAudienceTab?: InboxAudienceTab;
   requestedChatId?: string;
   teams: TeamOption[];
   staffList: StaffOption[];

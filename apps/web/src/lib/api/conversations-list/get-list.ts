@@ -2,6 +2,14 @@ import { NextResponse } from "next/server";
 import type { AuthenticatedUser } from "@cc/auth";
 import { getRawLibSqlClient, parseConversationCollaborators } from "@cc/database";
 import { ensureBackgroundWorkersRunning } from "@cc/workers";
+import {
+  classifyConversationAudience,
+  getInternalTeamPhoneMap,
+} from "@/lib/inbox-server/internal-team-phones";
+import {
+  matchesInboxAudienceTab,
+  normalizeInboxAudienceTab,
+} from "@/lib/inbox-filter-helpers";
 
 async function fetchMissingLastMessageFallback(
   conv: ReturnType<typeof getRawLibSqlClient>,
@@ -51,6 +59,9 @@ export async function handleGetConversations(
   const mineOnly = searchParams.get("mine") === "1";
   const staffFilter = searchParams.get("staffId") || "ALL";
   const activeOnly = searchParams.get("activeOnly") === "1";
+  const audienceTabFilter = normalizeInboxAudienceTab(
+    searchParams.get("audience")
+  );
   const searchQuery = (searchParams.get("q") || "").trim();
   const requestedLimit = Number(searchParams.get("limit") || 400);
   const limit = Math.min(
@@ -92,18 +103,21 @@ export async function handleGetConversations(
   const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
   args.push(limit);
 
-  const res = await conv.execute({
-    sql: `SELECT c.*
-          FROM conversations c
-          ${whereSql}
-          ORDER BY
-            CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
-            c.pinned_at DESC,
-            datetime(c.last_message_at) DESC,
-            c.last_message_at DESC
-          LIMIT ?`,
-    args,
-  });
+  const [res, internalTeamMap] = await Promise.all([
+    conv.execute({
+      sql: `SELECT c.*
+            FROM conversations c
+            ${whereSql}
+            ORDER BY
+              CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+              c.pinned_at DESC,
+              datetime(c.last_message_at) DESC,
+              c.last_message_at DESC
+            LIMIT ?`,
+      args,
+    }),
+    getInternalTeamPhoneMap(),
+  ]);
 
   const missingIds = res.rows
     .filter((r) => !r.last_message_direction || !r.last_message_status)
@@ -120,14 +134,31 @@ export async function handleGetConversations(
       ? String(r.last_message_status)
       : fb?.status || null;
 
+    const parsedTags: string[] = (() => {
+      try {
+        const arr = JSON.parse(String(r.tags_json || "[]"));
+        return Array.isArray(arr) ? arr.map(String) : [];
+      } catch {
+        return [];
+      }
+    })();
+    const smartCategory = String(r.smart_category);
+    const customerPhone = String(r.customer_phone);
+    const audience = classifyConversationAudience({
+      customerPhone,
+      tags: parsedTags,
+      smartCategory,
+      teamMap: internalTeamMap,
+    });
+
     return {
       id: cid,
-      customerPhone: String(r.customer_phone),
+      customerPhone,
       customerName: String(r.customer_name),
       customerId: r.customer_id ? String(r.customer_id) : null,
       status: String(r.status),
       priority: String(r.priority),
-      smartCategory: String(r.smart_category),
+      smartCategory,
       assignedStaffId: r.assigned_staff_id ? String(r.assigned_staff_id) : null,
       assignedStaffName: r.assigned_staff_name
         ? String(r.assigned_staff_name)
@@ -149,15 +180,11 @@ export async function handleGetConversations(
       windowExpiresAt: r.window_expires_at ? String(r.window_expires_at) : null,
       resolutionSummary: r.resolution_summary ? String(r.resolution_summary) : null,
       resolvedByName: r.resolved_by_name ? String(r.resolved_by_name) : null,
-      tags: (() => {
-        try {
-          return JSON.parse(String(r.tags_json || "[]"));
-        } catch {
-          return [];
-        }
-      })(),
+      tags: parsedTags,
       pinnedAt: r.pinned_at ? String(r.pinned_at) : null,
       collaborators: parseConversationCollaborators(r.collaborators_json),
+      isInternalTeamChat: audience.isInternalTeamChat,
+      internalTeamRole: audience.internalTeamRole,
     };
   });
 
@@ -194,6 +221,9 @@ export async function handleGetConversations(
         c.assignedStaffId === staffFilter ||
         c.collaborators.some((cb) => cb.staffId === staffFilter)
     );
+  }
+  if (audienceTabFilter) {
+    items = items.filter((c) => matchesInboxAudienceTab(c, audienceTabFilter));
   }
 
   return NextResponse.json({ ok: true, conversations: items });

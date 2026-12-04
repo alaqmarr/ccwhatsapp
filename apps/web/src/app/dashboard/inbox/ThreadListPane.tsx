@@ -16,6 +16,7 @@ import {
   formatThreadTimeIst,
   stripWhatsAppFormatting,
 } from "@cc/ui";
+import type { InboxAudienceTab } from "@/lib/inbox-store";
 import type { ConversationSummary } from "@/lib/inbox-server-data";
 import { getInitials } from "./inbox-helpers";
 
@@ -125,13 +126,20 @@ const ThreadRow = React.memo(function ThreadRow({
 
       <div className="relative z-10 flex-1 min-w-0 pointer-events-none">
         <div className="flex items-center justify-between gap-2 min-w-0">
-          <span
-            className={`text-[14px] tracking-[-0.012em] text-[#111b21] truncate ${
-              t.unreadCount > 0 ? "font-bold" : "font-semibold"
-            }`}
-          >
-            {t.customerName}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`text-[14px] tracking-[-0.012em] text-[#111b21] truncate ${
+                t.unreadCount > 0 ? "font-bold" : "font-semibold"
+              }`}
+            >
+              {t.customerName}
+            </span>
+            {t.isInternalTeamChat && (
+              <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#f0f2f5] text-[#54656f] border border-[#dfe3e7] font-medium shrink-0">
+                {t.internalTeamRole || "Staff"}
+              </span>
+            )}
+          </div>
           <span
             suppressHydrationWarning
             className={`text-[11px] tabular-nums shrink-0 ${
@@ -229,6 +237,7 @@ const ThreadRow = React.memo(function ThreadRow({
 });
 
 export function ThreadListPane({
+  audienceTab = "CUSTOMERS",
   filteredThreads,
   selectedId,
   bulkMode,
@@ -251,6 +260,7 @@ export function ThreadListPane({
   onToggleBulk,
   onTogglePin,
 }: {
+  audienceTab?: InboxAudienceTab;
   filteredThreads: ConversationSummary[];
   selectedId: string | null;
   bulkMode: boolean;
@@ -311,61 +321,65 @@ export function ThreadListPane({
           />
         </div>
       )}
-      <button
-        type="button"
-        onClick={onSelectMyLeads}
-        className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors cursor-pointer border-b border-[#d1d7db] border-l-[3.5px] ${
-          isMyLeadsSelected
-            ? "bg-[#e8f5f0] border-l-[#008069]"
-            : "bg-[#f6fbf9] hover:bg-[#edf7f2] border-l-[#008069]"
-        }`}
-      >
-        <div className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center bg-[#008069] text-white relative">
-          <UserCheck className="w-5 h-5" />
-          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-emerald-200 flex items-center justify-center ring-1 ring-white">
-            <Pin className="w-2.5 h-2.5" />
-          </span>
-        </div>
+      {audienceTab === "CUSTOMERS" && (
+        <button
+          type="button"
+          onClick={onSelectMyLeads}
+          className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors cursor-pointer border-b border-[#d1d7db] border-l-[3.5px] ${
+            isMyLeadsSelected
+              ? "bg-[#e8f5f0] border-l-[#008069]"
+              : "bg-[#f6fbf9] hover:bg-[#edf7f2] border-l-[#008069]"
+          }`}
+        >
+          <div className="w-11 h-11 rounded-full shrink-0 flex items-center justify-center bg-[#008069] text-white relative">
+            <UserCheck className="w-5 h-5" />
+            <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#008069] border border-emerald-200 flex items-center justify-center ring-1 ring-white">
+              <Pin className="w-2.5 h-2.5" />
+            </span>
+          </div>
 
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[14px] font-semibold tracking-[-0.015em] text-[#111b21] truncate">
-                MY LEADS
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold border border-emerald-200 shrink-0">
-                Pinned
-              </span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[14px] font-semibold tracking-[-0.015em] text-[#111b21] truncate">
+                  MY LEADS
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] text-[#008069] text-[10.5px] font-semibold border border-emerald-200 shrink-0">
+                  Pinned
+                </span>
+              </div>
+              {myLeadsLatestAt && (
+                <span
+                  suppressHydrationWarning
+                  className="text-[11px] tabular-nums shrink-0 text-[#008069] font-semibold"
+                >
+                  {formatThreadTimeIst(myLeadsLatestAt, nowMs || serverNowMs)}
+                </span>
+              )}
             </div>
-            {myLeadsLatestAt && (
-              <span
-                suppressHydrationWarning
-                className="text-[11px] tabular-nums shrink-0 text-[#008069] font-semibold"
-              >
-                {formatThreadTimeIst(myLeadsLatestAt, nowMs || serverNowMs)}
-              </span>
-            )}
-          </div>
 
-          <div className="flex items-center justify-between gap-2 mt-0.5">
-            <p className="text-[12.5px] leading-snug text-[#54656f] truncate min-w-0">
-              {myLeadsPreview ||
-                (myLeadsCount > 0
-                  ? `${myLeadsCount} assigned ${myLeadsCount === 1 ? "lead" : "leads"} ready`
-                  : "Tap to view your assigned leads")}
-            </p>
-            {(myLeadsPendingCount > 0 || myLeadsCount > 0) && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0">
-                {myLeadsPendingCount > 0 ? myLeadsPendingCount : myLeadsCount}
-              </span>
-            )}
+            <div className="flex items-center justify-between gap-2 mt-0.5">
+              <p className="text-[12.5px] leading-snug text-[#54656f] truncate min-w-0">
+                {myLeadsPreview ||
+                  (myLeadsCount > 0
+                    ? `${myLeadsCount} assigned ${myLeadsCount === 1 ? "lead" : "leads"} ready`
+                    : "Tap to view your assigned leads")}
+              </p>
+              {(myLeadsPendingCount > 0 || myLeadsCount > 0) && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0">
+                  {myLeadsPendingCount > 0 ? myLeadsPendingCount : myLeadsCount}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+      )}
 
       {filteredThreads.length === 0 ? (
         <div className="p-6 text-center text-xs text-[#667781]">
-          No chats match this filter.
+          {audienceTab === "STAFF_ADMIN"
+            ? "No staff or admin chats match."
+            : "No customer chats match this filter."}
         </div>
       ) : (
         <div

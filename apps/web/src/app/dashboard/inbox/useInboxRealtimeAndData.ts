@@ -55,6 +55,7 @@ export function useInboxRealtimeAndData({
   showToast: (msg: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const audienceTab = useInboxStore((s) => s.audienceTab);
   const quickFilter = useInboxStore((s) => s.quickFilter);
   const teamFilter = useInboxStore((s) => s.teamFilter);
   const staffFilter = useInboxStore((s) => s.staffFilter);
@@ -527,34 +528,60 @@ export function useInboxRealtimeAndData({
     };
   }, [queryClient]);
 
+  const customerThreads = useMemo(
+    () => threads.filter((t) => !t.isInternalTeamChat),
+    [threads]
+  );
+
+  const staffAdminThreads = useMemo(
+    () => threads.filter((t) => Boolean(t.isInternalTeamChat)),
+    [threads]
+  );
+
+  const customerUnreadCount = useMemo(
+    () => customerThreads.filter((t) => t.unreadCount > 0).length,
+    [customerThreads]
+  );
+
+  const staffAdminUnreadCount = useMemo(
+    () => staffAdminThreads.filter((t) => t.unreadCount > 0).length,
+    [staffAdminThreads]
+  );
+
+  const activeAudienceThreads = useMemo(
+    () => (audienceTab === "STAFF_ADMIN" ? staffAdminThreads : customerThreads),
+    [audienceTab, customerThreads, staffAdminThreads]
+  );
+
   const waitingThreadsCount = useMemo(
     () =>
-      threads.filter((t) => t.status !== "RESOLVED" && Boolean(t.waitingSince))
-        .length,
-    [threads]
+      activeAudienceThreads.filter(
+        (t) => t.status !== "RESOLVED" && Boolean(t.waitingSince)
+      ).length,
+    [activeAudienceThreads]
   );
 
   const acrioThreadsCount = useMemo(
     () =>
-      threads.filter(
+      activeAudienceThreads.filter(
         (t) => t.status !== "RESOLVED" && t.assignedStaffId === "ACRIO"
       ).length,
-    [threads]
+    [activeAudienceThreads]
   );
 
   const leadAssignedThreadsCount = useMemo(
     () =>
-      threads.filter(
+      activeAudienceThreads.filter(
         (t) =>
           t.status !== "RESOLVED" &&
           Boolean(t.assignedStaffId) &&
           t.assignedStaffId !== "ACRIO"
       ).length,
-    [threads]
+    [activeAudienceThreads]
   );
 
   const filteredThreads = useMemo(() => {
-    const matched = threads.filter((t) => {
+    const matched = activeAudienceThreads.filter((t) => {
       if (!matchesInboxQuickFilter(t, quickFilter, initialData.currentUserId)) {
         return false;
       }
@@ -573,14 +600,14 @@ export function useInboxRealtimeAndData({
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const hay =
-          `${t.customerName} ${t.customerPhone} ${t.lastMessagePreview} ${t.smartCategory} ${t.assignedTeamName || ""} ${t.assignedStaffName || ""}`.toLowerCase();
+          `${t.customerName} ${t.customerPhone} ${t.lastMessagePreview} ${t.smartCategory} ${t.internalTeamRole || ""} ${t.assignedTeamName || ""} ${t.assignedStaffName || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
     return sortConversationsByPinnedAndDate(matched);
   }, [
-    threads,
+    activeAudienceThreads,
     quickFilter,
     teamFilter,
     staffFilter,
@@ -591,6 +618,11 @@ export function useInboxRealtimeAndData({
   return {
     queryClient,
     threads,
+    audienceTab,
+    customerThreadsCount: customerThreads.length,
+    customerUnreadCount,
+    staffAdminCount: staffAdminThreads.length,
+    staffAdminUnreadCount,
     refreshingThreads,
     threadsError,
     detail,

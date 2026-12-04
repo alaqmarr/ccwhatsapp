@@ -6,11 +6,11 @@ import type {
   StagedComposerAttachment,
 } from "@/components/MediaAttachmentTools";
 import type { QuotedMessageRef } from "@/lib/inbox-server-data";
-import type { InboxQuickFilter } from "./inbox-filter-helpers";
+import type { InboxAudienceTab, InboxQuickFilter } from "./inbox-filter-helpers";
 
 export const MY_LEADS_THREAD_ID = "__MY_LEADS__" as const;
 
-export type { InboxQuickFilter };
+export type { InboxAudienceTab, InboxQuickFilter };
 
 export type InboxComposerMode = "REPLY" | "TEMPLATE" | "NOTE";
 export type InboxRightTab = "PROFILE" | "ORDERS" | "NOTES" | "MEDIA" | "HISTORY";
@@ -23,6 +23,7 @@ interface InboxUiState {
   rightTab: InboxRightTab;
 
   // Thread list filters & bulk selection
+  audienceTab: InboxAudienceTab;
   quickFilter: InboxQuickFilter;
   teamFilter: string;
   staffFilter: string;
@@ -47,6 +48,7 @@ interface InboxUiState {
   setShowRightDrawer: (next: boolean | ((prev: boolean) => boolean)) => void;
   setRightTab: (tab: InboxRightTab) => void;
 
+  setAudienceTab: (tab: InboxAudienceTab) => void;
   setQuickFilter: (f: InboxQuickFilter) => void;
   setTeamFilter: (teamId: string) => void;
   setStaffFilter: (staffId: string) => void;
@@ -85,6 +87,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
   showRightDrawer: true,
   rightTab: "PROFILE",
 
+  audienceTab: "CUSTOMERS",
   quickFilter: "MINE",
   teamFilter: "ALL",
   staffFilter: "ALL",
@@ -138,6 +141,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
     }),
   setRightTab: (rightTab) => set({ rightTab }),
 
+  setAudienceTab: (audienceTab) => set({ audienceTab }),
   setQuickFilter: (quickFilter) => set({ quickFilter }),
   setTeamFilter: (teamFilter) => set({ teamFilter }),
   setStaffFilter: (staffFilter) => set({ staffFilter }),

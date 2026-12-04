@@ -17,6 +17,10 @@ import type { StaffOption, TeamOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 
 export function InboxSidebarHeader({
+  customerThreadsCount,
+  customerUnreadCount,
+  staffAdminCount,
+  staffAdminUnreadCount,
   waitingThreadsCount,
   acrioThreadsCount,
   leadAssignedCount,
@@ -28,6 +32,10 @@ export function InboxSidebarHeader({
   onRefreshThreads,
   onOpenNewChat,
 }: {
+  customerThreadsCount: number;
+  customerUnreadCount: number;
+  staffAdminCount: number;
+  staffAdminUnreadCount: number;
   waitingThreadsCount: number;
   acrioThreadsCount: number;
   leadAssignedCount: number;
@@ -39,6 +47,8 @@ export function InboxSidebarHeader({
   onRefreshThreads: () => void;
   onOpenNewChat: () => void;
 }) {
+  const audienceTab = useInboxStore((s) => s.audienceTab);
+  const setAudienceTab = useInboxStore((s) => s.setAudienceTab);
   const quickFilter = useInboxStore((s) => s.quickFilter);
   const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
   const teamFilter = useInboxStore((s) => s.teamFilter);
@@ -182,6 +192,71 @@ export function InboxSidebarHeader({
             className="cc-progress-indeterminate absolute top-0 left-0 right-0"
           />
         )}
+
+        {(canUseChatFilters || isAdminOrSuperadmin || staffAdminCount > 0) && (
+          <div
+            role="tablist"
+            aria-label="Chat inbox views"
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#f0f2f5] border border-[#e3e7eb]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={audienceTab === "CUSTOMERS"}
+              onClick={() => {
+                setAudienceTab("CUSTOMERS");
+                if (!canUseChatFilters && quickFilter !== "MINE") {
+                  setQuickFilter("MINE");
+                }
+              }}
+              className={`cc-press flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-w-0 ${
+                audienceTab === "CUSTOMERS"
+                  ? "bg-white text-[#111b21] shadow-2xs"
+                  : "text-[#54656f] hover:text-[#111b21]"
+              }`}
+            >
+              <span className="truncate">Customers</span>
+              {customerUnreadCount > 0 ? (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25d366] text-white text-[10.5px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+                  {customerUnreadCount > 99 ? "99+" : customerUnreadCount}
+                </span>
+              ) : (
+                <span className="text-[11px] font-medium tabular-nums text-[#667781] shrink-0">
+                  ({customerThreadsCount})
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={audienceTab === "STAFF_ADMIN"}
+              onClick={() => {
+                setAudienceTab("STAFF_ADMIN");
+                if (quickFilter === "MINE") {
+                  setQuickFilter("ALL");
+                }
+              }}
+              className={`cc-press flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-w-0 ${
+                audienceTab === "STAFF_ADMIN"
+                  ? "bg-white text-[#111b21] shadow-2xs"
+                  : "text-[#54656f] hover:text-[#111b21]"
+              }`}
+            >
+              <span className="truncate">Staff &amp; Admin</span>
+              {staffAdminUnreadCount > 0 ? (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25d366] text-white text-[10.5px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+                  {staffAdminUnreadCount > 99 ? "99+" : staffAdminUnreadCount}
+                </span>
+              ) : (
+                <span className="text-[11px] font-medium tabular-nums text-[#667781] shrink-0">
+                  ({staffAdminCount})
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+
         <div className="relative">
           <Search className="w-4 h-4 text-[#54656f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -205,14 +280,20 @@ export function InboxSidebarHeader({
 
         {canUseChatFilters && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {(
-              [
-                { key: "ALL", label: "All" },
-                { key: "MINE", label: "Mine" },
-                { key: "UNREAD", label: "Unread" },
-                { key: "ACTIVE", label: "Open" },
-                { key: "RESOLVED", label: "Done" },
-              ] as const
+            {(audienceTab === "STAFF_ADMIN"
+              ? ([
+                  { key: "ALL", label: "All" },
+                  { key: "UNREAD", label: "Unread" },
+                  { key: "ACTIVE", label: "Open" },
+                  { key: "RESOLVED", label: "Done" },
+                ] as const)
+              : ([
+                  { key: "ALL", label: "All" },
+                  { key: "MINE", label: "Mine" },
+                  { key: "UNREAD", label: "Unread" },
+                  { key: "ACTIVE", label: "Open" },
+                  { key: "RESOLVED", label: "Done" },
+                ] as const)
             ).map((pill) => {
               const active = quickFilter === pill.key;
               return (

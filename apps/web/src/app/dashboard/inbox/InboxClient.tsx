@@ -45,6 +45,7 @@ export function InboxClient({
   const showRightDrawer = useInboxStore((s) => s.showRightDrawer);
   const setShowRightDrawer = useInboxStore((s) => s.setShowRightDrawer);
   const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
+  const setAudienceTab = useInboxStore((s) => s.setAudienceTab);
   const setTeamFilter = useInboxStore((s) => s.setTeamFilter);
   const setStaffFilter = useInboxStore((s) => s.setStaffFilter);
   const setSearchQuery = useInboxStore((s) => s.setSearchQuery);
@@ -163,10 +164,16 @@ export function InboxClient({
   }, [setShowRightDrawer]);
 
   useEffect(() => {
-    const navKey = `${initialData.requestedChatId || ""}|${initialData.initialFilter || ""}`;
+    const navKey = `${initialData.requestedChatId || ""}|${initialData.initialFilter || ""}|${initialData.initialAudienceTab || ""}`;
     if (lastAppliedNavKeyRef.current !== navKey) {
       lastAppliedNavKeyRef.current = navKey;
-      if (!canUseChatFilters) {
+      setAudienceTab(initialData.initialAudienceTab || "CUSTOMERS");
+      if (initialData.initialAudienceTab === "STAFF_ADMIN") {
+        setQuickFilter(initialData.initialFilter || "ALL");
+        setTeamFilter("ALL");
+        setStaffFilter("ALL");
+        setSearchQuery("");
+      } else if (!canUseChatFilters) {
         setQuickFilter("MINE");
         setTeamFilter("ALL");
         setStaffFilter("ALL");
@@ -176,7 +183,7 @@ export function InboxClient({
         setStaffFilter("ALL");
         setSearchQuery("");
       }
-      if (initialData.requestedChatId || initialData.initialFilter) {
+      if (initialData.requestedChatId || initialData.initialFilter || initialData.initialAudienceTab) {
         setSelectedId(initialData.initialSelectedId);
         setMobilePane(initialData.requestedChatId ? "CHAT" : "LIST");
       } else {
@@ -194,11 +201,13 @@ export function InboxClient({
     canUseChatFilters,
     initialData.requestedChatId,
     initialData.initialFilter,
+    initialData.initialAudienceTab,
     initialData.initialSelectedId,
     initialData.initialDetail,
     initSelectedId,
     setSelectedId,
     setMobilePane,
+    setAudienceTab,
     setQuickFilter,
     setTeamFilter,
     setStaffFilter,
@@ -271,10 +280,15 @@ export function InboxClient({
   const handleSelectConversation = useCallback((convId: string) => {
     setMobilePane("CHAT");
     if (convId === MY_LEADS_THREAD_ID) {
+      setAudienceTab("CUSTOMERS");
       selectConversationInStore(MY_LEADS_THREAD_ID);
       rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
       rt.refreshMyLeads();
       return;
+    }
+    const targetThread = rt.threads.find((t) => t.id === convId);
+    if (targetThread) {
+      setAudienceTab(targetThread.isInternalTeamChat ? "STAFF_ADMIN" : "CUSTOMERS");
     }
     if (convId === selectedId && (detail || rt.syncingThread)) return;
     selectConversationInStore(convId);
@@ -289,7 +303,7 @@ export function InboxClient({
       rt.lastSyncedProfileConvIdRef.current = null;
     }
     void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(convId) });
-  }, [detail, queryClient, rt, selectConversationInStore, selectedId, setMobilePane, syncProfileFields]);
+  }, [detail, queryClient, rt, selectConversationInStore, selectedId, setAudienceTab, setMobilePane, syncProfileFields]);
 
   useEffect(() => {
     const onOpenChat = (ev: Event) => {
@@ -457,6 +471,11 @@ export function InboxClient({
 
       <InboxSidebarPane
         mobilePane={mobilePane}
+        audienceTab={rt.audienceTab}
+        customerThreadsCount={rt.customerThreadsCount}
+        customerUnreadCount={rt.customerUnreadCount}
+        staffAdminCount={rt.staffAdminCount}
+        staffAdminUnreadCount={rt.staffAdminUnreadCount}
         waitingThreadsCount={rt.waitingThreadsCount}
         acrioThreadsCount={rt.acrioThreadsCount}
         leadAssignedCount={rt.leadAssignedThreadsCount}

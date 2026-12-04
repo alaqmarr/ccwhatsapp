@@ -1,6 +1,9 @@
 import React from "react";
 import type { UserRole } from "@cc/rbac";
-import type { InboxQuickFilter } from "@/lib/inbox-filter-helpers";
+import type {
+  InboxAudienceTab,
+  InboxQuickFilter,
+} from "@/lib/inbox-filter-helpers";
 import { getInitialInboxPayload } from "@/lib/inbox-server-data";
 import { InboxClient } from "./InboxClient";
 import { InboxEmptyStateCard } from "./InboxEmptyStateCard";
@@ -11,12 +14,14 @@ export async function InboxDataBoundary({
   userRole,
   selectedConversationId,
   initialFilter,
+  initialAudienceTab,
 }: {
   userId: string;
   userName: string;
   userRole: UserRole;
   selectedConversationId?: string;
   initialFilter?: InboxQuickFilter;
+  initialAudienceTab?: InboxAudienceTab;
 }) {
   const initialData = await getInitialInboxPayload({
     userId,
@@ -24,6 +29,7 @@ export async function InboxDataBoundary({
     userRole,
     selectedConversationId,
     initialFilter,
+    initialAudienceTab,
   });
 
   return (

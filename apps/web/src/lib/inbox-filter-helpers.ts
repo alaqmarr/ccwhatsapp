@@ -11,6 +11,10 @@ export const INBOX_QUICK_FILTERS = [
 
 export type InboxQuickFilter = (typeof INBOX_QUICK_FILTERS)[number];
 
+export const INBOX_AUDIENCE_TABS = ["CUSTOMERS", "STAFF_ADMIN"] as const;
+
+export type InboxAudienceTab = (typeof INBOX_AUDIENCE_TABS)[number];
+
 export interface FilterableConversationSummary {
   id: string;
   status: string;
@@ -20,9 +24,39 @@ export interface FilterableConversationSummary {
   pinnedAt?: string | null;
   lastMessageAt?: string;
   collaborators?: ReadonlyArray<{ staffId: string }>;
+  isInternalTeamChat?: boolean;
 }
 
 const QUICK_FILTER_SET: ReadonlySet<string> = new Set(INBOX_QUICK_FILTERS);
+
+export function normalizeInboxAudienceTab(
+  raw: string | null | undefined
+): InboxAudienceTab | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (
+    normalized === "staff" ||
+    normalized === "admin" ||
+    normalized === "staff_admin" ||
+    normalized === "team"
+  ) {
+    return "STAFF_ADMIN";
+  }
+  if (normalized === "customers" || normalized === "customer") {
+    return "CUSTOMERS";
+  }
+  return undefined;
+}
+
+export function matchesInboxAudienceTab(
+  t: Pick<FilterableConversationSummary, "isInternalTeamChat">,
+  audienceTab: InboxAudienceTab
+): boolean {
+  if (audienceTab === "STAFF_ADMIN") {
+    return Boolean(t.isInternalTeamChat);
+  }
+  return !t.isInternalTeamChat;
+}
 
 export function normalizeInboxQuickFilter(
   raw: string | null | undefined
@@ -80,9 +114,15 @@ export function pickInitialConversationId(params: {
   currentUserId: string;
   selectedConversationId?: string;
   initialFilter?: InboxQuickFilter;
+  audienceTab?: InboxAudienceTab;
 }): string | null {
-  const { threads, currentUserId, selectedConversationId, initialFilter } =
-    params;
+  const {
+    threads,
+    currentUserId,
+    selectedConversationId,
+    initialFilter,
+    audienceTab,
+  } = params;
 
   if (
     selectedConversationId &&
@@ -91,17 +131,21 @@ export function pickInitialConversationId(params: {
     return selectedConversationId;
   }
 
+  const scopedThreads = audienceTab
+    ? threads.filter((t) => matchesInboxAudienceTab(t, audienceTab))
+    : threads;
+
   if (initialFilter) {
-    const matched = threads.find((t) =>
+    const matched = scopedThreads.find((t) =>
       matchesInboxQuickFilter(t, initialFilter, currentUserId)
     );
     return matched?.id ?? null;
   }
 
-  const mineFirst = threads.find((t) =>
+  const mineFirst = scopedThreads.find((t) =>
     isConversationMine(t, currentUserId)
   );
-  return mineFirst?.id || threads[0]?.id || null;
+  return mineFirst?.id || scopedThreads[0]?.id || null;
 }
 
 function toTimestampMs(iso: string | null | undefined): number {

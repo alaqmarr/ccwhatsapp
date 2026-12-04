@@ -7,9 +7,14 @@ import { canAssignToDev, type UserRole } from "@cc/rbac";
 import { resolveChatFilterEnabled } from "@cc/auth";
 import { ensureBackgroundWorkersRunning } from "@cc/workers";
 import { getConversationDetailServer } from "./detail";
+import {
+  classifyConversationAudience,
+  getInternalTeamPhoneMap,
+} from "./internal-team-phones";
 import { mapApprovedTemplateRow } from "./template-mapper";
 import {
   pickInitialConversationId,
+  type InboxAudienceTab,
   type InboxQuickFilter,
 } from "../inbox-filter-helpers";
 import type {
@@ -57,6 +62,7 @@ export async function getInitialInboxPayload(params: {
   userRole: UserRole;
   selectedConversationId?: string;
   initialFilter?: InboxQuickFilter;
+  initialAudienceTab?: InboxAudienceTab;
 }): Promise<InitialInboxPayload> {
   await ensureDatabasesBootstrapped();
   ensureBackgroundWorkersRunning();
@@ -65,8 +71,14 @@ export async function getInitialInboxPayload(params: {
   const auth = getRawLibSqlClient("core_auth");
   const mkt = getRawLibSqlClient("marketing");
 
-  const [threadsRes, teamsRes, staffRes, templatesRes, quickRepliesRes] =
-    await Promise.all([
+  const [
+    threadsRes,
+    teamsRes,
+    staffRes,
+    templatesRes,
+    quickRepliesRes,
+    internalTeamMap,
+  ] = await Promise.all([
       conv.execute(
         `SELECT c.*
          FROM conversations c
@@ -100,6 +112,7 @@ export async function getInitialInboxPayload(params: {
           args: [params.userId],
         })
         .catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      getInternalTeamPhoneMap(),
     ]);
 
   const missingIds = threadsRes.rows
@@ -117,14 +130,31 @@ export async function getInitialInboxPayload(params: {
       ? String(r.last_message_status)
       : fb?.status || null;
 
+    const parsedTags: string[] = (() => {
+      try {
+        const arr = JSON.parse(String(r.tags_json || "[]"));
+        return Array.isArray(arr) ? arr.map(String) : [];
+      } catch {
+        return [];
+      }
+    })();
+    const smartCategory = String(r.smart_category);
+    const customerPhone = String(r.customer_phone);
+    const audience = classifyConversationAudience({
+      customerPhone,
+      tags: parsedTags,
+      smartCategory,
+      teamMap: internalTeamMap,
+    });
+
     return {
       id: cid,
-      customerPhone: String(r.customer_phone),
+      customerPhone,
       customerName: String(r.customer_name),
       customerId: r.customer_id ? String(r.customer_id) : null,
       status: String(r.status),
       priority: String(r.priority),
-      smartCategory: String(r.smart_category),
+      smartCategory,
       assignedStaffId: r.assigned_staff_id ? String(r.assigned_staff_id) : null,
       assignedStaffName: r.assigned_staff_name
         ? String(r.assigned_staff_name)
@@ -148,15 +178,11 @@ export async function getInitialInboxPayload(params: {
       windowExpiresAt: r.window_expires_at ? String(r.window_expires_at) : null,
       resolutionSummary: r.resolution_summary ? String(r.resolution_summary) : null,
       resolvedByName: r.resolved_by_name ? String(r.resolved_by_name) : null,
-      tags: (() => {
-        try {
-          return JSON.parse(String(r.tags_json || "[]"));
-        } catch {
-          return [];
-        }
-      })(),
+      tags: parsedTags,
       pinnedAt: r.pinned_at ? String(r.pinned_at) : null,
       collaborators: parseConversationCollaborators(r.collaborators_json),
+      isInternalTeamChat: audience.isInternalTeamChat,
+      internalTeamRole: audience.internalTeamRole,
     };
   });
 
@@ -208,8 +234,17 @@ export async function getInitialInboxPayload(params: {
     currentUserRow?.chat_filter_enabled
   );
 
+  const requestedThread = params.selectedConversationId
+    ? threads.find((t) => t.id === params.selectedConversationId)
+    : undefined;
+  const resolvedAudienceTab: InboxAudienceTab = requestedThread?.isInternalTeamChat
+    ? "STAFF_ADMIN"
+    : params.initialAudienceTab || "CUSTOMERS";
+
   const effectiveInitialFilter =
-    canUseChatFilters || params.initialFilter === "ACRIO"
+    resolvedAudienceTab === "STAFF_ADMIN"
+      ? params.initialFilter || "ALL"
+      : canUseChatFilters || params.initialFilter === "ACRIO"
       ? params.initialFilter
       : "MINE";
 
@@ -218,6 +253,7 @@ export async function getInitialInboxPayload(params: {
     currentUserId: params.userId,
     selectedConversationId: params.selectedConversationId,
     initialFilter: effectiveInitialFilter,
+    audienceTab: resolvedAudienceTab,
   });
 
   const explicitlyRequestedChat = Boolean(params.selectedConversationId);
@@ -240,6 +276,7 @@ export async function getInitialInboxPayload(params: {
     initialSelectedId: preferredId,
     initialDetail,
     initialFilter: effectiveInitialFilter,
+    initialAudienceTab: resolvedAudienceTab,
     requestedChatId: params.selectedConversationId,
     teams,
     staffList,

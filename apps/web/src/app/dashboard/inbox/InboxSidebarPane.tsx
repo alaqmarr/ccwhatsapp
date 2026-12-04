@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Bell, X } from "lucide-react";
-import type { InboxMobilePane } from "@/lib/inbox-store";
+import type { InboxAudienceTab, InboxMobilePane } from "@/lib/inbox-store";
 import type {
   ConversationSummary,
   StaffOption,
@@ -19,6 +19,11 @@ import { ThreadListPane } from "./ThreadListPane";
 
 export function InboxSidebarPane({
   mobilePane,
+  audienceTab,
+  customerThreadsCount,
+  customerUnreadCount,
+  staffAdminCount,
+  staffAdminUnreadCount,
   waitingThreadsCount,
   acrioThreadsCount,
   leadAssignedCount,
@@ -53,6 +58,11 @@ export function InboxSidebarPane({
   onBulkResolveSelected,
 }: {
   mobilePane: InboxMobilePane;
+  audienceTab: InboxAudienceTab;
+  customerThreadsCount: number;
+  customerUnreadCount: number;
+  staffAdminCount: number;
+  staffAdminUnreadCount: number;
   waitingThreadsCount: number;
   acrioThreadsCount: number;
   leadAssignedCount: number;
@@ -107,6 +117,10 @@ export function InboxSidebarPane({
       } lg:flex lg:w-[340px] xl:w-[375px] shrink-0 border-r border-[#d1d7db] flex-col bg-white relative`}
     >
       <InboxSidebarHeader
+        customerThreadsCount={customerThreadsCount}
+        customerUnreadCount={customerUnreadCount}
+        staffAdminCount={staffAdminCount}
+        staffAdminUnreadCount={staffAdminUnreadCount}
         waitingThreadsCount={waitingThreadsCount}
         acrioThreadsCount={acrioThreadsCount}
         leadAssignedCount={leadAssignedCount}
@@ -164,6 +178,7 @@ export function InboxSidebarPane({
       )}
 
       <ThreadListPane
+        audienceTab={audienceTab}
         filteredThreads={filteredThreads}
         selectedId={selectedId}
         bulkMode={bulkMode}
