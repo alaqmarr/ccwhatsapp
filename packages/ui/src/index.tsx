@@ -32,6 +32,7 @@ export {
   ClassicEdgeMark,
   ClassicEdgeWordmark,
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
+  ECOSYSTEM_TRACKING_WALLPAPER_STYLE,
 } from "./brand";
 
 export {

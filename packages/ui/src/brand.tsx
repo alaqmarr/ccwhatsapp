@@ -120,3 +120,10 @@ export const CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE: React.CSSProperties = {
   backgroundRepeat: "repeat",
   backgroundSize: "220px 220px",
 };
+
+export const ECOSYSTEM_TRACKING_WALLPAPER_STYLE: React.CSSProperties = {
+  backgroundColor: "#efeae2",
+  backgroundImage: 'url("/tracking-brand-tile.png")',
+  backgroundRepeat: "repeat",
+  backgroundSize: "220px 220px",
+};

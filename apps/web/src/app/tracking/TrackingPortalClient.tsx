@@ -17,6 +17,7 @@ import {
   ClassicConceptsWordmark,
   ClassicEdgeMark,
   ClassicEdgeWordmark,
+  ECOSYSTEM_TRACKING_WALLPAPER_STYLE,
   WhatsAppLogoIcon,
 } from "@cc/ui";
 
@@ -158,7 +159,10 @@ export function TrackingPortalClient({
   )}`;
 
   return (
-    <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col justify-between">
+    <div
+      style={ECOSYSTEM_TRACKING_WALLPAPER_STYLE}
+      className="min-h-dvh text-slate-900 flex flex-col justify-between"
+    >
       {/* Top Brand Header */}
       <header className="cc-chrome-glass border-b border-slate-200/80">
         <div className="w-full px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -384,8 +388,8 @@ export function TrackingPortalClient({
           </div>
 
           {/* Trust Footer Note */}
-          <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-[#3b4a54]">
+            <span className="inline-flex items-center gap-1.5 bg-white/85 backdrop-blur-xs border border-[#d1d7db]/80 px-3.5 py-1.5 rounded-full shadow-2xs">
               <ShieldCheck className="w-4 h-4 text-[#00a884]" />
               <span>Official Shipment Portal for Classic Concepts & Classic Edge 53</span>
             </span>
@@ -393,7 +397,7 @@ export function TrackingPortalClient({
         </div>
       </main>
 
-      <footer className="py-4 text-center text-xs text-slate-400 border-t border-slate-200/70 bg-white">
+      <footer className="py-4 text-center text-xs text-slate-500 border-t border-[#d1d7db]/80 bg-white/95">
         Classic Concepts Acrylic Private Limited • Hyderabad, India
       </footer>
     </div>

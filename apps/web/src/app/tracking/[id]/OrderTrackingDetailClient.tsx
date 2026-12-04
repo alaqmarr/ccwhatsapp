@@ -25,6 +25,7 @@ import {
   ClassicConceptsWordmark,
   ClassicEdgeMark,
   ClassicEdgeWordmark,
+  ECOSYSTEM_TRACKING_WALLPAPER_STYLE,
   WhatsAppLogoIcon,
   formatDateTimeIst,
 } from "@cc/ui";
@@ -202,8 +203,11 @@ export function OrderTrackingDetailClient({
   }
 
   return (
-    <div className="min-h-dvh bg-[#f7f8fa] text-[#111b21] flex flex-col justify-between cc-page-in">
-      <header className="bg-white border-b border-slate-200/90 sticky top-0 z-30">
+    <div
+      style={ECOSYSTEM_TRACKING_WALLPAPER_STYLE}
+      className="min-h-dvh text-[#111b21] flex flex-col justify-between cc-page-in"
+    >
+      <header className="bg-white/95 backdrop-blur-xs border-b border-[#d1d7db]/85 sticky top-0 z-30">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {isEdgeOrder ? (
@@ -254,7 +258,7 @@ export function OrderTrackingDetailClient({
         {tracking ? (
           <div className="space-y-5">
             {/* Hero Order Summary & 6-Stage Progress */}
-            <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-7 shadow-2xs space-y-6">
+            <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-7 cc-bubble-surface space-y-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
                 <div className="space-y-2 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -389,7 +393,7 @@ export function OrderTrackingDetailClient({
             {/* Order Info & Courier Section */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Order Summary Card */}
-              <section className="lg:col-span-7 bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-6 shadow-2xs space-y-4">
+              <section className="lg:col-span-7 bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-6 cc-bubble-surface space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h2 className="font-display text-base font-semibold text-[#111b21] flex items-center gap-2">
                     <Package className="w-4 h-4 text-[#008069]" />
@@ -473,7 +477,7 @@ export function OrderTrackingDetailClient({
 
               {/* Courier & Delivery Details Card */}
               <div className="lg:col-span-5 space-y-4">
-                <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-6 shadow-2xs space-y-4">
+                <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 sm:p-6 cc-bubble-surface space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <h2 className="font-display text-base font-semibold text-[#111b21] flex items-center gap-2">
                       <Truck className="w-4 h-4 text-[#008069]" />
@@ -540,7 +544,7 @@ export function OrderTrackingDetailClient({
                   </div>
                 </section>
 
-                <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 shadow-2xs space-y-3">
+                <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-5 cc-bubble-surface space-y-3">
                   <div className="text-sm font-semibold text-[#111b21]">
                     Need dispatch help?
                   </div>
@@ -566,7 +570,7 @@ export function OrderTrackingDetailClient({
           </div>
         ) : (
           <div className="max-w-xl mx-auto">
-            <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-6 sm:p-8 shadow-2xs space-y-5 text-center">
+            <section className="bg-white rounded-2xl border border-[#d1d7db]/85 p-6 sm:p-8 cc-bubble-surface space-y-5 text-center">
               <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">
                 <AlertCircle className="w-6 h-6" />
               </div>
@@ -617,8 +621,8 @@ export function OrderTrackingDetailClient({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-[#54656f] pt-6">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-[#3b4a54] pt-6">
+          <span className="inline-flex items-center gap-1.5 bg-white/85 backdrop-blur-xs border border-[#d1d7db]/80 px-3.5 py-1.5 rounded-full shadow-2xs">
             <ShieldCheck className="w-4 h-4 text-[#008069]" />
             <span>
               Official Shipment Portal for Classic Concepts &amp; Classic Edge 53
@@ -627,7 +631,7 @@ export function OrderTrackingDetailClient({
         </div>
       </main>
 
-      <footer className="py-4 px-4 text-center text-xs text-slate-500 border-t border-slate-200/80 bg-white">
+      <footer className="py-4 px-4 text-center text-xs text-slate-500 border-t border-[#d1d7db]/85 bg-white/95">
         Classic Concepts Acrylic Private Limited · Classic Edge 53 · Hyderabad,
         India
       </footer>
