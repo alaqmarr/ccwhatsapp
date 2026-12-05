@@ -448,7 +448,7 @@ ${transcript}`;
   try {
     const aiRes = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 450,
+      maxTokens: 900,
       effort: "low",
       disableThinking: true,
       cacheSystem: true,

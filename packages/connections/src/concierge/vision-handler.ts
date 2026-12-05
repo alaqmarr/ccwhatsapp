@@ -465,7 +465,7 @@ export async function processInboundMediaAndVision(ctx: {
                   system: callParams.system,
                   cacheSystem: true,
                   messages: callParams.messages,
-                  maxTokens: Math.min(callParams.maxTokens ?? 900, 950),
+                  maxTokens: Math.min(callParams.maxTokens ?? 1400, 1600),
                   effort: "low",
                   disableThinking: true,
                   timeoutMs: callParams.timeoutMs || 26000,

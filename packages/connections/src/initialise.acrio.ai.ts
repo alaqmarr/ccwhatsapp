@@ -38,6 +38,8 @@ export interface DetailedClaudeCallResult {
   effort: string;
   usage: AiTokenUsage | null;
   error: string | null;
+  stopReason?: string | null;
+  wasTruncated?: boolean;
 }
 
 /**
@@ -289,7 +291,7 @@ function extractJsonStringFieldValue(
           after.length === 0 ||
           after.startsWith("}") ||
           after.startsWith("]") ||
-          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+")/.test(after)
+          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+"\s*:)/.test(after)
         ) {
           end = i;
           break;
@@ -363,10 +365,81 @@ export function looksLikeLeakedAiJsonEnvelope(raw: string | null | undefined): b
   if (!s) return false;
   if (/(?:^|\s)```(?:json)?\s*\{/i.test(s)) return true;
   if (
-    /\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i.test(
+    /\{\s*"(?:needsHumanHandoff|smartCategory|answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i.test(
       s
     )
   ) {
+    return true;
+  }
+  return false;
+}
+
+function hasUnterminatedJsonStringField(
+  source: string,
+  keys: readonly string[]
+): boolean {
+  for (const key of keys) {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rx = new RegExp(`"${escapedKey}"\\s*:\\s*"`);
+    const m = rx.exec(source);
+    if (!m || m.index === undefined) continue;
+
+    const start = m.index + m[0].length;
+    let closedProperly = false;
+    let escaped = false;
+
+    for (let i = start; i < source.length; i++) {
+      const ch = source[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        const after = source.slice(i + 1).trimStart();
+        if (
+          after.length === 0 ||
+          after.startsWith("}") ||
+          after.startsWith("]") ||
+          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+"\s*:)/.test(after)
+        ) {
+          closedProperly = true;
+          break;
+        }
+      }
+    }
+
+    if (!closedProperly) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isAiReplyTruncated(params: {
+  rawText: string | null | undefined;
+  extractedReply?: string | null;
+  stopReason?: string | null;
+}): boolean {
+  if (String(params.stopReason || "").trim().toLowerCase() === "max_tokens") {
+    return true;
+  }
+  const raw = String(params.rawText || "").trim();
+  if (!raw) return false;
+  const unfenced = stripOuterJsonFences(raw);
+  const isJsonLike =
+    looksLikeLeakedAiJsonEnvelope(raw) ||
+    (unfenced.trimStart().startsWith("{") &&
+      /"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i.test(
+        unfenced
+      ));
+  if (!isJsonLike) {
+    return false;
+  }
+  if (!unfenced.trim().endsWith("}") && hasUnterminatedJsonStringField(unfenced, DEFAULT_HUMAN_TEXT_KEYS)) {
     return true;
   }
   return false;
@@ -650,36 +723,35 @@ export async function callClaudeHaikuMessagesDetailed(
     };
 
     let extracted = res.ok ? extractTextFromJson(json) : "";
-    const currentLimit = params.maxTokens ?? 1024;
-    const isTruncatedJson =
-      json?.stop_reason === "max_tokens" &&
-      extracted.includes("{") &&
-      !extracted.trim().endsWith("}");
+    const isResponseComplete = (payload: any, text: string): boolean =>
+      Boolean(text) &&
+      payload?.stop_reason !== "max_tokens" &&
+      (!text.includes("{") || stripOuterJsonFences(text).trim().endsWith("}"));
 
-    if (isTruncatedJson && currentLimit < 1800) {
-      const bumpedMax = Math.min(2048, Math.max(currentLimit * 2, 1500));
+    const initialComplete = res.ok && isResponseComplete(json, extracted);
+    const currentLimit = params.maxTokens ?? 1024;
+    const hitMaxTokens = res.ok && json?.stop_reason === "max_tokens";
+    const isIncompleteJson =
+      res.ok &&
+      extracted.includes("{") &&
+      !stripOuterJsonFences(extracted).trim().endsWith("}");
+
+    if (
+      !initialComplete &&
+      (hitMaxTokens ||
+        isIncompleteJson ||
+        (!params.disableThinking && (!res.ok || !extracted)))
+    ) {
+      const bumpedMax = Math.min(4096, Math.max(currentLimit * 2, 2400));
       const retryRes = await sendPayload(false, true, bumpedMax).catch(() => null);
       if (retryRes && retryRes.ok) {
         const retryJson = await retryRes.json().catch(() => null);
         const retryText = extractTextFromJson(retryJson);
-        if (retryText && retryText.length >= extracted.length) {
-          res = retryRes;
-          json = retryJson;
-          extracted = retryText;
-        }
-      }
-    } else if (
-      !params.disableThinking &&
-      (!res.ok ||
-        !extracted ||
-        json?.stop_reason === "max_tokens" ||
-        (extracted.includes("{") && !extracted.trim().endsWith("}")))
-    ) {
-      const retryRes = await sendPayload(false, true).catch(() => null);
-      if (retryRes && retryRes.ok) {
-        const retryJson = await retryRes.json().catch(() => null);
-        const retryText = extractTextFromJson(retryJson);
-        if (retryText) {
+        const retryComplete = isResponseComplete(retryJson, retryText);
+        if (
+          retryText &&
+          (retryComplete || !extracted || retryText.length > extracted.length)
+        ) {
           res = retryRes;
           json = retryJson;
           extracted = retryText;
@@ -698,6 +770,8 @@ export async function callClaudeHaikuMessagesDetailed(
         usage: null,
         error:
           String(json?.error?.message || `Anthropic HTTP ${res.status}`),
+        stopReason: null,
+        wasTruncated: false,
       };
     }
 
@@ -718,6 +792,12 @@ export async function callClaudeHaikuMessagesDetailed(
       ),
     };
 
+    const stopReason = json?.stop_reason ? String(json.stop_reason) : null;
+    const wasTruncated =
+      stopReason === "max_tokens" ||
+      (extracted.includes("{") &&
+        !stripOuterJsonFences(extracted).trim().endsWith("}"));
+
     return {
       ok: Boolean(extracted),
       text: extracted || null,
@@ -726,6 +806,8 @@ export async function callClaudeHaikuMessagesDetailed(
       effort,
       usage,
       error: extracted ? null : "Anthropic response contained empty text block.",
+      stopReason,
+      wasTruncated,
     };
   } catch (err: any) {
     return {
@@ -736,6 +818,8 @@ export async function callClaudeHaikuMessagesDetailed(
       effort,
       usage: null,
       error: err?.message || "Network or timeout error calling Anthropic.",
+      stopReason: null,
+      wasTruncated: false,
     };
   }
 }

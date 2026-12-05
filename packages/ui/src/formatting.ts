@@ -82,7 +82,7 @@ export function sanitizeLeakedAiJsonText(raw: string): string {
           after.length === 0 ||
           after.startsWith("}") ||
           after.startsWith("]") ||
-          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+")/.test(after)
+          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+"\s*:)/.test(after)
         ) {
           end = i;
           break;

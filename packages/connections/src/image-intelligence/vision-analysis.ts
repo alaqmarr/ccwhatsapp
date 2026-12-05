@@ -132,7 +132,7 @@ CRITICAL SAFETY & ACCURACY RULES:
     params.callVisionClaude({
       system: visionSystemPrompt,
       effort: "low",
-      maxTokens: 900,
+      maxTokens: 1400,
       timeoutMs: 26000,
       messages: [
         {

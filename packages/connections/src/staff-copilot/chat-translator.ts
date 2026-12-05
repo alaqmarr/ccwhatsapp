@@ -474,7 +474,7 @@ export async function translateInboundMessageToEnglish(params: {
     system: INBOUND_TRANSLATE_SYSTEM_PROMPT,
     cacheSystem: true,
     disableThinking: true,
-    maxTokens: 520,
+    maxTokens: 1200,
     timeoutMs: 12000,
     messages: [
       {
@@ -496,7 +496,7 @@ export async function translateInboundMessageToEnglish(params: {
       system: INBOUND_TRANSLATE_SYSTEM_PROMPT,
       cacheSystem: true,
       disableThinking: true,
-      maxTokens: 520,
+      maxTokens: 1200,
       timeoutMs: 12000,
       messages: [
         {
@@ -625,7 +625,7 @@ export async function translateStaffReplyToLanguage(params: {
     system: OUTBOUND_TRANSLATE_SYSTEM_PROMPT,
     cacheSystem: true,
     disableThinking: true,
-    maxTokens: 600,
+    maxTokens: 1200,
     timeoutMs: 12000,
     messages: [
       {

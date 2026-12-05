@@ -401,7 +401,7 @@ export async function runAcrioStaffQuestion(params: {
   if (apiKey) {
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 1600,
+      maxTokens: 2400,
       effort: "low",
       disableThinking: true,
       timeoutMs: 24000,

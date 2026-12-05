@@ -15,6 +15,7 @@ import type { CustomerImageAnalysis } from "@cc/connections/image-intelligence";
 import {
   LOCKED_CLAUDE_MODEL,
   parseClaudeJson,
+  isAiReplyTruncated,
   callClaudeHaikuMessagesDetailed,
   recordAndBroadcastAiLog,
   mapProductToLogItem,
@@ -268,31 +269,98 @@ ${rawText}`;
       projectPlan.isMultiItemOrTotalling ||
       intentInfo.intent === "PRODUCT_COMPARISON";
     const turnEffort: "low" | "medium" = isComplexReasoningTurn ? "medium" : "low";
+    const systemPrompt = buildConciergeSystemPrompt(compactDatabaseDirectory);
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: isComplexReasoningTurn ? 1600 : 1000,
+      maxTokens: isComplexReasoningTurn ? 2600 : 1800,
       effort: turnEffort,
       disableThinking: !isComplexReasoningTurn,
       timeoutMs: 26000,
-      system: buildConciergeSystemPrompt(compactDatabaseDirectory),
+      system: systemPrompt,
       cacheSystem: true,
       cacheLastCompletedTurn: claudeMessages.length >= 3,
       messages: claudeMessages,
     });
 
-    lastUsage = aiCall.usage;
-    if (aiCall.ok && aiCall.text) {
+    let activeAiCall = aiCall;
+    lastUsage = activeAiCall.usage;
+    if (activeAiCall.ok && activeAiCall.text) {
       addStep(
         `Called Anthropic claude-haiku-5-5 (effort=${turnEffort})`,
-        `HTTP ${aiCall.statusCode} in ${aiCall.durationMs}ms (keySource=${keySource}, in=${aiCall.usage?.inputTokens ?? 0}, cacheRead=${aiCall.usage?.cacheReadInputTokens ?? 0}, cacheWrite=${aiCall.usage?.cacheCreationInputTokens ?? 0}, think=${aiCall.usage?.thinkingTokens ?? 0}, out=${aiCall.usage?.outputTokens ?? 0})`
+        `HTTP ${activeAiCall.statusCode} in ${activeAiCall.durationMs}ms (keySource=${keySource}, in=${activeAiCall.usage?.inputTokens ?? 0}, cacheRead=${activeAiCall.usage?.cacheReadInputTokens ?? 0}, cacheWrite=${activeAiCall.usage?.cacheCreationInputTokens ?? 0}, think=${activeAiCall.usage?.thinkingTokens ?? 0}, out=${activeAiCall.usage?.outputTokens ?? 0})`
       );
-      const parsed =
-        parseClaudeJson<any>(aiCall.text) ??
-        (!/[{}]/.test(String(aiCall.text)) &&
-        !String(aiCall.text).includes("```") &&
-        String(aiCall.text).trim().length > 5
-          ? { customerReply: String(aiCall.text).trim() }
-          : null);
+      const parseTurnText = (rawTxt: string | null) =>
+        rawTxt
+          ? parseClaudeJson<any>(rawTxt) ??
+            (!/[{}]/.test(String(rawTxt)) &&
+            !String(rawTxt).includes("```") &&
+            String(rawTxt).trim().length > 5
+              ? { customerReply: String(rawTxt).trim() }
+              : null)
+          : null;
+
+      let parsed = parseTurnText(activeAiCall.text);
+      let replyWasTruncated =
+        Boolean(activeAiCall.wasTruncated) ||
+        isAiReplyTruncated({
+          rawText: activeAiCall.text,
+          extractedReply: parsed?.customerReply,
+          stopReason: activeAiCall.stopReason,
+        });
+
+      if (replyWasTruncated) {
+        addStep(
+          "Detected cut-off AI reply; retrying cleanly with higher token budget",
+          `stopReason=${activeAiCall.stopReason || "unterminated_json"}, chars=${String(activeAiCall.text).length}`,
+          "WARN"
+        );
+        const retryMessages = claudeMessages.map((m, idx) =>
+          idx === claudeMessages.length - 1
+            ? {
+                ...m,
+                content: `${m.content}\n\nIMPORTANT: Return a complete, valid JSON response with the full concise customerReply finished properly.`,
+              }
+            : m
+        );
+        const retryCall = await callClaudeHaikuMessagesDetailed({
+          apiKey,
+          maxTokens: 3072,
+          effort: "low",
+          disableThinking: true,
+          timeoutMs: 26000,
+          system: systemPrompt,
+          cacheSystem: true,
+          cacheLastCompletedTurn: retryMessages.length >= 3,
+          messages: retryMessages,
+        });
+        lastUsage = mergeAiTokenUsage(lastUsage, retryCall.usage) ?? retryCall.usage;
+        const retryParsed = retryCall.ok ? parseTurnText(retryCall.text) : null;
+        const retryStillTruncated =
+          !retryCall.ok ||
+          Boolean(retryCall.wasTruncated) ||
+          isAiReplyTruncated({
+            rawText: retryCall.text,
+            extractedReply: retryParsed?.customerReply,
+            stopReason: retryCall.stopReason,
+          });
+        if (
+          !retryStillTruncated &&
+          retryParsed &&
+          typeof retryParsed.customerReply === "string" &&
+          retryParsed.customerReply.trim()
+        ) {
+          activeAiCall = retryCall;
+          parsed = retryParsed;
+          replyWasTruncated = false;
+        }
+      }
+
+      if (replyWasTruncated) {
+        lastAiError = "Claude reply was truncated at max_tokens after retry.";
+        addStep("Blocked truncated AI reply and fell back safely", lastAiError, "WARN");
+        return { ok: false, lastAiError, lastUsage };
+      }
+
       if (parsed && typeof parsed.customerReply === "string" && parsed.customerReply.trim()) {
         const hasMatchedTrainingInstruction =
           trainingGuidance.examples.some((ex) => ex.guidanceType === "INSTRUCTION") ||
@@ -466,7 +534,7 @@ ${rawText}`;
           steps,
           response: cleanedReply,
           durationMs: Date.now() - started,
-          tokenUsage: mergeAiTokenUsage(visionUsage, aiCall.usage),
+          tokenUsage: mergeAiTokenUsage(visionUsage, lastUsage),
         });
 
         return {

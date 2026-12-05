@@ -41,7 +41,7 @@ export async function runAcrioConversationSummary(params: {
   if (apiKey && visibleMsgs.length > 0) {
     const aiRes = await callClaudeHaikuMessagesDetailed({
       apiKey,
-      maxTokens: 450,
+      maxTokens: 900,
       effort: "low",
       disableThinking: true,
       timeoutMs: 20000,
@@ -196,7 +196,7 @@ export async function runAcrioStaffWhatsAppAssistant(params: {
     try {
       const aiRes = await callClaudeHaikuMessagesDetailed({
         apiKey,
-        maxTokens: 650,
+        maxTokens: 1200,
         effort: "low",
         disableThinking: true,
         timeoutMs: 18000,

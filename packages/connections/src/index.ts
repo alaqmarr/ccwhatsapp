@@ -15,6 +15,7 @@ export {
   buildCacheAwareClaudeMessages,
   buildClaudeMessagesRequestBody,
   parseClaudeJson,
+  isAiReplyTruncated,
   extractHumanTextFromRawAiOutput,
   looksLikeLeakedAiJsonEnvelope,
   callClaudeHaikuMessagesDetailed,
