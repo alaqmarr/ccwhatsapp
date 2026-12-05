@@ -149,19 +149,59 @@ export function extractLocationPin(m: ChatMessage): MessageLocationPin | null {
   };
 }
 
-export function extractQuotedReply(m: ChatMessage): QuotedMessageRef | null {
+export function extractQuotedReply(
+  m: ChatMessage,
+  allMessages?: ChatMessage[]
+): QuotedMessageRef | null {
   const raw = m.metadata?.replyTo;
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
+  const messageId = obj.messageId ? String(obj.messageId) : null;
+  const waMessageId = obj.waMessageId ? String(obj.waMessageId) : null;
   const body = String(obj.body || "").trim();
-  if (!body) return null;
+
+  const rawType = String(obj.mediaType || "").trim().toUpperCase();
+  let mediaType: QuotedMessageRef["mediaType"] =
+    rawType === "IMAGE" ||
+    rawType === "VIDEO" ||
+    rawType === "AUDIO" ||
+    rawType === "DOCUMENT"
+      ? (rawType as QuotedMessageRef["mediaType"])
+      : null;
+  let mediaUrl = obj.mediaUrl ? String(obj.mediaUrl).trim() : null;
+  let fileName = obj.fileName ? String(obj.fileName).trim() : null;
+  let mimeType = obj.mimeType ? String(obj.mimeType).trim() : null;
+
+  if (!mediaUrl && allMessages && allMessages.length > 0) {
+    const orig = allMessages.find(
+      (cand) =>
+        (messageId && cand.id === messageId) ||
+        (waMessageId && cand.waMessageId && cand.waMessageId === waMessageId)
+    );
+    if (orig) {
+      const origMedia = extractMessageMedia(orig);
+      if (origMedia) {
+        mediaType = mediaType || origMedia.mediaType;
+        mediaUrl = origMedia.url;
+        fileName = fileName || origMedia.fileName;
+        mimeType = mimeType || origMedia.mimeType;
+      }
+    }
+  }
+
+  if (!body && !mediaUrl && !mediaType) return null;
+
   return {
-    messageId: obj.messageId ? String(obj.messageId) : null,
-    waMessageId: obj.waMessageId ? String(obj.waMessageId) : null,
+    messageId,
+    waMessageId,
     senderName: String(obj.senderName || "Message"),
     senderType: obj.senderType ? String(obj.senderType) : "",
     direction: obj.direction ? String(obj.direction) : "",
     body,
+    mediaType,
+    mediaUrl,
+    fileName,
+    mimeType,
   };
 }
 

@@ -39,9 +39,11 @@ import {
   type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
 import { VoiceNoteInsightCard } from "./VoiceNoteInsightCard";
+import { QuotedReplyCard } from "./QuotedReplyCard";
 
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: m,
+  allMessages,
   isHighlighted,
   aiTranslation,
   isTranslating,
@@ -60,6 +62,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   isExtractingSpecs,
 }: {
   message: ChatMessage;
+  allMessages?: ChatMessage[];
   isHighlighted: boolean;
   aiTranslation?: MessageAiTranslationData | null;
   isTranslating?: boolean;
@@ -80,7 +83,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   const [hideTranslation, setHideTranslation] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const isOutbound = m.direction === "OUTBOUND";
-  const quotedReply = extractQuotedReply(m);
+  const quotedReply = extractQuotedReply(m, allMessages);
   const ctaButton = extractCtaButton(m);
   const locationPin = extractLocationPin(m);
   const msgMedia = extractMessageMedia(m);
@@ -100,9 +103,6 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 
   const isAcrioBubble = m.billingCategory === "ACRIO";
   const isTemplateBubble = m.messageType === "TEMPLATE";
-  const quotedIsAcrio =
-    quotedReply?.senderType === "ACRIO" || quotedReply?.senderName === "ACRIO";
-  const quotedIsOutbound = quotedReply?.direction === "OUTBOUND";
 
   return (
     <div
@@ -206,40 +206,11 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
         </div>
 
         {quotedReply && (
-          <button
-            type="button"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              onJumpToQuotedMessage(quotedReply);
-            }}
-            title="Jump to original message"
-            className={`w-full text-left my-1 rounded-md px-2.5 py-1.5 border-l-[3.5px] transition cursor-pointer ${
-              quotedIsAcrio
-                ? "border-sky-600"
-                : quotedIsOutbound
-                ? "border-[#008069]"
-                : "border-[#e31837]"
-            } ${
-              isOutbound
-                ? "bg-[#cfe9ba]/75 hover:bg-[#c5e4ae]"
-                : "bg-[#f0f2f5] hover:bg-[#e6eaee]"
-            }`}
-          >
-            <div
-              className={`text-[11px] font-semibold truncate ${
-                quotedIsAcrio
-                  ? "text-sky-800"
-                  : quotedIsOutbound
-                  ? "text-[#008069]"
-                  : "text-[#e31837]"
-              }`}
-            >
-              {quotedReply.senderName}
-            </div>
-            <div className="text-[12px] text-[#54656f] line-clamp-2 leading-snug">
-              {stripWhatsAppFormatting(quotedReply.body)}
-            </div>
-          </button>
+          <QuotedReplyCard
+            quoted={quotedReply}
+            variant={isOutbound ? "bubble_out" : "bubble_in"}
+            onJump={() => onJumpToQuotedMessage(quotedReply)}
+          />
         )}
 
         {msgMedia && (

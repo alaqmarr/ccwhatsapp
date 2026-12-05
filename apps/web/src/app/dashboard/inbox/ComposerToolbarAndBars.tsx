@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { CornerUpLeft, X, Zap } from "lucide-react";
-import { stripWhatsAppFormatting } from "@cc/ui";
+import { Camera, CornerUpLeft, FileText, Film, Mic, X, Zap } from "lucide-react";
 import {
   StagedAttachmentBar,
   type StagedComposerAttachment,
 } from "@/components/MediaAttachmentTools";
 import type { QuotedMessageRef } from "@/lib/inbox-server-data";
 import type { CombinedQuickReplyItem } from "./InboxComposer";
+import {
+  describeQuotedReplyDisplay,
+  QuotedReplyMediaThumb,
+} from "./QuotedReplyCard";
 
 export function ComposerToolbarAndBars({
   composerMode,
@@ -88,67 +91,93 @@ export function ComposerToolbarAndBars({
         </div>
       )}
 
-      {replyingTo && (
-        <div
-          className={`flex items-start justify-between gap-2.5 rounded-lg bg-white px-3 py-2 border border-[#d1d7db] border-l-4 shadow-2xs ${
-            replyingTo.senderType === "ACRIO" ||
-            replyingTo.senderName === "ACRIO"
-              ? "border-l-sky-600"
-              : replyingTo.direction === "OUTBOUND"
-              ? "border-l-[#008069]"
-              : "border-l-[#e31837]"
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => onJumpToQuotedMessage(replyingTo)}
-            className="min-w-0 flex-1 text-left cursor-pointer"
+      {replyingTo && (() => {
+        const qDisplay = describeQuotedReplyDisplay(replyingTo);
+        return (
+          <div
+            className={`flex items-center justify-between gap-2.5 rounded-lg bg-white px-3 py-2 border border-[#d1d7db] border-l-4 shadow-2xs ${
+              replyingTo.senderType === "ACRIO" ||
+              replyingTo.senderName === "ACRIO"
+                ? "border-l-sky-600"
+                : replyingTo.direction === "OUTBOUND"
+                ? "border-l-[#008069]"
+                : "border-l-[#e31837]"
+            }`}
           >
-            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold">
-              <CornerUpLeft
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  replyingTo.senderType === "ACRIO" ||
-                  replyingTo.senderName === "ACRIO"
-                    ? "text-sky-700"
-                    : replyingTo.direction === "OUTBOUND"
-                    ? "text-[#008069]"
-                    : "text-[#e31837]"
-                }`}
-              />
-              <span
-                className={`truncate ${
-                  replyingTo.senderType === "ACRIO" ||
-                  replyingTo.senderName === "ACRIO"
-                    ? "text-sky-800"
-                    : replyingTo.direction === "OUTBOUND"
-                    ? "text-[#008069]"
-                    : "text-[#e31837]"
-                }`}
-              >
-                Replying to {replyingTo.senderName}
-              </span>
-              <span className="text-[11px] font-normal text-[#667781] hidden sm:inline">
-                •{" "}
-                {composerMode === "NOTE"
-                  ? "Attached to private team note"
-                  : "Customer sees quoted message on WhatsApp"}
-              </span>
-            </div>
-            <p className="mt-0.5 text-[12px] text-[#54656f] line-clamp-2 leading-snug">
-              {stripWhatsAppFormatting(replyingTo.body)}
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => setReplyingTo(null)}
-            aria-label="Cancel quoted reply"
-            title="Cancel quoted reply (Esc)"
-            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-md text-[#667781] hover:text-[#111b21] hover:bg-neutral-100 inline-flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => onJumpToQuotedMessage(replyingTo)}
+              className="min-w-0 flex-1 text-left cursor-pointer flex items-center gap-2.5"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-semibold">
+                  <CornerUpLeft
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      replyingTo.senderType === "ACRIO" ||
+                      replyingTo.senderName === "ACRIO"
+                        ? "text-sky-700"
+                        : replyingTo.direction === "OUTBOUND"
+                        ? "text-[#008069]"
+                        : "text-[#e31837]"
+                    }`}
+                  />
+                  <span
+                    className={`truncate ${
+                      replyingTo.senderType === "ACRIO" ||
+                      replyingTo.senderName === "ACRIO"
+                        ? "text-sky-800"
+                        : replyingTo.direction === "OUTBOUND"
+                        ? "text-[#008069]"
+                        : "text-[#e31837]"
+                    }`}
+                  >
+                    Replying to {replyingTo.senderName}
+                  </span>
+                  <span className="text-[11px] font-normal text-[#667781] hidden sm:inline">
+                    •{" "}
+                    {composerMode === "NOTE"
+                      ? "Attached to private team note"
+                      : "Customer sees quoted message on WhatsApp"}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#54656f] min-w-0">
+                  {qDisplay.mediaKind === "IMAGE" && (
+                    <Camera className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  )}
+                  {qDisplay.mediaKind === "VIDEO" && (
+                    <Film className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  )}
+                  {qDisplay.mediaKind === "AUDIO" && (
+                    <Mic className="w-3.5 h-3.5 shrink-0 text-[#008069]" />
+                  )}
+                  {qDisplay.mediaKind === "DOCUMENT" && (
+                    <FileText className="w-3.5 h-3.5 shrink-0 text-[#008069]" />
+                  )}
+                  <p className="line-clamp-2 leading-snug break-words">
+                    {qDisplay.labelText}
+                  </p>
+                </div>
+              </div>
+              {qDisplay.mediaKind && qDisplay.mediaKind !== "AUDIO" && (
+                <QuotedReplyMediaThumb
+                  quoted={replyingTo}
+                  mediaKind={qDisplay.mediaKind}
+                  compact
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setReplyingTo(null)}
+              aria-label="Cancel quoted reply"
+              title="Cancel quoted reply (Esc)"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-md text-[#667781] hover:text-[#111b21] hover:bg-neutral-100 inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        );
+      })()}
 
       {stagedAttachment &&
         (composerMode === "REPLY" || composerMode === "NOTE") && (

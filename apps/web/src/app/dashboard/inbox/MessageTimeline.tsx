@@ -521,6 +521,7 @@ export function MessageTimeline({
                 ) : (
                   <ChatMessageBubble
                     message={row.message}
+                    allMessages={messages}
                     isHighlighted={highlightedMsgId === row.message.id}
                     aiTranslation={translationsByMsgId?.[row.message.id] || null}
                     isTranslating={Boolean(translatingMsgIds?.has(row.message.id))}

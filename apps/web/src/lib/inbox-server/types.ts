@@ -49,6 +49,10 @@ export interface QuotedMessageRef {
   senderType?: string;
   direction?: string;
   body: string;
+  mediaType?: "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" | null;
+  mediaUrl?: string | null;
+  fileName?: string | null;
+  mimeType?: string | null;
 }
 
 export interface ChatMessage {

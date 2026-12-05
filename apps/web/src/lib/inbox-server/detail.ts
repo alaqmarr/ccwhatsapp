@@ -7,6 +7,7 @@ import {
   parseConversationCollaborators,
 } from "@cc/database";
 import { listCustomAdminLinks, rememberWhatsAppCache } from "@cc/storage";
+import { extractQuotedMediaFromMessageRow } from "../api/conversation-detail/shared";
 import type {
   AcrioCopilot,
   ChatMessage,
@@ -125,6 +126,103 @@ export async function getConversationDetailServer(
       metadata,
     };
   });
+
+  // Backfill media previews onto historical replies whose stored metadata.replyTo omitted mediaUrl/mediaType
+  const msgById = new Map<string, ChatMessage>();
+  const msgByWaId = new Map<string, ChatMessage>();
+  for (const msg of messages) {
+    msgById.set(msg.id, msg);
+    if (msg.waMessageId) msgByWaId.set(msg.waMessageId, msg);
+  }
+
+  const missingIds = new Set<string>();
+  const missingWaIds = new Set<string>();
+  for (const msg of messages) {
+    const rawReply =
+      msg.metadata?.replyTo && typeof msg.metadata.replyTo === "object"
+        ? (msg.metadata.replyTo as Record<string, unknown>)
+        : null;
+    if (!rawReply || rawReply.mediaUrl) continue;
+    const refId = rawReply.messageId ? String(rawReply.messageId) : "";
+    const refWaId = rawReply.waMessageId ? String(rawReply.waMessageId) : "";
+    const foundLocal = (refId && msgById.get(refId)) || (refWaId && msgByWaId.get(refWaId));
+    if (!foundLocal) {
+      if (refId) missingIds.add(refId);
+      if (refWaId) missingWaIds.add(refWaId);
+    }
+  }
+
+  if (missingIds.size > 0 || missingWaIds.size > 0) {
+    const idList = Array.from(missingIds).slice(0, 60);
+    const waList = Array.from(missingWaIds).slice(0, 60);
+    const clauses: string[] = [];
+    const args: unknown[] = [conversationId];
+    if (idList.length > 0) {
+      clauses.push(`id IN (${idList.map(() => "?").join(",")})`);
+      args.push(...idList);
+    }
+    if (waList.length > 0) {
+      clauses.push(`wa_message_id IN (${waList.map(() => "?").join(",")})`);
+      args.push(...waList);
+    }
+    const extraRes = await conv
+      .execute({
+        sql: `SELECT id, wa_message_id, sender_type, sender_name, direction, message_type, body, metadata_json
+              FROM messages
+              WHERE conversation_id = ? AND (${clauses.join(" OR ")})`,
+        args: args as (string | number | null)[],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+    for (const row of extraRes.rows) {
+      let extraMeta: Record<string, unknown> | null = null;
+      if (row.metadata_json) {
+        try {
+          extraMeta = JSON.parse(String(row.metadata_json));
+        } catch {
+          extraMeta = null;
+        }
+      }
+      const synthetic: ChatMessage = {
+        id: String(row.id),
+        direction: String(row.direction || ""),
+        senderType: String(row.sender_type || ""),
+        senderName: String(row.sender_name || ""),
+        messageType: String(row.message_type || "TEXT"),
+        billingCategory: "FREE_CHAT",
+        body: String(row.body || ""),
+        templateName: null,
+        waMessageId: row.wa_message_id ? String(row.wa_message_id) : null,
+        deliveryStatus: "SAVED",
+        createdAt: "",
+        metadata: extraMeta,
+      };
+      msgById.set(synthetic.id, synthetic);
+      if (synthetic.waMessageId) msgByWaId.set(synthetic.waMessageId, synthetic);
+    }
+  }
+
+  for (const msg of messages) {
+    const rawReply =
+      msg.metadata?.replyTo && typeof msg.metadata.replyTo === "object"
+        ? (msg.metadata.replyTo as Record<string, unknown>)
+        : null;
+    if (!rawReply || rawReply.mediaUrl) continue;
+    const refId = rawReply.messageId ? String(rawReply.messageId) : "";
+    const refWaId = rawReply.waMessageId ? String(rawReply.waMessageId) : "";
+    const orig = (refId && msgById.get(refId)) || (refWaId && msgByWaId.get(refWaId));
+    if (!orig) continue;
+    const qMedia = extractQuotedMediaFromMessageRow({
+      message_type: orig.messageType,
+      metadata: orig.metadata || null,
+    });
+    if (qMedia.mediaUrl || qMedia.mediaType) {
+      rawReply.mediaType = rawReply.mediaType || qMedia.mediaType;
+      rawReply.mediaUrl = rawReply.mediaUrl || qMedia.mediaUrl;
+      rawReply.fileName = rawReply.fileName || qMedia.fileName;
+      rawReply.mimeType = rawReply.mimeType || qMedia.mimeType;
+    }
+  }
 
   const assignments: ConversationAssignmentItem[] = assignRes.rows.map((a) => ({
     id: String(a.id),

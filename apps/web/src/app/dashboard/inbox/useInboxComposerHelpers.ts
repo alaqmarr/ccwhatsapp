@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { buildClientProviderTrackingUrl } from "@cc/ui";
+import { extractMessageMedia } from "@/components/MediaAttachmentTools";
 import type {
   ChatMessage,
   ConversationDetailBundle,
@@ -60,6 +61,7 @@ export function useInboxComposerHelpers({
   );
 
   function startReplyToMessage(m: ChatMessage) {
+    const media = extractMessageMedia(m);
     setReplyingTo({
       messageId: m.id,
       waMessageId: m.waMessageId || null,
@@ -67,6 +69,10 @@ export function useInboxComposerHelpers({
       senderType: m.senderType,
       direction: m.direction,
       body: m.body.slice(0, 280),
+      mediaType: media?.mediaType || null,
+      mediaUrl: media?.url || null,
+      fileName: media?.fileName || null,
+      mimeType: media?.mimeType || null,
     });
     if (composerMode === "NOTE") setComposerMode("REPLY");
     requestAnimationFrame(() => composerInputRef.current?.focus());

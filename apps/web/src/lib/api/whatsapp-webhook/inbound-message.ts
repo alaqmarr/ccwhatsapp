@@ -22,6 +22,7 @@ import {
 } from "@cc/workers";
 import { parseInboundMessageContent } from "./parse-inbound";
 import { loadVoiceConversationContext } from "@/lib/api/conversation-detail/media-intelligence";
+import { extractQuotedMediaFromMessageRow } from "@/lib/api/conversation-detail/shared";
 
 async function ensureInboundCustomerAndContact(params: {
   e164: string;
@@ -101,17 +102,27 @@ function buildInboundMessageMeta(
       }
     }
     metaObj.replyTo = orig
-      ? {
-          messageId: String(orig.id),
-          waMessageId: contextWaId,
-          senderName: String(orig.sender_name || "Classic Concepts"),
-          senderType: String(orig.sender_type || "STAFF"),
-          direction: String(orig.direction || "OUTBOUND"),
-          body: String(orig.body || "").slice(0, 380),
-          productSlug: origMeta.productSlug ? String(origMeta.productSlug) : null,
-          productName: origMeta.productName ? String(origMeta.productName) : null,
-          variantName: origMeta.variantName ? String(origMeta.variantName) : null,
-        }
+      ? (() => {
+          const qMedia = extractQuotedMediaFromMessageRow({
+            message_type: orig.message_type,
+            metadata: origMeta,
+          });
+          return {
+            messageId: String(orig.id),
+            waMessageId: contextWaId,
+            senderName: String(orig.sender_name || "Classic Concepts"),
+            senderType: String(orig.sender_type || "STAFF"),
+            direction: String(orig.direction || "OUTBOUND"),
+            body: String(orig.body || "").slice(0, 380),
+            mediaType: qMedia.mediaType,
+            mediaUrl: qMedia.mediaUrl,
+            fileName: qMedia.fileName,
+            mimeType: qMedia.mimeType,
+            productSlug: origMeta.productSlug ? String(origMeta.productSlug) : null,
+            productName: origMeta.productName ? String(origMeta.productName) : null,
+            variantName: origMeta.variantName ? String(origMeta.variantName) : null,
+          };
+        })()
       : {
           messageId: null,
           waMessageId: contextWaId,
@@ -221,7 +232,7 @@ export async function handleInboundMessage(
       }),
       contextWaId
         ? tx.execute({
-            sql: `SELECT id, sender_name, sender_type, direction, body, metadata_json
+            sql: `SELECT id, sender_name, sender_type, direction, message_type, body, metadata_json
                   FROM messages WHERE wa_message_id = ? LIMIT 1`,
             args: [contextWaId],
           })

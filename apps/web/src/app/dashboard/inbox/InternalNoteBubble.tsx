@@ -41,6 +41,7 @@ import {
 } from "./inbox-helpers";
 import { InternalNoteAcrioActions } from "./InternalNoteAcrioActions";
 import { InternalNoteMistakeGuard } from "./InternalNoteMistakeGuard";
+import { QuotedReplyCard } from "./QuotedReplyCard";
 
 export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   message: m,
@@ -115,7 +116,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
     return Number.isFinite(createdMs) && Date.now() - createdMs < 12000;
   });
   const [bodyStreamDone, setBodyStreamDone] = useState<boolean>(() => !shouldStreamBody);
-  const quotedReply = extractQuotedReply(m);
+  const quotedReply = extractQuotedReply(m, allMessages);
   const noteAttachments = extractNoteAttachments(m, sharedMediaVault, allMessages);
   const attachableFiles = noteAttachments.filter(
     (att): att is Extract<typeof att, { kind: "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" }> =>
@@ -240,18 +241,11 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
         </div>
 
         {quotedReply && (
-          <button
-            type="button"
-            onClick={() => onJumpToQuotedMessage(quotedReply)}
-            className="w-full text-left mb-1.5 rounded-md px-2.5 py-1.5 bg-amber-100/85 hover:bg-amber-200/70 border-l-[3.5px] border-amber-600 transition cursor-pointer"
-          >
-            <div className="text-[11px] font-semibold text-amber-950 truncate">
-              {quotedReply.senderName}
-            </div>
-            <div className="text-[12px] text-amber-900/85 line-clamp-2 leading-snug">
-              {stripWhatsAppFormatting(quotedReply.body)}
-            </div>
-          </button>
+          <QuotedReplyCard
+            quoted={quotedReply}
+            variant="note"
+            onJump={() => onJumpToQuotedMessage(quotedReply)}
+          />
         )}
 
         {rawDisplayBody.trim().length > 0 &&
