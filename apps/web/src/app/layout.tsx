@@ -1,9 +1,43 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
+import {
+  Inter,
+  JetBrains_Mono,
+  Noto_Sans_Devanagari,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import { Theme } from "@astryxdesign/core/theme";
+import { GlobalTooltipProvider } from "@cc/ui";
 import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { QueryProvider } from "@/components/QueryProvider";
 import { defaultThemeSlug, themes } from "@/lib/astryx-themes";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
+
+const notoDevanagari = Noto_Sans_Devanagari({
+  subsets: ["devanagari"],
+  weight: ["400", "500", "600"],
+  variable: "--font-devanagari",
+  display: "swap",
+});
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -34,22 +68,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"
-        />
-      </head>
+    <html
+      lang="en"
+      className={`${inter.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} ${notoDevanagari.variable}`}
+    >
       <body className="min-h-dvh w-full font-sans antialiased bg-neutral-50 text-neutral-900">
         <Theme theme={themes[defaultThemeSlug]} mode="light">
           <QueryProvider>
+            <GlobalTooltipProvider />
             <AppUpdateBanner />
             {children}
           </QueryProvider>

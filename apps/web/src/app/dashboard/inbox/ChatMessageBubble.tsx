@@ -120,7 +120,6 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           if (target?.closest("a,button,video,audio,input")) return;
           setMobileActionsOpen((v) => !v);
         }}
-        title="Double-click or press Reply to quote this message"
         className={`max-w-[92%] sm:max-w-[80%] lg:max-w-[70%] rounded-2xl px-3.5 py-2 cc-bubble-surface relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
           isHighlighted
             ? "ring-2 ring-[#00a884] bg-[#fff8d6] text-[#111b21]"
@@ -129,9 +128,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             : "bg-white text-[#111b21] rounded-tl-xs"
         }`}
       >
-        {/* Floating hover quick-action pill (always single-row, extends into open canvas space) */}
+        {/* Floating hover quick-action pill (sits cleanly above bubble header with bridge so cursor never drops hover) */}
         <div
-          className={`hidden sm:inline-flex items-center gap-0.5 w-max whitespace-nowrap [overflow-wrap:normal] absolute -top-3.5 z-20 rounded-full bg-white/95 border border-[#d1d7db] shadow-sm px-1 py-0.5 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150 ${
+          className={`hidden sm:inline-flex items-center gap-0.5 w-max whitespace-nowrap [overflow-wrap:normal] absolute -top-[26px] z-30 rounded-full bg-white border border-[#d1d7db] shadow-[0_6px_18px_-4px_rgba(17,27,33,0.18),0_2px_6px_-2px_rgba(17,27,33,0.08)] p-0.5 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150 after:content-[''] after:absolute after:inset-x-0 after:-bottom-2.5 after:h-2.5 ${
             isOutbound ? "right-2" : "left-2"
           }`}
         >
@@ -141,8 +140,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               ev.stopPropagation();
               onStartReplyToMessage(m);
             }}
-            title="Quote & reply to customer"
-            className="cc-press cc-btn h-6 px-2 rounded-md text-[11px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
+            data-tooltip="Quote & reply to customer"
+            data-tooltip-shortcut="2x Click"
+            className="cc-press cc-btn h-6 px-2.5 rounded-full text-[11px] font-medium text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer"
           >
             <CornerUpLeft className="w-3 h-3" />
             <span>Reply</span>
@@ -153,8 +153,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               ev.stopPropagation();
               onStartNoteReplyToMessage(m);
             }}
-            title="Quote this message in a private team note (@mention or @ACRIO)"
-            className="cc-press cc-btn h-6 px-2 rounded-md text-[11px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
+            data-tooltip="Quote this message in a private team note"
+            className="cc-press cc-btn h-6 px-2.5 rounded-full text-[11px] font-medium text-amber-800 hover:bg-amber-50 cursor-pointer"
           >
             <StickyNote className="w-3 h-3" />
             <span>Note</span>
@@ -166,8 +166,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 ev.stopPropagation();
                 onTranslateMessage?.(m.id);
               }}
-              title={hasTranslation ? "Refresh English translation" : "Translate message to English"}
-              className="cc-press cc-btn h-6 px-2 rounded-md text-[11px] font-medium text-[#008069] hover:bg-emerald-50 cursor-pointer"
+              data-tooltip={hasTranslation ? "Refresh English translation" : "Translate message to English"}
+              className="cc-press cc-btn h-6 px-2.5 rounded-full text-[11px] font-medium text-[#008069] hover:bg-emerald-50 cursor-pointer"
             >
               <Languages className="w-3 h-3" />
               <span>Translate</span>
@@ -180,9 +180,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               void navigator.clipboard?.writeText(stripWhatsAppFormatting(m.body));
               onCopyToast("Message text copied.");
             }}
-            title="Copy message text"
+            data-tooltip="Copy message text"
             aria-label="Copy message text"
-            className="cc-press p-1 rounded-md text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer shrink-0"
+            className="cc-press w-6 h-6 rounded-full inline-flex items-center justify-center text-[#54656f] hover:text-[#111b21] hover:bg-[#f0f2f5] cursor-pointer shrink-0"
           >
             <Copy className="w-3 h-3" />
           </button>

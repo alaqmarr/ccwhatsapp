@@ -91,6 +91,12 @@ export {
   WhatsAppMessageTicks,
 } from "./badges";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
+export {
+  GlobalTooltipProvider,
+  Tooltip,
+  type TooltipProps,
+  type TooltipSide,
+} from "./Tooltip";
 
 export {
   sanitizeLeakedAiJsonText,
