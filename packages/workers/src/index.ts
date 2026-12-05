@@ -34,6 +34,22 @@ export {
   checkAndSendDueTaskReminders,
   executeScheduledStaffTask,
 } from "./core/task-reminders";
+export {
+  UNSEEN_REMINDER_THRESHOLD_WORKING_MINUTES,
+  checkAndRemindUnseenClientMessages,
+} from "./core/unseen-message-reminders";
+export {
+  autoScheduleFollowUpIfSafe,
+  loadFullConversationContextForAcrio,
+} from "./core/acrio-chat-context";
+export {
+  WORKING_HOURS_END_HOUR_IST,
+  WORKING_HOURS_START_HOUR_IST,
+  computeNextWorkingHoursSlotIst,
+  computeWorkingMinutesBetweenIst,
+  getCurrentIstDateAndTime,
+  isWithinWorkingHoursIst,
+} from "./core/time-ist";
 export { postAutoHandoffBriefIfNeeded } from "./core/handoff-brief";
 export { checkAndSendDailyShiftDigest } from "./core/shift-digest";
 

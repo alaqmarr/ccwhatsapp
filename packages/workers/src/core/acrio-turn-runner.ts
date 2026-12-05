@@ -1,11 +1,17 @@
 import crypto from "node:crypto";
 import { getRawLibSqlClient } from "@cc/database";
 import {
+  analyzeChatBeforeAcrioAction,
   extractQuoteRequestDetails,
   runAcrioAutonomousTurn,
   sendQuoteRequestAlertTemplate,
 } from "@cc/connections";
 import { socketHub } from "@cc/sockets";
+import {
+  autoScheduleFollowUpIfSafe,
+  loadFullConversationContextForAcrio,
+  postAcrioTeamNoteWithMention,
+} from "./acrio-chat-context";
 import { sendAcrioChatMessage } from "./acrio-chat-sender";
 import { recordAssignedFirstResponse } from "./assignment-tracking";
 import {
@@ -170,6 +176,25 @@ export async function executeAcrioAutonomousPipeline(params: {
   }
 
   if (!acrioTurn.needsHumanHandoff) {
+    // Allow ACRIO to read the full recent chat + notes before sending so it can ping staff
+    // on open queries or auto-schedule a working-hours follow-up when needed.
+    const preSendChatCtx = await loadFullConversationContextForAcrio(
+      inbound.conversationId
+    ).catch(() => null);
+    const preSendEval = preSendChatCtx
+      ? await analyzeChatBeforeAcrioAction({
+          mode: "ACRIO_PRE_SEND_EVAL",
+          customerName: preSendChatCtx.customerName,
+          customerPhone: inbound.customerPhone,
+          conversationStatus: preSendChatCtx.status,
+          assignedStaffName: preSendChatCtx.assignedStaffName,
+          hasPendingTask:
+            preSendChatCtx.hasPendingTask || preSendChatCtx.hasRecentAutoFollowUp,
+          chatMessages: preSendChatCtx.transcript,
+          acrioDraftReply: acrioTurn.customerReply,
+        }).catch(() => null)
+      : null;
+
     const { acrioMsgId, replyIso } = await sendAcrioChatMessage({
       conversationId: inbound.conversationId,
       customerPhone: inbound.customerPhone,
@@ -302,6 +327,51 @@ export async function executeAcrioAutonomousPipeline(params: {
           }).catch(() => {});
         }
       }
+    }
+
+    if (
+      preSendEval &&
+      preSendEval.decision === "PING_ASSIGNED_STAFF" &&
+      !acrioTurn.needsSalesTeamPing &&
+      preSendChatCtx?.assignedStaffId &&
+      preSendChatCtx.assignedStaffId !== "ACRIO"
+    ) {
+      const targetName = preSendChatCtx.assignedStaffName || "Team Member";
+      const pingDetail =
+        preSendEval.staffPingSummary ||
+        "Customer has an open query that needs your reply.";
+      await postAcrioTeamNoteWithMention({
+        conversationId: inbound.conversationId,
+        customerName: preSendChatCtx.customerName,
+        body: `@${targetName} ACRIO read this chat before replying and spotted a query for you: ${pingDetail}`,
+        metadata: {
+          acrioReply: true,
+          isPreSendQueryPing: true,
+          isSystemStatusNote: true,
+        },
+        mentionStaffId: preSendChatCtx.assignedStaffId,
+        mentionStaffName: targetName,
+        notificationType: "MENTION",
+        notificationText: `Query for you in chat: ${pingDetail}`,
+        nowIso: replyIso,
+        msgPrefix: "msg_acrio_qping",
+      }).catch(() => "");
+    }
+
+    if (
+      preSendEval?.followUp.needed &&
+      preSendChatCtx &&
+      !preSendChatCtx.hasPendingTask &&
+      !preSendChatCtx.hasRecentAutoFollowUp
+    ) {
+      await autoScheduleFollowUpIfSafe({
+        conversationId: inbound.conversationId,
+        customerPhone: inbound.customerPhone,
+        customerName: preSendChatCtx.customerName,
+        assignedStaffId: preSendChatCtx.assignedStaffId,
+        assignedStaffName: preSendChatCtx.assignedStaffName,
+        proposal: preSendEval.followUp,
+      }).catch(() => null);
     }
 
     socketHub.emit("message:new", {

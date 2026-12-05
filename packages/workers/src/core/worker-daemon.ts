@@ -19,6 +19,7 @@ import {
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
 import { checkAndSendDueTaskReminders } from "./task-reminders";
 import { checkAndSendDailyShiftDigest } from "./shift-digest";
+import { checkAndRemindUnseenClientMessages } from "./unseen-message-reminders";
 import { getCurrentIstDateAndTime } from "./time-ist";
 
 const ACTIVE_BROADCAST_POLL_MS = 2000;
@@ -205,6 +206,13 @@ export function ensureBackgroundWorkersRunning(): void {
     void checkAndSendDueTaskReminders().catch(() => {});
   }, 10000);
   taskReminderTimer.unref();
+
+  // Working-hours 1-hour unseen client message watcher (every 60 seconds)
+  void checkAndRemindUnseenClientMessages().catch(() => {});
+  const unseenReminderTimer = setInterval(() => {
+    void checkAndRemindUnseenClientMessages().catch(() => {});
+  }, 60000);
+  unseenReminderTimer.unref();
 
   // Midnight IST Google Drive Backup + Morning/Evening Shift Digest loop
   const backupTimer = setInterval(async () => {

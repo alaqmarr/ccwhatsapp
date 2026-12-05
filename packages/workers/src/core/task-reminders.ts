@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { analyzeChatBeforeAcrioAction } from "@cc/connections";
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
@@ -11,6 +12,10 @@ import {
   type StaffTaskRecord,
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
+import {
+  loadFullConversationContextForAcrio,
+  postAcrioTeamNoteWithMention,
+} from "./acrio-chat-context";
 import {
   closeActiveAssignmentOnResolve,
   logConversationAssignment,
@@ -32,6 +37,7 @@ export async function executeScheduledStaffTask(
     actorStaffId?: string;
     actorStaffName?: string;
     isManualTrigger?: boolean;
+    skipAi?: boolean;
   }
 ): Promise<{
   ok: boolean;
@@ -259,6 +265,135 @@ export async function executeScheduledStaffTask(
     task.conversationId &&
     task.customerPhone
   ) {
+    // Pre-send chat review: before ACRIO sends an automatic scheduled message, read recent chat
+    // to catch new unanswered client queries or cases already handled by staff.
+    if (!opts?.isManualTrigger) {
+      const chatCtx = await loadFullConversationContextForAcrio(task.conversationId).catch(
+        () => null
+      );
+      if (chatCtx) {
+        const review = await analyzeChatBeforeAcrioAction({
+          mode: "PRE_SEND_REVIEW",
+          customerName: chatCtx.customerName || task.customerName,
+          customerPhone: task.customerPhone,
+          conversationStatus: chatCtx.status,
+          assignedStaffName: chatCtx.assignedStaffName || task.assignedStaffName,
+          hasPendingTask: true,
+          chatMessages: chatCtx.transcript,
+          plannedMessageText:
+            task.scheduledMessageText.trim() ||
+            task.scheduledAttachment?.title ||
+            "(scheduled attachment)",
+          taskCreatedAt: task.createdAt,
+          skipAi: opts?.skipAi,
+        }).catch(() => null);
+
+        if (
+          review &&
+          (review.decision === "PING_ASSIGNED_STAFF" ||
+            review.decision === "SKIP_ALREADY_HANDLED")
+        ) {
+          await updateStaffTask(task.id, {
+            status: "DONE",
+            completedByName: "ACRIO",
+          });
+          await syncScheduledTaskNoteState({
+            conversationId: task.conversationId,
+            taskId: task.id,
+            status: "DONE",
+            completedByName: "ACRIO",
+          }).catch(() => {});
+
+          const liveHumanId =
+            chatCtx.assignedStaffId && chatCtx.assignedStaffId !== "ACRIO"
+              ? chatCtx.assignedStaffId
+              : task.assignedStaffId && task.assignedStaffId !== "ACRIO"
+              ? task.assignedStaffId
+              : null;
+          const liveHumanName = liveHumanId
+            ? chatCtx.assignedStaffName || task.assignedStaffName || "Team Member"
+            : "";
+
+          if (review.decision === "PING_ASSIGNED_STAFF") {
+            const tagPrefix = liveHumanName ? `@${liveHumanName} ` : "";
+            const queryDetail =
+              review.staffPingSummary ||
+              "Customer sent a newer message that needs a direct reply.";
+            const pauseNote = `${tagPrefix}Paused scheduled follow-up (*${task.title}*) after reading recent chat because *${
+              chatCtx.customerName || task.customerName || "client"
+            }* sent a new message.\n\n*Client query:* ${queryDetail}`;
+
+            await postAcrioTeamNoteWithMention({
+              conversationId: task.conversationId,
+              customerName: chatCtx.customerName || task.customerName || "Customer",
+              body: pauseNote,
+              metadata: {
+                acrioReply: true,
+                scheduledTaskPausedId: task.id,
+                isPreSendReviewPing: true,
+                isSystemStatusNote: true,
+              },
+              mentionStaffId: liveHumanId,
+              mentionStaffName: liveHumanName,
+              notificationType: "MENTION",
+              notificationText: `New client query before scheduled follow-up: ${queryDetail}`,
+              nowIso,
+              msgPrefix: "msg_sched_ping",
+            });
+
+            socketHub.emit("task:updated", {
+              conversationId: task.conversationId,
+              taskId: task.id,
+              assignedStaffId: liveHumanId || "",
+              status: "DONE",
+              sent: false,
+            });
+            return {
+              ok: true,
+              executed: true,
+              summary: "Paused stale scheduled message and pinged assigned staff",
+            };
+          }
+
+          const skipReason =
+            review.skipReason ||
+            "Chat was already handled, so scheduled follow-up was skipped.";
+          const tagPrefix = liveHumanName ? `@${liveHumanName} ` : "";
+          const skipNote = `${tagPrefix}Skipped scheduled follow-up (*${task.title}*) after reading recent chat: ${skipReason}`;
+
+          await postAcrioTeamNoteWithMention({
+            conversationId: task.conversationId,
+            customerName: chatCtx.customerName || task.customerName || "Customer",
+            body: skipNote,
+            metadata: {
+              acrioReply: true,
+              scheduledTaskSkippedId: task.id,
+              isSystemStatusNote: true,
+            },
+            mentionStaffId: liveHumanId,
+            mentionStaffName: liveHumanName,
+            notificationType: "TASK_REMINDER",
+            notificationText: `Skipped scheduled follow-up: ${skipReason}`,
+            nowIso,
+            msgPrefix: "msg_sched_skip",
+          });
+
+          socketHub.emit("task:updated", {
+            conversationId: task.conversationId,
+            taskId: task.id,
+            assignedStaffId: liveHumanId || "",
+            status: "DONE",
+            sent: false,
+          });
+          return {
+            ok: true,
+            executed: true,
+            summary: skipReason,
+          };
+        }
+      }
+    }
+
     const convRow = await conv
       .execute({
         sql: `SELECT window_expires_at FROM conversations WHERE id = ? LIMIT 1`,
