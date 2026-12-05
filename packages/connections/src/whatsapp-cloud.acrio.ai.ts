@@ -19,6 +19,7 @@ export {
 } from "./whatsapp-cloud/media";
 export {
   isWhatsAppServiceWindowOpen,
+  recordOutboundTemplateInChat,
   sendWhatsAppCloudMessage,
 } from "./whatsapp-cloud/messaging";
 export {

@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { verifyMetaWebhookSignature } from "@cc/connections";
 import { ensureDatabasesBootstrapped } from "@cc/database";
 import { getCachedWebhookSecrets } from "@/lib/api/whatsapp-webhook/config-cache";
-import { handleTemplateStatusUpdate } from "@/lib/api/whatsapp-webhook/template-status";
 import { handleInboundMessage } from "@/lib/api/whatsapp-webhook/inbound-message";
-import { handleStatusReceipts } from "@/lib/api/whatsapp-webhook/status-receipts";
+import {
+  handleSmbMessageEchoes,
+  handleStatusReceipts,
+} from "@/lib/api/whatsapp-webhook/status-receipts";
+import { handleTemplateStatusUpdate } from "@/lib/api/whatsapp-webhook/template-status";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +51,11 @@ export async function POST(req: Request) {
 
       if (change?.field === "message_template_status_update") {
         await handleTemplateStatusUpdate(val, nowIso);
+        continue;
+      }
+
+      if (change?.field === "smb_message_echoes") {
+        await handleSmbMessageEchoes(val?.message_echoes || val?.messages || [], nowIso);
         continue;
       }
 

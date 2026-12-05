@@ -121,10 +121,24 @@ export async function handleCreateOrSendConversation(
     lastContactedAt: nowIso,
   }).catch(() => {});
 
-  const existingConv = await conv.execute({
+  let existingConv = await conv.execute({
     sql: `SELECT id, status, assigned_staff_id, window_expires_at FROM conversations WHERE customer_phone = ? LIMIT 1`,
     args: [phoneCheck.e164],
   });
+  if (existingConv.rows.length === 0) {
+    const digits = phoneCheck.e164.replace(/\D/g, "");
+    if (digits.length >= 10) {
+      existingConv = await conv
+        .execute({
+          sql: `SELECT id, status, assigned_staff_id, window_expires_at
+                FROM conversations
+                WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+                LIMIT 1`,
+          args: [`%${digits.slice(-10)}`],
+        })
+        .catch(() => existingConv);
+    }
+  }
 
   const isNew = existingConv.rows.length === 0;
   const prevStatus = existingConv.rows[0] ? String(existingConv.rows[0].status) : "";
@@ -156,8 +170,9 @@ export async function handleCreateOrSendConversation(
       sql: `INSERT INTO conversations (
         id, customer_phone, customer_name, customer_id, status, priority, smart_category,
         assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
-        escalation_level, waiting_since, unread_count, last_message_preview, last_message_at, window_expires_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, 'NORMAL', 'General Enquiry', ?, ?, ?, ?, 'P0', NULL, ?, ?, ?, ?, ?)`,
+        escalation_level, waiting_since, unread_count, last_message_preview, last_message_at,
+        last_message_direction, last_message_status, window_expires_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, 'NORMAL', 'General Enquiry', ?, ?, ?, ?, 'P0', NULL, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         convId,
         phoneCheck.e164,
@@ -171,6 +186,8 @@ export async function handleCreateOrSendConversation(
         direction === "INBOUND" ? 1 : 0,
         text.slice(0, 140),
         nowIso,
+        direction,
+        direction === "INBOUND" ? "DELIVERED" : "SENT",
         direction === "INBOUND" ? windowExp : null,
         nowIso,
       ],
@@ -190,6 +207,8 @@ export async function handleCreateOrSendConversation(
                 unread_count = unread_count + 1,
                 last_message_preview = ?,
                 last_message_at = ?,
+                last_message_direction = 'INBOUND',
+                last_message_status = 'DELIVERED',
                 window_expires_at = ?
             WHERE id = ?`,
       args: [
@@ -219,7 +238,9 @@ export async function handleCreateOrSendConversation(
                 END,
                 waiting_since = NULL,
                 last_message_preview = ?,
-                last_message_at = ?
+                last_message_at = ?,
+                last_message_direction = 'OUTBOUND',
+                last_message_status = 'SENT'
             WHERE id = ?`,
       args: [user.id, user.name, text.slice(0, 140), nowIso, convId],
     });
@@ -265,6 +286,7 @@ export async function handleCreateOrSendConversation(
   let deliveryStatus = "DELIVERED";
   let waMessageId: string | null = null;
   let sandboxMode = false;
+  let sendSucceeded = true;
   if (direction === "OUTBOUND") {
     let templateComponents: Record<string, unknown>[] | undefined = Array.isArray(
       body.templateComponents
@@ -369,9 +391,20 @@ export async function handleCreateOrSendConversation(
       simulateAsyncDelivery: true,
       forceSandbox: Boolean(body.forceSandbox),
     });
+    sendSucceeded = sendRes.ok;
     deliveryStatus = sendRes.deliveryStatus;
     waMessageId = sendRes.waMessageId;
     sandboxMode = sendRes.ok && sendRes.mode === "SANDBOX_SIMULATOR";
+
+    await conv
+      .execute({
+        sql: `UPDATE conversations
+              SET last_message_direction = 'OUTBOUND',
+                  last_message_status = ?
+              WHERE id = ?`,
+        args: [deliveryStatus, convId],
+      })
+      .catch(() => {});
   } else {
     await markPriorOutboundMessagesRead(convId);
   }
@@ -383,28 +416,93 @@ export async function handleCreateOrSendConversation(
       ? "AUTHENTICATION"
       : "UTILITY";
 
-  const msgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
-  await conv.execute({
-    sql: `INSERT INTO messages (
-      id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-      billing_category, body, template_name, wa_message_id, delivery_status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      msgId,
-      convId,
-      direction,
-      direction === "INBOUND" ? "CUSTOMER" : "STAFF",
-      direction === "INBOUND" ? null : user.id,
-      direction === "INBOUND" ? customerName : user.name,
-      isTemplate ? "TEMPLATE" : "TEXT",
-      isTemplate ? templateCategory : "FREE_CHAT",
-      text,
-      templateName || null,
-      waMessageId,
-      deliveryStatus,
-      nowIso,
-    ],
-  });
+  const orderNoRef = String(body.orderno || body.orderNumber || "").trim();
+  const metadataObj: Record<string, unknown> | null =
+    isTemplate && orderNoRef
+      ? {
+          orderno: orderNoRef,
+          orderUpdateKey: `${orderNoRef.toUpperCase()}:${templateName || ""}`,
+          triggerSource: "MANUAL_TEMPLATE_DIALOG",
+        }
+      : null;
+  const metadataJson = metadataObj ? JSON.stringify(metadataObj) : null;
+
+  let msgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
+  let upgradedWebhookRow = false;
+  if (direction === "OUTBOUND" && waMessageId) {
+    const existingPlaceholder = await conv
+      .execute({
+        sql: `SELECT id, metadata_json FROM messages WHERE wa_message_id = ? LIMIT 1`,
+        args: [waMessageId],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    const placeholder = existingPlaceholder.rows[0];
+    if (placeholder?.id) {
+      msgId = String(placeholder.id);
+      let prevMeta: Record<string, unknown> = {};
+      if (placeholder.metadata_json) {
+        try {
+          prevMeta = JSON.parse(String(placeholder.metadata_json));
+        } catch {
+          prevMeta = {};
+        }
+      }
+      const mergedMeta = {
+        ...prevMeta,
+        ...(metadataObj || {}),
+        syncedFromMetaStatus: false,
+        externalOutbound: false,
+      };
+      await conv.execute({
+        sql: `UPDATE messages
+              SET sender_type = 'STAFF',
+                  sender_staff_id = ?,
+                  sender_name = ?,
+                  message_type = ?,
+                  billing_category = ?,
+                  body = ?,
+                  template_name = ?,
+                  metadata_json = ?
+              WHERE id = ?`,
+        args: [
+          user.id,
+          user.name,
+          isTemplate ? "TEMPLATE" : "TEXT",
+          isTemplate ? templateCategory : "FREE_CHAT",
+          text,
+          templateName || null,
+          JSON.stringify(mergedMeta),
+          msgId,
+        ],
+      });
+      upgradedWebhookRow = true;
+    }
+  }
+
+  if (!upgradedWebhookRow) {
+    await conv.execute({
+      sql: `INSERT INTO messages (
+        id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
+        billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        msgId,
+        convId,
+        direction,
+        direction === "INBOUND" ? "CUSTOMER" : "STAFF",
+        direction === "INBOUND" ? null : user.id,
+        direction === "INBOUND" ? customerName : user.name,
+        isTemplate ? "TEMPLATE" : "TEXT",
+        isTemplate ? templateCategory : "FREE_CHAT",
+        text,
+        templateName || null,
+        metadataJson,
+        waMessageId,
+        deliveryStatus,
+        nowIso,
+      ],
+    });
+  }
 
   if (direction === "OUTBOUND") {
     await recordAssignedFirstResponse({
@@ -426,7 +524,7 @@ export async function handleCreateOrSendConversation(
     });
   }
 
-  if (isTemplate) {
+  if (isTemplate && sendSucceeded) {
     await recordDualPricingLedgerEntry({
       messageId: msgId,
       conversationId: convId,
@@ -435,6 +533,32 @@ export async function handleCreateOrSendConversation(
       staffName: user.name,
       deliveryMode: sandboxMode ? "SANDBOX_SIMULATOR" : "LIVE_META_CLOUD",
     });
+    if (templateName) {
+      const mkt = getRawLibSqlClient("marketing");
+      await mkt
+        .execute({
+          sql: `UPDATE templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = ?`,
+          args: [templateName],
+        })
+        .catch(() => {});
+    }
+    if (orderNoRef) {
+      await crm
+        .execute({
+          sql: `INSERT INTO customer_relations (
+            id, customer_id, customer_phone, relation_type, summary, handled_by, occurred_at
+          ) VALUES (?, ?, ?, 'ORDER_UPDATE', ?, ?, ?)`,
+          args: [
+            `rel_${crypto.randomUUID().slice(0, 10)}`,
+            customerId,
+            phoneCheck.e164,
+            `Sent WhatsApp order update for order ${orderNoRef} using ${templateName || "template"}`,
+            user.name,
+            nowIso,
+          ],
+        })
+        .catch(() => {});
+    }
   }
 
   if (direction === "INBOUND") {
@@ -449,6 +573,21 @@ export async function handleCreateOrSendConversation(
     });
   }
 
-  socketHub.emit("message:new", { conversationId: convId, customerName, text });
-  return NextResponse.json({ ok: true, conversationId: convId });
+  socketHub.emit("message:new", {
+    conversationId: convId,
+    messageId: msgId,
+    waMessageId,
+    deliveryStatus,
+    senderName: direction === "INBOUND" ? customerName : user.name,
+    customerName,
+    text,
+  });
+  socketHub.emit("conversation:updated", { conversationId: convId });
+  return NextResponse.json({
+    ok: true,
+    conversationId: convId,
+    messageId: msgId,
+    waMessageId,
+    deliveryStatus,
+  });
 }

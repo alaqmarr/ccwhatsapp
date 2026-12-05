@@ -4,6 +4,7 @@ import {
   getRawLibSqlClient,
   normalizeWhatsAppPhone,
   resolveInternalStaffCallerByPhone,
+  upsertSyncedContact,
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import { formatWhatsAppOutboundText } from "@cc/connections/initialise.acrio.ai";
@@ -15,7 +16,123 @@ import type {
   OutboundWhatsAppSendResult,
 } from "./types";
 
-async function recordOutboundTemplateInChat(params: {
+const TEMPLATE_STATUS_RANK: Record<string, number> = {
+  FAILED: 0,
+  SENDING: 1,
+  QUEUED: 1,
+  PENDING: 1,
+  SENT: 2,
+  DELIVERED: 3,
+  READ: 4,
+  SEEN: 4,
+  PLAYED: 4,
+};
+
+function pickHigherDeliveryStatus(a: string, b: string): string {
+  const normA = String(a || "SENT").trim().toUpperCase();
+  const normB = String(b || "SENT").trim().toUpperCase();
+  return (TEMPLATE_STATUS_RANK[normA] ?? 1) >= (TEMPLATE_STATUS_RANK[normB] ?? 1)
+    ? normA
+    : normB;
+}
+
+async function findConversationByPhoneFlexible(
+  conv: ReturnType<typeof getRawLibSqlClient>,
+  normalizedPhone: string
+): Promise<{ id: string; customerName: string; customerId: string | null } | null> {
+  const exactRes = await conv.execute({
+    sql: `SELECT id, customer_name, customer_id FROM conversations WHERE customer_phone = ? LIMIT 1`,
+    args: [normalizedPhone],
+  });
+  if (exactRes.rows[0]?.id) {
+    const r = exactRes.rows[0];
+    return {
+      id: String(r.id),
+      customerName: String(r.customer_name || ""),
+      customerId: r.customer_id ? String(r.customer_id) : null,
+    };
+  }
+  const digits = normalizedPhone.replace(/\D/g, "");
+  if (digits.length >= 10) {
+    const suffixRes = await conv
+      .execute({
+        sql: `SELECT id, customer_name, customer_id
+              FROM conversations
+              WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+              LIMIT 1`,
+        args: [`%${digits.slice(-10)}`],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    if (suffixRes.rows[0]?.id) {
+      const r = suffixRes.rows[0];
+      return {
+        id: String(r.id),
+        customerName: String(r.customer_name || ""),
+        customerId: r.customer_id ? String(r.customer_id) : null,
+      };
+    }
+  }
+  return null;
+}
+
+async function findOrCreateCustomerForPhone(
+  crm: ReturnType<typeof getRawLibSqlClient>,
+  normalizedPhone: string,
+  fallbackName: string,
+  nowIso: string,
+  segment: string
+): Promise<{ customerId: string; customerName: string }> {
+  const exactCustRes = await crm.execute({
+    sql: `SELECT id, name FROM customers WHERE phone = ? LIMIT 1`,
+    args: [normalizedPhone],
+  });
+  let foundCust = exactCustRes.rows[0] as Record<string, unknown> | undefined;
+  if (!foundCust) {
+    const digits = normalizedPhone.replace(/\D/g, "");
+    if (digits.length >= 10) {
+      const suffixCustRes = await crm
+        .execute({
+          sql: `SELECT id, name
+                FROM customers
+                WHERE REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+                LIMIT 1`,
+          args: [`%${digits.slice(-10)}`],
+        })
+        .catch(() => null);
+      foundCust = suffixCustRes?.rows[0] as Record<string, unknown> | undefined;
+    }
+  }
+
+  let custId = foundCust?.id ? String(foundCust.id) : "";
+  const resolvedFallbackName = String(fallbackName || "").trim() || normalizedPhone;
+  const custName = foundCust?.name
+    ? String(foundCust.name)
+    : resolvedFallbackName;
+
+  if (!custId) {
+    custId = `cust_${crypto.randomUUID().slice(0, 8)}`;
+    await crm
+      .execute({
+        sql: `INSERT OR IGNORE INTO customers (id, phone, name, acrio_segment, last_interaction_at, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [custId, normalizedPhone, custName, segment, nowIso, nowIso],
+      })
+      .catch(() => {});
+    const recheck = await crm
+      .execute({
+        sql: `SELECT id FROM customers WHERE phone = ? LIMIT 1`,
+        args: [normalizedPhone],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    if (recheck.rows[0]?.id) {
+      custId = String(recheck.rows[0].id);
+    }
+  }
+
+  return { customerId: custId, customerName: custName };
+}
+
+export async function recordOutboundTemplateInChat(params: {
   toPhone: string;
   templateName: string;
   bodyText: string;
@@ -23,26 +140,22 @@ async function recordOutboundTemplateInChat(params: {
   deliveryStatus: string;
   billingCategory?: "MARKETING" | "UTILITY" | "AUTHENTICATION";
   senderName?: string;
+  customerName?: string;
+  isCustomerOrderUpdate?: boolean;
+  skipTemplateCountIncrement?: boolean;
   recordMetadata?: Record<string, unknown>;
-}): Promise<void> {
+}): Promise<{ conversationId: string; messageId: string } | null> {
   const normalizedPhone = normalizeWhatsAppPhone(params.toPhone);
-  if (!normalizedPhone) return;
+  if (!normalizedPhone) {
+    console.warn("[WA] recordOutboundTemplateInChat skipped invalid phone:", params.toPhone);
+    return null;
+  }
 
   await ensureDatabasesBootstrapped();
   const conv = getRawLibSqlClient("conversations");
   const crm = getRawLibSqlClient("crm_orders");
   const mkt = getRawLibSqlClient("marketing");
   const nowIso = new Date().toISOString();
-
-  if (params.waMessageId) {
-    const dup = await conv
-      .execute({
-        sql: `SELECT id FROM messages WHERE wa_message_id = ? LIMIT 1`,
-        args: [params.waMessageId],
-      })
-      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
-    if (dup.rows[0]) return;
-  }
 
   let billingCat: "MARKETING" | "UTILITY" | "AUTHENTICATION" =
     params.billingCategory ||
@@ -69,76 +182,200 @@ async function recordOutboundTemplateInChat(params: {
     }
   }
 
-  const existingConv = await conv.execute({
-    sql: `SELECT id, customer_name FROM conversations WHERE customer_phone = ? LIMIT 1`,
-    args: [normalizedPhone],
-  });
+  const senderLabel = params.senderName || `ACRIO • ${params.templateName}`;
+  const isOrderUpdate = Boolean(
+    params.isCustomerOrderUpdate ||
+      params.recordMetadata?.orderno ||
+      params.recordMetadata?.orderUpdateKey
+  );
+  const metadataObj =
+    params.recordMetadata && Object.keys(params.recordMetadata).length > 0
+      ? params.recordMetadata
+      : null;
+  const metadataJson = metadataObj ? JSON.stringify(metadataObj) : null;
+  const deliveryStatus = params.deliveryStatus || "SENT";
+  const previewText = String(params.bodyText || params.templateName)
+    .replace(/\s*\n+\s*/g, " ")
+    .slice(0, 140);
 
-  let convId = existingConv.rows[0]?.id ? String(existingConv.rows[0].id) : "";
-  if (!convId) {
-    const staffCaller = await resolveInternalStaffCallerByPhone(normalizedPhone).catch(
-      () => null
-    );
-    convId = `conv_${crypto.randomUUID().slice(0, 8)}`;
-
-    if (staffCaller) {
-      await conv.execute({
-        sql: `INSERT INTO conversations (
-          id, customer_phone, customer_name, customer_id, status, priority,
-          smart_category, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
-          escalation_level, waiting_since, unread_count, last_message_preview, last_message_at, created_at
-        ) VALUES (?, ?, ?, NULL, 'OPEN', 'NORMAL', 'Internal Team', 'ACRIO', 'ACRIO', NULL, 'Internal Team Desk', 'P0', NULL, 0, ?, ?, ?)`,
-        args: [
-          convId,
-          normalizedPhone,
-          `${staffCaller.name} (Team)`,
-          String(params.bodyText || params.templateName).slice(0, 140),
-          nowIso,
-          nowIso,
-        ],
-      });
-    } else {
-      const custRes = await crm.execute({
-        sql: `SELECT id, name FROM customers WHERE phone = ? LIMIT 1`,
-        args: [normalizedPhone],
-      });
-      let custId = custRes.rows[0]?.id ? String(custRes.rows[0].id) : "";
-      const custName = custRes.rows[0]?.name ? String(custRes.rows[0].name) : normalizedPhone;
-      if (!custId) {
-        custId = `cust_${crypto.randomUUID().slice(0, 8)}`;
-        await crm
-          .execute({
-            sql: `INSERT INTO customers (id, phone, name, acrio_segment, last_interaction_at, created_at)
-                  VALUES (?, ?, ?, 'WhatsApp Template Outreach', ?, ?)`,
-            args: [custId, normalizedPhone, custName, nowIso, nowIso],
-          })
-          .catch(() => {});
+  // If Meta webhook arrived before local DB insert completed, upgrade that placeholder row cleanly in place
+  if (params.waMessageId) {
+    const dup = await conv
+      .execute({
+        sql: `SELECT id, conversation_id, delivery_status, metadata_json
+              FROM messages
+              WHERE wa_message_id = ?
+              LIMIT 1`,
+        args: [params.waMessageId],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    const existingRow = dup.rows[0];
+    if (existingRow?.id && existingRow?.conversation_id) {
+      const existingId = String(existingRow.id);
+      const existingConvId = String(existingRow.conversation_id);
+      let existingMeta: Record<string, unknown> = {};
+      if (existingRow.metadata_json) {
+        try {
+          existingMeta = JSON.parse(String(existingRow.metadata_json));
+        } catch {
+          existingMeta = {};
+        }
       }
-      await conv.execute({
-        sql: `INSERT INTO conversations (
-          id, customer_phone, customer_name, customer_id, status, priority,
-          smart_category, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
-          escalation_level, waiting_since, unread_count, last_message_preview, last_message_at, created_at
-        ) VALUES (?, ?, ?, ?, 'OPEN', 'NORMAL', 'General Enquiry', 'ACRIO', 'ACRIO', NULL, 'System (ACRIO)', 'P0', NULL, 0, ?, ?, ?)`,
-        args: [
-          convId,
-          normalizedPhone,
-          custName,
-          custId,
-          String(params.bodyText || params.templateName).slice(0, 140),
-          nowIso,
-          nowIso,
-        ],
-      });
+      if (
+        existingMeta.syncedFromMetaStatus === true ||
+        existingMeta.externalOutbound === true
+      ) {
+        const mergedMeta = {
+          ...existingMeta,
+          ...(metadataObj || {}),
+          syncedFromMetaStatus: false,
+          externalOutbound: false,
+        };
+        const bestStatus = pickHigherDeliveryStatus(
+          String(existingRow.delivery_status || "SENT"),
+          deliveryStatus
+        );
+        await conv.execute({
+          sql: `UPDATE messages
+                SET sender_type = 'AUTOMATION',
+                    sender_name = ?,
+                    message_type = 'TEMPLATE',
+                    billing_category = ?,
+                    body = ?,
+                    template_name = ?,
+                    metadata_json = ?,
+                    delivery_status = ?
+                WHERE id = ?`,
+          args: [
+            senderLabel,
+            billingCat,
+            params.bodyText || params.templateName,
+            params.templateName,
+            JSON.stringify(mergedMeta),
+            bestStatus,
+            existingId,
+          ],
+        });
+        await conv.execute({
+          sql: `UPDATE conversations
+                SET last_message_preview = ?,
+                    last_message_at = ?,
+                    last_message_direction = 'OUTBOUND',
+                    last_message_status = ?
+                WHERE id = ?`,
+          args: [previewText, nowIso, bestStatus, existingConvId],
+        });
+        await upsertSyncedContact({
+          phone: normalizedPhone,
+          name: params.customerName || undefined,
+          source: isOrderUpdate ? "ORDER" : "MANUAL",
+          lastContactedAt: nowIso,
+        }).catch(() => {});
+        if (!params.skipTemplateCountIncrement && params.templateName) {
+          await mkt
+            .execute({
+              sql: `UPDATE templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = ?`,
+              args: [params.templateName],
+            })
+            .catch(() => {});
+        }
+        socketHub.emit("message:new", {
+          conversationId: existingConvId,
+          messageId: existingId,
+          waMessageId: params.waMessageId,
+          deliveryStatus: bestStatus,
+          senderName: senderLabel,
+          text: params.bodyText,
+        });
+        socketHub.emit("conversation:updated", { conversationId: existingConvId });
+        return { conversationId: existingConvId, messageId: existingId };
+      }
+      return { conversationId: existingConvId, messageId: existingId };
     }
   }
 
+  let existingConv = await findConversationByPhoneFlexible(conv, normalizedPhone);
+  let convId = existingConv?.id || "";
+  let resolvedCustomerId: string | null = existingConv?.customerId || null;
+
+  if (!convId) {
+    const staffCaller = isOrderUpdate
+      ? null
+      : await resolveInternalStaffCallerByPhone(normalizedPhone).catch(() => null);
+    const candidateConvId = `conv_${crypto.randomUUID().slice(0, 8)}`;
+
+    try {
+      if (staffCaller) {
+        await conv.execute({
+          sql: `INSERT INTO conversations (
+            id, customer_phone, customer_name, customer_id, status, priority,
+            smart_category, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
+            escalation_level, waiting_since, unread_count, last_message_preview, last_message_at,
+            last_message_direction, last_message_status, created_at
+          ) VALUES (?, ?, ?, NULL, 'OPEN', 'NORMAL', 'Internal Team', 'ACRIO', 'ACRIO', NULL, 'Internal Team Desk', 'P0', NULL, 0, ?, ?, 'OUTBOUND', ?, ?)`,
+          args: [
+            candidateConvId,
+            normalizedPhone,
+            `${staffCaller.name} (Team)`,
+            previewText,
+            nowIso,
+            deliveryStatus,
+            nowIso,
+          ],
+        });
+        convId = candidateConvId;
+      } else {
+        const custInfo = await findOrCreateCustomerForPhone(
+          crm,
+          normalizedPhone,
+          params.customerName || normalizedPhone,
+          nowIso,
+          isOrderUpdate ? "Order Customer" : "WhatsApp Template Outreach"
+        );
+        resolvedCustomerId = custInfo.customerId;
+        await conv.execute({
+          sql: `INSERT INTO conversations (
+            id, customer_phone, customer_name, customer_id, status, priority,
+            smart_category, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
+            escalation_level, waiting_since, unread_count, last_message_preview, last_message_at,
+            last_message_direction, last_message_status, created_at
+          ) VALUES (?, ?, ?, ?, 'OPEN', 'NORMAL', ?, 'ACRIO', 'ACRIO', NULL, 'System (ACRIO)', 'P0', NULL, 0, ?, ?, 'OUTBOUND', ?, ?)`,
+          args: [
+            candidateConvId,
+            normalizedPhone,
+            custInfo.customerName,
+            custInfo.customerId,
+            isOrderUpdate ? "Order Update" : "General Enquiry",
+            previewText,
+            nowIso,
+            deliveryStatus,
+            nowIso,
+          ],
+        });
+        convId = candidateConvId;
+      }
+    } catch (insertErr) {
+      // Recover gracefully if another concurrent request inserted this phone row first
+      existingConv = await findConversationByPhoneFlexible(conv, normalizedPhone);
+      if (existingConv?.id) {
+        convId = existingConv.id;
+        resolvedCustomerId = existingConv.customerId;
+      } else {
+        throw insertErr;
+      }
+    }
+  } else if (isOrderUpdate && !resolvedCustomerId) {
+    const custInfo = await findOrCreateCustomerForPhone(
+      crm,
+      normalizedPhone,
+      params.customerName || existingConv?.customerName || normalizedPhone,
+      nowIso,
+      "Order Customer"
+    );
+    resolvedCustomerId = custInfo.customerId;
+  }
+
   const msgId = `msg_tpl_${crypto.randomUUID().slice(0, 10)}`;
-  const senderLabel = params.senderName || `ACRIO • ${params.templateName}`;
-  const metadataJson =
-    params.recordMetadata && Object.keys(params.recordMetadata).length > 0
-      ? JSON.stringify(params.recordMetadata)
-      : null;
   await conv.execute({
     sql: `INSERT INTO messages (
       id, conversation_id, wa_message_id, direction, sender_type, sender_name,
@@ -153,7 +390,7 @@ async function recordOutboundTemplateInChat(params: {
       params.bodyText || params.templateName,
       params.templateName,
       metadataJson,
-      params.deliveryStatus || "SENT",
+      deliveryStatus,
       nowIso,
     ],
   });
@@ -161,22 +398,41 @@ async function recordOutboundTemplateInChat(params: {
   await conv.execute({
     sql: `UPDATE conversations
           SET last_message_preview = ?,
-              last_message_at = ?
+              last_message_at = ?,
+              last_message_direction = 'OUTBOUND',
+              last_message_status = ?,
+              customer_id = COALESCE(customer_id, ?)
           WHERE id = ?`,
-    args: [
-      String(params.bodyText || params.templateName)
-        .replace(/\s*\n+\s*/g, " ")
-        .slice(0, 140),
-      nowIso,
-      convId,
-    ],
+    args: [previewText, nowIso, deliveryStatus, resolvedCustomerId, convId],
   });
+
+  await upsertSyncedContact({
+    phone: normalizedPhone,
+    name: params.customerName || undefined,
+    source: isOrderUpdate ? "ORDER" : "MANUAL",
+    lastContactedAt: nowIso,
+  }).catch(() => {});
+
+  if (!params.skipTemplateCountIncrement && params.templateName) {
+    await mkt
+      .execute({
+        sql: `UPDATE templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = ?`,
+        args: [params.templateName],
+      })
+      .catch(() => {});
+  }
 
   socketHub.emit("message:new", {
     conversationId: convId,
+    messageId: msgId,
+    waMessageId: params.waMessageId || null,
+    deliveryStatus,
     senderName: senderLabel,
     text: params.bodyText,
   });
+  socketHub.emit("conversation:updated", { conversationId: convId });
+
+  return { conversationId: convId, messageId: msgId };
 }
 
 async function postPlainTextFallback(params: {
@@ -246,6 +502,9 @@ export async function sendWhatsAppCloudMessage(params: {
   forceSandbox?: boolean;
   skipAutoChatRecord?: boolean;
   recordSenderName?: string;
+  recordCustomerName?: string;
+  isCustomerOrderUpdate?: boolean;
+  skipTemplateCountIncrement?: boolean;
   recordBillingCategory?: "MARKETING" | "UTILITY" | "AUTHENTICATION";
   recordMetadata?: Record<string, unknown>;
 }): Promise<OutboundWhatsAppSendResult> {
@@ -588,8 +847,9 @@ export async function sendWhatsAppCloudMessage(params: {
       const waId =
         String(data?.messages?.[0]?.id || "") ||
         `wamid.live_${crypto.randomUUID().slice(0, 12)}`;
+      let recorded: { conversationId: string; messageId: string } | null = null;
       if (params.templateName && !params.skipAutoChatRecord) {
-        await recordOutboundTemplateInChat({
+        recorded = await recordOutboundTemplateInChat({
           toPhone: normalizedPhone || params.toPhone,
           templateName: params.templateName,
           bodyText: formattedBody,
@@ -597,14 +857,22 @@ export async function sendWhatsAppCloudMessage(params: {
           deliveryStatus: "SENT",
           billingCategory: params.recordBillingCategory,
           senderName: params.recordSenderName,
+          customerName: params.recordCustomerName,
+          isCustomerOrderUpdate: params.isCustomerOrderUpdate,
+          skipTemplateCountIncrement: params.skipTemplateCountIncrement,
           recordMetadata: params.recordMetadata,
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error("[WA] recordOutboundTemplateInChat (LIVE_META_CLOUD) failed:", err);
+          return null;
+        });
       }
       return {
         ok: true,
         waMessageId: waId,
         mode: "LIVE_META_CLOUD",
         deliveryStatus: "SENT",
+        recordedConversationId: recorded?.conversationId,
+        recordedMessageId: recorded?.messageId,
       };
     } catch (err: any) {
       return {
@@ -619,8 +887,9 @@ export async function sendWhatsAppCloudMessage(params: {
 
   const simulatedId = `wamid.sim_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
   const simDeliveryStatus = params.simulateAsyncDelivery ? "SENT" : "DELIVERED";
+  let recorded: { conversationId: string; messageId: string } | null = null;
   if (params.templateName && !params.skipAutoChatRecord) {
-    await recordOutboundTemplateInChat({
+    recorded = await recordOutboundTemplateInChat({
       toPhone: normalizedPhone || params.toPhone,
       templateName: params.templateName,
       bodyText: formattedBody,
@@ -628,13 +897,21 @@ export async function sendWhatsAppCloudMessage(params: {
       deliveryStatus: simDeliveryStatus,
       billingCategory: params.recordBillingCategory,
       senderName: params.recordSenderName,
+      customerName: params.recordCustomerName,
+      isCustomerOrderUpdate: params.isCustomerOrderUpdate,
+      skipTemplateCountIncrement: params.skipTemplateCountIncrement,
       recordMetadata: params.recordMetadata,
-    }).catch(() => {});
+    }).catch((err) => {
+      console.error("[WA] recordOutboundTemplateInChat (SANDBOX_SIMULATOR) failed:", err);
+      return null;
+    });
   }
   return {
     ok: true,
     waMessageId: simulatedId,
     mode: "SANDBOX_SIMULATOR",
     deliveryStatus: simDeliveryStatus,
+    recordedConversationId: recorded?.conversationId,
+    recordedMessageId: recorded?.messageId,
   };
 }

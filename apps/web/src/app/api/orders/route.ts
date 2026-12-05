@@ -78,7 +78,10 @@ export async function POST(req: Request) {
         triggerSource: "MANUAL_ORDER_UPDATE",
         actorName: user.name,
         forceResend: Boolean(body.forceResend),
-      }).catch(() => null);
+      }).catch((err) => {
+        console.error("[Orders] dispatchMappedOrderUpdateTemplate error:", err);
+        return null;
+      });
       if (waRes) {
         whatsappUpdate = waRes;
         if (waRes.sent) {

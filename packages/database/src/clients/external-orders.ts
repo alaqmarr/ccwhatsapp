@@ -321,6 +321,15 @@ function mapOrderRow(
   const paidamt = String(row.paidamt || "0");
   const dueamt = String(row.dueamt || "0");
 
+  const phoneDigits = phone.replace(/\D/g, "");
+  const phoneSuffix = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : "";
+  const normalized = normalizeWhatsAppPhone(phone);
+  const resolvedConvId =
+    conversationByPhone?.get(phone) ||
+    (normalized ? conversationByPhone?.get(normalized) : undefined) ||
+    (phoneSuffix ? conversationByPhone?.get(`suffix:${phoneSuffix}`) : undefined) ||
+    null;
+
   return {
     id: String(row.id),
     externalOrderId:
@@ -352,7 +361,7 @@ function mapOrderRow(
     source: String(row.source || "EXTERNAL_API"),
     orderedAt: String(row.ordered_at || ""),
     updatedAt: String(row.updated_at || row.ordered_at || ""),
-    conversationId: conversationByPhone?.get(phone) || null,
+    conversationId: resolvedConvId,
   };
 }
 
@@ -387,7 +396,10 @@ async function syncCustomerAndAggregates(params: {
   const crm = getRawLibSqlClient("crm_orders");
   const conv = getRawLibSqlClient("conversations");
 
-  const [custRes, aggRes, convRes] = await Promise.all([
+  const convDigits = params.phone.replace(/\D/g, "");
+  const convSuffix = convDigits.length >= 10 ? convDigits.slice(-10) : "";
+
+  const [custRes, aggRes, exactConvRes] = await Promise.all([
     crm.execute({
       sql: `SELECT id, name FROM customers WHERE phone = ? LIMIT 1`,
       args: [params.phone],
@@ -405,6 +417,19 @@ async function syncCustomerAndAggregates(params: {
       })
       .catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
+
+  let convRes = exactConvRes;
+  if (!convRes.rows[0] && convSuffix) {
+    convRes = await conv
+      .execute({
+        sql: `SELECT id
+              FROM conversations
+              WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+              LIMIT 1`,
+        args: [`%${convSuffix}`],
+      })
+      .catch(() => exactConvRes);
+  }
 
   const totalOrdersCount = Number(aggRes.rows[0]?.cnt ?? 0);
   const lifetimeValueInr = Number(aggRes.rows[0]?.ltv ?? 0);
@@ -1050,7 +1075,17 @@ export async function listOrdersAndQuotations(opts?: {
 
   const convMap = new Map<string, string>();
   for (const c of convRes.rows) {
-    convMap.set(String(c.customer_phone || ""), String(c.id));
+    const rawPhone = String(c.customer_phone || "");
+    const cid = String(c.id || "");
+    if (!rawPhone || !cid) continue;
+    convMap.set(rawPhone, cid);
+    const norm = normalizeWhatsAppPhone(rawPhone);
+    if (norm && !convMap.has(norm)) convMap.set(norm, cid);
+    const digits = rawPhone.replace(/\D/g, "");
+    if (digits.length >= 10) {
+      const sfxKey = `suffix:${digits.slice(-10)}`;
+      if (!convMap.has(sfxKey)) convMap.set(sfxKey, cid);
+    }
   }
 
   const allOrders = ordersRes.rows.map((r) =>
@@ -1058,8 +1093,14 @@ export async function listOrdersAndQuotations(opts?: {
   );
   const allQuotations = quotationsRes.rows.map((r) => {
     const q = mapQuotationRow(r as Record<string, unknown>);
-    if (!q.conversationId && convMap.has(q.customerPhone)) {
-      q.conversationId = convMap.get(q.customerPhone) || null;
+    if (!q.conversationId) {
+      const qDigits = (q.customerPhone || q.custmobile || "").replace(/\D/g, "");
+      const qNorm = normalizeWhatsAppPhone(q.customerPhone || q.custmobile || "");
+      q.conversationId =
+        convMap.get(q.customerPhone) ||
+        (qNorm ? convMap.get(qNorm) : undefined) ||
+        (qDigits.length >= 10 ? convMap.get(`suffix:${qDigits.slice(-10)}`) : undefined) ||
+        null;
     }
     return q;
   });

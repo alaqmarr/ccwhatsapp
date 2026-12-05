@@ -80,6 +80,7 @@ export {
 export {
   applyWhatsAppMessageReceipt,
   markPriorOutboundMessagesRead,
+  recordExternalOutboundEcho,
   scheduleSandboxDeliveryReceipt,
 } from "./core/message-receipts";
 

@@ -126,12 +126,20 @@ export async function handleSendTestTemplate(
     }
   });
 
+  const rawCatUpper = String(t.category || "MARKETING").trim().toUpperCase();
+  const tplBillingCategory: "MARKETING" | "UTILITY" | "AUTHENTICATION" =
+    rawCatUpper === "UTILITY" || rawCatUpper === "AUTHENTICATION"
+      ? rawCatUpper
+      : "MARKETING";
+
   const sendRes = await sendWhatsAppCloudMessage({
     toPhone,
     bodyText: rendered,
     templateName: String(t.name),
     languageCode: String(t.language || "en"),
     templateComponents: comps,
+    recordSenderName: `Template Test (${user.name})`,
+    recordBillingCategory: tplBillingCategory,
   });
   if (!sendRes.ok) {
     return NextResponse.json(
@@ -142,14 +150,12 @@ export async function handleSendTestTemplate(
 
   const cat = String(t.category || "MARKETING") as BillingMessageCategory;
   await recordDualPricingLedgerEntry({
+    messageId: sendRes.recordedMessageId || undefined,
+    conversationId: sendRes.recordedConversationId || undefined,
     customerPhone: toPhone,
     category: cat,
     staffName: `Template Test (${user.name})`,
     deliveryMode: sendRes.mode,
-  });
-  await mkt.execute({
-    sql: `UPDATE templates SET sent_count = sent_count + 1 WHERE id = ?`,
-    args: [tplId],
   });
 
   return NextResponse.json({

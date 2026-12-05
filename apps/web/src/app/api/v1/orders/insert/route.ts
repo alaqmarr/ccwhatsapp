@@ -31,7 +31,10 @@ export async function POST(req: Request) {
       order: result.order,
       triggerSource: "EXTERNAL_API_INSERT",
       actorName: "Order Updates",
-    }).catch(() => null);
+    }).catch((err) => {
+      console.error("[Orders] dispatchMappedOrderUpdateTemplate error:", err);
+      return null;
+    });
     if (waRes) {
       whatsappUpdate = waRes;
       if (waRes.sent) {

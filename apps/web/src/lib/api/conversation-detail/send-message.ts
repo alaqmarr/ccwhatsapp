@@ -371,29 +371,90 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     return storedBody.replace(/\s*\n+\s*/g, " ").slice(0, 140);
   })();
 
-  const msgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
+  let msgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
+  let upgradedWebhookRow = false;
+  if (sendRes.waMessageId) {
+    const existingPlaceholder = await conv
+      .execute({
+        sql: `SELECT id, metadata_json FROM messages WHERE wa_message_id = ? LIMIT 1`,
+        args: [sendRes.waMessageId],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    const placeholder = existingPlaceholder.rows[0];
+    if (placeholder?.id) {
+      msgId = String(placeholder.id);
+      let prevMeta: Record<string, unknown> = {};
+      if (placeholder.metadata_json) {
+        try {
+          prevMeta = JSON.parse(String(placeholder.metadata_json));
+        } catch {
+          prevMeta = {};
+        }
+      }
+      let nextMetaObj: Record<string, unknown> = {};
+      if (metadataJson) {
+        try {
+          nextMetaObj = JSON.parse(metadataJson);
+        } catch {
+          nextMetaObj = {};
+        }
+      }
+      const mergedMeta = {
+        ...prevMeta,
+        ...nextMetaObj,
+        syncedFromMetaStatus: false,
+        externalOutbound: false,
+      };
+      metadataJson = JSON.stringify(mergedMeta);
+      upgradedWebhookRow = true;
+    }
+  }
+
   await conv.batch(
     [
-      {
-        sql: `INSERT INTO messages (
-          id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-          billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
-        ) VALUES (?, ?, 'OUTBOUND', 'STAFF', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          msgId,
-          id,
-          user.id,
-          user.name,
-          isTemplate ? "TEMPLATE" : attachment ? attachment.mediaType : "TEXT",
-          isTemplate ? templateBillingCategory : "FREE_CHAT",
-          storedBody,
-          templateName || null,
-          metadataJson,
-          sendRes.waMessageId,
-          sendRes.deliveryStatus,
-          nowIso,
-        ],
-      },
+      upgradedWebhookRow
+        ? {
+            sql: `UPDATE messages
+                  SET sender_type = 'STAFF',
+                      sender_staff_id = ?,
+                      sender_name = ?,
+                      message_type = ?,
+                      billing_category = ?,
+                      body = ?,
+                      template_name = ?,
+                      metadata_json = ?
+                  WHERE id = ?`,
+            args: [
+              user.id,
+              user.name,
+              isTemplate ? "TEMPLATE" : attachment ? attachment.mediaType : "TEXT",
+              isTemplate ? templateBillingCategory : "FREE_CHAT",
+              storedBody,
+              templateName || null,
+              metadataJson,
+              msgId,
+            ],
+          }
+        : {
+            sql: `INSERT INTO messages (
+              id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
+              billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
+            ) VALUES (?, ?, 'OUTBOUND', 'STAFF', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [
+              msgId,
+              id,
+              user.id,
+              user.name,
+              isTemplate ? "TEMPLATE" : attachment ? attachment.mediaType : "TEXT",
+              isTemplate ? templateBillingCategory : "FREE_CHAT",
+              storedBody,
+              templateName || null,
+              metadataJson,
+              sendRes.waMessageId,
+              sendRes.deliveryStatus,
+              nowIso,
+            ],
+          },
       {
         sql: `UPDATE conversations
               SET status = 'ASSIGNED',
@@ -430,6 +491,16 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     ],
     "write"
   );
+
+  if (isTemplate && templateName && sendRes.ok) {
+    const mkt = getRawLibSqlClient("marketing");
+    await mkt
+      .execute({
+        sql: `UPDATE templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = ?`,
+        args: [templateName],
+      })
+      .catch(() => {});
+  }
 
   const [, firstRespTrack] = await Promise.all([
     shouldAutoAssignSender

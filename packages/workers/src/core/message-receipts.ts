@@ -1,11 +1,17 @@
 import crypto from "node:crypto";
-import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
+import {
+  ensureDatabasesBootstrapped,
+  getRawLibSqlClient,
+  normalizeWhatsAppPhone,
+  upsertSyncedContact,
+} from "@cc/database";
 import {
   isWhatsAppServiceWindowOpen,
   prepareInboundMediaForForward,
   sendWhatsAppCloudMessage,
 } from "@cc/connections";
 import { socketHub } from "@cc/sockets";
+import { getMappedTemplateForOrderStage } from "./order-update-templates";
 
 // Monotonic WhatsApp receipt progression (SENDING -> SENT -> DELIVERED -> READ)
 
@@ -35,6 +41,145 @@ function canAdvanceDeliveryStatus(currentRaw: string, nextRaw: string): boolean 
   return nextRank > curRank;
 }
 
+async function findOrCreateConversationAndCustomerForExternalPhone(params: {
+  conv: ReturnType<typeof getRawLibSqlClient>;
+  crm: ReturnType<typeof getRawLibSqlClient>;
+  normalizedPhone: string;
+  nowIso: string;
+  previewText: string;
+  deliveryStatus: string;
+  smartCategory?: string;
+}): Promise<{
+  conversationId: string;
+  customerId: string;
+  existingLastMessageAt: string | null;
+  isNewConversation: boolean;
+}> {
+  const { conv, crm, normalizedPhone, nowIso, previewText, deliveryStatus } = params;
+  const digits = normalizedPhone.replace(/\D/g, "");
+  const suffix = digits.length >= 10 ? digits.slice(-10) : "";
+
+  const exactConvRes = await conv.execute({
+    sql: `SELECT id, customer_id, last_message_at FROM conversations WHERE customer_phone = ? LIMIT 1`,
+    args: [normalizedPhone],
+  });
+  let foundConv = exactConvRes.rows[0] as Record<string, unknown> | undefined;
+  if (!foundConv && suffix) {
+    const suffixConvRes = await conv
+      .execute({
+        sql: `SELECT id, customer_id, last_message_at
+              FROM conversations
+              WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+              LIMIT 1`,
+        args: [`%${suffix}`],
+      })
+      .catch(() => null);
+    foundConv = suffixConvRes?.rows[0] as Record<string, unknown> | undefined;
+  }
+
+  if (foundConv?.id) {
+    return {
+      conversationId: String(foundConv.id),
+      customerId: foundConv.customer_id ? String(foundConv.customer_id) : "",
+      existingLastMessageAt: foundConv.last_message_at
+        ? String(foundConv.last_message_at)
+        : null,
+      isNewConversation: false,
+    };
+  }
+
+  const exactCustRes = await crm.execute({
+    sql: `SELECT id, name FROM customers WHERE phone = ? LIMIT 1`,
+    args: [normalizedPhone],
+  });
+  let foundCust = exactCustRes.rows[0] as Record<string, unknown> | undefined;
+  if (!foundCust && suffix) {
+    const suffixCustRes = await crm
+      .execute({
+        sql: `SELECT id, name
+              FROM customers
+              WHERE REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+              LIMIT 1`,
+        args: [`%${suffix}`],
+      })
+      .catch(() => null);
+    foundCust = suffixCustRes?.rows[0] as Record<string, unknown> | undefined;
+  }
+
+  let customerId = foundCust?.id ? String(foundCust.id) : "";
+  const customerName = foundCust?.name
+    ? String(foundCust.name)
+    : normalizedPhone;
+  if (!customerId) {
+    customerId = `cust_${crypto.randomUUID().slice(0, 8)}`;
+    await crm
+      .execute({
+        sql: `INSERT OR IGNORE INTO customers (id, phone, name, acrio_segment, last_interaction_at, created_at)
+              VALUES (?, ?, ?, 'Order Customer', ?, ?)`,
+        args: [customerId, normalizedPhone, customerName, nowIso, nowIso],
+      })
+      .catch(() => {});
+    const recheck = await crm
+      .execute({
+        sql: `SELECT id FROM customers WHERE phone = ? LIMIT 1`,
+        args: [normalizedPhone],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    if (recheck.rows[0]?.id) {
+      customerId = String(recheck.rows[0].id);
+    }
+  }
+
+  const candidateConvId = `conv_${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    await conv.execute({
+      sql: `INSERT INTO conversations (
+        id, customer_phone, customer_name, customer_id, status, priority,
+        smart_category, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
+        escalation_level, waiting_since, unread_count, last_message_preview, last_message_at,
+        last_message_direction, last_message_status, created_at
+      ) VALUES (?, ?, ?, ?, 'OPEN', 'NORMAL', ?, 'ACRIO', 'ACRIO', NULL, 'System (ACRIO)', 'P0', NULL, 0, ?, ?, 'OUTBOUND', ?, ?)`,
+      args: [
+        candidateConvId,
+        normalizedPhone,
+        customerName,
+        customerId,
+        params.smartCategory || "Order Update",
+        previewText,
+        nowIso,
+        deliveryStatus,
+        nowIso,
+      ],
+    });
+    return {
+      conversationId: candidateConvId,
+      customerId,
+      existingLastMessageAt: null,
+      isNewConversation: true,
+    };
+  } catch (err) {
+    const retryConv = await conv
+      .execute({
+        sql: `SELECT id, customer_id, last_message_at FROM conversations WHERE customer_phone = ? LIMIT 1`,
+        args: [normalizedPhone],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    if (retryConv.rows[0]?.id) {
+      return {
+        conversationId: String(retryConv.rows[0].id),
+        customerId: retryConv.rows[0].customer_id
+          ? String(retryConv.rows[0].customer_id)
+          : customerId,
+        existingLastMessageAt: retryConv.rows[0].last_message_at
+          ? String(retryConv.rows[0].last_message_at)
+          : null,
+        isNewConversation: false,
+      };
+    }
+    throw err;
+  }
+}
+
 export async function applyWhatsAppMessageReceipt(params: {
   waMessageId?: string | null;
   messageId?: string | null;
@@ -43,9 +188,13 @@ export async function applyWhatsAppMessageReceipt(params: {
   errorMessage?: string | null;
   errorDetails?: string | null;
   timestampIso?: string | null;
+  recipientId?: string | null;
+  pricingCategory?: string | null;
+  conversationOriginType?: string | null;
 }): Promise<{ updated: boolean; conversationId: string | null }> {
   await ensureDatabasesBootstrapped();
   const conv = getRawLibSqlClient("conversations");
+  const crm = getRawLibSqlClient("crm_orders");
   const mkt = getRawLibSqlClient("marketing");
   const nextStatus = params.status;
   const waId = params.waMessageId ? String(params.waMessageId).trim() : "";
@@ -237,6 +386,240 @@ export async function applyWhatsAppMessageReceipt(params: {
           }
         }
       }
+    } else if (waId && params.recipientId) {
+      // Capture external Meta Cloud outbound sends or webhook-before-insert races, ignoring broadcast messages
+      const bcMatch = await mkt
+        .execute({
+          sql: `SELECT id FROM broadcast_recipients WHERE wa_message_id = ? LIMIT 1`,
+          args: [waId],
+        })
+        .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      const recipientPhone = normalizeWhatsAppPhone(params.recipientId);
+
+      if (!bcMatch.rows[0] && recipientPhone) {
+        const msgCreatedAt = params.timestampIso || new Date().toISOString();
+        const digits = recipientPhone.replace(/\D/g, "");
+        const suffix = digits.length >= 10 ? digits.slice(-10) : "";
+
+        let orderRes = await crm
+          .execute({
+            sql: `SELECT id, orderno, order_number, orderstatus, msgstatus, customer_id, updated_at, ordered_at
+                  FROM customer_orders
+                  WHERE customer_phone = ?
+                  ORDER BY updated_at DESC, ordered_at DESC
+                  LIMIT 1`,
+            args: [recipientPhone],
+          })
+          .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+        if (!orderRes.rows[0] && suffix) {
+          orderRes = await crm
+            .execute({
+              sql: `SELECT id, orderno, order_number, orderstatus, msgstatus, customer_id, updated_at, ordered_at
+                    FROM customer_orders
+                    WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+                    ORDER BY updated_at DESC, ordered_at DESC
+                    LIMIT 1`,
+              args: [`%${suffix}`],
+            })
+            .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+        }
+
+        const orderRow = orderRes.rows[0];
+        const orderTs = orderRow
+          ? Date.parse(String(orderRow.updated_at || orderRow.ordered_at || ""))
+          : Number.NaN;
+        const isRecentOrder =
+          Boolean(orderRow?.id) &&
+          Number.isFinite(orderTs) &&
+          Date.now() - orderTs <= 48 * 60 * 60 * 1000;
+
+        const rawCat = String(
+          params.pricingCategory || params.conversationOriginType || ""
+        )
+          .trim()
+          .toUpperCase();
+        const billingCategory =
+          rawCat === "UTILITY" || rawCat === "MARKETING" || rawCat === "AUTHENTICATION"
+            ? rawCat
+            : "FREE_CHAT";
+
+        let senderName = "WhatsApp Outbound";
+        let messageType = "TEXT";
+        let templateName: string | null = null;
+        let body = "WhatsApp message sent from business account.";
+        let metaObj: Record<string, unknown> = {
+          externalOutbound: true,
+          syncedFromMetaStatus: true,
+        };
+
+        if (billingCategory === "UTILITY" && orderRow && isRecentOrder) {
+          const mapped = getMappedTemplateForOrderStage(
+            String(orderRow.orderstatus || "pending")
+          );
+          const orderno = String(orderRow.orderno || orderRow.order_number || "");
+          senderName = "Order Updates";
+          messageType = "TEMPLATE";
+          templateName = mapped.templateName;
+          body = `Order update sent on WhatsApp for order ${orderno} (${mapped.stageLabel}).`;
+          metaObj = {
+            externalOutbound: true,
+            syncedFromMetaStatus: true,
+            orderId: String(orderRow.id),
+            orderno,
+            orderStage: mapped.stageKey,
+            orderUpdateKey: `${orderno.toUpperCase()}:${mapped.templateName}`,
+            ...(params.errorCode ? { errorCode: String(params.errorCode) } : {}),
+            ...(params.errorMessage ? { errorMessage: String(params.errorMessage) } : {}),
+          };
+        } else if (billingCategory !== "FREE_CHAT") {
+          messageType = "TEMPLATE";
+          body = `WhatsApp ${billingCategory.toLowerCase()} template message sent to customer.`;
+          metaObj = {
+            externalOutbound: true,
+            syncedFromMetaStatus: true,
+            pricingCategory: billingCategory,
+            ...(params.errorCode ? { errorCode: String(params.errorCode) } : {}),
+            ...(params.errorMessage ? { errorMessage: String(params.errorMessage) } : {}),
+          };
+        }
+
+        const previewText = body.replace(/\s*\n+\s*/g, " ").slice(0, 140);
+        const convTarget = await findOrCreateConversationAndCustomerForExternalPhone({
+          conv,
+          crm,
+          normalizedPhone: recipientPhone,
+          nowIso: msgCreatedAt,
+          previewText,
+          deliveryStatus: nextStatus,
+          smartCategory:
+            billingCategory === "UTILITY" && isRecentOrder
+              ? "Order Update"
+              : "General Enquiry",
+        });
+
+        // Re-check immediately before inserting to guard against concurrent local inserts
+        const dupGuard = await conv
+          .execute({
+            sql: `SELECT id, conversation_id FROM messages WHERE wa_message_id = ? LIMIT 1`,
+            args: [waId],
+          })
+          .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+        if (!dupGuard.rows[0]) {
+          const newMsgId = `msg_ext_${crypto.randomUUID().slice(0, 10)}`;
+          await conv.execute({
+            sql: `INSERT INTO messages (
+              id, conversation_id, wa_message_id, direction, sender_type, sender_name,
+              message_type, billing_category, body, template_name, metadata_json, delivery_status, created_at
+            ) VALUES (?, ?, ?, 'OUTBOUND', 'AUTOMATION', ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [
+              newMsgId,
+              convTarget.conversationId,
+              waId,
+              senderName,
+              messageType,
+              billingCategory,
+              body,
+              templateName,
+              JSON.stringify(metaObj),
+              nextStatus,
+              msgCreatedAt,
+            ],
+          });
+
+          if (
+            convTarget.isNewConversation ||
+            !convTarget.existingLastMessageAt ||
+            msgCreatedAt >= convTarget.existingLastMessageAt
+          ) {
+            await conv
+              .execute({
+                sql: `UPDATE conversations
+                      SET last_message_preview = ?,
+                          last_message_at = ?,
+                          last_message_direction = 'OUTBOUND',
+                          last_message_status = ?,
+                          customer_id = COALESCE(customer_id, ?)
+                      WHERE id = ?`,
+                args: [
+                  previewText,
+                  msgCreatedAt,
+                  nextStatus,
+                  convTarget.customerId || null,
+                  convTarget.conversationId,
+                ],
+              })
+              .catch(() => {});
+          }
+
+          await upsertSyncedContact({
+            phone: recipientPhone,
+            lastContactedAt: msgCreatedAt,
+          }).catch(() => {});
+
+          if (billingCategory === "UTILITY" && orderRow && isRecentOrder) {
+            const orderId = String(orderRow.id);
+            const orderno = String(orderRow.orderno || orderRow.order_number || "");
+            const mapped = getMappedTemplateForOrderStage(
+              String(orderRow.orderstatus || "pending")
+            );
+            await crm
+              .execute({
+                sql: `UPDATE customer_orders
+                      SET msgstatus = 'sent', updated_at = ?
+                      WHERE id = ? AND LOWER(COALESCE(msgstatus, 'pending')) = 'pending'`,
+                args: [msgCreatedAt, orderId],
+              })
+              .catch(() => {});
+
+            const twoMinAgoIso = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+            const recentRel = await crm
+              .execute({
+                sql: `SELECT id FROM customer_relations
+                      WHERE customer_phone = ?
+                        AND relation_type = 'ORDER_UPDATE'
+                        AND occurred_at >= ?
+                      LIMIT 1`,
+                args: [recipientPhone, twoMinAgoIso],
+              })
+              .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+            if (!recentRel.rows[0]) {
+              await crm
+                .execute({
+                  sql: `INSERT INTO customer_relations (
+                    id, customer_id, customer_phone, relation_type, summary, handled_by, occurred_at
+                  ) VALUES (?, ?, ?, 'ORDER_UPDATE', ?, 'Order Updates', ?)`,
+                  args: [
+                    `rel_${crypto.randomUUID().slice(0, 10)}`,
+                    convTarget.customerId || `cust_${suffix}`,
+                    recipientPhone,
+                    `WhatsApp order update delivered (${mapped.stageLabel}) for order ${orderno}.`,
+                    msgCreatedAt,
+                  ],
+                })
+                .catch(() => {});
+            }
+          }
+
+          socketHub.emit("message:new", {
+            conversationId: convTarget.conversationId,
+            messageId: newMsgId,
+            waMessageId: waId,
+            deliveryStatus: nextStatus,
+            senderName,
+            text: body,
+          });
+          socketHub.emit("conversation:updated", {
+            conversationId: convTarget.conversationId,
+          });
+
+          updated = true;
+          conversationId = convTarget.conversationId;
+          resolvedMsgId = newMsgId;
+          resolvedWaId = waId;
+        }
+      }
     }
   }
 
@@ -360,4 +743,150 @@ export function scheduleSandboxDeliveryReceipt(params: {
     }).catch(() => {});
   }, delay);
   timer.unref();
+}
+
+export async function recordExternalOutboundEcho(params: {
+  waMessageId: string;
+  toPhone: string;
+  bodyText: string;
+  messageType?: string;
+  templateName?: string | null;
+  timestampIso?: string | null;
+}): Promise<{ recorded: boolean; conversationId: string | null }> {
+  const waId = String(params.waMessageId || "").trim();
+  const normalizedPhone = normalizeWhatsAppPhone(params.toPhone);
+  if (!waId || !normalizedPhone) {
+    return { recorded: false, conversationId: null };
+  }
+
+  await ensureDatabasesBootstrapped();
+  const conv = getRawLibSqlClient("conversations");
+  const crm = getRawLibSqlClient("crm_orders");
+  const nowIso = params.timestampIso || new Date().toISOString();
+  const body = String(params.bodyText || "").trim() || "WhatsApp message sent.";
+  const msgType = String(params.messageType || "TEXT").trim().toUpperCase() || "TEXT";
+  const tplName = params.templateName ? String(params.templateName).trim() : null;
+  const previewText = body.replace(/\s*\n+\s*/g, " ").slice(0, 140);
+
+  const existing = await conv
+    .execute({
+      sql: `SELECT id, conversation_id, delivery_status, metadata_json
+            FROM messages
+            WHERE wa_message_id = ?
+            LIMIT 1`,
+      args: [waId],
+    })
+    .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+  const row = existing.rows[0];
+  if (row?.id && row?.conversation_id) {
+    const existingConvId = String(row.conversation_id);
+    const existingId = String(row.id);
+    let existingMeta: Record<string, unknown> = {};
+    if (row.metadata_json) {
+      try {
+        existingMeta = JSON.parse(String(row.metadata_json));
+      } catch {
+        existingMeta = {};
+      }
+    }
+    if (existingMeta.syncedFromMetaStatus === true && !existingMeta.syncedFromEcho) {
+      const mergedMeta = {
+        ...existingMeta,
+        syncedFromMetaStatus: false,
+        syncedFromEcho: true,
+      };
+      await conv.execute({
+        sql: `UPDATE messages
+              SET body = ?,
+                  message_type = COALESCE(NULLIF(?, ''), message_type),
+                  template_name = COALESCE(?, template_name),
+                  metadata_json = ?
+              WHERE id = ?`,
+        args: [body, msgType, tplName, JSON.stringify(mergedMeta), existingId],
+      });
+      await conv
+        .execute({
+          sql: `UPDATE conversations
+                SET last_message_preview = ?
+                WHERE id = ?`,
+          args: [previewText, existingConvId],
+        })
+        .catch(() => {});
+      socketHub.emit("message:new", {
+        conversationId: existingConvId,
+        messageId: existingId,
+        waMessageId: waId,
+        deliveryStatus: String(row.delivery_status || "SENT"),
+        senderName: "WhatsApp Outbound",
+        text: body,
+      });
+      socketHub.emit("conversation:updated", { conversationId: existingConvId });
+      return { recorded: true, conversationId: existingConvId };
+    }
+    return { recorded: false, conversationId: existingConvId };
+  }
+
+  const convTarget = await findOrCreateConversationAndCustomerForExternalPhone({
+    conv,
+    crm,
+    normalizedPhone,
+    nowIso,
+    previewText,
+    deliveryStatus: "SENT",
+    smartCategory: tplName ? "Order Update" : "General Enquiry",
+  });
+
+  const newMsgId = `msg_echo_${crypto.randomUUID().slice(0, 10)}`;
+  await conv.execute({
+    sql: `INSERT INTO messages (
+      id, conversation_id, wa_message_id, direction, sender_type, sender_name,
+      message_type, billing_category, body, template_name, metadata_json, delivery_status, created_at
+    ) VALUES (?, ?, ?, 'OUTBOUND', 'AUTOMATION', 'WhatsApp Outbound', ?, ?, ?, ?, ?, 'SENT', ?)`,
+    args: [
+      newMsgId,
+      convTarget.conversationId,
+      waId,
+      tplName ? "TEMPLATE" : msgType,
+      tplName ? "UTILITY" : "FREE_CHAT",
+      body,
+      tplName,
+      JSON.stringify({ externalOutbound: true, syncedFromEcho: true }),
+      nowIso,
+    ],
+  });
+
+  if (
+    convTarget.isNewConversation ||
+    !convTarget.existingLastMessageAt ||
+    nowIso >= convTarget.existingLastMessageAt
+  ) {
+    await conv
+      .execute({
+        sql: `UPDATE conversations
+              SET last_message_preview = ?,
+                  last_message_at = ?,
+                  last_message_direction = 'OUTBOUND',
+                  last_message_status = 'SENT'
+              WHERE id = ?`,
+        args: [previewText, nowIso, convTarget.conversationId],
+      })
+      .catch(() => {});
+  }
+
+  await upsertSyncedContact({
+    phone: normalizedPhone,
+    lastContactedAt: nowIso,
+  }).catch(() => {});
+
+  socketHub.emit("message:new", {
+    conversationId: convTarget.conversationId,
+    messageId: newMsgId,
+    waMessageId: waId,
+    deliveryStatus: "SENT",
+    senderName: "WhatsApp Outbound",
+    text: body,
+  });
+  socketHub.emit("conversation:updated", { conversationId: convTarget.conversationId });
+  return { recorded: true, conversationId: convTarget.conversationId };
 }

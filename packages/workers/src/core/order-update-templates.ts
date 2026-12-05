@@ -1,5 +1,9 @@
+import crypto from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
-import { sendWhatsAppCloudMessage } from "@cc/connections";
+import {
+  recordOutboundTemplateInChat,
+  sendWhatsAppCloudMessage,
+} from "@cc/connections";
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
@@ -12,6 +16,7 @@ import {
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import { recordDualPricingLedgerEntry } from "./billing-ledger";
+import { scheduleSandboxDeliveryReceipt } from "./message-receipts";
 import { APP_TIMEZONE } from "./time-ist";
 
 export const ORDER_STAGE_TO_TEMPLATE_NAME: Record<OrderLifecycleStage, string> = {
@@ -372,6 +377,8 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
   templateName: string;
   stageKey: OrderLifecycleStage;
   skippedReason?: string;
+  conversationId?: string;
+  messageId?: string;
   waMessageId?: string;
   error?: string;
 }> {
@@ -473,6 +480,14 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
   });
 
   const actorLabel = sanitizeMetaParam(params.actorName, 60, "Order Updates");
+  const orderRecordMetadata: Record<string, unknown> = {
+    orderUpdateKey,
+    orderId: params.order.id,
+    orderno: params.order.orderno,
+    orderStage: mapped.stageKey,
+    triggerSource: params.triggerSource,
+    ...(built.buttonUrlSuffix ? { buttonUrlSuffix: built.buttonUrlSuffix } : {}),
+  };
   const sendRes = await sendWhatsAppCloudMessage({
     toPhone: normalizedPhone,
     bodyText: built.renderedText,
@@ -482,14 +497,9 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
     simulateAsyncDelivery: true,
     recordBillingCategory: "UTILITY",
     recordSenderName: actorLabel,
-    recordMetadata: {
-      orderUpdateKey,
-      orderId: params.order.id,
-      orderno: params.order.orderno,
-      orderStage: mapped.stageKey,
-      triggerSource: params.triggerSource,
-      ...(built.buttonUrlSuffix ? { buttonUrlSuffix: built.buttonUrlSuffix } : {}),
-    },
+    recordCustomerName: params.order.custname,
+    isCustomerOrderUpdate: true,
+    recordMetadata: orderRecordMetadata,
   });
 
   if (!sendRes.ok) {
@@ -509,8 +519,10 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
     };
   }
 
-  // Record billing ledger using the message row inserted by sendWhatsAppCloudMessage
-  if (sendRes.waMessageId) {
+  let recordedConvId = sendRes.recordedConversationId || "";
+  let recordedMsgId = sendRes.recordedMessageId || "";
+
+  if ((!recordedConvId || !recordedMsgId) && sendRes.waMessageId) {
     const savedMsgRes = await conv
       .execute({
         sql: `SELECT id, conversation_id FROM messages WHERE wa_message_id = ? LIMIT 1`,
@@ -519,14 +531,49 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
     const savedMsg = savedMsgRes.rows[0];
     if (savedMsg?.id && savedMsg?.conversation_id) {
-      await recordDualPricingLedgerEntry({
-        messageId: String(savedMsg.id),
-        conversationId: String(savedMsg.conversation_id),
-        customerPhone: normalizedPhone,
-        category: "UTILITY",
-        staffName: actorLabel,
-        deliveryMode: sendRes.mode,
-      }).catch(() => {});
+      recordedMsgId = String(savedMsg.id);
+      recordedConvId = String(savedMsg.conversation_id);
+    }
+  }
+
+  if (!recordedConvId || !recordedMsgId) {
+    const fallbackRecord = await recordOutboundTemplateInChat({
+      toPhone: normalizedPhone,
+      templateName,
+      bodyText: built.renderedText,
+      waMessageId: sendRes.waMessageId || "",
+      deliveryStatus: sendRes.deliveryStatus || "SENT",
+      billingCategory: "UTILITY",
+      senderName: actorLabel,
+      customerName: params.order.custname,
+      isCustomerOrderUpdate: true,
+      recordMetadata: orderRecordMetadata,
+    }).catch((err) => {
+      console.error("[Orders] Fallback recordOutboundTemplateInChat failed:", err);
+      return null;
+    });
+    if (fallbackRecord) {
+      recordedConvId = fallbackRecord.conversationId;
+      recordedMsgId = fallbackRecord.messageId;
+    }
+  }
+
+  if (recordedMsgId && recordedConvId) {
+    await recordDualPricingLedgerEntry({
+      messageId: recordedMsgId,
+      conversationId: recordedConvId,
+      customerPhone: normalizedPhone,
+      category: "UTILITY",
+      staffName: actorLabel,
+      deliveryMode: sendRes.mode,
+    }).catch(() => {});
+
+    if (sendRes.mode === "SANDBOX_SIMULATOR" && sendRes.waMessageId) {
+      scheduleSandboxDeliveryReceipt({
+        conversationId: recordedConvId,
+        messageId: recordedMsgId,
+        waMessageId: sendRes.waMessageId,
+      });
     }
   }
 
@@ -559,6 +606,38 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
       .catch(() => {});
   }
 
+  // Log order update into crm_orders.customer_relations for Customer 360 / Inbox drawer timeline
+  const resolvedCustomerId =
+    String(params.order.customerId || "").trim() ||
+    (await crm
+      .execute({
+        sql: `SELECT id FROM customers WHERE phone = ? LIMIT 1`,
+        args: [normalizedPhone],
+      })
+      .then((r) => (r.rows[0]?.id ? String(r.rows[0].id) : ""))
+      .catch(() => "")) ||
+    `cust_${normalizedPhone.replace(/\D/g, "").slice(-10)}`;
+
+  await crm
+    .execute({
+      sql: `INSERT INTO customer_relations (
+        id, customer_id, customer_phone, relation_type, summary, handled_by, occurred_at
+      ) VALUES (?, ?, ?, 'ORDER_UPDATE', ?, ?, ?)`,
+      args: [
+        `rel_${crypto.randomUUID().slice(0, 10)}`,
+        resolvedCustomerId,
+        normalizedPhone,
+        `Sent WhatsApp order update (${mapped.stageLabel}) for order ${
+          params.order.orderno || params.order.orderNumber
+        } using ${templateName}`,
+        actorLabel,
+        nowIso,
+      ],
+    })
+    .catch((err) => {
+      console.error("[Orders] Failed to record customer_relations entry:", err);
+    });
+
   socketHub.emit("order:updated", {
     orderId: params.order.id,
     orderno: params.order.orderno,
@@ -569,6 +648,8 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
     sent: true,
     templateName,
     stageKey: shouldPromotePendingToNew ? "new" : mapped.stageKey,
+    conversationId: recordedConvId || undefined,
+    messageId: recordedMsgId || undefined,
     waMessageId: sendRes.waMessageId,
   };
 }

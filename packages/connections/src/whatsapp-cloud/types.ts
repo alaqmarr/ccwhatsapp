@@ -87,6 +87,8 @@ export interface OutboundWhatsAppSendResult {
   waMessageId: string;
   mode: "LIVE_META_CLOUD" | "SANDBOX_SIMULATOR";
   deliveryStatus: "SENT" | "DELIVERED" | "FAILED";
+  recordedConversationId?: string;
+  recordedMessageId?: string;
   error?: string;
   metaErrorCode?: number;
   isRateOrSpamBlock?: boolean;
