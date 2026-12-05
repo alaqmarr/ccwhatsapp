@@ -41,7 +41,7 @@ export function useInboxTeamAndBulkActions(
         p.showToast(data.error || "Could not add teammate access.");
         return;
       }
-      p.showToast(`Added ${chosen?.name || "teammate"} to this chat.`);
+      p.showToast(data?.message || `Added ${chosen?.name || "teammate"} to this chat.`);
       await Promise.all([
         p.fetchAndCacheDetail(p.selectedId, false),
         p.refreshThreadsSilently(false),
@@ -123,7 +123,7 @@ export function useInboxTeamAndBulkActions(
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        p.showToast(`Resolved ${p.selectedThreadIds.length} chat(s).`);
+        p.showToast(data.message || `Resolved ${p.selectedThreadIds.length} chat(s).`);
         p.setSelectedThreadIds([]);
         p.setBulkMode(false);
         await p.refreshThreadsSilently(false);
@@ -159,7 +159,7 @@ export function useInboxTeamAndBulkActions(
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        p.showToast(`Assigned ${p.selectedThreadIds.length} chat(s) to you.`);
+        p.showToast(data.message || `Assigned ${p.selectedThreadIds.length} chat(s) to you.`);
         p.setSelectedThreadIds([]);
         p.setBulkMode(false);
         await p.refreshThreadsSilently(false);

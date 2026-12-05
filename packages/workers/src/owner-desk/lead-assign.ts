@@ -240,6 +240,7 @@ export async function assignLeadFromOwner(
 
   // 4. Route/create the client conversation for hints.phone AND permanently tag all shared media & locations to hints.phone.
   let reassignedFrom = "";
+  let alreadyAssignedToTarget = false;
   if (hints.phone) {
     await upsertSyncedContact({
       phone: hints.phone,
@@ -364,6 +365,8 @@ export async function assignLeadFromOwner(
         teamName: "Sales Team",
         escalationLevel: "P0",
       });
+    } else if (String(ex.status) !== "RESOLVED" && String(ex.assigned_staff_id || "") === chosen.id) {
+      alreadyAssignedToTarget = true;
     }
 
     if (clientConvId) {
@@ -419,7 +422,9 @@ export async function assignLeadFromOwner(
       }
 
       const noteLines = [
-        `${forwarderName} assigned this lead to ${chosen.name} on WhatsApp.`,
+        alreadyAssignedToTarget
+          ? `${forwarderName} shared a lead update with ${chosen.name} on WhatsApp (chat was already assigned to ${chosen.name}).`
+          : `${forwarderName} assigned this lead to ${chosen.name} on WhatsApp.`,
         leadText ? `Context: ${leadText.slice(0, 500)}` : "",
         noteAttachments.length > 0 && attachmentSummary
           ? `Attached directly below (${attachmentSummary}).`
@@ -637,6 +642,7 @@ export async function assignLeadFromOwner(
   }
   if (hints.phone) lines.push(`Customer number found in the text: ${hints.phone}.`);
   if (reassignedFrom) lines.push(`This customer's open chat was moved from ${reassignedFrom} to ${staffFirst}.`);
+  if (alreadyAssignedToTarget) lines.push(`Note: This customer's open chat was already assigned to ${staffFirst}, so ownership stayed unchanged.`);
   return {
     handled: true,
     reply: lines.join("\n"),

@@ -311,8 +311,12 @@ export async function runAcrioStaffQuestion(params: {
   customerPhone?: string;
   chatMessages: { direction: string; senderName?: string; body: string; isNote?: boolean }[];
   availableStaff?: { id: string; name: string; role: string; department?: string }[];
+  currentOwnerId?: string | null;
   currentOwnerName?: string | null;
+  currentCollaboratorNames?: string[];
   conversationStatus?: string;
+  currentPriority?: string;
+  currentCategory?: string;
   noteAttachment?: StaffNoteAttachmentInput | null;
 }): Promise<{
   ok: boolean;
@@ -406,6 +410,8 @@ export async function runAcrioStaffQuestion(params: {
 
 CAPABILITIES (STAFF COPILOT ACTIONS):
 You can both answer questions AND perform actions by returning structured "actions" in JSON:
+- IMPORTANT STATE CHECK FIRST: Always check CURRENT CHAT OWNER, CO-HANDLERS / COLLABORATORS, STATUS, PRIORITY, and CATEGORY below BEFORE emitting "assign_staff", "add_collaborator", "resolve_chat", "reopen_chat", "set_priority", or "set_category":
+  - If the chat is ALREADY assigned to the requested staff member (and status is not RESOLVED), or ALREADY handled by System (ACRIO), or ALREADY in the requested state (already Resolved, already Open, already that Priority/Category, or the requested person is ALREADY the owner or co-handler), do NOT emit a redundant action! Instead, clearly tell the teammate in "answer" that it is already in that state and no change was needed.
 - "assign_staff": transfer chat ownership to a teammate (or "ACRIO" to hand back to AI). Set "staffQuery". If teammate asks to auto-assign without naming someone (e.g. "assign", "assign to preferred staff"), set "staffQuery": "AUTO_PREFERRED".
 - "add_collaborator": give dual access to a teammate without removing current owner. Set "staffQuery".
 - "set_priority": set priority to "URGENT", "HIGH", or "NORMAL".
@@ -469,7 +475,8 @@ Return ONLY valid JSON:
           content: `Requesting Teammate: ${params.staffName}
 CURRENT IST DATE & TIME: ${currentIstText}
 ACTIVE TEAM ROSTER: ${staffRosterLine || "Sales & Support Team"}
-CURRENT CHAT OWNER: ${params.currentOwnerName || "System (ACRIO)"} | STATUS: ${params.conversationStatus || "OPEN"}
+CURRENT CHAT OWNER: ${params.currentOwnerName || "System (ACRIO)"}${params.currentOwnerId ? ` (id=${params.currentOwnerId})` : ""} | STATUS: ${params.conversationStatus || "OPEN"} | PRIORITY: ${params.currentPriority || "NORMAL"} | CATEGORY: ${params.currentCategory || "General Enquiry"}
+CO-HANDLERS / COLLABORATORS: ${params.currentCollaboratorNames && params.currentCollaboratorNames.length > 0 ? params.currentCollaboratorNames.join(", ") : "None"}
 Customer: ${params.customerName}${params.customerPhone ? ` (${params.customerPhone})` : ""}
 ${trainingGuidance.promptBlock ? `\n${trainingGuidance.promptBlock}\n` : ""}
 [VERIFIED COMPANY DOCUMENTS LIBRARY]:

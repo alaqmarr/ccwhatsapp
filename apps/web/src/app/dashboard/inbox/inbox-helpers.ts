@@ -314,9 +314,20 @@ export type ResolvedNoteAttachment =
 
 export function isSystemIntakeNote(m: ChatMessage): boolean {
   const meta = (m.metadata || {}) as Record<string, unknown>;
-  if (Boolean(meta.callQueueId || meta.isLeadIntakeNote)) return true;
+  if (
+    Boolean(
+      meta.callQueueId ||
+        meta.isLeadIntakeNote ||
+        meta.isSystemStatusNote ||
+        meta.assignmentConfirmedByStaffId
+    )
+  ) {
+    return true;
+  }
   const body = String(m.body || "").trim();
-  return /^(?:\*?Call \/ External Query Intake\b|.+?\bassigned this lead to\b)/i.test(body);
+  return /^(?:\*?Call \/ External Query Intake\b|.+?\b(?:assigned this lead to|confirmed assignment via WhatsApp|accepted and claimed this chat first via WhatsApp|shared a lead update with)\b)/i.test(
+    body
+  );
 }
 
 export function stripRedundantPanelAttachmentLine(text: string): string {

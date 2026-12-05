@@ -25,7 +25,18 @@ export async function handleBulkResolve(
 
   const conv = getRawLibSqlClient("conversations");
   const summary = String(body.resolutionSummary || `Resolved by ${user.name}.`).trim();
+  let updatedCount = 0;
+  let skippedCount = 0;
   for (const cid of ids) {
+    const check = await conv.execute({
+      sql: `SELECT status FROM conversations WHERE id = ? LIMIT 1`,
+      args: [cid],
+    });
+    const row = check.rows[0];
+    if (!row || String(row.status || "") === "RESOLVED") {
+      skippedCount++;
+      continue;
+    }
     await conv.execute({
       sql: `UPDATE conversations
             SET status = 'RESOLVED',
@@ -39,13 +50,22 @@ export async function handleBulkResolve(
       args: [summary, user.id, user.name, nowIso, cid],
     });
     await closeActiveAssignmentOnResolve(cid, nowIso).catch(() => {});
+    updatedCount++;
   }
 
-  socketHub.emit("conversation:resolved", {
-    conversationIds: ids,
-    resolvedBy: user.name,
-  });
-  return NextResponse.json({ ok: true, updatedCount: ids.length });
+  if (updatedCount > 0) {
+    socketHub.emit("conversation:resolved", {
+      conversationIds: ids,
+      resolvedBy: user.name,
+    });
+  }
+  const message =
+    updatedCount === 0 && skippedCount > 0
+      ? "Selected chats are already marked Resolved."
+      : skippedCount > 0
+      ? `Resolved ${updatedCount} chat(s) (${skippedCount} already resolved).`
+      : `Resolved ${updatedCount} chat(s).`;
+  return NextResponse.json({ ok: true, updatedCount, skippedCount, message });
 }
 
 export async function handleBulkAssign(
@@ -89,15 +109,27 @@ export async function handleBulkAssign(
   }
 
   const conv = getRawLibSqlClient("conversations");
+  let updatedCount = 0;
+  let skippedCount = 0;
   for (const cid of ids) {
     const cCheck = await conv.execute({
-      sql: `SELECT customer_phone, customer_name, smart_category, priority, last_message_preview FROM conversations WHERE id = ? LIMIT 1`,
+      sql: `SELECT status, assigned_staff_id, customer_phone, customer_name, smart_category, priority, last_message_preview FROM conversations WHERE id = ? LIMIT 1`,
       args: [cid],
     });
     const cRow = cCheck.rows[0];
-    if (!cRow) continue;
+    if (!cRow) {
+      skippedCount++;
+      continue;
+    }
+
+    const curStaff = String(cRow.assigned_staff_id || "");
+    const curStatus = String(cRow.status || "");
 
     if (targetStaffId === "ACRIO") {
+      if (curStaff === "ACRIO" && curStatus === "OPEN") {
+        skippedCount++;
+        continue;
+      }
       await conv.execute({
         sql: `UPDATE conversations
               SET status = 'OPEN',
@@ -110,7 +142,12 @@ export async function handleBulkAssign(
               WHERE id = ?`,
         args: [cid],
       });
+      updatedCount++;
     } else {
+      if (curStaff === targetStaffId && curStatus !== "RESOLVED") {
+        skippedCount++;
+        continue;
+      }
       await conv.execute({
         sql: `UPDATE conversations
               SET status = 'ASSIGNED',
@@ -122,6 +159,7 @@ export async function handleBulkAssign(
               WHERE id = ?`,
         args: [targetStaffId, targetStaffName, cid],
       });
+      updatedCount++;
       if (targetStaffId !== user.id) {
         sendStaffAssignmentEmailNotification({
           staffId: targetStaffId,
@@ -140,9 +178,17 @@ export async function handleBulkAssign(
     }
   }
 
-  socketHub.emit("conversation:assigned", {
-    conversationIds: ids,
-    staffName: targetStaffName,
-  });
-  return NextResponse.json({ ok: true, updatedCount: ids.length });
+  if (updatedCount > 0) {
+    socketHub.emit("conversation:assigned", {
+      conversationIds: ids,
+      staffName: targetStaffName,
+    });
+  }
+  const message =
+    updatedCount === 0 && skippedCount > 0
+      ? `Selected chats are already assigned to ${targetStaffName}.`
+      : skippedCount > 0
+      ? `Assigned ${updatedCount} chat(s) to ${targetStaffName} (${skippedCount} already assigned).`
+      : `Assigned ${updatedCount} chat(s) to ${targetStaffName}.`;
+  return NextResponse.json({ ok: true, updatedCount, skippedCount, message });
 }

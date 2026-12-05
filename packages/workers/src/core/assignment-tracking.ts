@@ -85,13 +85,34 @@ export async function logConversationAssignment(params: {
     }
   }
 
-  // Close any previous open assignment on this conversation
+  // Check existing open assignment first: never insert a duplicate pill for the exact same active staff/team/tier
   const openRes = await conv.execute({
-    sql: `SELECT id, first_response_at
+    sql: `SELECT id, to_staff_id, to_team_id, to_team_name, escalation_level, first_response_at
           FROM conversation_assignments
-          WHERE conversation_id = ? AND ended_at IS NULL`,
+          WHERE conversation_id = ? AND ended_at IS NULL
+          ORDER BY assigned_at DESC`,
     args: [params.conversationId],
   });
+
+  const matchingActive =
+    params.assignmentSource !== "REOPEN"
+      ? openRes.rows.find((prev) => {
+          const sameStaff =
+            String(prev.to_staff_id || "") === String(params.toStaffId || "");
+          const sameTier = String(prev.escalation_level || "P0") === tier;
+          if (!sameStaff || !sameTier) return false;
+          if (params.toStaffId === "ACRIO") return true;
+          const sameTeamId =
+            String(prev.to_team_id || "") === String(params.toTeamId || "");
+          const sameTeamName =
+            String(prev.to_team_name || "") === String(params.toTeamName || "");
+          return sameTeamId || sameTeamName;
+        })
+      : undefined;
+
+  if (matchingActive) {
+    return String(matchingActive.id);
+  }
 
   for (const prev of openRes.rows) {
     const prevId = String(prev.id);

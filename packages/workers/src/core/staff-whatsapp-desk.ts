@@ -231,23 +231,83 @@ export async function handleInternalStaffInbound(params: {
 
         if (!claimantId) {
           replyText = `Thanks ${internalStaff.firstName}! Your hub login account is needed to lock assignments. Open Inbox to claim: ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(targetConvId)}`;
+        } else if (String(targetConv.status || "") === "RESOLVED") {
+          replyText = `*${custLabel}* (${custPhoneLabel}) is already marked Resolved. Reopen it in the Inbox if needed.\n\nOpen chat: ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(targetConvId)}`;
         } else if (curStaffId && curStaffId !== "ACRIO" && curStaffId !== claimantId) {
           replyText = `Already claimed, ${internalStaff.firstName}! *${custLabel}* (${custPhoneLabel}) has already been accepted by *${curStaffName}* (first-come, first-serve).\n\nView queue: ${hubBase}/dashboard/inbox`;
         } else if (curStaffId === claimantId) {
+          // Clear waiting_since so Wait-Time Escalation will never reassign an explicitly confirmed chat.
           await conv
             .execute({
-              sql: `INSERT INTO messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, delivery_status, created_at)
-                    VALUES (?, ?, 'INTERNAL', 'STAFF_NOTE', ?, 'INTERNAL_NOTE', 'INTERNAL', ?, 'SAVED', ?)`,
-              args: [
-                `msg_ack_${crypto.randomUUID().slice(0, 8)}`,
-                targetConvId,
-                claimantName,
-                `${claimantName} confirmed assignment via WhatsApp.`,
-                params.nowIso,
-              ],
+              sql: `UPDATE conversations SET waiting_since = NULL WHERE id = ? AND assigned_staff_id = ?`,
+              args: [targetConvId, claimantId],
             })
             .catch(() => {});
-          replyText = `Confirmed, ${internalStaff.firstName}! *${custLabel}* (${custPhoneLabel}) is assigned to you.\n\nOpen chat: ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(targetConvId)}`;
+
+          const activeAsgRes = await conv
+            .execute({
+              sql: `SELECT id, assigned_at FROM conversation_assignments
+                    WHERE conversation_id = ? AND ended_at IS NULL
+                    ORDER BY assigned_at DESC LIMIT 1`,
+              args: [targetConvId],
+            })
+            .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+          const activeAsgId = activeAsgRes.rows[0]?.id
+            ? String(activeAsgRes.rows[0].id)
+            : null;
+          const activeAsgAt = activeAsgRes.rows[0]?.assigned_at
+            ? String(activeAsgRes.rows[0].assigned_at)
+            : "";
+
+          const existingConfRes = await conv
+            .execute({
+              sql: `SELECT id FROM messages
+                    WHERE conversation_id = ?
+                      AND message_type = 'INTERNAL_NOTE'
+                      AND (
+                        metadata_json LIKE ?
+                        OR (sender_name = ? AND body LIKE '%confirmed assignment via WhatsApp%')
+                      )
+                      ${activeAsgAt ? "AND created_at >= ?" : ""}
+                    LIMIT 1`,
+              args: activeAsgAt
+                ? [
+                    targetConvId,
+                    `%"assignmentConfirmedByStaffId":"${claimantId}"%`,
+                    claimantName,
+                    activeAsgAt,
+                  ]
+                : [
+                    targetConvId,
+                    `%"assignmentConfirmedByStaffId":"${claimantId}"%`,
+                    claimantName,
+                  ],
+            })
+            .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+          if (existingConfRes.rows[0]) {
+            replyText = `Already confirmed, ${internalStaff.firstName}! *${custLabel}* (${custPhoneLabel}) is already assigned to you.\n\nOpen chat: ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(targetConvId)}`;
+          } else {
+            await conv
+              .execute({
+                sql: `INSERT INTO messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, metadata_json, delivery_status, created_at)
+                      VALUES (?, ?, 'INTERNAL', 'STAFF_NOTE', ?, 'INTERNAL_NOTE', 'INTERNAL', ?, ?, 'SAVED', ?)`,
+                args: [
+                  `msg_ack_${crypto.randomUUID().slice(0, 8)}`,
+                  targetConvId,
+                  claimantName,
+                  `${claimantName} confirmed assignment via WhatsApp.`,
+                  JSON.stringify({
+                    isSystemStatusNote: true,
+                    assignmentConfirmedByStaffId: claimantId,
+                    assignmentId: activeAsgId,
+                  }),
+                  params.nowIso,
+                ],
+              })
+              .catch(() => {});
+            replyText = `Confirmed, ${internalStaff.firstName}! *${custLabel}* (${custPhoneLabel}) is assigned to you.\n\nOpen chat: ${hubBase}/dashboard/inbox?chat=${encodeURIComponent(targetConvId)}`;
+          }
         } else {
           // Atomic first-come, first-serve claim
           const atomicClaim = await conv.execute({
@@ -287,13 +347,17 @@ export async function handleInternalStaffInbound(params: {
             }).catch(() => {});
             await conv
               .execute({
-                sql: `INSERT INTO messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, delivery_status, created_at)
-                      VALUES (?, ?, 'INTERNAL', 'STAFF_NOTE', ?, 'INTERNAL_NOTE', 'INTERNAL', ?, 'SAVED', ?)`,
+                sql: `INSERT INTO messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, metadata_json, delivery_status, created_at)
+                      VALUES (?, ?, 'INTERNAL', 'STAFF_NOTE', ?, 'INTERNAL_NOTE', 'INTERNAL', ?, ?, 'SAVED', ?)`,
                 args: [
                   `msg_ack_${crypto.randomUUID().slice(0, 8)}`,
                   targetConvId,
                   claimantName,
                   `${claimantName} accepted and claimed this chat first via WhatsApp.`,
+                  JSON.stringify({
+                    isSystemStatusNote: true,
+                    assignmentConfirmedByStaffId: claimantId,
+                  }),
                   params.nowIso,
                 ],
               })

@@ -23,6 +23,29 @@ export async function handleClaimOrTakeOver(
   const isFirstComeClaim =
     action === "claim_assignment" || expectedStaffId === "ACRIO" || expectedStaffId === "";
 
+  if (prevStaffId === user.id && String(cRow.status || "") !== "RESOLVED") {
+    return NextResponse.json({
+      ok: true,
+      alreadyAssigned: true,
+      alreadyInState: true,
+      message: "This chat is already assigned to you.",
+      conversation: {
+        id,
+        status: String(cRow.status || "ASSIGNED"),
+        assignedStaffId: prevStaffId,
+        assignedStaffName: prevStaffName,
+        assignedTeamId: cRow.assigned_team_id
+          ? String(cRow.assigned_team_id)
+          : "team_sales",
+        assignedTeamName: cRow.assigned_team_name
+          ? String(cRow.assigned_team_name)
+          : "Sales Team",
+        escalationLevel: String(cRow.escalation_level || "P0"),
+        waitingSince: cRow.waiting_since ? String(cRow.waiting_since) : null,
+      },
+    });
+  }
+
   if (
     isFirstComeClaim &&
     prevStaffId &&
@@ -185,7 +208,7 @@ export async function handleClaimOrTakeOver(
 }
 
 export async function handleAddCollaborator(ctx: ConversationActionContext) {
-  const { id, user, body } = ctx;
+  const { id, user, body, cRow } = ctx;
   const staffId = String(body.staffId || "").trim();
   const staffName = String(body.staffName || "").trim();
   if (!staffId || staffId === "ACRIO") {
@@ -205,6 +228,42 @@ export async function handleAddCollaborator(ctx: ConversationActionContext) {
   } else if (!resolvedName) {
     resolvedName = staffId;
   }
+
+  let existingCollaborators: { staffId: string; staffName: string }[] = [];
+  try {
+    const parsed = JSON.parse(String(cRow.collaborators_json || "[]"));
+    if (Array.isArray(parsed)) {
+      existingCollaborators = parsed.filter(
+        (c): c is { staffId: string; staffName: string } =>
+          Boolean(c && typeof c === "object" && c.staffId)
+      );
+    }
+  } catch {
+    existingCollaborators = [];
+  }
+
+  if (
+    staffId === String(cRow.assigned_staff_id || "") &&
+    String(cRow.status || "") !== "RESOLVED"
+  ) {
+    return NextResponse.json({
+      ok: true,
+      alreadyOwner: true,
+      alreadyInState: true,
+      message: `${resolvedName} is already the primary owner of this chat.`,
+      collaborators: existingCollaborators,
+    });
+  }
+  if (existingCollaborators.some((c) => c.staffId === staffId)) {
+    return NextResponse.json({
+      ok: true,
+      alreadyCollaborator: true,
+      alreadyInState: true,
+      message: `${resolvedName} already has access to this chat.`,
+      collaborators: existingCollaborators,
+    });
+  }
+
   const collaborators = await addConversationCollaborators({
     conversationId: id,
     members: [{ staffId, staffName: resolvedName }],

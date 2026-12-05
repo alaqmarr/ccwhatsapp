@@ -140,7 +140,7 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
         p.showToast(data?.error || "Could not return chat to ACRIO.");
         return;
       }
-      p.showToast("Assigned chat to Auto-reply (ACRIO).");
+      p.showToast(data?.message || "Assigned chat to Auto-reply (ACRIO).");
       await Promise.all([
         p.fetchAndCacheDetail(p.selectedId, false),
         p.refreshThreadsSilently(),
@@ -203,7 +203,7 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
           p.showToast(out?.error || "Could not assign chat to Auto-reply (ACRIO).");
           return;
         }
-        p.showToast("Assigned chat to Auto-reply (ACRIO).");
+        p.showToast(out?.message || "Assigned chat to Auto-reply (ACRIO).");
       } else if (!p.assignStaffId) {
         const res = await fetch(`/api/conversations/${p.selectedId}`, {
           method: "POST",
@@ -243,7 +243,8 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
           return;
         }
         p.showToast(
-          `Assigned to ${chosenStaff?.name || "teammate"} (${tierLabel})`
+          out?.message ||
+            `Assigned to ${chosenStaff?.name || "teammate"} (${tierLabel})`
         );
       }
 
@@ -275,7 +276,7 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
         return;
       }
       p.setShowResolveModal(false);
-      p.showToast("Chat marked resolved.");
+      p.showToast(data?.message || "Chat marked resolved.");
       await Promise.all([
         p.fetchAndCacheDetail(p.selectedId, false),
         p.refreshThreadsSilently(),
@@ -297,6 +298,9 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
       if (!res.ok || data?.ok === false) {
         p.showToast(data?.error || "Could not reopen chat.");
         return;
+      }
+      if (data?.message) {
+        p.showToast(data.message);
       }
       await Promise.all([
         p.fetchAndCacheDetail(p.selectedId, false),
@@ -422,7 +426,11 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
             : prev
       );
 
-      p.showToast("You took over this chat and can now reply directly.");
+      p.showToast(
+        data?.alreadyAssigned && data?.message
+          ? data.message
+          : "You took over this chat and can now reply directly."
+      );
       p.setShowNoteForNonOwner(false);
       await Promise.all([
         p.fetchAndCacheDetail(targetId, false),

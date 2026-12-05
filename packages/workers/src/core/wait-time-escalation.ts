@@ -20,8 +20,8 @@ export async function checkAndEscalateWaitingChats(): Promise<number> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  // Only escalate unattended initial leads where NO assigned human staff reply has been sent yet in the active ticket.
-  // Once a staff member initiates or replies to the client, the chat stays with them forever unless manually reassigned/taken over.
+  // Only escalate unattended initial leads where NO assigned human staff reply or WhatsApp confirmation has been recorded yet in the active ticket.
+  // Once a staff member confirms or replies to the client, the chat stays with them unless manually reassigned/taken over.
   const [waitingRes, teamsRes, membersRes, devUsersRes] = await Promise.all([
     conv.execute(
       `SELECT c.id, c.customer_phone, c.customer_name, c.smart_category,
@@ -40,6 +40,27 @@ export async function checkAndEscalateWaitingChats(): Promise<number> {
                c.resolved_at IS NULL
                OR TRIM(c.resolved_at) = ''
                OR m.created_at > c.resolved_at
+             )
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM messages mc
+           WHERE mc.conversation_id = c.id
+             AND mc.message_type = 'INTERNAL_NOTE'
+             AND (
+               mc.metadata_json LIKE '%"assignmentConfirmedByStaffId":"' || COALESCE(c.assigned_staff_id, '') || '"%'
+               OR mc.body LIKE '%confirmed assignment via WhatsApp%'
+               OR mc.body LIKE '%accepted and claimed this chat first via WhatsApp%'
+             )
+             AND (
+               c.resolved_at IS NULL
+               OR TRIM(c.resolved_at) = ''
+               OR mc.created_at > c.resolved_at
+             )
+             AND mc.created_at >= COALESCE(
+               (SELECT MAX(ca.assigned_at)
+                FROM conversation_assignments ca
+                WHERE ca.conversation_id = c.id AND ca.ended_at IS NULL),
+               ''
              )
          )`
     ),
@@ -125,6 +146,10 @@ export async function checkAndEscalateWaitingChats(): Promise<number> {
       : row.assigned_staff_name
       ? String(row.assigned_staff_name)
       : "Team Lead";
+
+    if (nextStaffId === String(row.assigned_staff_id || "") && targetTier === currentLevel) {
+      continue;
+    }
 
     const nextPriority = targetTier === "P2" ? "URGENT" : "HIGH";
     const roundedMins = Math.max(1, Math.floor(waitedMinutes));

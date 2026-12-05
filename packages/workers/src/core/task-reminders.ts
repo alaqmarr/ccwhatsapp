@@ -60,95 +60,131 @@ export async function executeScheduledStaffTask(
     const act = task.scheduledAction;
     const convRes = await conv
       .execute({
-        sql: `SELECT customer_name, customer_phone, assigned_staff_id, assigned_staff_name, assigned_team_name
+        sql: `SELECT status, priority, customer_name, customer_phone, assigned_staff_id, assigned_staff_name, assigned_team_name
               FROM conversations WHERE id = ? LIMIT 1`,
         args: [task.conversationId],
       })
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
     const cRow = convRes.rows[0];
     let actionSummary = act.label || task.title;
+    const curStatus = cRow?.status ? String(cRow.status) : "OPEN";
+    const curStaffId = cRow?.assigned_staff_id ? String(cRow.assigned_staff_id) : "";
+    const curPriority = cRow?.priority ? String(cRow.priority) : "NORMAL";
 
     if (act.type === "ASSIGN_STAFF" && act.staffId) {
       const targetName = act.staffName || "Staff";
-      await conv.execute({
-        sql: `UPDATE conversations
-              SET status = 'ASSIGNED',
-                  assigned_staff_id = ?,
-                  assigned_staff_name = ?,
-                  assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
-                  assigned_team_name = CASE
-                    WHEN assigned_team_name IS NULL OR assigned_team_name = 'System (ACRIO)' THEN 'Sales Team'
-                    ELSE assigned_team_name
-                  END
-              WHERE id = ?`,
-        args: [act.staffId, targetName, task.conversationId],
-      });
-      await logConversationAssignment({
-        conversationId: task.conversationId,
-        customerPhone: String(cRow?.customer_phone || task.customerPhone || ""),
-        customerName: String(cRow?.customer_name || task.customerName || ""),
-        fromStaffId: cRow?.assigned_staff_id ? String(cRow.assigned_staff_id) : null,
-        fromStaffName: cRow?.assigned_staff_name ? String(cRow.assigned_staff_name) : null,
-        fromTeamName: cRow?.assigned_team_name ? String(cRow.assigned_team_name) : null,
-        toStaffId: act.staffId,
-        toStaffName: targetName,
-        toTeamId: "team_sales",
-        toTeamName: "Sales Team",
-        escalationLevel: "P0",
-        assignmentSource: "MANUAL_ASSIGN",
-        assignedByName: actorName,
-        reason: `Scheduled task: ${task.title}`,
-        assignedAt: nowIso,
-      }).catch(() => {});
-      socketHub.emit("conversation:assigned", {
-        conversationId: task.conversationId,
-        staffName: targetName,
-      });
-      actionSummary = `Assigned chat to *${targetName}*`;
+      if (curStaffId === act.staffId && curStatus !== "RESOLVED") {
+        actionSummary = `Chat was already assigned to *${targetName}* (no change needed)`;
+      } else {
+        await conv.execute({
+          sql: `UPDATE conversations
+                SET status = 'ASSIGNED',
+                    assigned_staff_id = ?,
+                    assigned_staff_name = ?,
+                    assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
+                    assigned_team_name = CASE
+                      WHEN assigned_team_name IS NULL OR assigned_team_name = 'System (ACRIO)' THEN 'Sales Team'
+                      ELSE assigned_team_name
+                    END
+                WHERE id = ?`,
+          args: [act.staffId, targetName, task.conversationId],
+        });
+        await logConversationAssignment({
+          conversationId: task.conversationId,
+          customerPhone: String(cRow?.customer_phone || task.customerPhone || ""),
+          customerName: String(cRow?.customer_name || task.customerName || ""),
+          fromStaffId: cRow?.assigned_staff_id ? String(cRow.assigned_staff_id) : null,
+          fromStaffName: cRow?.assigned_staff_name ? String(cRow.assigned_staff_name) : null,
+          fromTeamName: cRow?.assigned_team_name ? String(cRow.assigned_team_name) : null,
+          toStaffId: act.staffId,
+          toStaffName: targetName,
+          toTeamId: "team_sales",
+          toTeamName: "Sales Team",
+          escalationLevel: "P0",
+          assignmentSource: "MANUAL_ASSIGN",
+          assignedByName: actorName,
+          reason: `Scheduled task: ${task.title}`,
+          assignedAt: nowIso,
+        }).catch(() => {});
+        socketHub.emit("conversation:assigned", {
+          conversationId: task.conversationId,
+          staffName: targetName,
+        });
+        actionSummary = `Assigned chat to *${targetName}*`;
+      }
     } else if (act.type === "RESOLVE_CHAT") {
-      const resSummary = act.summary || task.title || "Resolved per scheduled task.";
-      await conv.execute({
-        sql: `UPDATE conversations
-              SET status = 'RESOLVED',
-                  waiting_since = NULL,
-                  escalation_level = 'P0',
-                  resolution_summary = ?,
-                  resolved_by_id = ?,
-                  resolved_by_name = ?,
-                  resolved_at = ?
-              WHERE id = ?`,
-        args: [resSummary, actorId, actorName, nowIso, task.conversationId],
-      });
-      await closeActiveAssignmentOnResolve(task.conversationId, nowIso).catch(
-        () => {}
-      );
-      socketHub.emit("conversation:resolved", { conversationId: task.conversationId });
-      actionSummary = "Marked chat as Done";
+      if (curStatus === "RESOLVED") {
+        actionSummary = "Chat was already marked as Done (no change needed)";
+      } else {
+        const resSummary = act.summary || task.title || "Resolved per scheduled task.";
+        await conv.execute({
+          sql: `UPDATE conversations
+                SET status = 'RESOLVED',
+                    waiting_since = NULL,
+                    escalation_level = 'P0',
+                    resolution_summary = ?,
+                    resolved_by_id = ?,
+                    resolved_by_name = ?,
+                    resolved_at = ?
+                WHERE id = ?`,
+          args: [resSummary, actorId, actorName, nowIso, task.conversationId],
+        });
+        await closeActiveAssignmentOnResolve(task.conversationId, nowIso).catch(
+          () => {}
+        );
+        socketHub.emit("conversation:resolved", { conversationId: task.conversationId });
+        actionSummary = "Marked chat as Done";
+      }
     } else if (act.type === "RETURN_TO_ACRIO") {
-      await conv.execute({
-        sql: `UPDATE conversations
-              SET status = 'OPEN',
-                  assigned_staff_id = 'ACRIO',
-                  assigned_staff_name = 'ACRIO',
-                  assigned_team_id = NULL,
-                  assigned_team_name = 'System (ACRIO)',
-                  escalation_level = 'P0',
-                  waiting_since = NULL
-              WHERE id = ?`,
-        args: [task.conversationId],
-      });
-      socketHub.emit("conversation:assigned", {
-        conversationId: task.conversationId,
-        staffName: "ACRIO",
-      });
-      actionSummary = "Returned chat to ACRIO";
+      if (curStaffId === "ACRIO" && curStatus === "OPEN") {
+        actionSummary = "Chat was already with ACRIO (no change needed)";
+      } else {
+        await conv.execute({
+          sql: `UPDATE conversations
+                SET status = 'OPEN',
+                    assigned_staff_id = 'ACRIO',
+                    assigned_staff_name = 'ACRIO',
+                    assigned_team_id = NULL,
+                    assigned_team_name = 'System (ACRIO)',
+                    escalation_level = 'P0',
+                    waiting_since = NULL
+                WHERE id = ?`,
+          args: [task.conversationId],
+        });
+        await logConversationAssignment({
+          conversationId: task.conversationId,
+          customerPhone: String(cRow?.customer_phone || task.customerPhone || ""),
+          customerName: String(cRow?.customer_name || task.customerName || ""),
+          fromStaffId: curStaffId || null,
+          fromStaffName: cRow?.assigned_staff_name ? String(cRow.assigned_staff_name) : null,
+          fromTeamName: cRow?.assigned_team_name ? String(cRow.assigned_team_name) : null,
+          toStaffId: "ACRIO",
+          toStaffName: "ACRIO",
+          toTeamId: null,
+          toTeamName: "System (ACRIO)",
+          escalationLevel: "P0",
+          assignmentSource: "RETURN_TO_SYSTEM",
+          assignedByName: actorName,
+          reason: `Scheduled task: ${task.title}`,
+          assignedAt: nowIso,
+        }).catch(() => {});
+        socketHub.emit("conversation:assigned", {
+          conversationId: task.conversationId,
+          staffName: "ACRIO",
+        });
+        actionSummary = "Returned chat to ACRIO";
+      }
     } else if (act.type === "SET_PRIORITY" && act.priority) {
-      await conv.execute({
-        sql: `UPDATE conversations SET priority = ? WHERE id = ?`,
-        args: [act.priority, task.conversationId],
-      });
-      socketHub.emit("conversation:updated", { conversationId: task.conversationId });
-      actionSummary = `Set chat priority to *${act.priority}*`;
+      if (curPriority === act.priority) {
+        actionSummary = `Priority was already *${act.priority}* (no change needed)`;
+      } else {
+        await conv.execute({
+          sql: `UPDATE conversations SET priority = ? WHERE id = ?`,
+          args: [act.priority, task.conversationId],
+        });
+        socketHub.emit("conversation:updated", { conversationId: task.conversationId });
+        actionSummary = `Set chat priority to *${act.priority}*`;
+      }
     }
 
     await updateStaffTask(task.id, {

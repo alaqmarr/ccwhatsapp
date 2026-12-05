@@ -20,7 +20,10 @@ import {
 } from "@cc/connections";
 import { claimPendingJobs, completeJob, failJob } from "@cc/queue";
 import { socketHub } from "@cc/sockets";
-import { logConversationAssignment } from "../core/assignment-tracking";
+import {
+  closeActiveAssignmentOnResolve,
+  logConversationAssignment,
+} from "../core/assignment-tracking";
 import { smartAssignConversation } from "../core/routing-and-escalation";
 import { assignLeadFromOwner } from "../owner-desk/lead-assign";
 import { createNotification } from "./notifications";
@@ -134,7 +137,7 @@ async function answerAcrioNote(params: {
       args: [params.conversationId],
     }),
     conv.execute({
-      sql: `SELECT status, assigned_staff_id, assigned_staff_name, assigned_team_name, priority, smart_category, customer_id
+      sql: `SELECT status, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name, escalation_level, collaborators_json, priority, smart_category, customer_id
             FROM conversations WHERE id = ? LIMIT 1`,
       args: [params.conversationId],
     }),
@@ -142,6 +145,32 @@ async function answerAcrioNote(params: {
   ]);
 
   const cRow = convRes.rows[0] as Record<string, unknown> | undefined;
+  let parsedCollaborators: { staffId: string; staffName: string }[] = [];
+  try {
+    const rawCollab = JSON.parse(String(cRow?.collaborators_json || "[]"));
+    if (Array.isArray(rawCollab)) {
+      parsedCollaborators = rawCollab
+        .filter((c) => c && typeof c === "object" && c.staffId)
+        .map((c) => ({
+          staffId: String(c.staffId),
+          staffName: String(c.staffName || c.staffId),
+        }));
+    }
+  } catch {
+    parsedCollaborators = [];
+  }
+
+  const liveState = {
+    status: cRow?.status ? String(cRow.status) : "OPEN",
+    assignedStaffId: cRow?.assigned_staff_id ? String(cRow.assigned_staff_id) : "ACRIO",
+    assignedStaffName: cRow?.assigned_staff_name ? String(cRow.assigned_staff_name) : "ACRIO",
+    assignedTeamId: cRow?.assigned_team_id ? String(cRow.assigned_team_id) : null,
+    assignedTeamName: cRow?.assigned_team_name ? String(cRow.assigned_team_name) : "System (ACRIO)",
+    priority: cRow?.priority ? String(cRow.priority) : "NORMAL",
+    smartCategory: cRow?.smart_category ? String(cRow.smart_category) : "General Enquiry",
+    collaboratorIds: new Set(parsedCollaborators.map((c) => c.staffId)),
+  };
+
   const chatMessages = [...msgRes.rows].reverse().map((m) => ({
     direction: String(m.direction),
     senderName: String(m.sender_name || ""),
@@ -161,12 +190,17 @@ async function answerAcrioNote(params: {
       role: s.role,
       department: s.department,
     })),
-    currentOwnerName: cRow?.assigned_staff_name ? String(cRow.assigned_staff_name) : null,
-    conversationStatus: cRow?.status ? String(cRow.status) : "OPEN",
+    currentOwnerId: liveState.assignedStaffId,
+    currentOwnerName: liveState.assignedStaffName,
+    currentCollaboratorNames: parsedCollaborators.map((c) => c.staffName),
+    conversationStatus: liveState.status,
+    currentPriority: liveState.priority,
+    currentCategory: liveState.smartCategory,
     noteAttachment: params.noteAttachment || null,
   });
 
   const executedSummaries: string[] = [];
+  const guardNotices: string[] = [];
   const nowActionIso = new Date().toISOString();
   let pendingAction: PendingAcrioNoteAction | null = null;
   let missingCompanyDoc: MissingCompanyDocPrompt | null = null;
@@ -176,15 +210,41 @@ async function answerAcrioNote(params: {
     try {
       if (act.type === "assign_staff" && act.staffQuery) {
         const isInternalDeskThread =
-          String(cRow?.smart_category || "") === "Internal Team" ||
-          String(cRow?.assigned_team_name || "") === "Internal Team Desk";
+          liveState.smartCategory === "Internal Team" ||
+          liveState.assignedTeamName === "Internal Team Desk";
         if (/^(acrio|system|ai)$/i.test(act.staffQuery.trim())) {
-          await conv.execute({
-            sql: `UPDATE conversations SET status = 'OPEN', assigned_staff_id = 'ACRIO', assigned_staff_name = 'ACRIO', assigned_team_id = NULL, assigned_team_name = 'System (ACRIO)', waiting_since = NULL WHERE id = ?`,
-            args: [params.conversationId],
-          });
-          executedSummaries.push("Assigned chat back to System (ACRIO)");
-          socketHub.emit("conversation:assigned", { conversationId: params.conversationId, staffName: "ACRIO" });
+          if (liveState.assignedStaffId === "ACRIO" && liveState.status === "OPEN") {
+            guardNotices.push("This chat is already handled by System (ACRIO). No change was needed.");
+          } else {
+            await conv.execute({
+              sql: `UPDATE conversations SET status = 'OPEN', assigned_staff_id = 'ACRIO', assigned_staff_name = 'ACRIO', assigned_team_id = NULL, assigned_team_name = 'System (ACRIO)', escalation_level = 'P0', waiting_since = NULL WHERE id = ?`,
+              args: [params.conversationId],
+            });
+            await logConversationAssignment({
+              conversationId: params.conversationId,
+              customerPhone: params.customerPhone,
+              customerName: params.customerName,
+              fromStaffId: liveState.assignedStaffId || null,
+              fromStaffName: liveState.assignedStaffName || null,
+              fromTeamName: liveState.assignedTeamName || null,
+              toStaffId: "ACRIO",
+              toStaffName: "ACRIO",
+              toTeamId: null,
+              toTeamName: "System (ACRIO)",
+              escalationLevel: "P0",
+              assignmentSource: "RETURN_TO_SYSTEM",
+              assignedByName: params.author.name,
+              reason: `Returned to ACRIO via @ACRIO note by ${params.author.name}`,
+              assignedAt: nowActionIso,
+            }).catch(() => {});
+            liveState.status = "OPEN";
+            liveState.assignedStaffId = "ACRIO";
+            liveState.assignedStaffName = "ACRIO";
+            liveState.assignedTeamId = null;
+            liveState.assignedTeamName = "System (ACRIO)";
+            executedSummaries.push("Assigned chat back to System (ACRIO)");
+            socketHub.emit("conversation:assigned", { conversationId: params.conversationId, staffName: "ACRIO" });
+          }
         } else {
           let target =
             /^AUTO_PREFERRED$/i.test(act.staffQuery.trim())
@@ -239,25 +299,84 @@ async function answerAcrioNote(params: {
                 : fwd.reply
             );
           } else if (target) {
-            await conv.execute({
-              sql: `UPDATE conversations SET status = 'ASSIGNED', assigned_staff_id = ?, assigned_staff_name = ?, assigned_team_id = COALESCE(assigned_team_id, 'team_sales'), assigned_team_name = COALESCE(NULLIF(assigned_team_name, 'System (ACRIO)'), 'Sales Team') WHERE id = ?`,
-              args: [target.id, target.name, params.conversationId],
-            });
-            executedSummaries.push(`Assigned chat to ${target.name}${assignReasonSuffix}`);
-            socketHub.emit("conversation:assigned", { conversationId: params.conversationId, staffName: target.name });
-            if (target.id !== params.author.id) {
-              void sendStaffAssignmentEmailNotification({
-                staffId: target.id,
-                staffName: target.name,
-                customerName: params.customerName,
-                customerPhone: params.customerPhone,
-                smartCategory: cRow?.smart_category ? String(cRow.smart_category) : "General Enquiry",
-                priority: cRow?.priority ? String(cRow.priority) : "NORMAL",
-                teamName: "Sales Team",
-                reason: `Assigned by @ACRIO (requested by ${params.author.name})${assignReasonSuffix}`,
-                latestMessage: params.question,
+            if (liveState.assignedStaffId === target.id && liveState.status !== "RESOLVED") {
+              guardNotices.push(`This chat is already assigned to *${target.name}*. No change was needed.`);
+            } else {
+              const targetTeamId = liveState.assignedTeamId || "team_sales";
+              const targetTeamName =
+                liveState.assignedTeamName &&
+                !liveState.assignedTeamName.startsWith("System (ACRIO)") &&
+                liveState.assignedTeamName !== "ACRIO Assistant" &&
+                liveState.assignedTeamName !== "Internal Team Desk"
+                  ? liveState.assignedTeamName
+                  : "Sales Team";
+              const tailMsgRes = await conv
+                .execute({
+                  sql: `SELECT direction FROM messages
+                        WHERE conversation_id = ? AND direction IN ('INBOUND', 'OUTBOUND')
+                        ORDER BY created_at DESC LIMIT 1`,
+                  args: [params.conversationId],
+                })
+                .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+              const isAwaitingReply = Boolean(
+                tailMsgRes.rows[0] && String(tailMsgRes.rows[0].direction) === "INBOUND"
+              );
+              await conv.execute({
+                sql: `UPDATE conversations
+                      SET status = 'ASSIGNED',
+                          assigned_staff_id = ?,
+                          assigned_staff_name = ?,
+                          assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
+                          assigned_team_name = COALESCE(NULLIF(assigned_team_name, 'System (ACRIO)'), 'Sales Team'),
+                          escalation_level = 'P0',
+                          waiting_since = CASE WHEN ? = 1 THEN COALESCE(waiting_since, ?) ELSE NULL END
+                      WHERE id = ?`,
+                args: [
+                  target.id,
+                  target.name,
+                  isAwaitingReply ? 1 : 0,
+                  nowActionIso,
+                  params.conversationId,
+                ],
+              });
+              await logConversationAssignment({
                 conversationId: params.conversationId,
+                customerPhone: params.customerPhone,
+                customerName: params.customerName,
+                fromStaffId: liveState.assignedStaffId || null,
+                fromStaffName: liveState.assignedStaffName || null,
+                fromTeamName: liveState.assignedTeamName || null,
+                toStaffId: target.id,
+                toStaffName: target.name,
+                toTeamId: targetTeamId,
+                toTeamName: targetTeamName,
+                escalationLevel: "P0",
+                assignmentSource: "MANUAL_ASSIGN",
+                assignedByName: params.author.name,
+                reason: `Assigned via @ACRIO note by ${params.author.name}${assignReasonSuffix}`,
+                assignedAt: nowActionIso,
               }).catch(() => {});
+              liveState.status = "ASSIGNED";
+              liveState.assignedStaffId = target.id;
+              liveState.assignedStaffName = target.name;
+              liveState.assignedTeamId = targetTeamId;
+              liveState.assignedTeamName = targetTeamName;
+              executedSummaries.push(`Assigned chat to ${target.name}${assignReasonSuffix}`);
+              socketHub.emit("conversation:assigned", { conversationId: params.conversationId, staffName: target.name });
+              if (target.id !== params.author.id) {
+                void sendStaffAssignmentEmailNotification({
+                  staffId: target.id,
+                  staffName: target.name,
+                  customerName: params.customerName,
+                  customerPhone: params.customerPhone,
+                  smartCategory: liveState.smartCategory,
+                  priority: liveState.priority,
+                  teamName: targetTeamName,
+                  reason: `Assigned by @ACRIO (requested by ${params.author.name})${assignReasonSuffix}`,
+                  latestMessage: params.question,
+                  conversationId: params.conversationId,
+                }).catch(() => {});
+              }
             }
           } else if (/^AUTO_PREFERRED$/i.test(act.staffQuery.trim())) {
             if (isInternalDeskThread) {
@@ -296,20 +415,36 @@ async function answerAcrioNote(params: {
                 triggeredByName: params.author.name,
                 handoffReasonFromAcrio: `Assigned via @ACRIO note by ${params.author.name}`,
               });
-              if (autoRes.assignedStaffName) {
-                executedSummaries.push(`Assigned chat to ${autoRes.assignedStaffName}`);
+              if (autoRes.assignedStaffId && autoRes.assignedStaffName) {
+                if (autoRes.assignedStaffId === liveState.assignedStaffId && liveState.status !== "RESOLVED") {
+                  guardNotices.push(`This chat is already assigned to *${autoRes.assignedStaffName}*. No change was needed.`);
+                } else {
+                  liveState.status = "ASSIGNED";
+                  liveState.assignedStaffId = autoRes.assignedStaffId;
+                  liveState.assignedStaffName = autoRes.assignedStaffName;
+                  executedSummaries.push(`Assigned chat to ${autoRes.assignedStaffName}`);
+                }
               }
             }
+          } else {
+            guardNotices.push(`Could not find an active team member matching "${act.staffQuery}". No assignment change was made.`);
           }
         }
       } else if (act.type === "add_collaborator" && act.staffQuery) {
         const target = resolveStaffMemberByQuery(act.staffQuery, availableStaff);
-        if (target) {
+        if (!target) {
+          guardNotices.push(`Could not find an active team member matching "${act.staffQuery}".`);
+        } else if (target.id === liveState.assignedStaffId && liveState.status !== "RESOLVED") {
+          guardNotices.push(`*${target.name}* is already the main owner of this chat, so they already have full access.`);
+        } else if (liveState.collaboratorIds.has(target.id)) {
+          guardNotices.push(`*${target.name}* already has shared access to this chat.`);
+        } else {
           await addConversationCollaborators({
             conversationId: params.conversationId,
             members: [{ staffId: target.id, staffName: target.name }],
             addedBy: `ACRIO (requested by ${params.author.name})`,
           });
+          liveState.collaboratorIds.add(target.id);
           executedSummaries.push(`Granted dual access to ${target.name}`);
           socketHub.emit("conversation:updated", { conversationId: params.conversationId });
           if (target.id !== params.author.id) {
@@ -318,8 +453,8 @@ async function answerAcrioNote(params: {
               staffName: target.name,
               customerName: params.customerName,
               customerPhone: params.customerPhone,
-              smartCategory: cRow?.smart_category ? String(cRow.smart_category) : "General Enquiry",
-              priority: cRow?.priority ? String(cRow.priority) : "NORMAL",
+              smartCategory: liveState.smartCategory,
+              priority: liveState.priority,
               teamName: "Sales Team (Co-handler)",
               reason: `Added as co-handler by @ACRIO (${params.author.name})`,
               latestMessage: params.question,
@@ -329,34 +464,86 @@ async function answerAcrioNote(params: {
         }
       } else if (act.type === "set_priority" && act.priority) {
         const pri = ["URGENT", "HIGH", "NORMAL"].includes(act.priority) ? act.priority : "NORMAL";
-        await conv.execute({
-          sql: `UPDATE conversations SET priority = ? WHERE id = ?`,
-          args: [pri, params.conversationId],
-        });
-        executedSummaries.push(`Priority set to ${pri}`);
-        socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+        if (liveState.priority === pri) {
+          guardNotices.push(`Chat priority is already *${pri}*.`);
+        } else {
+          await conv.execute({
+            sql: `UPDATE conversations SET priority = ? WHERE id = ?`,
+            args: [pri, params.conversationId],
+          });
+          liveState.priority = pri;
+          executedSummaries.push(`Priority set to ${pri}`);
+          socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+        }
       } else if (act.type === "set_category" && act.category) {
-        await conv.execute({
-          sql: `UPDATE conversations SET smart_category = ? WHERE id = ?`,
-          args: [act.category, params.conversationId],
-        });
-        executedSummaries.push(`Category set to ${act.category}`);
-        socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+        if (liveState.smartCategory.toLowerCase() === act.category.trim().toLowerCase()) {
+          guardNotices.push(`Chat category is already *${liveState.smartCategory}*.`);
+        } else {
+          await conv.execute({
+            sql: `UPDATE conversations SET smart_category = ? WHERE id = ?`,
+            args: [act.category, params.conversationId],
+          });
+          liveState.smartCategory = act.category;
+          executedSummaries.push(`Category set to ${act.category}`);
+          socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+        }
       } else if (act.type === "resolve_chat") {
-        const summary = act.summary?.trim() || `Resolved via ACRIO by ${params.author.name}.`;
-        await conv.execute({
-          sql: `UPDATE conversations SET status = 'RESOLVED', waiting_since = NULL, resolution_summary = ?, resolved_by_id = ?, resolved_by_name = ?, resolved_at = ? WHERE id = ?`,
-          args: [summary, params.author.id, params.author.name, nowActionIso, params.conversationId],
-        });
-        executedSummaries.push("Marked chat Resolved");
-        socketHub.emit("conversation:resolved", { conversationId: params.conversationId, resolvedBy: params.author.name });
+        if (liveState.status === "RESOLVED") {
+          guardNotices.push("This chat is already marked Resolved. No change was needed.");
+        } else {
+          const summary = act.summary?.trim() || `Resolved via ACRIO by ${params.author.name}.`;
+          await conv.execute({
+            sql: `UPDATE conversations SET status = 'RESOLVED', waiting_since = NULL, resolution_summary = ?, resolved_by_id = ?, resolved_by_name = ?, resolved_at = ? WHERE id = ?`,
+            args: [summary, params.author.id, params.author.name, nowActionIso, params.conversationId],
+          });
+          await closeActiveAssignmentOnResolve(params.conversationId, nowActionIso).catch(() => {});
+          liveState.status = "RESOLVED";
+          executedSummaries.push("Marked chat Resolved");
+          socketHub.emit("conversation:resolved", { conversationId: params.conversationId, resolvedBy: params.author.name });
+        }
       } else if (act.type === "reopen_chat") {
-        await conv.execute({
-          sql: `UPDATE conversations SET status = 'ASSIGNED', resolved_at = NULL WHERE id = ?`,
-          args: [params.conversationId],
-        });
-        executedSummaries.push("Reopened chat");
-        socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+        if (liveState.status !== "RESOLVED") {
+          guardNotices.push(
+            liveState.assignedStaffId && liveState.assignedStaffId !== "ACRIO" && liveState.assignedStaffName
+              ? `This chat is already open and assigned to *${liveState.assignedStaffName}*.`
+              : "This chat is already open."
+          );
+        } else {
+          const nextOwnerId =
+            liveState.assignedStaffId && liveState.assignedStaffId !== "ACRIO"
+              ? liveState.assignedStaffId
+              : params.author.id;
+          const nextOwnerName =
+            liveState.assignedStaffId && liveState.assignedStaffId !== "ACRIO"
+              ? liveState.assignedStaffName
+              : params.author.name;
+          await conv.execute({
+            sql: `UPDATE conversations SET status = 'ASSIGNED', resolved_at = NULL, assigned_staff_id = ?, assigned_staff_name = ? WHERE id = ?`,
+            args: [nextOwnerId, nextOwnerName, params.conversationId],
+          });
+          await logConversationAssignment({
+            conversationId: params.conversationId,
+            customerPhone: params.customerPhone,
+            customerName: params.customerName,
+            fromStaffId: liveState.assignedStaffId || null,
+            fromStaffName: liveState.assignedStaffName || null,
+            fromTeamName: liveState.assignedTeamName || null,
+            toStaffId: nextOwnerId,
+            toStaffName: nextOwnerName,
+            toTeamId: liveState.assignedTeamId || "team_sales",
+            toTeamName: liveState.assignedTeamName || "Sales Team",
+            escalationLevel: "P0",
+            assignmentSource: "REOPEN",
+            assignedByName: params.author.name,
+            reason: `Reopened via @ACRIO note by ${params.author.name}`,
+            assignedAt: nowActionIso,
+          }).catch(() => {});
+          liveState.status = "ASSIGNED";
+          liveState.assignedStaffId = nextOwnerId;
+          liveState.assignedStaffName = nextOwnerName;
+          executedSummaries.push("Reopened chat");
+          socketHub.emit("conversation:updated", { conversationId: params.conversationId });
+        }
       } else if (act.type === "update_customer" && params.customerPhone) {
         const prefStaff = act.preferredStaffQuery
           ? resolveStaffMemberByQuery(act.preferredStaffQuery, availableStaff)
@@ -736,9 +923,20 @@ async function answerAcrioNote(params: {
     executedSummaries.length > 0
       ? `\n\n*Actions done:* ${executedSummaries.join(" | ")}`
       : "";
+  const guardOnly =
+    executedSummaries.length === 0 &&
+    guardNotices.length > 0 &&
+    !pendingAction &&
+    !missingCompanyDoc &&
+    createdScheduledTasks.length === 0;
+  const guardFooter =
+    !guardOnly && guardNotices.length > 0
+      ? `\n\n*Checked (no change needed):* ${guardNotices.join(" | ")}`
+      : "";
   const effectiveSuggestedReply =
     !pendingAction &&
     !missingCompanyDoc &&
+    !guardOnly &&
     result.suggestedReply &&
     !executedSummaries.some((s) => s.includes("Sent WhatsApp"))
       ? result.suggestedReply
@@ -746,8 +944,11 @@ async function answerAcrioNote(params: {
   const suggestedFooter = effectiveSuggestedReply
     ? `\n\n*Suggested reply:*\n${effectiveSuggestedReply}`
     : "";
-  const cleanAnswer = formatWhatsAppOutboundText(result.answer || "").trim();
-  const body = `@${params.author.name} ${cleanAnswer}${actionFooter}${suggestedFooter}`;
+  const rawAnswerText = guardOnly
+    ? guardNotices.join("\n")
+    : result.answer || "";
+  const cleanAnswer = formatWhatsAppOutboundText(rawAnswerText).trim();
+  const body = `@${params.author.name} ${cleanAnswer}${actionFooter}${guardFooter}${suggestedFooter}`;
   await conv.execute({
     sql: `INSERT INTO messages (
       id, conversation_id, direction, sender_type, sender_name, message_type,
@@ -763,6 +964,7 @@ async function answerAcrioNote(params: {
         forStaffId: params.author.id,
         forStaffName: params.author.name,
         actionsExecuted: executedSummaries,
+        ...(guardNotices.length > 0 ? { guardNotices } : {}),
         suggestedReply: effectiveSuggestedReply,
         ...(pendingAction ? { pendingAction } : {}),
         ...(missingCompanyDoc ? { missingCompanyDoc } : {}),
@@ -788,7 +990,7 @@ async function answerAcrioNote(params: {
     messageId: replyId,
     fromName: "ACRIO",
     customerName: params.customerName,
-    text: `${result.answer}${actionFooter}`.replace(/\s+/g, " "),
+    text: `${cleanAnswer}${actionFooter}${guardFooter}`.replace(/\s+/g, " "),
   });
 }
 

@@ -17,6 +17,17 @@ import type { ConversationActionContext } from "./shared";
 
 export async function handleReturnToAcrio(ctx: ConversationActionContext) {
   const { id, user, conv, cRow, customerPhone, nowIso } = ctx;
+  if (
+    String(cRow.assigned_staff_id || "") === "ACRIO" &&
+    String(cRow.status || "") === "OPEN"
+  ) {
+    return NextResponse.json({
+      ok: true,
+      alreadyAssigned: true,
+      alreadyInState: true,
+      message: "Chat is already with Auto-reply (ACRIO).",
+    });
+  }
   await conv.execute({
     sql: `UPDATE conversations
           SET status = 'OPEN',
@@ -139,6 +150,24 @@ export async function handleAssignStaff(ctx: ConversationActionContext) {
       ? body.escalationLevel
       : "P0";
 
+  const currentTeamId = cRow.assigned_team_id
+    ? String(cRow.assigned_team_id)
+    : "team_sales";
+  const currentLevel = String(cRow.escalation_level || "P0");
+  if (
+    String(cRow.status || "") !== "RESOLVED" &&
+    String(cRow.assigned_staff_id || "") === staffId &&
+    currentTeamId === String(teamId || "team_sales") &&
+    currentLevel === escalationLevel
+  ) {
+    return NextResponse.json({
+      ok: true,
+      alreadyAssigned: true,
+      alreadyInState: true,
+      message: `Chat is already assigned to ${staffName}.`,
+    });
+  }
+
   const tailMsgRes = await conv.execute({
     sql: `SELECT direction FROM messages
           WHERE conversation_id = ? AND direction IN ('INBOUND', 'OUTBOUND')
@@ -238,6 +267,14 @@ export async function handleAssignStaff(ctx: ConversationActionContext) {
 
 export async function handleSmartResolve(ctx: ConversationActionContext) {
   const { id, user, body, conv, crm, cRow, customerPhone, nowIso } = ctx;
+  if (String(cRow.status || "") === "RESOLVED") {
+    return NextResponse.json({
+      ok: true,
+      alreadyResolved: true,
+      alreadyInState: true,
+      message: "Chat is already marked Resolved.",
+    });
+  }
   const summary = String(body.resolutionSummary || "Resolved customer enquiry.").trim();
   const nextCategory = body.smartCategory
     ? String(body.smartCategory)
@@ -281,6 +318,20 @@ export async function handleSmartResolve(ctx: ConversationActionContext) {
 
 export async function handleReopen(ctx: ConversationActionContext) {
   const { id, user, conv, cRow, customerPhone, nowIso } = ctx;
+  if (String(cRow.status || "") !== "RESOLVED") {
+    const ownerName = cRow.assigned_staff_name
+      ? String(cRow.assigned_staff_name)
+      : "";
+    return NextResponse.json({
+      ok: true,
+      alreadyOpen: true,
+      alreadyInState: true,
+      message:
+        ownerName && String(cRow.assigned_staff_id || "") !== "ACRIO"
+          ? `Chat is already open with ${ownerName}.`
+          : "Chat is already open.",
+    });
+  }
   await conv.execute({
     sql: `UPDATE conversations
           SET status = 'ASSIGNED',

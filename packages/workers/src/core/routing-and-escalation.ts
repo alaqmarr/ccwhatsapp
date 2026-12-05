@@ -46,6 +46,13 @@ export async function tryStickyStaffAutoAssign(params: {
     return false;
   }
 
+  if (
+    params.currentAssignedId === staffPref.staffId &&
+    String(params.convRow.status || "") !== "RESOLVED"
+  ) {
+    return true;
+  }
+
   const conv = getRawLibSqlClient("conversations");
   await conv.execute({
     sql: `UPDATE conversations
@@ -419,6 +426,28 @@ export async function smartAssignConversation(params: {
 
   const staffId = chosenMember ? String(chosenMember.staff_id) : null;
   const staffName = chosenMember ? String(chosenMember.staff_name) : null;
+
+  if (
+    staffId &&
+    existingStaffId === staffId &&
+    String(current.status || "") !== "RESOLVED" &&
+    String(current.assigned_team_id || "") === teamId &&
+    String(current.escalation_level || "P0") === chosenTier
+  ) {
+    if (params.startWaitingTimer && !current.waiting_since) {
+      await conv.execute({
+        sql: `UPDATE conversations SET waiting_since = ? WHERE id = ?`,
+        args: [nowIso, params.conversationId],
+      });
+    }
+    return {
+      assignedTeamId: teamId,
+      assignedTeamName: teamName,
+      assignedStaffId: staffId,
+      assignedStaffName: staffName,
+      escalationLevel: chosenTier,
+    };
+  }
 
   await conv.execute({
     sql: `UPDATE conversations
