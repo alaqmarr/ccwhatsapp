@@ -37,6 +37,17 @@ export default function DevProfitTab({
   const aiWa = pricing.aiCosts?.whatsappHub;
   const aiWeb = pricing.aiCosts?.websitesOnly;
   const aiAll = pricing.aiCosts?.allEcosystem;
+  const aiVoice = pricing.aiCosts?.voiceStt;
+  const aiByModel = pricing.aiCosts?.byModel ?? [];
+  const totalRequestsAllModels =
+    pricing.aiCosts?.totalRequestsAllModels ?? aiAll?.tracesCount ?? 0;
+  const freeOrCachedRequestsCount =
+    pricing.aiCosts?.freeOrCachedRequestsCount ??
+    Math.max(0, totalRequestsAllModels - (aiAll?.billedCalls ?? 0));
+  const freeReqRate = pricing.rates.freeRequestRateInr ?? 0.25;
+  const monthlyFee = pricing.totals.monthlyPlatformFeeInr ?? pricing.rates.monthlyPlatformFeeInr ?? 5500;
+  const minAdj = pricing.totals.minimumAdjustmentInr ?? 0;
+  const usageBilled = pricing.totals.usageBilledInr ?? pricing.totals.totalBilledInr;
 
   const acrioRow = pricing.byCategory.find((c) => c.category === "ACRIO");
   const acrioReplies = acrioRow?.messageCount ?? 0;
@@ -53,12 +64,12 @@ export default function DevProfitTab({
         <MetricStatCard
           label="Client Billed Total"
           value={`₹${pricing.totals.totalBilledInr.toFixed(2)}`}
-          subtext={`Live: ₹${(pricing.totals.liveClientBilledInr ?? 0).toFixed(2)} (${pricing.totals.liveMessagesCount ?? 0}) • Incl. ${activeGstPct}% GST: ₹${(pricing.totals.clientTotalInclGstInr ?? pricing.totals.totalBilledInr * gstMult).toFixed(2)} • Sandbox: ${pricing.totals.sandboxOrSeedMessagesCount ?? 0}`}
+          subtext={`Usage ₹${usageBilled.toFixed(2)} + Base ₹${monthlyFee.toFixed(0)} + Min Adj ₹${minAdj.toFixed(2)} • Incl. ${activeGstPct}% GST: ₹${(pricing.totals.clientTotalInclGstInr ?? pricing.totals.totalBilledInr * gstMult).toFixed(2)}`}
         />
         <MetricStatCard
           label={`Actual Cost (incl. ${activeGstPct}% GST)`}
           value={`₹${pricing.totals.totalActualMetaCostInr.toFixed(2)}`}
-          subtext={`Meta ₹${(pricing.totals.totalMetaWithGstInr ?? 0).toFixed(2)} + WA AI ₹${(aiWa?.totalWithGstInr ?? 0).toFixed(2)} (ex-GST ₹${(pricing.totals.totalActualCostExGstInr ?? 0).toFixed(2)})`}
+          subtext={`Meta ₹${(pricing.totals.totalMetaWithGstInr ?? 0).toFixed(2)} + WA AI & Voice ₹${(aiWa?.totalWithGstInr ?? 0).toFixed(2)} (ex-GST ₹${(pricing.totals.totalActualCostExGstInr ?? 0).toFixed(2)})`}
         />
         <MetricStatCard
           label={`WhatsApp Net Profit (incl. ${activeGstPct}% GST)`}
@@ -68,7 +79,7 @@ export default function DevProfitTab({
         <MetricStatCard
           label={`Full Ecosystem AI + Meta (${activeGstPct}% GST)`}
           value={`₹${(pricing.totals.totalEcosystemCostWithGstInr ?? pricing.totals.totalActualMetaCostInr).toFixed(2)}`}
-          subtext={`WA AI $${(aiWa?.totalUsd ?? 0).toFixed(2)} + Sites AI $${(aiWeb?.totalUsd ?? 0).toFixed(2)} (@ ₹${(pricing.aiCosts?.usdToInrRate ?? 93.4).toFixed(2)}/$)`}
+          subtext={`All AI Models $${(aiAll?.totalUsd ?? 0).toFixed(4)} (${totalRequestsAllModels} reqs) • @ ₹${(pricing.aiCosts?.usdToInrRate ?? 93.4).toFixed(2)}/$`}
         />
       </div>
 
@@ -130,14 +141,14 @@ export default function DevProfitTab({
       )}
 
       {aiAll && (
-        <div className="bg-white rounded-lg border border-neutral-200 p-5 space-y-3">
+        <div className="bg-white rounded-lg border border-neutral-200 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-neutral-900">
-                Actual Claude Haiku 5.5 AI Cost Breakdown (@ ₹{pricing.aiCosts?.usdToInrRate.toFixed(2)}/USD + {activeGstPct}% GST)
+                All AI Models Usage &amp; Combined Costs (@ ₹{pricing.aiCosts?.usdToInrRate.toFixed(2)}/USD + {activeGstPct}% GST)
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Verified Anthropic Haiku 5.5 rates: uncached input ($0.10/M), 5-min cache write ($0.125/M), cache read ($0.01/M), and output ($0.50/M).
+                Combined spend across Claude Haiku 5.5 ($0.10/M in, $0.125/M cache W, $0.01/M cache R, $0.50/M out), Groq Whisper Turbo ($0.04/hr), OpenAI Mini Transcribe ($0.003/min), and cached/free requests billed to client at ₹{freeReqRate.toFixed(2)}/request.
               </p>
             </div>
             <Link
@@ -175,7 +186,7 @@ export default function DevProfitTab({
           )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3.5 rounded-lg bg-[#e8f5f0]/70 border border-[#a7dfd0] space-y-1">
-              <div className="font-semibold text-[#005c4b]">WhatsApp Hub (ACRIO)</div>
+              <div className="font-semibold text-[#005c4b]">WhatsApp Hub (ACRIO + Voice AI)</div>
               <div className="text-base font-bold text-[#005c4b] font-mono">
                 ₹{(aiWa?.totalWithGstInr ?? 0).toFixed(2)}{" "}
                 <span className="text-[11px] font-normal text-[#008069]">
@@ -183,7 +194,7 @@ export default function DevProfitTab({
                 </span>
               </div>
               <div className="text-[11px] text-[#008069]">
-                {aiWa?.billedCalls ?? 0} calls • In {(aiWa?.inputTokens ?? 0).toLocaleString("en-IN")} • Cache W {(aiWa?.cacheWriteTokens ?? 0).toLocaleString("en-IN")} • R {(aiWa?.cacheReadTokens ?? 0).toLocaleString("en-IN")} • Out {(aiWa?.outputTokens ?? 0).toLocaleString("en-IN")}
+                {aiWa?.billedCalls ?? 0} paid calls • Voice STT {aiVoice?.audioMinutes.toFixed(1) ?? "0.0"} mins ({aiVoice?.totalRequests ?? 0} notes) • Tokens In {(aiWa?.inputTokens ?? 0).toLocaleString("en-IN")} / Out {(aiWa?.outputTokens ?? 0).toLocaleString("en-IN")}
               </div>
             </div>
             <div className="p-3.5 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1">
@@ -199,7 +210,7 @@ export default function DevProfitTab({
               </div>
             </div>
             <div className="p-3.5 rounded-lg bg-neutral-50 border border-neutral-300 space-y-1">
-              <div className="font-semibold text-neutral-900">All Ecosystem AI Total</div>
+              <div className="font-semibold text-neutral-900">All AI Models Combined Total</div>
               <div className="text-base font-bold text-neutral-900 font-mono">
                 ₹{aiAll.totalWithGstInr.toFixed(2)}{" "}
                 <span className="text-[11px] font-normal text-neutral-600">
@@ -207,9 +218,101 @@ export default function DevProfitTab({
                 </span>
               </div>
               <div className="text-[11px] text-neutral-600">
-                {aiAll.billedCalls} billed calls ({aiAll.tracesCount} traces) • Avg ₹{aiAll.billedCalls > 0 ? (aiAll.totalWithGstInr / aiAll.billedCalls).toFixed(2) : "0.00"}/call incl. GST
+                {totalRequestsAllModels} total requests ({aiAll.billedCalls} paid, {freeOrCachedRequestsCount} cached/free billed @ ₹{freeReqRate.toFixed(2)} = ₹{(totalRequestsAllModels * freeReqRate).toFixed(2)})
               </div>
             </div>
+          </div>
+
+          <div className="overflow-x-auto pt-1">
+            <table className="w-full text-left border-collapse text-xs min-w-[760px]">
+              <thead>
+                <tr className="border-b border-neutral-200 text-neutral-500">
+                  <th className="py-2 pr-3 font-medium">AI Model / Provider</th>
+                  <th className="py-2 px-3 font-medium">Requests</th>
+                  <th className="py-2 px-3 font-medium">Paid / Cached</th>
+                  <th className="py-2 px-3 font-medium">Usage (Tokens / Audio)</th>
+                  <th className="py-2 px-3 text-right font-medium">USD</th>
+                  <th className="py-2 px-3 text-right font-medium">Base (₹)</th>
+                  <th className="py-2 px-3 text-right font-medium">{activeGstPct}% GST</th>
+                  <th className="py-2 pl-3 text-right font-medium">Total Incl. GST</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-200">
+                {aiByModel.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-4 text-center text-neutral-500">
+                      No AI model calls logged yet.
+                    </td>
+                  </tr>
+                ) : (
+                  aiByModel.map((row) => {
+                    const usageDetail =
+                      row.provider === "Groq" || row.provider === "OpenAI" || row.audioSeconds > 0
+                        ? `${(row.audioSeconds / 60).toFixed(2)} min (${row.audioSeconds.toFixed(1)}s)`
+                        : row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens > 0
+                        ? `In ${row.inputTokens.toLocaleString("en-IN")} • R ${row.cacheReadTokens.toLocaleString("en-IN")} • Out ${row.outputTokens.toLocaleString("en-IN")}`
+                        : "Cache / Free bypass (0 tokens)";
+                    return (
+                      <tr key={row.model}>
+                        <td className="py-2.5 pr-3 font-medium text-neutral-900">
+                          <span>{row.label}</span>
+                          <span className="block text-[11px] font-mono text-neutral-500">
+                            {row.provider} • {row.model}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-neutral-800">
+                          {row.totalRequests}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-neutral-600">
+                          {row.billedCalls} / {row.cachedOrFreeCalls}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-neutral-600">
+                          {usageDetail}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-neutral-700">
+                          ${row.totalUsd.toFixed(4)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-neutral-700">
+                          ₹{row.baseInr.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-neutral-600">
+                          ₹{row.gstInr.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-mono font-semibold text-neutral-900">
+                          ₹{row.totalWithGstInr.toFixed(2)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              {aiByModel.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-neutral-300 bg-neutral-50 font-semibold text-neutral-900">
+                    <td className="py-2.5 pr-3">Combined Total (All Models)</td>
+                    <td className="py-2.5 px-3 font-mono">{totalRequestsAllModels}</td>
+                    <td className="py-2.5 px-3 font-mono">
+                      {aiAll.billedCalls} / {freeOrCachedRequestsCount}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-neutral-600">
+                      {(aiAll.inputTokens + aiAll.outputTokens + aiAll.cacheReadTokens + aiAll.cacheWriteTokens).toLocaleString("en-IN")} tok • {(aiVoice?.audioMinutes ?? 0).toFixed(2)} min audio
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono">
+                      ${aiAll.totalUsd.toFixed(4)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono">
+                      ₹{aiAll.baseInr.toFixed(2)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono">
+                      ₹{aiAll.gstInr.toFixed(2)}
+                    </td>
+                    <td className="py-2.5 pl-3 text-right font-mono text-[#005c4b]">
+                      ₹{aiAll.totalWithGstInr.toFixed(2)}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
           </div>
         </div>
       )}

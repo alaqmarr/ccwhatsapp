@@ -43,12 +43,33 @@ export interface AiCostBucketClient {
   totalWithGstInr: number;
 }
 
+export interface AiModelUsageRowClient {
+  model: string;
+  label: string;
+  provider: "Anthropic" | "Groq" | "OpenAI" | "Local / Cache";
+  totalRequests: number;
+  billedCalls: number;
+  cachedOrFreeCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  audioSeconds: number;
+  totalUsd: number;
+  baseInr: number;
+  gstInr: number;
+  totalWithGstInr: number;
+}
+
 export interface DevPricingPayload {
   ok: boolean;
   viewMode: "dev_actual_and_margin";
   rates: {
     marketingRateInr: number;
     otherMessagesRateInr: number;
+    freeRequestRateInr?: number;
+    monthlyPlatformFeeInr?: number;
+    monthlyMinimumBillInr?: number;
     actualMetaMarketingRateInr: number;
     actualMetaUtilityRateInr: number;
     actualMetaAuthRateInr: number;
@@ -62,6 +83,9 @@ export interface DevPricingPayload {
     liveClientBilledInr?: number;
     sandboxOrSeedMessagesCount?: number;
     sandboxOrSeedBilledInr?: number;
+    usageBilledInr?: number;
+    monthlyPlatformFeeInr?: number;
+    minimumAdjustmentInr?: number;
     totalBilledInr: number;
     clientGstInr?: number;
     clientTotalInclGstInr?: number;
@@ -84,6 +108,19 @@ export interface DevPricingPayload {
     classicConcepts: AiCostBucketClient;
     classicEdge53: AiCostBucketClient;
     allEcosystem: AiCostBucketClient;
+    voiceStt?: {
+      totalRequests: number;
+      billedCalls: number;
+      cachedOrFreeCalls: number;
+      audioMinutes: number;
+      totalUsd: number;
+      baseInr: number;
+      gstInr: number;
+      totalWithGstInr: number;
+    };
+    byModel?: AiModelUsageRowClient[];
+    totalRequestsAllModels?: number;
+    freeOrCachedRequestsCount?: number;
   };
   liveAnthropicBilling?: {
     configured: boolean;
@@ -216,6 +253,10 @@ export function friendlyCategoryName(cat: string): string {
       return "Verification Code Templates";
     case "ACRIO":
       return "ACRIO Automated Replies";
+    case "SERVICE":
+      return "24h Staff Replies (Billed Free-Window)";
+    case "AI_AND_FREE_REQUESTS":
+      return "All AI & Free/Cached Requests";
     default:
       return cat;
   }

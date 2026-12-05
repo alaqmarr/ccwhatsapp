@@ -359,6 +359,8 @@ export function InboxConversationPane({
   const queryClient = useQueryClient();
   const [translatingDraft, setTranslatingDraft] = useState(false);
   const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
+  const autoTranscribedVoiceIdsRef = useRef<Set<string>>(new Set());
+  const voiceSttUnavailableRef = useRef(false);
   const activeConvIdRef = useRef<string | null>(selectedId);
   activeConvIdRef.current = selectedId;
 
@@ -494,6 +496,8 @@ export function InboxConversationPane({
     setAttachmentTranslationsByMsgId({});
     setTranslatingMsgIds(new Set());
     requestedTranslateIdsRef.current.clear();
+    autoTranscribedVoiceIdsRef.current.clear();
+    voiceSttUnavailableRef.current = false;
   }, [selectedId]);
 
   const customerDetectedLanguage = useMemo<CustomerDetectedLanguage | null>(() => {
@@ -839,7 +843,7 @@ export function InboxConversationPane({
   );
 
   const handleTranscribeVoiceNote = useCallback(
-    async (msgId: string) => {
+    async (msgId: string, opts?: { silent?: boolean }) => {
       if (!selectedId) return;
       const convIdForReq = selectedId;
       setTranscribingVoiceMsgIds((prev) => new Set(prev).add(msgId));
@@ -850,6 +854,9 @@ export function InboxConversationPane({
           body: JSON.stringify({ action: "transcribe_voice_note", messageId: msgId }),
         });
         const data = await res.json().catch(() => ({}));
+        if (data?.needsProviderKey) {
+          voiceSttUnavailableRef.current = true;
+        }
         if (res.ok && data?.ok && data?.voiceTranscript) {
           queryClient.setQueryData<ConversationDetailBundle>(
             inboxKeys.detail(convIdForReq),
@@ -871,12 +878,14 @@ export function InboxConversationPane({
                   }
                 : prev
           );
-          showToast("Voice note transcribed.");
-        } else {
+          if (!opts?.silent) showToast("Voice note transcribed.");
+        } else if (!opts?.silent) {
           showToast(data?.error || "Could not transcribe voice note.");
         }
       } catch {
-        showToast("Network error while transcribing voice note.");
+        if (!opts?.silent) {
+          showToast("Network error while transcribing voice note.");
+        }
       } finally {
         setTranscribingVoiceMsgIds((prev) => {
           const next = new Set(prev);
@@ -887,6 +896,39 @@ export function InboxConversationPane({
     },
     [queryClient, selectedId, showToast]
   );
+
+  // Automatically transcribe any untranscribed voice notes when opening or viewing a chat
+  useEffect(() => {
+    if (!selectedId || messages.length === 0 || voiceSttUnavailableRef.current) return;
+    const pendingAudioIds: string[] = [];
+    for (const m of messages) {
+      if (autoTranscribedVoiceIdsRef.current.has(m.id)) continue;
+      const meta = (m.metadata || {}) as Record<string, unknown>;
+      const vt = meta.voiceTranscript as
+        | { englishSummary?: string; transcript?: string }
+        | undefined;
+      if (vt?.englishSummary || vt?.transcript) continue;
+      const rawMedia = meta.media as Record<string, unknown> | undefined;
+      const isAudioMsg =
+        m.messageType === "AUDIO" ||
+        String(meta.mimeType || meta.mime_type || rawMedia?.mime_type || rawMedia?.mimeType || "")
+          .toLowerCase()
+          .startsWith("audio/");
+      if (!isAudioMsg) continue;
+      const hasMediaId = Boolean(
+        meta.mediaId || meta.media_id || rawMedia?.media_id || rawMedia?.mediaId
+      );
+      if (!hasMediaId) continue;
+      pendingAudioIds.push(m.id);
+    }
+    if (pendingAudioIds.length === 0) return;
+
+    const batch = pendingAudioIds.slice(-3);
+    for (const mid of batch) {
+      autoTranscribedVoiceIdsRef.current.add(mid);
+      void handleTranscribeVoiceNote(mid, { silent: true });
+    }
+  }, [selectedId, messages, handleTranscribeVoiceNote]);
 
   const handleExtractMediaSpecs = useCallback(
     async (msgId: string) => {

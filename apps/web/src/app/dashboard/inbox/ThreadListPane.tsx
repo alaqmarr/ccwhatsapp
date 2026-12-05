@@ -21,6 +21,7 @@ import {
 import { getDraftKey, useInboxStore, type InboxAudienceTab } from "@/lib/inbox-store";
 import type { ConversationSummary } from "@/lib/inbox-server-data";
 import {
+  formatMediaPreviewLabel,
   formatWindowCountdown,
   getInitials,
 } from "./inbox-helpers";
@@ -210,7 +211,8 @@ const ThreadRow = React.memo(function ThreadRow({
                   />
                 )}
                 <span className="truncate">
-                  {stripWhatsAppFormatting(t.lastMessagePreview) || t.customerPhone}
+                  {formatMediaPreviewLabel(stripWhatsAppFormatting(t.lastMessagePreview)) ||
+                    t.customerPhone}
                 </span>
               </>
             )}

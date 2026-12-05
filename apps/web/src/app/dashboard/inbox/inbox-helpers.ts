@@ -821,3 +821,71 @@ export function isValidEnglishTranslation(
   }
   return true;
 }
+
+const STANDALONE_MEDIA_PLACEHOLDER_RE =
+  /^\[(?:Image|Photo|Voice\s*Note|Audio(?:\s+[^\]]*)?|Video(?:\s+[^\]]*)?|Document(?:\s+[^\]]*)?|File|Attachment|Sticker|Location)\](?:\s+[^\n]+)?$/i;
+
+/**
+ * Returns true when `body` is empty or just a bracketed media placeholder
+ * (e.g. `[Image]`, `[Voice Note]`, `[Document] spec.pdf`) so we do not show
+ * redundant placeholder text inside the chat bubble underneath the media card.
+ */
+export function isStandaloneMediaPlaceholder(
+  body: string | null | undefined,
+  mediaType?: string | null
+): boolean {
+  const clean = String(body || "").trim();
+  if (!clean) return true;
+  if (/^\[(?:Image|Photo|Voice\s*Note|Audio|Video|Document|File|Attachment|Sticker|Location)\]$/i.test(clean)) {
+    return true;
+  }
+  if (/^\[(?:Document|Video|Audio|Attachment|File)\]\s+\S+/i.test(clean) && !clean.includes("\n")) {
+    return true;
+  }
+  if (
+    mediaType === "AUDIO" &&
+    /^\[(?:Voice\s*Note|Audio)\]$/i.test(clean)
+  ) {
+    return true;
+  }
+  return STANDALONE_MEDIA_PLACEHOLDER_RE.test(clean) && /^\[[^\]]+\]$/.test(clean.split(/\s+/)[0] || "");
+}
+
+/**
+ * Converts bracketed media placeholders into natural human-readable preview
+ * strings for thread lists (e.g. `Sent a voice message`, `Sent an image`),
+ * leaving real text messages and captions untouched.
+ */
+export function formatMediaPreviewLabel(
+  rawPreview: string | null | undefined
+): string {
+  const clean = String(rawPreview || "").trim();
+  if (!clean) return "";
+
+  if (/^\[(?:Voice\s*Note|Audio)\]$/i.test(clean) || /^\[Audio\]\s+/i.test(clean)) {
+    return "Sent a voice message";
+  }
+  if (/^\[(?:Image|Photo)\]$/i.test(clean)) {
+    return "Sent an image";
+  }
+  if (/^\[Video\](?:\s+.*)?$/i.test(clean)) {
+    return "Sent a video";
+  }
+  const docMatch = clean.match(/^\[Document\]\s+(.+)$/i);
+  if (docMatch?.[1]) {
+    return `Sent a document: ${docMatch[1].trim()}`;
+  }
+  if (/^\[Document\]$/i.test(clean) || /^\[File\]$/i.test(clean)) {
+    return "Sent a document";
+  }
+  if (/^\[Sticker\]$/i.test(clean)) {
+    return "Sent a sticker";
+  }
+  if (/^\[Location\]$/i.test(clean)) {
+    return "Shared a location";
+  }
+  if (/^\[Attachment\]$/i.test(clean)) {
+    return "Sent an attachment";
+  }
+  return clean;
+}

@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import {
   downloadAndPersistMetaMediaToDisk,
   extractRfqSpecsFromMedia,
+  hasConfiguredVoiceSttKeyAsync,
   readLocalCachedMedia,
   transcribeVoiceNoteMedia,
 } from "@cc/connections";
+import { getRawLibSqlClient } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import type { ConversationActionContext } from "./shared";
 
@@ -127,6 +129,53 @@ export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) 
 
   socketHub.emit("conversation:updated", { conversationId: id });
   return NextResponse.json({ ok: true, voiceTranscript: res.data });
+}
+
+/**
+ * Background auto-transcription for freshly sent outbound staff audio notes.
+ */
+export async function autoTranscribeMessageInBackground(params: {
+  conversationId: string;
+  messageId: string;
+  meta: Record<string, unknown>;
+  customerPhone: string;
+}): Promise<void> {
+  try {
+    if (!(await hasConfiguredVoiceSttKeyAsync())) return;
+    const resolved = await resolveMessageMediaBytes(
+      params.meta,
+      params.customerPhone
+    );
+    if (!resolved) return;
+    const res = await transcribeVoiceNoteMedia({
+      audioBytes: resolved.bytes,
+      mimeType: resolved.mimeType || "audio/ogg",
+      fileName: resolved.fileName,
+    });
+    if (!res.ok) return;
+
+    const conv = getRawLibSqlClient("conversations");
+    const rowRes = await conv.execute({
+      sql: `SELECT metadata_json FROM messages WHERE id = ? LIMIT 1`,
+      args: [params.messageId],
+    });
+    const latestMeta = parseJsonMeta(rowRes.rows[0]?.metadata_json);
+    latestMeta.voiceTranscript = res.data;
+    await conv.execute({
+      sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+      args: [JSON.stringify(latestMeta), params.messageId],
+    });
+    socketHub.emit("conversation:updated", {
+      conversationId: params.conversationId,
+    });
+    socketHub.emit("message:status", {
+      conversationId: params.conversationId,
+      messageId: params.messageId,
+      voiceTranscript: res.data,
+    });
+  } catch {
+    // Non-blocking background enhancement
+  }
 }
 
 export async function handleExtractMediaSpecs(ctx: ConversationActionContext) {

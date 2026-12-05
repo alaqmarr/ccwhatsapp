@@ -8,6 +8,50 @@ import {
 } from "@cc/database";
 import { isDevRole } from "@cc/rbac";
 
+function clientUnitRateForCategory(
+  category: string,
+  rates: {
+    clientMarketingRateInr: number;
+    clientOtherRateInr: number;
+    clientFreeRequestRateInr: number;
+  }
+): number {
+  const upper = String(category || "").toUpperCase();
+  if (upper === "MARKETING") return rates.clientMarketingRateInr;
+  if (
+    upper === "SERVICE" ||
+    upper === "FREE_CHAT" ||
+    upper === "AI_AND_FREE_REQUESTS"
+  ) {
+    return rates.clientFreeRequestRateInr;
+  }
+  return rates.clientOtherRateInr;
+}
+
+function computeClientMonthlyPlanTotals(
+  usageBilledInr: number,
+  monthlyPlatformFeeInr: number,
+  monthlyMinimumBillInr: number
+) {
+  const usageRounded = Number(usageBilledInr.toFixed(2));
+  const platformFeeRounded = Number(monthlyPlatformFeeInr.toFixed(2));
+  const minFloorRounded = Number(monthlyMinimumBillInr.toFixed(2));
+  const basePlusUsage = Number((platformFeeRounded + usageRounded).toFixed(2));
+  const minimumAdjustmentInr = Number(
+    Math.max(0, minFloorRounded - basePlusUsage).toFixed(2)
+  );
+  const totalBilledInr = Number(
+    (basePlusUsage + minimumAdjustmentInr).toFixed(2)
+  );
+  return {
+    usageBilledInr: usageRounded,
+    monthlyPlatformFeeInr: platformFeeRounded,
+    monthlyMinimumBillInr: minFloorRounded,
+    minimumAdjustmentInr,
+    totalBilledInr,
+  };
+}
+
 export async function loadPricingPayload(
   user: AuthenticatedUser,
   requestedScope?: string | null
@@ -38,20 +82,47 @@ export async function loadCostBreakdownPayload(user: AuthenticatedUser) {
   ]);
 
   const cfg = (cfgRes.rows[0] || {}) as Record<string, unknown>;
-  const clientMarketingRateInr = Number(cfg.client_marketing_rate_inr ?? 0.95);
-  const clientOtherRateInr = Number(cfg.client_other_rate_inr ?? 0.3);
+  const clientMarketingRateInr = Number(cfg.client_marketing_rate_inr ?? 1.25);
+  const clientOtherRateInr = Number(cfg.client_other_rate_inr ?? 0.45);
+  const clientFreeRequestRateInr = Number(
+    cfg.client_free_request_rate_inr ?? 0.25
+  );
+  const monthlyPlatformFeeInr = Number(cfg.monthly_platform_fee_inr ?? 5500.0);
+  const monthlyMinimumBillInr = Number(cfg.monthly_minimum_bill_inr ?? 6750.0);
 
-  const byCategory = summaryRes.rows.map((r) => ({
-    category: String(r.category),
-    messageCount: Number(r.messageCount ?? 0),
-    unitRateInr:
-      String(r.category) === "MARKETING" ? clientMarketingRateInr : clientOtherRateInr,
-    totalBilledInr: Number(Number(r.totalClientBilled ?? 0).toFixed(2)),
-  }));
+  const byCategory = summaryRes.rows.map((r) => {
+    const category = String(r.category);
+    return {
+      category,
+      messageCount: Number(r.messageCount ?? 0),
+      unitRateInr: clientUnitRateForCategory(category, {
+        clientMarketingRateInr,
+        clientOtherRateInr,
+        clientFreeRequestRateInr,
+      }),
+      totalBilledInr: Number(Number(r.totalClientBilled ?? 0).toFixed(2)),
+    };
+  });
+
+  const aiReport = readAiTraceLogs({ limit: 5000 });
+  const aiAndFreeRequestsCount = aiReport.entries.length;
+  if (aiAndFreeRequestsCount > 0 && clientFreeRequestRateInr > 0) {
+    byCategory.push({
+      category: "AI_AND_FREE_REQUESTS",
+      messageCount: aiAndFreeRequestsCount,
+      unitRateInr: clientFreeRequestRateInr,
+      totalBilledInr: Number(
+        (aiAndFreeRequestsCount * clientFreeRequestRateInr).toFixed(2)
+      ),
+    });
+  }
 
   const totalMessages = byCategory.reduce((acc, x) => acc + x.messageCount, 0);
-  const totalClientBilledInr = Number(
-    byCategory.reduce((acc, x) => acc + x.totalBilledInr, 0).toFixed(2)
+  const usageSum = byCategory.reduce((acc, x) => acc + x.totalBilledInr, 0);
+  const planTotals = computeClientMonthlyPlanTotals(
+    usageSum,
+    monthlyPlatformFeeInr,
+    monthlyMinimumBillInr
   );
 
   const recentEntries = recentRes.rows.map((r) => ({
@@ -71,10 +142,16 @@ export async function loadCostBreakdownPayload(user: AuthenticatedUser) {
     rates: {
       marketingRateInr: clientMarketingRateInr,
       otherMessagesRateInr: clientOtherRateInr,
+      freeRequestRateInr: clientFreeRequestRateInr,
+      monthlyPlatformFeeInr: planTotals.monthlyPlatformFeeInr,
+      monthlyMinimumBillInr: planTotals.monthlyMinimumBillInr,
     },
     totals: {
       totalMessages,
-      totalBilledInr: totalClientBilledInr,
+      usageBilledInr: planTotals.usageBilledInr,
+      monthlyPlatformFeeInr: planTotals.monthlyPlatformFeeInr,
+      minimumAdjustmentInr: planTotals.minimumAdjustmentInr,
+      totalBilledInr: planTotals.totalBilledInr,
     },
     byCategory,
     recentEntries,
@@ -112,8 +189,13 @@ export async function loadDevPricingPayload() {
   ]);
 
   const cfg = (cfgRes.rows[0] || {}) as Record<string, unknown>;
-  const clientMarketingRateInr = Number(cfg.client_marketing_rate_inr ?? 0.95);
-  const clientOtherRateInr = Number(cfg.client_other_rate_inr ?? 0.3);
+  const clientMarketingRateInr = Number(cfg.client_marketing_rate_inr ?? 1.25);
+  const clientOtherRateInr = Number(cfg.client_other_rate_inr ?? 0.45);
+  const clientFreeRequestRateInr = Number(
+    cfg.client_free_request_rate_inr ?? 0.25
+  );
+  const monthlyPlatformFeeInr = Number(cfg.monthly_platform_fee_inr ?? 5500.0);
+  const monthlyMinimumBillInr = Number(cfg.monthly_minimum_bill_inr ?? 6750.0);
   const actualMetaMarketingRateInr = Number(cfg.actual_meta_marketing_rate_inr ?? 0.8631);
   const actualMetaUtilityRateInr = Number(cfg.actual_meta_utility_rate_inr ?? 0.115);
   const actualMetaAuthRateInr = Number(cfg.actual_meta_auth_rate_inr ?? 0.115);
@@ -174,12 +256,26 @@ export async function loadDevPricingPayload() {
       ? aiCosts.whatsappHub.totalWithGstInr
       : Number((waAiBaseInr + waAiGstInr).toFixed(2));
 
+  const voiceBaseInr = aiCosts.voiceStt?.baseInr ?? 0;
+  const voiceGstInr = aiCosts.voiceStt?.gstInr ?? 0;
+  const voiceWithGstInr = aiCosts.voiceStt?.totalWithGstInr ?? 0;
+  const haikuOnlyWaBaseInr = Math.max(0, Number((waAiBaseInr - voiceBaseInr).toFixed(2)));
+  const haikuOnlyWaGstInr = Math.max(0, Number((waAiGstInr - voiceGstInr).toFixed(2)));
+  const haikuOnlyWaWithGstInr = Math.max(
+    0,
+    Number((waAiWithGstInr - voiceWithGstInr).toFixed(2))
+  );
+  let attachedWaHaiku = false;
+
   const byCategory = summaryRes.rows.map((r) => {
     const category = String(r.category);
     const messageCount = Number(r.messageCount ?? 0);
     const liveCount = Number(r.liveMessageCount ?? messageCount);
-    const clientRate =
-      category === "MARKETING" ? clientMarketingRateInr : clientOtherRateInr;
+    const clientRate = clientUnitRateForCategory(category, {
+      clientMarketingRateInr,
+      clientOtherRateInr,
+      clientFreeRequestRateInr,
+    });
     const totalBilledInr = Number(Number(r.totalClientBilled ?? 0).toFixed(2));
     const metaUnitBase = metaRateForCategory(category);
     const metaBaseInr = Number((liveCount * metaUnitBase).toFixed(4));
@@ -189,9 +285,11 @@ export async function loadDevPricingPayload() {
     metaBaseTotal += metaBaseInr;
     metaGstTotal += metaGstInr;
 
-    const aiBaseInr = category === "ACRIO" ? waAiBaseInr : 0;
-    const aiGstInr = category === "ACRIO" ? waAiGstInr : 0;
-    const aiWithGstInr = category === "ACRIO" ? waAiWithGstInr : 0;
+    const isAcrio = category === "ACRIO";
+    if (isAcrio) attachedWaHaiku = true;
+    const aiBaseInr = isAcrio ? haikuOnlyWaBaseInr : 0;
+    const aiGstInr = isAcrio ? haikuOnlyWaGstInr : 0;
+    const aiWithGstInr = isAcrio ? haikuOnlyWaWithGstInr : 0;
 
     const actualCombinedBaseInr = Number((metaBaseInr + aiBaseInr).toFixed(2));
     const actualCombinedWithGstInr = Number((metaWithGstInr + aiWithGstInr).toFixed(2));
@@ -216,10 +314,38 @@ export async function loadDevPricingPayload() {
     };
   });
 
+  if (aiCosts.totalRequestsAllModels > 0 && clientFreeRequestRateInr > 0) {
+    const reqCount = aiCosts.totalRequestsAllModels;
+    const reqBilledInr = Number((reqCount * clientFreeRequestRateInr).toFixed(2));
+    const aiBaseCostInr = attachedWaHaiku ? voiceBaseInr : waAiBaseInr;
+    const aiGstInr = attachedWaHaiku ? voiceGstInr : waAiGstInr;
+    const aiWithGstInr = attachedWaHaiku ? voiceWithGstInr : waAiWithGstInr;
+    byCategory.push({
+      category: "AI_AND_FREE_REQUESTS",
+      messageCount: reqCount,
+      unitRateInr: clientFreeRequestRateInr,
+      totalBilledInr: reqBilledInr,
+      metaUnitRateInr: 0,
+      metaBaseCostInr: 0,
+      metaGstInr: 0,
+      metaWithGstInr: 0,
+      aiBaseCostInr,
+      aiGstInr,
+      aiWithGstInr,
+      actualMetaCostInr: aiWithGstInr,
+      netMarginExGstInr: Number((reqBilledInr - aiBaseCostInr).toFixed(2)),
+      netMarginInr: Number((reqBilledInr - aiWithGstInr).toFixed(2)),
+    });
+  }
+
   const totalMessages = byCategory.reduce((acc, x) => acc + x.messageCount, 0);
-  const totalClientBilledInr = Number(
-    byCategory.reduce((acc, x) => acc + x.totalBilledInr, 0).toFixed(2)
+  const usageSum = byCategory.reduce((acc, x) => acc + x.totalBilledInr, 0);
+  const planTotals = computeClientMonthlyPlanTotals(
+    usageSum,
+    monthlyPlatformFeeInr,
+    monthlyMinimumBillInr
   );
+  const totalClientBilledInr = planTotals.totalBilledInr;
   const clientGstInr = Number((totalClientBilledInr * (gstRatePct / 100)).toFixed(2));
   const clientTotalInclGstInr = Number((totalClientBilledInr + clientGstInr).toFixed(2));
 
@@ -296,6 +422,9 @@ export async function loadDevPricingPayload() {
     rates: {
       marketingRateInr: clientMarketingRateInr,
       otherMessagesRateInr: clientOtherRateInr,
+      freeRequestRateInr: clientFreeRequestRateInr,
+      monthlyPlatformFeeInr: planTotals.monthlyPlatformFeeInr,
+      monthlyMinimumBillInr: planTotals.monthlyMinimumBillInr,
       actualMetaMarketingRateInr,
       actualMetaUtilityRateInr,
       actualMetaAuthRateInr,
@@ -309,6 +438,9 @@ export async function loadDevPricingPayload() {
       liveClientBilledInr: Number(liveClientBilledInr.toFixed(2)),
       sandboxOrSeedMessagesCount,
       sandboxOrSeedBilledInr: Number(sandboxOrSeedBilledInr.toFixed(2)),
+      usageBilledInr: planTotals.usageBilledInr,
+      monthlyPlatformFeeInr: planTotals.monthlyPlatformFeeInr,
+      minimumAdjustmentInr: planTotals.minimumAdjustmentInr,
       totalBilledInr: totalClientBilledInr,
       clientGstInr,
       clientTotalInclGstInr,

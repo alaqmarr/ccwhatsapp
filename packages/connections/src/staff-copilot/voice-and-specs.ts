@@ -8,6 +8,7 @@ import {
   callClaudeHaikuMessagesDetailed,
   formatWhatsAppOutboundText,
   parseClaudeJson,
+  recordAndBroadcastAiLog,
   sanitizePlainEnglish,
 } from "../initialise.acrio.ai";
 import { detectMessageLanguageHint } from "./chat-translator";
@@ -261,9 +262,39 @@ export async function transcribeVoiceNoteMedia(params: {
   }
 
   const audioHash = crypto.createHash("sha256").update(rawBytes).digest("hex");
+  const estimatedAudioSeconds = Math.max(2, Math.round(rawBytes.byteLength / 2000));
+  const startedAt = Date.now();
   const nowMs = Date.now();
   const cachedEntry = voiceTranscriptCache.get(audioHash);
   if (cachedEntry && cachedEntry.expiresAt > nowMs) {
+    recordAndBroadcastAiLog({
+      website: "WHATSAPP_HUB",
+      websiteLabel: "WhatsApp Hub",
+      feature: "voice_transcription",
+      actor: "ACRIO Voice Copilot",
+      question: `Audio cache hit (${params.fileName || "voice_note"})`,
+      model: "voice:cache-hit",
+      effort: "low",
+      outcomeSource: "RESPONSE_CACHE",
+      responseCacheStatus: "HIT",
+      catalogCacheStatus: "BYPASS",
+      cacheDetails: "SHA-256 voice transcript cache hit",
+      productLookupTriggered: false,
+      productLookupQuery: "",
+      productLookupTotalScanned: 0,
+      productsLookedUp: [],
+      steps: [
+        {
+          stepNumber: 1,
+          label: "Audio Cache Hit",
+          detail: "Reused previously transcribed voice summary without re-billing.",
+          status: "OK",
+        },
+      ],
+      response: cachedEntry.data.englishSummary,
+      durationMs: Math.max(1, Date.now() - startedAt),
+      tokenUsage: { audioSeconds: estimatedAudioSeconds },
+    });
     return { ok: true, data: cachedEntry.data };
   }
 
@@ -312,6 +343,35 @@ export async function transcribeVoiceNoteMedia(params: {
     return { ok: false, error: "No speech detected in this voice note." };
   }
 
+  recordAndBroadcastAiLog({
+    website: "WHATSAPP_HUB",
+    websiteLabel: "WhatsApp Hub",
+    feature: "voice_transcription",
+    actor: "ACRIO Voice Copilot",
+    question: `Transcribe voice note (${params.fileName || "audio"}, ~${estimatedAudioSeconds}s)`,
+    model: sttModelUsed,
+    effort: "low",
+    outcomeSource: "LIVE_AI",
+    responseCacheStatus: "MISS",
+    catalogCacheStatus: "BYPASS",
+    cacheDetails: `Transcribed via ${sttModelUsed}`,
+    productLookupTriggered: false,
+    productLookupQuery: "",
+    productLookupTotalScanned: 0,
+    productsLookedUp: [],
+    steps: [
+      {
+        stepNumber: 1,
+        label: "Speech-to-Text",
+        detail: `${sttModelUsed} (~${estimatedAudioSeconds}s)`,
+        status: "OK",
+      },
+    ],
+    response: rawTranscript.slice(0, 400),
+    durationMs: Math.max(1, Date.now() - startedAt),
+    tokenUsage: { audioSeconds: estimatedAudioSeconds },
+  });
+
   let detectedLanguage = "Detected automatically";
   let englishSummary = rawTranscript;
   let summaryModel = sttModelUsed;
@@ -324,11 +384,40 @@ export async function transcribeVoiceNoteMedia(params: {
   if (isShortPlainEnglish) {
     detectedLanguage = "English";
     englishSummary = rawTranscript;
+    recordAndBroadcastAiLog({
+      website: "WHATSAPP_HUB",
+      websiteLabel: "WhatsApp Hub",
+      feature: "voice_summary",
+      actor: "ACRIO Voice Copilot",
+      question: rawTranscript.slice(0, 220),
+      model: "voice:english-fast-path",
+      effort: "low",
+      outcomeSource: "LOCAL_FALLBACK",
+      responseCacheStatus: "BYPASS",
+      catalogCacheStatus: "BYPASS",
+      cacheDetails: "Short plain English fast path (0 Claude tokens)",
+      productLookupTriggered: false,
+      productLookupQuery: "",
+      productLookupTotalScanned: 0,
+      productsLookedUp: [],
+      steps: [
+        {
+          stepNumber: 1,
+          label: "Fast Path",
+          detail: "Short English transcript kept as summary directly.",
+          status: "OK",
+        },
+      ],
+      response: englishSummary,
+      durationMs: 1,
+      tokenUsage: { inputTokens: 0, outputTokens: 0 },
+    });
   } else {
     const { apiKey } = await resolveSharedAnthropicApiKey("admin").catch(() => ({
       apiKey: "",
     }));
     if (apiKey) {
+      const sumStart = Date.now();
       const aiRes = await callClaudeHaikuMessagesDetailed({
         apiKey,
         maxTokens: 220,
@@ -355,6 +444,37 @@ export async function transcribeVoiceNoteMedia(params: {
           summaryModel = `${sttModelUsed} + ${LOCKED_CLAUDE_MODEL}`;
         }
       }
+      recordAndBroadcastAiLog({
+        website: "WHATSAPP_HUB",
+        websiteLabel: "WhatsApp Hub",
+        feature: "voice_summary",
+        actor: "ACRIO Voice Copilot",
+        question: rawTranscript.slice(0, 300),
+        model: LOCKED_CLAUDE_MODEL,
+        effort: "low",
+        outcomeSource: aiRes.ok ? "LIVE_AI" : "ERROR",
+        responseCacheStatus: aiRes.usage?.cacheReadInputTokens ? "HIT" : "MISS",
+        catalogCacheStatus: "BYPASS",
+        cacheDetails: aiRes.usage?.cacheReadInputTokens
+          ? `Prompt cache read ${aiRes.usage.cacheReadInputTokens} tokens`
+          : "Anthropic ephemeral prompt cache active",
+        productLookupTriggered: false,
+        productLookupQuery: "",
+        productLookupTotalScanned: 0,
+        productsLookedUp: [],
+        steps: [
+          {
+            stepNumber: 1,
+            label: "ACRIO English Summary",
+            detail: detectedLanguage,
+            status: aiRes.ok ? "OK" : "ERROR",
+          },
+        ],
+        response: englishSummary.slice(0, 400),
+        durationMs: aiRes.durationMs || Math.max(1, Date.now() - sumStart),
+        tokenUsage: aiRes.usage || null,
+        error: aiRes.ok ? null : aiRes.error || null,
+      });
     }
   }
 
@@ -472,6 +592,38 @@ export async function extractRfqSpecsFromMedia(params: {
     system: RFQ_SPEC_EXTRACTION_SYSTEM_PROMPT,
     cacheSystem: true,
     messages: [{ role: "user", content: contentBlocks }],
+  });
+
+  recordAndBroadcastAiLog({
+    website: "WHATSAPP_HUB",
+    websiteLabel: "WhatsApp Hub",
+    feature: "rfq_spec_extraction",
+    actor: "ACRIO Spec Reader",
+    question: `Extract quote specs from ${params.fileName || "attachment"}`,
+    model: LOCKED_CLAUDE_MODEL,
+    effort: "low",
+    outcomeSource: aiRes.ok ? "LIVE_AI" : "ERROR",
+    responseCacheStatus: aiRes.usage?.cacheReadInputTokens ? "HIT" : "MISS",
+    catalogCacheStatus: "BYPASS",
+    cacheDetails: aiRes.usage?.cacheReadInputTokens
+      ? `Prompt cache read ${aiRes.usage.cacheReadInputTokens} tokens`
+      : "Anthropic ephemeral prompt cache active",
+    productLookupTriggered: false,
+    productLookupQuery: "",
+    productLookupTotalScanned: 0,
+    productsLookedUp: [],
+    steps: [
+      {
+        stepNumber: 1,
+        label: "Visual Spec Extraction",
+        detail: params.fileName || "attachment",
+        status: aiRes.ok ? "OK" : "ERROR",
+      },
+    ],
+    response: String(aiRes.text || "").slice(0, 400),
+    durationMs: aiRes.durationMs,
+    tokenUsage: aiRes.usage || null,
+    error: aiRes.ok ? null : aiRes.error || null,
   });
 
   if (!aiRes.ok || !aiRes.text) {

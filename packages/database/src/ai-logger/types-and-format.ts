@@ -47,6 +47,7 @@ export interface AiTokenUsage {
   thinkingTokens?: number;
   cacheReadInputTokens?: number;
   cacheCreationInputTokens?: number;
+  audioSeconds?: number;
 }
 
 export interface AiTraceLogEntry {
@@ -275,6 +276,29 @@ export const CLAUDE_HAIKU_RATES_USD_PER_1M = {
   cacheRead: 0.01,
 } as const;
 
+export const VOICE_STT_RATES_USD = {
+  groqPerHour: 0.04,
+  openaiPerMinute: 0.003,
+} as const;
+
+export interface AiModelUsageRow {
+  model: string;
+  label: string;
+  provider: "Anthropic" | "Groq" | "OpenAI" | "Local / Cache";
+  totalRequests: number;
+  billedCalls: number;
+  cachedOrFreeCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  audioSeconds: number;
+  totalUsd: number;
+  baseInr: number;
+  gstInr: number;
+  totalWithGstInr: number;
+}
+
 export interface AiCostBucket {
   tracesCount: number;
   billedCalls: number;
@@ -282,6 +306,8 @@ export interface AiCostBucket {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  audioSeconds?: number;
+  voiceUsd?: number;
   inputUsd: number;
   outputUsd: number;
   cacheReadUsd: number;
@@ -300,6 +326,19 @@ export interface EcosystemAiCostSummary {
   classicConcepts: AiCostBucket;
   classicEdge53: AiCostBucket;
   allEcosystem: AiCostBucket;
+  voiceStt: {
+    totalRequests: number;
+    billedCalls: number;
+    cachedOrFreeCalls: number;
+    audioMinutes: number;
+    totalUsd: number;
+    baseInr: number;
+    gstInr: number;
+    totalWithGstInr: number;
+  };
+  byModel: AiModelUsageRow[];
+  totalRequestsAllModels: number;
+  freeOrCachedRequestsCount: number;
 }
 
 function emptyCostBucket(): AiCostBucket {
@@ -310,6 +349,8 @@ function emptyCostBucket(): AiCostBucket {
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
+    audioSeconds: 0,
+    voiceUsd: 0,
     inputUsd: 0,
     outputUsd: 0,
     cacheReadUsd: 0,
@@ -330,13 +371,16 @@ function finalizeCostBucket(
   const outputUsd = (b.outputTokens * CLAUDE_HAIKU_RATES_USD_PER_1M.output) / 1_000_000;
   const cacheReadUsd = (b.cacheReadTokens * CLAUDE_HAIKU_RATES_USD_PER_1M.cacheRead) / 1_000_000;
   const cacheWriteUsd = (b.cacheWriteTokens * CLAUDE_HAIKU_RATES_USD_PER_1M.cacheWrite5m) / 1_000_000;
-  const totalUsd = inputUsd + outputUsd + cacheReadUsd + cacheWriteUsd;
+  const voiceUsd = b.voiceUsd || 0;
+  const totalUsd = inputUsd + outputUsd + cacheReadUsd + cacheWriteUsd + voiceUsd;
   const baseInr = totalUsd * usdToInrRate;
   const gstInr = baseInr * (gstRatePct / 100);
   const totalWithGstInr = baseInr + gstInr;
 
   return {
     ...b,
+    audioSeconds: Number((b.audioSeconds || 0).toFixed(1)),
+    voiceUsd: Number(voiceUsd.toFixed(6)),
     inputUsd: Number(inputUsd.toFixed(4)),
     outputUsd: Number(outputUsd.toFixed(4)),
     cacheReadUsd: Number(cacheReadUsd.toFixed(4)),
@@ -348,9 +392,77 @@ function finalizeCostBucket(
   };
 }
 
+function computeVoiceEntryUsd(modelName: string, audioSeconds: number): number {
+  const lower = String(modelName || "").toLowerCase();
+  const secs = Math.max(1, audioSeconds || 10);
+  if (lower.includes("groq:") || lower.includes("whisper-large-v3-turbo")) {
+    return (secs / 3600) * VOICE_STT_RATES_USD.groqPerHour;
+  }
+  if (lower.includes("openai:") || lower.includes("gpt-4o-mini-transcribe")) {
+    return (secs / 60) * VOICE_STT_RATES_USD.openaiPerMinute;
+  }
+  if (lower.includes("whisper-1")) {
+    return (secs / 60) * 0.006;
+  }
+  return 0;
+}
+
+function classifyAiModelMeta(rawModel: string): {
+  key: string;
+  label: string;
+  provider: AiModelUsageRow["provider"];
+} {
+  const clean = String(rawModel || "").trim();
+  const lower = clean.toLowerCase();
+  if (lower.includes("groq:") || lower.includes("whisper-large-v3-turbo")) {
+    return {
+      key: "groq:whisper-large-v3-turbo",
+      label: "Groq Whisper Large v3 Turbo (Voice)",
+      provider: "Groq",
+    };
+  }
+  if (lower.includes("openai:") || lower.includes("gpt-4o-mini-transcribe")) {
+    return {
+      key: "openai:gpt-4o-mini-transcribe",
+      label: "OpenAI gpt-4o-mini-transcribe (Voice)",
+      provider: "OpenAI",
+    };
+  }
+  if (lower.includes("whisper-1")) {
+    return {
+      key: "openai:whisper-1",
+      label: "OpenAI Whisper-1 (Voice)",
+      provider: "OpenAI",
+    };
+  }
+  if (lower.includes("voice:cache") || lower.includes("voice:english-fast") || lower.includes("cache") || lower.includes("local") || lower === "none" || !clean) {
+    return {
+      key: clean || "local:free-or-cached",
+      label: clean === "voice:cache-hit"
+        ? "Voice Cache Hit (Zero Cost)"
+        : clean === "voice:english-fast-path"
+        ? "Short English Voice Fast Path (Zero Claude)"
+        : clean || "Deterministic / Cached Response",
+      provider: "Local / Cache",
+    };
+  }
+  if (lower.includes("claude")) {
+    return {
+      key: "claude-haiku-5-5",
+      label: "Anthropic Claude Haiku 5.5 (ACRIO)",
+      provider: "Anthropic",
+    };
+  }
+  return {
+    key: clean,
+    label: clean,
+    provider: "Local / Cache",
+  };
+}
+
 /**
- * Computes exact Claude Haiku API costs across uncached input, 5-min cache write, cache read, and output
- * tokens in USD and INR (ex-GST + GST), cleanly split between WhatsApp Hub and Websites.
+ * Computes combined AI costs across ALL models (Claude Haiku 5.5 tokens + Groq & OpenAI voice STT + cached/free requests)
+ * in USD and INR (ex-GST + GST), split between WhatsApp Hub and Websites.
  */
 export function computeClaudeAiCostBreakdown(
   entries: AiTraceLogEntry[],
@@ -371,32 +483,136 @@ export function computeClaudeAiCostBreakdown(
   const web = emptyCostBucket();
   const all = emptyCostBucket();
 
-  const addEntry = (bucket: AiCostBucket, e: AiTraceLogEntry) => {
+  const modelMap = new Map<
+    string,
+    {
+      model: string;
+      label: string;
+      provider: AiModelUsageRow["provider"];
+      totalRequests: number;
+      billedCalls: number;
+      cachedOrFreeCalls: number;
+      inputTokens: number;
+      outputTokens: number;
+      cacheReadTokens: number;
+      cacheWriteTokens: number;
+      audioSeconds: number;
+      totalUsd: number;
+    }
+  >();
+
+  let voiceTotalReq = 0;
+  let voiceBilled = 0;
+  let voiceFreeOrCached = 0;
+  let voiceSecsTotal = 0;
+  let voiceUsdTotal = 0;
+  let freeOrCachedRequestsCount = 0;
+
+  const addEntry = (bucket: AiCostBucket, e: AiTraceLogEntry, recordGlobalModel: boolean) => {
     const u = e.tokenUsage;
     const inT = Number(u?.inputTokens ?? 0) || 0;
     const outT = Number(u?.outputTokens ?? 0) || 0;
     const crT = Number(u?.cacheReadInputTokens ?? 0) || 0;
     const cwT = Number(u?.cacheCreationInputTokens ?? 0) || 0;
+    const audSec = Number(u?.audioSeconds ?? 0) || 0;
+
+    const meta = classifyAiModelMeta(e.model);
+    const isVoiceSttProvider = meta.provider === "Groq" || meta.provider === "OpenAI";
+    const entryVoiceUsd =
+      isVoiceSttProvider && e.outcomeSource === "LIVE_AI"
+        ? computeVoiceEntryUsd(e.model, audSec)
+        : 0;
+    const hasTokens = inT + outT + crT + cwT > 0;
+    const isBilled = hasTokens || entryVoiceUsd > 0;
+
     bucket.tracesCount++;
-    if (inT + outT + crT + cwT > 0) bucket.billedCalls++;
+    if (isBilled) bucket.billedCalls++;
     bucket.inputTokens += inT;
     bucket.outputTokens += outT;
     bucket.cacheReadTokens += crT;
     bucket.cacheWriteTokens += cwT;
+    bucket.audioSeconds = (bucket.audioSeconds || 0) + audSec;
+    bucket.voiceUsd = (bucket.voiceUsd || 0) + entryVoiceUsd;
+
+    if (!recordGlobalModel) return;
+
+    if (!isBilled) {
+      freeOrCachedRequestsCount += 1;
+    }
+    if (isVoiceSttProvider || String(e.feature || "").startsWith("voice_")) {
+      voiceTotalReq += 1;
+      voiceSecsTotal += audSec;
+      if (entryVoiceUsd > 0) {
+        voiceBilled += 1;
+        voiceUsdTotal += entryVoiceUsd;
+      } else {
+        voiceFreeOrCached += 1;
+      }
+    }
+
+    const row = modelMap.get(meta.key) || {
+      model: meta.key,
+      label: meta.label,
+      provider: meta.provider,
+      totalRequests: 0,
+      billedCalls: 0,
+      cachedOrFreeCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      audioSeconds: 0,
+      totalUsd: 0,
+    };
+    row.totalRequests += 1;
+    if (isBilled) row.billedCalls += 1;
+    else row.cachedOrFreeCalls += 1;
+    row.inputTokens += inT;
+    row.outputTokens += outT;
+    row.cacheReadTokens += crT;
+    row.cacheWriteTokens += cwT;
+    row.audioSeconds += audSec;
+    if (hasTokens) {
+      row.totalUsd +=
+        (inT * CLAUDE_HAIKU_RATES_USD_PER_1M.input) / 1_000_000 +
+        (outT * CLAUDE_HAIKU_RATES_USD_PER_1M.output) / 1_000_000 +
+        (crT * CLAUDE_HAIKU_RATES_USD_PER_1M.cacheRead) / 1_000_000 +
+        (cwT * CLAUDE_HAIKU_RATES_USD_PER_1M.cacheWrite5m) / 1_000_000;
+    }
+    row.totalUsd += entryVoiceUsd;
+    modelMap.set(meta.key, row);
   };
 
   for (const e of entries) {
-    addEntry(all, e);
+    addEntry(all, e, true);
     if (e.website === "WHATSAPP_HUB") {
-      addEntry(wa, e);
+      addEntry(wa, e, false);
     } else if (e.website === "CLASSIC_CONCEPTS") {
-      addEntry(cc, e);
-      addEntry(web, e);
+      addEntry(cc, e, false);
+      addEntry(web, e, false);
     } else if (e.website === "CLASSIC_EDGE_53") {
-      addEntry(ce, e);
-      addEntry(web, e);
+      addEntry(ce, e, false);
+      addEntry(web, e, false);
     }
   }
+
+  const byModel: AiModelUsageRow[] = Array.from(modelMap.values())
+    .map((m) => {
+      const baseInr = m.totalUsd * usdToInrRate;
+      const gstInr = baseInr * (gstRatePct / 100);
+      return {
+        ...m,
+        audioSeconds: Number(m.audioSeconds.toFixed(1)),
+        totalUsd: Number(m.totalUsd.toFixed(5)),
+        baseInr: Number(baseInr.toFixed(2)),
+        gstInr: Number(gstInr.toFixed(2)),
+        totalWithGstInr: Number((baseInr + gstInr).toFixed(2)),
+      };
+    })
+    .sort((a, b) => b.totalWithGstInr - a.totalWithGstInr || b.totalRequests - a.totalRequests);
+
+  const voiceBaseInr = voiceUsdTotal * usdToInrRate;
+  const voiceGstInr = voiceBaseInr * (gstRatePct / 100);
 
   return {
     usdToInrRate,
@@ -406,5 +622,18 @@ export function computeClaudeAiCostBreakdown(
     classicConcepts: finalizeCostBucket(cc, usdToInrRate, gstRatePct),
     classicEdge53: finalizeCostBucket(ce, usdToInrRate, gstRatePct),
     allEcosystem: finalizeCostBucket(all, usdToInrRate, gstRatePct),
+    voiceStt: {
+      totalRequests: voiceTotalReq,
+      billedCalls: voiceBilled,
+      cachedOrFreeCalls: voiceFreeOrCached,
+      audioMinutes: Number((voiceSecsTotal / 60).toFixed(2)),
+      totalUsd: Number(voiceUsdTotal.toFixed(5)),
+      baseInr: Number(voiceBaseInr.toFixed(2)),
+      gstInr: Number(voiceGstInr.toFixed(2)),
+      totalWithGstInr: Number((voiceBaseInr + voiceGstInr).toFixed(2)),
+    },
+    byModel,
+    totalRequestsAllModels: entries.length,
+    freeOrCachedRequestsCount,
   };
 }

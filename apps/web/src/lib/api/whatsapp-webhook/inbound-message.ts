@@ -60,6 +60,30 @@ async function ensureInboundCustomerAndContact(params: {
   return custId;
 }
 
+function formatInboundPreviewText(parsed: ReturnType<typeof parseInboundMessageContent>): string {
+  if (parsed.mediaMeta) {
+    const caption = String(parsed.mediaMeta.caption || "").trim();
+    if (caption) return caption.slice(0, 140);
+    if (parsed.messageType === "AUDIO") return "Sent a voice message";
+    if (parsed.messageType === "IMAGE") {
+      return parsed.mediaMeta.isSticker ? "Sent a sticker" : "Sent an image";
+    }
+    if (parsed.messageType === "VIDEO") return "Sent a video";
+    if (parsed.messageType === "DOCUMENT") {
+      return parsed.mediaMeta.filename
+        ? `Sent a document: ${parsed.mediaMeta.filename}`.slice(0, 140)
+        : "Sent a document";
+    }
+    return "Sent an attachment";
+  }
+  if (parsed.locationPin) {
+    return parsed.locationPin.name
+      ? `Shared location: ${parsed.locationPin.name}`.slice(0, 140)
+      : "Shared a location";
+  }
+  return String(parsed.textBody || "").slice(0, 140);
+}
+
 function buildInboundMessageMeta(
   contextWaId: string,
   orig: Record<string, unknown> | undefined,
@@ -218,6 +242,8 @@ export async function handleInboundMessage(
       ? `conv_${crypto.randomUUID().slice(0, 8)}`
       : String(existingConv.rows[0].id);
 
+    const friendlyPreview = formatInboundPreviewText(parsed);
+
     if (isNew) {
       await tx.execute({
         sql: `INSERT INTO conversations (
@@ -231,7 +257,7 @@ export async function handleInboundMessage(
           e164,
           contactName,
           custId,
-          String(parsed.textBody).slice(0, 140),
+          friendlyPreview,
           msgTimestampIso,
           msgWindowExp,
           nowIso,
@@ -264,7 +290,7 @@ export async function handleInboundMessage(
           resetToAcrio ? 1 : 0,
           isHumanOwned ? 1 : 0,
           nowIso,
-          String(parsed.textBody).slice(0, 140),
+          friendlyPreview,
           msgTimestampIso,
           msgWindowExp,
           convId,
@@ -387,6 +413,11 @@ export async function handleInboundMessage(
           args: [JSON.stringify(nextMeta), inboundMsgId],
         });
         socketHub.emit("conversation:updated", { conversationId: convId });
+        socketHub.emit("message:status", {
+          conversationId: convId,
+          messageId: inboundMsgId,
+          voiceTranscript: stt.data,
+        });
       })
       .catch(() => {});
   }

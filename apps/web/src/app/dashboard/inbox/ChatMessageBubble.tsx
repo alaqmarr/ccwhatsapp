@@ -34,6 +34,7 @@ import {
   extractCtaButton,
   extractLocationPin,
   extractQuotedReply,
+  isStandaloneMediaPlaceholder,
   isValidEnglishTranslation,
   type MessageAiTranslationData,
 } from "./inbox-helpers";
@@ -95,9 +96,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
     !hasTranslation &&
     Boolean(onTranslateMessage) &&
     String(m.body || "").trim().length >= 3 &&
-    !/^\[(?:Image|Video|Document|Audio|Sticker|Location)\]$/i.test(
-      String(m.body || "").trim()
-    );
+    !isStandaloneMediaPlaceholder(m.body, msgMedia?.mediaType);
 
   const isAcrioBubble = m.billingCategory === "ACRIO";
   const isTemplateBubble = m.messageType === "TEMPLATE";
@@ -467,7 +466,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 : "WhatsApp did not deliver this attachment format (for example view-once media, a poll, or an edited message). Ask the customer to resend as a regular photo, PDF, or text message."}
             </div>
           </div>
-        ) : (
+        ) : msgMedia && isStandaloneMediaPlaceholder(m.body, msgMedia.mediaType) ? null : (
           <WhatsAppFormattedText
             text={isOutbound ? sanitizeLeakedAiJsonText(m.body) : m.body}
             className="text-[14px] leading-[1.52] tracking-[-0.006em]"

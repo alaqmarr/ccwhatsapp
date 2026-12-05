@@ -301,12 +301,15 @@ export const broadcastsTable = sqliteTable("broadcasts", {
 });
 
 // ============================================================================
-// 5. BILLING_OPS.DB - Dual Pricing (0.95 / 0.30 vs Actual Meta Cost) & Midnight GDrive Backups
+// 5. BILLING_OPS.DB - Dual Pricing (Client Rates + Plan Floor vs Actual Meta/AI Cost)
 // ============================================================================
 export const pricingConfigTable = sqliteTable("pricing_config", {
   id: text("id").primaryKey(),
-  clientMarketingRateInr: real("client_marketing_rate_inr").notNull().default(0.95),
-  clientOtherRateInr: real("client_other_rate_inr").notNull().default(0.3),
+  clientMarketingRateInr: real("client_marketing_rate_inr").notNull().default(1.25),
+  clientOtherRateInr: real("client_other_rate_inr").notNull().default(0.45),
+  clientFreeRequestRateInr: real("client_free_request_rate_inr").notNull().default(0.25),
+  monthlyPlatformFeeInr: real("monthly_platform_fee_inr").notNull().default(5500.0),
+  monthlyMinimumBillInr: real("monthly_minimum_bill_inr").notNull().default(6750.0),
   actualMetaMarketingRateInr: real("actual_meta_marketing_rate_inr").notNull().default(0.8631),
   actualMetaUtilityRateInr: real("actual_meta_utility_rate_inr").notNull().default(0.115),
   actualMetaAuthRateInr: real("actual_meta_auth_rate_inr").notNull().default(0.115),

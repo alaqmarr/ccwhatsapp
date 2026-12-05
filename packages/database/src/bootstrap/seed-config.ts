@@ -23,16 +23,30 @@ export async function seedCoreConfigurationAndTemplates(
     await bill.execute({
       sql: `INSERT INTO pricing_config (
         id, client_marketing_rate_inr, client_other_rate_inr,
+        client_free_request_rate_inr, monthly_platform_fee_inr, monthly_minimum_bill_inr,
         actual_meta_marketing_rate_inr, actual_meta_utility_rate_inr,
         actual_meta_auth_rate_inr, actual_meta_service_rate_inr,
         gst_rate_pct, usd_to_inr_rate, currency, updated_by, updated_at
-      ) VALUES ('default', 0.95, 0.30, 0.8631, 0.115, 0.115, 0.0, 18.0, 93.40, 'INR', 'System Bootstrap', ?)`,
+      ) VALUES ('default', 1.25, 0.45, 0.25, 5500.0, 6750.0, 0.8631, 0.115, 0.115, 0.0, 18.0, 93.40, 'INR', 'System Bootstrap', ?)`,
       args: [isoNow],
     });
   } else {
     await bill.execute({
       sql: `UPDATE pricing_config
-            SET actual_meta_marketing_rate_inr = CASE
+            SET client_marketing_rate_inr = CASE
+                  WHEN updated_by = 'System Bootstrap' AND ABS(client_marketing_rate_inr - 0.95) < 0.001
+                  THEN 1.25
+                  ELSE client_marketing_rate_inr
+                END,
+                client_other_rate_inr = CASE
+                  WHEN updated_by = 'System Bootstrap' AND ABS(client_other_rate_inr - 0.30) < 0.001
+                  THEN 0.45
+                  ELSE client_other_rate_inr
+                END,
+                client_free_request_rate_inr = COALESCE(client_free_request_rate_inr, 0.25),
+                monthly_platform_fee_inr = COALESCE(monthly_platform_fee_inr, 5500.0),
+                monthly_minimum_bill_inr = COALESCE(monthly_minimum_bill_inr, 6750.0),
+                actual_meta_marketing_rate_inr = CASE
                   WHEN updated_by = 'System Bootstrap' AND ABS(actual_meta_marketing_rate_inr - 0.7846) < 0.001
                   THEN 0.8631
                   ELSE actual_meta_marketing_rate_inr

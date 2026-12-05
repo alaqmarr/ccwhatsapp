@@ -35,9 +35,15 @@ interface CostBreakdownPayload {
   rates: {
     marketingRateInr: number;
     otherMessagesRateInr: number;
+    freeRequestRateInr?: number;
+    monthlyPlatformFeeInr?: number;
+    monthlyMinimumBillInr?: number;
   };
   totals: {
     totalMessages: number;
+    usageBilledInr?: number;
+    monthlyPlatformFeeInr?: number;
+    minimumAdjustmentInr?: number;
     totalBilledInr: number;
   };
   byCategory: CategoryBreakdown[];
@@ -54,6 +60,10 @@ function friendlyCategoryName(cat: string): string {
       return "Verification Code Templates";
     case "ACRIO":
       return "ACRIO Automated Replies";
+    case "SERVICE":
+      return "Staff Chat Replies (24h Window)";
+    case "AI_AND_FREE_REQUESTS":
+      return "AI Assistant, Voice & Standard Requests";
     default:
       return cat;
   }
@@ -147,7 +157,7 @@ export function PricingClient({
             Cost Breakdown
           </h1>
           <p className="text-[13.5px] leading-relaxed text-neutral-600 mt-1">
-            Admin summary of WhatsApp message charges. Normal staff replies inside the 24-hour customer window and internal team notes cost ₹0.00. Charges apply only to ACRIO automated replies and approved WhatsApp templates.
+            Monthly summary of WhatsApp messaging and smart assistant billing. Every chat reply, voice note conversion, automated answer, and broadcast template is counted toward your monthly plan.
           </p>
         </div>
 
@@ -192,20 +202,35 @@ export function PricingClient({
         </div>
       )}
 
-      {/* Three Rate Boxes */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-5">
-          <div className="text-xs font-medium text-emerald-800">
-            Staff Chat Replies &amp; Internal Notes
+      {/* Rate Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#e8f5f0]/70 rounded-xl border border-[#a7dfd0] p-5">
+          <div className="text-xs font-medium text-[#005c4b]">
+            Monthly Service &amp; Minimum Plan
           </div>
-          <div className="metric-value text-[30px] font-bold text-emerald-950 mt-1.5">
-            ₹0.00{" "}
-            <span className="font-sans text-xs font-medium tracking-normal text-emerald-700">
-              inside 24h window
+          <div className="metric-value text-[28px] font-bold text-[#005c4b] mt-1.5">
+            ₹{(data.rates.monthlyPlatformFeeInr ?? 5500).toFixed(0)}{" "}
+            <span className="font-sans text-xs font-medium tracking-normal text-[#008069]">
+              / month base
             </span>
           </div>
-          <p className="text-xs leading-relaxed text-emerald-800/90 mt-1.5">
-            All regular WhatsApp replies sent by staff and private internal notes
+          <p className="text-xs leading-relaxed text-[#005c4b]/90 mt-1.5">
+            Includes platform hosting, smart voice notes, and support (minimum monthly bill ₹{(data.rates.monthlyMinimumBillInr ?? 6750).toFixed(0)})
+          </p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-neutral-200 p-5 shadow-2xs">
+          <div className="text-xs font-medium text-neutral-500">
+            Staff Replies, Voice &amp; Free Requests
+          </div>
+          <div className="metric-value text-[28px] font-bold text-neutral-900 mt-1.5">
+            ₹{(data.rates.freeRequestRateInr ?? 0.25).toFixed(2)}{" "}
+            <span className="font-sans text-xs font-medium tracking-normal text-neutral-500">
+              per request
+            </span>
+          </div>
+          <p className="text-xs leading-relaxed text-neutral-500 mt-1.5">
+            Staff replies inside 24h chat window, automatic voice-to-text, and fast answers
           </p>
         </div>
 
@@ -213,7 +238,7 @@ export function PricingClient({
           <div className="text-xs font-medium text-neutral-500">
             ACRIO &amp; Utility / Auth Templates
           </div>
-          <div className="metric-value text-[30px] font-bold text-neutral-900 mt-1.5">
+          <div className="metric-value text-[28px] font-bold text-neutral-900 mt-1.5">
             ₹{data.rates.otherMessagesRateInr.toFixed(2)}{" "}
             <span className="font-sans text-xs font-medium tracking-normal text-neutral-500">
               per message
@@ -228,7 +253,7 @@ export function PricingClient({
           <div className="text-xs font-medium text-neutral-500">
             Marketing Templates
           </div>
-          <div className="metric-value text-[30px] font-bold text-neutral-900 mt-1.5">
+          <div className="metric-value text-[28px] font-bold text-neutral-900 mt-1.5">
             ₹{data.rates.marketingRateInr.toFixed(2)}{" "}
             <span className="font-sans text-xs font-medium tracking-normal text-neutral-500">
               per message
@@ -241,16 +266,21 @@ export function PricingClient({
       </div>
 
       {/* Totals */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricStatCard
-          label="Billed Messages Sent"
+          label="Billed Messages & Requests"
           value={String(data.totals.totalMessages)}
-          subtext="ACRIO automated replies and templated messages"
+          subtext="Staff replies, smart requests, ACRIO, and templates"
         />
         <MetricStatCard
-          label="Total Message Cost"
+          label="Usage Charges"
+          value={`₹${(data.totals.usageBilledInr ?? 0).toFixed(2)}`}
+          subtext={`Calculated at ₹${(data.rates.freeRequestRateInr ?? 0.25).toFixed(2)} / ₹${data.rates.otherMessagesRateInr.toFixed(2)} / ₹${data.rates.marketingRateInr.toFixed(2)}`}
+        />
+        <MetricStatCard
+          label="Total Monthly Bill"
           value={`₹${data.totals.totalBilledInr.toFixed(2)}`}
-          subtext={`Calculated at ₹${data.rates.marketingRateInr.toFixed(2)} / ₹${data.rates.otherMessagesRateInr.toFixed(2)}`}
+          subtext={`Base ₹${(data.totals.monthlyPlatformFeeInr ?? 5500).toFixed(0)} + Usage ₹${(data.totals.usageBilledInr ?? 0).toFixed(2)}${(data.totals.minimumAdjustmentInr ?? 0) > 0 ? ` + Plan Minimum Adjustment ₹${(data.totals.minimumAdjustmentInr ?? 0).toFixed(2)}` : ""}`}
         />
       </div>
 

@@ -1,5 +1,6 @@
 export {
   CLAUDE_HAIKU_RATES_USD_PER_1M,
+  VOICE_STT_RATES_USD,
   computeClaudeAiCostBreakdown,
   formatAiTraceBlock,
   formatUtcToIstServer,
@@ -10,6 +11,7 @@ export {
   type AiLogsQuerySummary,
   type AiLogWebsite,
   type AiLookedUpProduct,
+  type AiModelUsageRow,
   type AiTokenUsage,
   type AiTraceLogEntry,
   type AiTraceStep,

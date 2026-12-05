@@ -59,6 +59,9 @@ export async function POST(req: Request) {
     sql: `UPDATE pricing_config
           SET client_marketing_rate_inr = COALESCE(?, client_marketing_rate_inr),
               client_other_rate_inr = COALESCE(?, client_other_rate_inr),
+              client_free_request_rate_inr = COALESCE(?, client_free_request_rate_inr),
+              monthly_platform_fee_inr = COALESCE(?, monthly_platform_fee_inr),
+              monthly_minimum_bill_inr = COALESCE(?, monthly_minimum_bill_inr),
               actual_meta_marketing_rate_inr = COALESCE(?, actual_meta_marketing_rate_inr),
               actual_meta_utility_rate_inr = COALESCE(?, actual_meta_utility_rate_inr),
               actual_meta_auth_rate_inr = COALESCE(?, actual_meta_auth_rate_inr),
@@ -71,6 +74,9 @@ export async function POST(req: Request) {
     args: [
       toFiniteOrNull(body.clientMarketingRateInr),
       toFiniteOrNull(body.clientOtherRateInr),
+      toFiniteOrNull(body.clientFreeRequestRateInr),
+      toFiniteOrNull(body.monthlyPlatformFeeInr),
+      toFiniteOrNull(body.monthlyMinimumBillInr),
       toFiniteOrNull(body.actualMetaMarketingRateInr),
       toFiniteOrNull(body.actualMetaUtilityRateInr),
       toFiniteOrNull(body.actualMetaAuthRateInr),

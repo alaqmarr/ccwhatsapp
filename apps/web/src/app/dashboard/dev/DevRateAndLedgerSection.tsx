@@ -10,6 +10,12 @@ export interface RateFormState {
   setClientMkt: (v: string) => void;
   clientOther: string;
   setClientOther: (v: string) => void;
+  clientFreeReq: string;
+  setClientFreeReq: (v: string) => void;
+  monthlyFee: string;
+  setMonthlyFee: (v: string) => void;
+  monthlyMin: string;
+  setMonthlyMin: (v: string) => void;
   metaMkt: string;
   setMetaMkt: (v: string) => void;
   metaUtil: string;
@@ -86,6 +92,54 @@ export function DevRateAndLedgerSection({
               step="0.01"
               value={rateForm.clientOther}
               onChange={(e) => rateForm.setClientOther(e.target.value)}
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="dev-rate-client-free-req"
+              className="block font-medium text-neutral-700 mb-1"
+            >
+              Client AI / Free Req (₹)
+            </label>
+            <input
+              id="dev-rate-client-free-req"
+              type="number"
+              step="0.01"
+              value={rateForm.clientFreeReq}
+              onChange={(e) => rateForm.setClientFreeReq(e.target.value)}
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="dev-rate-monthly-fee"
+              className="block font-medium text-neutral-700 mb-1"
+            >
+              Monthly Platform Fee (₹)
+            </label>
+            <input
+              id="dev-rate-monthly-fee"
+              type="number"
+              step="10"
+              value={rateForm.monthlyFee}
+              onChange={(e) => rateForm.setMonthlyFee(e.target.value)}
+              className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="dev-rate-monthly-min"
+              className="block font-medium text-neutral-700 mb-1"
+            >
+              Monthly Minimum Bill (₹)
+            </label>
+            <input
+              id="dev-rate-monthly-min"
+              type="number"
+              step="10"
+              value={rateForm.monthlyMin}
+              onChange={(e) => rateForm.setMonthlyMin(e.target.value)}
               className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
             />
           </div>

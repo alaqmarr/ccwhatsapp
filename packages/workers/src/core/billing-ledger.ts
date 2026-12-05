@@ -5,14 +5,15 @@ export type BillingMessageCategory =
   | "MARKETING"
   | "UTILITY"
   | "AUTHENTICATION"
-  | "ACRIO";
+  | "ACRIO"
+  | "SERVICE";
 
 /**
  * Dual-Ledger Billing Engine:
- * - Regular 24h staff chat messages are FREE (₹0.00) and never recorded here!
- * - Charged ONLY on:
- *   1. ACRIO automated replies (`ACRIO` -> ₹0.30)
- *   2. Templated messages (`MARKETING` -> ₹0.95; `UTILITY` / `AUTHENTICATION` -> ₹0.30)
+ * - Billed to client on ALL requests (including 24h staff replies & free requests):
+ *   1. Staff 24h replies & free/cached requests (`SERVICE` -> client_free_request_rate_inr, Meta ₹0.00)
+ *   2. ACRIO automated replies (`ACRIO` -> client_other_rate_inr)
+ *   3. Templated messages (`MARKETING` -> client_marketing_rate_inr; `UTILITY` / `AUTHENTICATION` -> client_other_rate_inr)
  * - DEV sees actual Meta / AI cost + exact net margin per message!
  */
 export async function recordDualPricingLedgerEntry(params: {
@@ -36,8 +37,9 @@ export async function recordDualPricingLedgerEntry(params: {
   );
   const cfg = (cfgRes.rows[0] || {}) as Record<string, unknown>;
 
-  const clientMarketing = Number(cfg.client_marketing_rate_inr ?? 0.95);
-  const clientOther = Number(cfg.client_other_rate_inr ?? 0.3);
+  const clientMarketing = Number(cfg.client_marketing_rate_inr ?? 1.25);
+  const clientOther = Number(cfg.client_other_rate_inr ?? 0.45);
+  const clientFreeRequest = Number(cfg.client_free_request_rate_inr ?? 0.25);
 
   const metaMarketing = Number(cfg.actual_meta_marketing_rate_inr ?? 0.8631);
   const metaUtility = Number(cfg.actual_meta_utility_rate_inr ?? 0.115);
@@ -45,12 +47,18 @@ export async function recordDualPricingLedgerEntry(params: {
   const metaAcrio = Number(cfg.actual_meta_service_rate_inr ?? 0.0);
 
   const clientUnitRateInr =
-    params.category === "MARKETING" ? clientMarketing : clientOther;
+    params.category === "MARKETING"
+      ? clientMarketing
+      : params.category === "SERVICE"
+      ? clientFreeRequest
+      : clientOther;
 
   let actualMetaUnitCostInr = metaUtility;
   if (params.category === "MARKETING") actualMetaUnitCostInr = metaMarketing;
   else if (params.category === "AUTHENTICATION") actualMetaUnitCostInr = metaAuth;
-  else if (params.category === "ACRIO") actualMetaUnitCostInr = metaAcrio;
+  else if (params.category === "ACRIO" || params.category === "SERVICE") {
+    actualMetaUnitCostInr = metaAcrio;
+  }
 
   const marginInr = Number(
     (clientUnitRateInr - actualMetaUnitCostInr).toFixed(4)

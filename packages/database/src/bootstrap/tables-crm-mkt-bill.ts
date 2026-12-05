@@ -385,8 +385,11 @@ export async function createCrmMarketingBillingQueueTables(): Promise<void> {
     [
       `CREATE TABLE IF NOT EXISTS pricing_config (
         id TEXT PRIMARY KEY,
-        client_marketing_rate_inr REAL NOT NULL DEFAULT 0.95,
-        client_other_rate_inr REAL NOT NULL DEFAULT 0.30,
+        client_marketing_rate_inr REAL NOT NULL DEFAULT 1.25,
+        client_other_rate_inr REAL NOT NULL DEFAULT 0.45,
+        client_free_request_rate_inr REAL NOT NULL DEFAULT 0.25,
+        monthly_platform_fee_inr REAL NOT NULL DEFAULT 5500.0,
+        monthly_minimum_bill_inr REAL NOT NULL DEFAULT 6750.0,
         actual_meta_marketing_rate_inr REAL NOT NULL DEFAULT 0.8631,
         actual_meta_utility_rate_inr REAL NOT NULL DEFAULT 0.115,
         actual_meta_auth_rate_inr REAL NOT NULL DEFAULT 0.115,
@@ -472,6 +475,9 @@ export async function createCrmMarketingBillingQueueTables(): Promise<void> {
   for (const alterSql of [
     `ALTER TABLE pricing_config ADD COLUMN gst_rate_pct REAL NOT NULL DEFAULT 18.0`,
     `ALTER TABLE pricing_config ADD COLUMN usd_to_inr_rate REAL NOT NULL DEFAULT 93.40`,
+    `ALTER TABLE pricing_config ADD COLUMN client_free_request_rate_inr REAL NOT NULL DEFAULT 0.25`,
+    `ALTER TABLE pricing_config ADD COLUMN monthly_platform_fee_inr REAL NOT NULL DEFAULT 5500.0`,
+    `ALTER TABLE pricing_config ADD COLUMN monthly_minimum_bill_inr REAL NOT NULL DEFAULT 6750.0`,
     `ALTER TABLE message_billing_ledger ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'LIVE_META_CLOUD'`,
   ]) {
     try {

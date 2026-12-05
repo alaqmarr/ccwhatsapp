@@ -30,6 +30,7 @@ import {
   parseOutboundAttachment,
   resolveOutboundTemplateComponents,
 } from "./outbound-payload";
+import { autoTranscribeMessageInBackground } from "./media-intelligence";
 import { resolveQuotedReply, type ConversationActionContext } from "./shared";
 
 export async function handleSendMessage(ctx: ConversationActionContext) {
@@ -363,7 +364,23 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     wasAcrioOrUnassigned ||
     (isDevRole(user.role) && String(cRow.assigned_staff_id || "") !== user.id);
   const storedBody = isTemplate ? text : formatWhatsAppOutboundText(text);
-  const previewBody = storedBody.replace(/\s*\n+\s*/g, " ").slice(0, 140);
+  const previewBody = (() => {
+    if (!isTemplate && attachment && !rawText) {
+      if (attachment.mediaType === "AUDIO") return "Sent a voice message";
+      if (attachment.mediaType === "IMAGE") return "Sent an image";
+      if (attachment.mediaType === "VIDEO") return "Sent a video";
+      if (attachment.mediaType === "DOCUMENT") {
+        return attachment.fileName
+          ? `Sent a document: ${attachment.fileName}`.slice(0, 140)
+          : "Sent a document";
+      }
+      return "Sent an attachment";
+    }
+    if (locationPin && !rawText) {
+      return `Shared location: ${locationPin.name}`.slice(0, 140);
+    }
+    return storedBody.replace(/\s*\n+\s*/g, " ").slice(0, 140);
+  })();
 
   const msgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
   await conv.batch(
@@ -467,17 +484,35 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
       respondedAt: nowIso,
       overrideWaitSeconds: responseSeconds,
     }),
-    sendRes.ok && isTemplate
+    sendRes.ok
       ? recordDualPricingLedgerEntry({
           messageId: msgId,
           conversationId: id,
           customerPhone,
-          category: templateBillingCategory,
+          category: isTemplate ? templateBillingCategory : "SERVICE",
           staffName: user.name,
           deliveryMode: sendRes.mode,
         })
       : Promise.resolve(),
   ]);
+
+  if (sendRes.ok && !isTemplate && attachment?.mediaType === "AUDIO") {
+    let parsedMetaForStt: Record<string, unknown> = {};
+    try {
+      parsedMetaForStt = JSON.parse(metadataJson || "{}") as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      parsedMetaForStt = {};
+    }
+    void autoTranscribeMessageInBackground({
+      conversationId: id,
+      messageId: msgId,
+      meta: parsedMetaForStt,
+      customerPhone,
+    });
+  }
 
   if (responseSeconds === null && firstRespTrack?.firstResponseSeconds) {
     await conv.execute({

@@ -66,10 +66,19 @@ export function DevClient({
 
   // DEV rate editor state
   const [clientMkt, setClientMkt] = useState<string>(
-    String(initialData?.pricing?.rates?.marketingRateInr ?? 0.95)
+    String(initialData?.pricing?.rates?.marketingRateInr ?? 1.25)
   );
   const [clientOther, setClientOther] = useState<string>(
-    String(initialData?.pricing?.rates?.otherMessagesRateInr ?? 0.3)
+    String(initialData?.pricing?.rates?.otherMessagesRateInr ?? 0.45)
+  );
+  const [clientFreeReq, setClientFreeReq] = useState<string>(
+    String(initialData?.pricing?.rates?.freeRequestRateInr ?? 0.25)
+  );
+  const [monthlyFee, setMonthlyFee] = useState<string>(
+    String(initialData?.pricing?.rates?.monthlyPlatformFeeInr ?? 5500)
+  );
+  const [monthlyMin, setMonthlyMin] = useState<string>(
+    String(initialData?.pricing?.rates?.monthlyMinimumBillInr ?? 6750)
   );
   const [metaMkt, setMetaMkt] = useState<string>(
     String(initialData?.pricing?.rates?.actualMetaMarketingRateInr ?? 0.8631)
@@ -192,8 +201,11 @@ export function DevClient({
         }
 
         setPricing(priceJson);
-        setClientMkt(String(priceJson.rates.marketingRateInr ?? 0.95));
-        setClientOther(String(priceJson.rates.otherMessagesRateInr ?? 0.3));
+        setClientMkt(String(priceJson.rates.marketingRateInr ?? 1.25));
+        setClientOther(String(priceJson.rates.otherMessagesRateInr ?? 0.45));
+        setClientFreeReq(String(priceJson.rates.freeRequestRateInr ?? 0.25));
+        setMonthlyFee(String(priceJson.rates.monthlyPlatformFeeInr ?? 5500));
+        setMonthlyMin(String(priceJson.rates.monthlyMinimumBillInr ?? 6750));
         setMetaMkt(String(priceJson.rates.actualMetaMarketingRateInr ?? 0.8631));
         setMetaUtil(String(priceJson.rates.actualMetaUtilityRateInr ?? 0.115));
         setMetaAuth(String(priceJson.rates.actualMetaAuthRateInr ?? 0.115));
@@ -257,6 +269,9 @@ export function DevClient({
         body: JSON.stringify({
           clientMarketingRateInr: Number(clientMkt),
           clientOtherRateInr: Number(clientOther),
+          clientFreeRequestRateInr: Number(clientFreeReq),
+          monthlyPlatformFeeInr: Number(monthlyFee),
+          monthlyMinimumBillInr: Number(monthlyMin),
           actualMetaMarketingRateInr: Number(metaMkt),
           actualMetaUtilityRateInr: Number(metaUtil),
           actualMetaAuthRateInr: Number(metaAuth),
@@ -573,6 +588,12 @@ export function DevClient({
             setClientMkt,
             clientOther,
             setClientOther,
+            clientFreeReq,
+            setClientFreeReq,
+            monthlyFee,
+            setMonthlyFee,
+            monthlyMin,
+            setMonthlyMin,
             metaMkt,
             setMetaMkt,
             metaUtil,
