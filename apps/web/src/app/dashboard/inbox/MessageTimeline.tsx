@@ -494,6 +494,8 @@ export function MessageTimeline({
                     message={row.message}
                     conversationStatus={conversationStatus}
                     nowMs={nowMs}
+                    staffList={staffList}
+                    teamPhotos={teamPhotos}
                   />
                 ) : row.message.direction === "INTERNAL" ||
                   row.message.messageType === "INTERNAL_NOTE" ? (
