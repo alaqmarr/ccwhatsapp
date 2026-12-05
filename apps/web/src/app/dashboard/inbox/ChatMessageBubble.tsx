@@ -727,7 +727,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
         ) : msgMedia && isStandaloneMediaPlaceholder(m.body, msgMedia.mediaType) ? null : (
           <WhatsAppFormattedText
             text={isOutbound ? sanitizeLeakedAiJsonText(m.body) : m.body}
-            className="text-[14px] leading-[1.52] tracking-[-0.006em]"
+            className="text-[14px] leading-[20px] font-normal tracking-normal"
             onPhoneClick={onOpenNewChatWithPhone}
           />
         )}
@@ -830,7 +830,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-1.5 mt-1 text-[11px] tabular-nums text-[#667781]">
+        <div className="flex items-center justify-end gap-1.5 mt-1 text-[12px] leading-[16px] font-normal tracking-[0.01em] tabular-nums text-[#667781]">
           <span>{formatTimeIst(m.createdAt)}</span>
           {isOutbound && (
             <WhatsAppMessageTicks

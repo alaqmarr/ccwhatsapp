@@ -166,8 +166,8 @@ const ThreadRow = React.memo(function ThreadRow({
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className={`text-[14px] tracking-[-0.012em] text-[#111b21] truncate ${
-                t.unreadCount > 0 ? "font-bold" : "font-semibold"
+              className={`text-[14px] leading-[20px] tracking-normal text-[#111b21] truncate ${
+                t.unreadCount > 0 ? "font-semibold" : "font-medium"
               }`}
             >
               {t.customerName}
@@ -180,9 +180,9 @@ const ThreadRow = React.memo(function ThreadRow({
           </div>
           <span
             suppressHydrationWarning
-            className={`text-[11px] tabular-nums shrink-0 ${
+            className={`text-[12px] leading-[16px] tracking-[0.01em] tabular-nums shrink-0 ${
               t.unreadCount > 0
-                ? "text-[#008069] font-semibold"
+                ? "text-[#008069] font-medium"
                 : "text-[#667781] font-normal"
             }`}
           >
@@ -192,8 +192,8 @@ const ThreadRow = React.memo(function ThreadRow({
 
         <div className="flex items-center justify-between gap-2 mt-0.5 min-w-0">
           <p
-            className={`text-[13px] leading-snug truncate flex items-center gap-1 min-w-0 flex-1 ${
-              t.unreadCount > 0 ? "text-[#111b21] font-medium" : "text-[#54656f]"
+            className={`text-[13px] leading-[18px] tracking-normal truncate flex items-center gap-1 min-w-0 flex-1 ${
+              t.unreadCount > 0 ? "text-[#111b21] font-medium" : "text-[#54656f] font-normal"
             }`}
           >
             {draftText ? (

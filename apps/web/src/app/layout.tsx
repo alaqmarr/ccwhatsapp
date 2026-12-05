@@ -1,34 +1,41 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
-import {
-  Inter,
-  JetBrains_Mono,
-  Noto_Sans_Devanagari,
-  Plus_Jakarta_Sans,
-} from "next/font/google";
+import localFont from "next/font/local";
+import { IBM_Plex_Mono, Noto_Sans_Devanagari } from "next/font/google";
 import { Theme } from "@astryxdesign/core/theme";
 import { GlobalTooltipProvider } from "@cc/ui";
 import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { QueryProvider } from "@/components/QueryProvider";
 import { defaultThemeSlug, themes } from "@/lib/astryx-themes";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
+const satoshi = localFont({
+  src: [
+    {
+      path: "./fonts/Satoshi-Variable.woff2",
+      weight: "300 900",
+      style: "normal",
+    },
+  ],
+  variable: "--font-satoshi",
   display: "swap",
 });
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
-  variable: "--font-jakarta",
+const switzer = localFont({
+  src: [
+    {
+      path: "./fonts/Switzer-Variable.woff2",
+      weight: "100 900",
+      style: "normal",
+    },
+  ],
+  variable: "--font-switzer",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
-  variable: "--font-jetbrains-mono",
+  variable: "--font-ibm-plex-mono",
   display: "swap",
 });
 
@@ -70,7 +77,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} ${notoDevanagari.variable}`}
+      className={`${switzer.variable} ${satoshi.variable} ${ibmPlexMono.variable} ${notoDevanagari.variable}`}
     >
       <body className="min-h-dvh w-full font-sans antialiased bg-neutral-50 text-neutral-900">
         <Theme theme={themes[defaultThemeSlug]} mode="light">
