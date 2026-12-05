@@ -103,14 +103,35 @@ export function ComposerNonOwnerBanner({
           <button
             type="button"
             onClick={() => {
-              setShowNoteForNonOwner((prev) => {
-                const next = !prev;
-                if (next && !replyText.trim().startsWith("@")) {
-                  setReplyText((cur) => (cur.includes("@") ? cur : `@${cur}`));
+              const nextOpen = !showNoteForNonOwner;
+              setShowNoteForNonOwner(nextOpen);
+              if (!nextOpen) return;
+
+              let nextCursorPos = replyText.length;
+              if (!replyText.trim().startsWith("@")) {
+                if (!replyText.includes("@")) {
+                  const hasExisting = replyText.trim().length > 0;
+                  setReplyText(hasExisting ? `@ ${replyText}` : "@");
+                  nextCursorPos = 1;
+                } else {
+                  nextCursorPos = replyText.lastIndexOf("@") + 1;
                 }
-                return next;
+              } else {
+                nextCursorPos =
+                  replyText.trim() === "@"
+                    ? replyText.indexOf("@") + 1
+                    : replyText.length;
+              }
+
+              requestAnimationFrame(() => {
+                setTimeout(() => {
+                  const el = composerInputRef.current;
+                  if (!el) return;
+                  el.focus();
+                  const pos = Math.min(nextCursorPos, el.value.length);
+                  el.setSelectionRange(pos, pos);
+                }, 20);
               });
-              setTimeout(() => composerInputRef.current?.focus(), 20);
             }}
             title="Ping a teammate or @ACRIO privately"
             aria-label="Ping a teammate privately"

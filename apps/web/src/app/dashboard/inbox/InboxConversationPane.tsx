@@ -1425,7 +1425,15 @@ export function InboxConversationPane({
               setReplyText((prev) =>
                 prev.trim().startsWith("@") ? prev : `@ACRIO ${prev}`
               );
-              setTimeout(() => composerInputRef.current?.focus(), 20);
+              requestAnimationFrame(() => {
+                setTimeout(() => {
+                  const el = composerInputRef.current;
+                  if (!el) return;
+                  el.focus();
+                  const pos = el.value.length;
+                  el.setSelectionRange(pos, pos);
+                }, 20);
+              });
             }}
             onJumpToQuotedMessage={jumpToQuotedMessage}
             onOpenMediaPreview={(media) => setPreviewMedia(media)}

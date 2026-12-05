@@ -1166,7 +1166,13 @@ export function InboxComposer({
                               setReplyText((prev) =>
                                 prev.startsWith("/") ? prev : "/"
                               );
-                              composerInputRef.current?.focus();
+                              requestAnimationFrame(() => {
+                                const el = composerInputRef.current;
+                                if (!el) return;
+                                el.focus();
+                                const pos = el.value.length;
+                                el.setSelectionRange(pos, pos);
+                              });
                             }}
                             className="cc-press w-full text-left px-3 py-2 rounded-[10px] hover:bg-[#f0f2f5] flex items-center gap-2.5 text-[#111b21] cursor-pointer"
                           >

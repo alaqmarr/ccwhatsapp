@@ -341,7 +341,13 @@ export function useInboxRealtimeAndData({
           setReplyText((prev) =>
             prev.includes("@ACRIO") ? prev : `@ACRIO ${prev}`
           );
-          composerInputRef.current?.focus();
+          requestAnimationFrame(() => {
+            const el = composerInputRef.current;
+            if (!el) return;
+            el.focus();
+            const pos = el.value.length;
+            el.setSelectionRange(pos, pos);
+          });
         }, 20);
       } else if (k === "d") {
         e.preventDefault();

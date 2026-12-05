@@ -75,6 +75,14 @@ export function MentionTextarea({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [value, autoGrow, ref]);
 
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof document === "undefined" || document.activeElement !== el) {
+      return;
+    }
+    setCaret(el.selectionStart ?? value.length);
+  }, [value, ref]);
+
   const trigger = useMemo(() => {
     if (!enabled) return null;
     const before = value.slice(0, caret);
@@ -190,6 +198,11 @@ export function MentionTextarea({
         }
         className={`block w-full ${className || ""}`}
         onPaste={onPaste}
+        onFocus={(e) => {
+          setCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+          setDismissedAt(null);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
         onChange={(e) => {
           onChange(e.target.value);
           setCaret(e.target.selectionStart ?? e.target.value.length);
