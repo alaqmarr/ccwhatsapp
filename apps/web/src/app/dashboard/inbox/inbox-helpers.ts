@@ -890,11 +890,21 @@ export function formatMediaPreviewLabel(
   return clean;
 }
 
+export type VoiceParticipantRoleMeta = "CLASSIC_CONCEPTS" | "CUSTOMER" | "OTHER";
+
 export interface VoiceTranscriptMetadata {
   transcript?: string;
   englishSummary?: string;
   requirementSummary?: string;
   englishTranslation?: string;
+  isMultiSpeakerCall?: boolean;
+  participants?: Array<{ speaker: string; role: VoiceParticipantRoleMeta }>;
+  dialogueTurns?: Array<{
+    speaker: string;
+    role: VoiceParticipantRoleMeta;
+    text: string;
+  }>;
+  staffActionItems?: string[];
   keySpecs?: string[];
   pairedContextNote?: string;
   smartCorrections?: string[];
@@ -909,7 +919,7 @@ const VOICE_WHISPER_NOISE_RE =
 /**
  * True when an existing voice transcript metadata object is still raw non-English
  * script, marked "Detected automatically", missing smart English translation, missing
- * requirement summary on a long recording, or contains raw Whisper noise.
+ * requirement summary or multi-speaker recognition on a long recording, or contains Whisper noise.
  */
 export function needsVoiceTranscriptUpgrade(
   vt: VoiceTranscriptMetadata | null | undefined
@@ -939,6 +949,9 @@ export function needsVoiceTranscriptUpgrade(
     rawTranscript.length > 180 &&
     (!vt.englishSummary || vt.englishSummary === rawTranscript)
   ) {
+    return true;
+  }
+  if (typeof vt.isMultiSpeakerCall !== "boolean" && rawTranscript.length > 180) {
     return true;
   }
   if (!vt.englishTranslation && rawTranscript) {

@@ -267,9 +267,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 />
                 <ThinkingLine
                   steps={[
-                    "Step 1 of 3: Transcribing entire voice note...",
-                    "Step 2 of 3: Translating into clean English & fixing trade terms...",
-                    "Step 3 of 3: Summarizing requirement with chat & media context...",
+                    "Step 1 of 3: Transcribing entire audio...",
+                    "Step 2 of 3: Separating speakers & translating to clean English...",
+                    "Step 3 of 3: Summarizing requirement & staff actions with chat/media context...",
                   ]}
                   size="xs"
                 />
@@ -292,6 +292,19 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 })
                   ? rawSummary
                   : "";
+              const dialogueTurns = Array.isArray(vt.dialogueTurns)
+                ? vt.dialogueTurns.filter((t) => Boolean(t?.text))
+                : [];
+              const participants = Array.isArray(vt.participants)
+                ? vt.participants.filter((p) => Boolean(p?.speaker))
+                : [];
+              const isMultiSpeaker =
+                Boolean(vt.isMultiSpeakerCall) ||
+                dialogueTurns.length >= 2 ||
+                participants.length >= 2;
+              const staffActions = Array.isArray(vt.staffActionItems)
+                ? vt.staffActionItems.filter(Boolean)
+                : [];
               const keySpecs = Array.isArray(vt.keySpecs)
                 ? vt.keySpecs.filter(Boolean)
                 : [];
@@ -301,8 +314,13 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 : [];
               const hasDifferentTranscript =
                 Boolean(vt.transcript) && vt.transcript !== mainText;
+              const isLongDialogue = dialogueTurns.length > 5;
+              const visibleTurns =
+                isLongDialogue && !showFullVoiceTranscript
+                  ? dialogueTurns.slice(0, 4)
+                  : dialogueTurns;
               const isLongWithSummary =
-                Boolean(summaryText) && mainText.length > 420;
+                !dialogueTurns.length && Boolean(summaryText) && mainText.length > 420;
               const visibleTranscript =
                 isLongWithSummary && !showFullVoiceTranscript
                   ? `${mainText.slice(0, 320).trimEnd()}...`
@@ -318,14 +336,21 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 <div className="my-1.5 rounded-lg bg-black/[0.04] border border-black/10 px-2.5 py-2 text-[12px] space-y-2">
                   {thinkingBanner}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#008069]">
+                    <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#008069]">
                       <FileAudio2 className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        {langBadge === "English" && corrections.length === 0
+                        {isMultiSpeaker
+                          ? "Call recording"
+                          : langBadge === "English" && corrections.length === 0
                           ? "Voice note"
                           : "Voice note translation"}
                         {langBadge ? ` (${langBadge})` : ""}
                       </span>
+                      {isMultiSpeaker && (
+                        <span className="rounded bg-sky-100/80 px-1.5 py-0.5 text-[10px] font-medium text-sky-900">
+                          Multi-speaker
+                        </span>
+                      )}
                       {(corrections.length > 0 ||
                         (Boolean(vt.englishTranslation) && hasDifferentTranscript)) && (
                         <span className="rounded bg-emerald-100/80 px-1.5 py-0.5 text-[10px] font-medium text-[#005c4b]">
@@ -373,7 +398,27 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     </div>
                   </div>
 
-                  {(summaryText || keySpecs.length > 0) && (
+                  {participants.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      <span className="font-medium text-[#54656f]">Speakers:</span>
+                      {participants.map((p, idx) => (
+                        <span
+                          key={`${m.id}-vpart-${idx}`}
+                          className={`rounded px-1.5 py-0.5 font-medium border ${
+                            p.role === "CLASSIC_CONCEPTS"
+                              ? "bg-emerald-50 border-emerald-200 text-[#005c4b]"
+                              : p.role === "CUSTOMER"
+                              ? "bg-amber-50 border-amber-200 text-amber-900"
+                              : "bg-neutral-100 border-black/10 text-[#3b4a54]"
+                          }`}
+                        >
+                          {p.speaker}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {(summaryText || keySpecs.length > 0 || staffActions.length > 0) && (
                     <div className="rounded-md bg-white/85 border border-emerald-200/80 px-2.5 py-2 space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="text-[11px] font-semibold text-[#005c4b]">
@@ -402,14 +447,26 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                           ))}
                         </div>
                       )}
+                      {staffActions.length > 0 && (
+                        <div className="pt-1 border-t border-emerald-200/60 space-y-0.5 text-[11px] text-[#1f2c33]">
+                          <div className="font-semibold text-[#005c4b]">
+                            Next steps for staff:
+                          </div>
+                          {staffActions.map((act, idx) => (
+                            <div key={`${m.id}-vact-${idx}`} className="leading-snug">
+                              {idx + 1}. {act}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  <div className="space-y-1">
-                    {summaryText && (
+                  {dialogueTurns.length > 0 ? (
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-[#54656f]">
-                        <span>Full English transcript</span>
-                        {isLongWithSummary && (
+                        <span>Speaker-separated conversation ({dialogueTurns.length} turns)</span>
+                        {isLongDialogue && (
                           <button
                             type="button"
                             onClick={(ev) => {
@@ -420,13 +477,56 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                           >
                             {showFullVoiceTranscript
                               ? "Collapse"
-                              : "Show full transcript"}
+                              : `Show all ${dialogueTurns.length} turns`}
                           </button>
                         )}
                       </div>
-                    )}
-                    <p className="text-[#111b21] leading-snug">{visibleTranscript}</p>
-                  </div>
+                      <div className="space-y-1">
+                        {visibleTurns.map((turn, idx) => (
+                          <div
+                            key={`${m.id}-vturn-${idx}`}
+                            className="rounded bg-white/70 border border-black/8 px-2 py-1 text-[11.5px] leading-snug"
+                          >
+                            <span
+                              className={`font-semibold mr-1.5 ${
+                                turn.role === "CLASSIC_CONCEPTS"
+                                  ? "text-[#005c4b]"
+                                  : turn.role === "CUSTOMER"
+                                  ? "text-amber-900"
+                                  : "text-[#54656f]"
+                              }`}
+                            >
+                              {turn.speaker}:
+                            </span>
+                            <span className="text-[#111b21]">{turn.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {summaryText && (
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-[#54656f]">
+                          <span>Full English transcript</span>
+                          {isLongWithSummary && (
+                            <button
+                              type="button"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                setShowFullVoiceTranscript((v) => !v);
+                              }}
+                              className="text-[#008069] hover:text-[#005c4b] font-semibold cursor-pointer"
+                            >
+                              {showFullVoiceTranscript
+                                ? "Collapse"
+                                : "Show full transcript"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <p className="text-[#111b21] leading-snug">{visibleTranscript}</p>
+                    </div>
+                  )}
 
                   {corrections.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10.5px] text-[#54656f]">

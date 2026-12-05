@@ -95,16 +95,30 @@ export async function loadVoiceConversationContext(
   currentMessageId: string
 ): Promise<VoiceConversationContext> {
   const conv = getRawLibSqlClient("conversations");
-  const rowsRes = await conv.execute({
-    sql: `SELECT id, direction, sender_name, message_type, body, metadata_json, created_at
-          FROM messages
-          WHERE conversation_id = ?
-          ORDER BY created_at DESC
-          LIMIT 14`,
-    args: [conversationId],
-  });
+  const auth = getRawLibSqlClient("core_auth");
+  const [rowsRes, staffRes] = await Promise.all([
+    conv.execute({
+      sql: `SELECT id, direction, sender_name, message_type, body, metadata_json, created_at
+            FROM messages
+            WHERE conversation_id = ?
+            ORDER BY created_at DESC
+            LIMIT 14`,
+      args: [conversationId],
+    }),
+    auth
+      .execute(`SELECT name FROM users WHERE status = 'ACTIVE'`)
+      .catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
+  ]);
+
+  const knownStaffNames = new Set(
+    staffRes.rows
+      .map((u) => String(u.name || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
 
   const rows = [...rowsRes.rows].reverse() as Array<Record<string, unknown>>;
+  let audioSenderName: string | undefined;
+  let audioSenderRole: "OWNER_OR_STAFF" | "CUSTOMER" | undefined;
   const previousVoiceNotes: NonNullable<VoiceConversationContext["previousVoiceNotes"]> = [];
   const nearbyMediaSummaries: string[] = [];
   const nearbyImages: VoiceContextMediaImage[] = [];
@@ -112,13 +126,28 @@ export async function loadVoiceConversationContext(
 
   for (const r of rows) {
     const mid = String(r.id || "");
-    if (!mid || mid === currentMessageId) continue;
-    const senderName = String(r.sender_name || (r.direction === "OUTBOUND" ? "Staff" : "Customer"));
+    const rawSenderName = String(r.sender_name || "").trim();
+    const direction = String(r.direction || "").toUpperCase();
+    const meta = parseJsonMeta(r.metadata_json);
+
+    if (mid === currentMessageId) {
+      audioSenderName = rawSenderName || undefined;
+      const lowerSender = rawSenderName.toLowerCase();
+      const isInternalStaffFlag =
+        direction === "OUTBOUND" ||
+        direction === "INTERNAL" ||
+        Boolean(meta.isInternalStaff || meta.internalStaffSender) ||
+        knownStaffNames.has(lowerSender) ||
+        /hussain|husain|aqmar|classic concepts/i.test(lowerSender);
+      audioSenderRole = isInternalStaffFlag ? "OWNER_OR_STAFF" : "CUSTOMER";
+      continue;
+    }
+    if (!mid) continue;
+    const senderName = rawSenderName || (direction === "OUTBOUND" ? "Staff" : "Customer");
     if (senderName === "ACRIO") continue;
 
     const msgType = String(r.message_type || "TEXT").toUpperCase();
     const bodyText = String(r.body || "").trim();
-    const meta = parseJsonMeta(r.metadata_json);
     const createdAt = String(r.created_at || "");
 
     if (msgType === "AUDIO") {
@@ -191,6 +220,8 @@ export async function loadVoiceConversationContext(
   }
 
   return {
+    ...(audioSenderName ? { audioSenderName } : {}),
+    ...(audioSenderRole ? { audioSenderRole } : {}),
     previousVoiceNotes: previousVoiceNotes.slice(-3),
     nearbyMediaSummaries: nearbyMediaSummaries.slice(-4),
     nearbyImages: nearbyImages.slice(0, 2),
@@ -259,6 +290,12 @@ export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) 
       englishSummary: refined.englishSummary,
       requirementSummary: refined.requirementSummary,
       englishTranslation: refined.englishTranslation,
+      isMultiSpeakerCall: refined.isMultiSpeakerCall,
+      ...(refined.participants.length > 0 ? { participants: refined.participants } : {}),
+      ...(refined.dialogueTurns.length > 0 ? { dialogueTurns: refined.dialogueTurns } : {}),
+      ...(refined.staffActionItems.length > 0
+        ? { staffActionItems: refined.staffActionItems }
+        : {}),
       ...(refined.keySpecs.length > 0 ? { keySpecs: refined.keySpecs } : {}),
       ...(refined.pairedContextNote
         ? { pairedContextNote: refined.pairedContextNote }
