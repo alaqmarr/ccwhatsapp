@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   detectMessageLanguageHint,
+  isGenuineEnglishTranslationText,
   polishStaffOutboundMessage,
   translateInboundMessageToEnglish,
   translateStaffReplyToLanguage,
@@ -51,21 +52,36 @@ export async function handlePolishOutboundMessage(ctx: ConversationActionContext
 
   if (inputHint.isNonEnglish) {
     // Staff typed directly (or pre-translated) in Hindi / another non-English language.
-    // Keep the polished non-English text as nativeText and produce a real English translation for enhancedText.
-    nativeText = (res.enhancedText || rawText).trim();
+    // Convert Romanized drafts to native script when needed, and produce a genuine English translation (not Hinglish transliteration).
+    if (
+      inputHint.script === "ROMANIZED" &&
+      customerLanguage &&
+      customerLanguage.languageCode !== "en" &&
+      customerLanguage.script === "NATIVE"
+    ) {
+      const trNative = await translateStaffReplyToLanguage({
+        text: rawText,
+        targetLanguage: customerLanguage.languageName,
+        targetLanguageCode: customerLanguage.languageCode,
+        script: "NATIVE",
+        customerName,
+      }).catch(() => null);
+      nativeText =
+        trNative?.translatedText && trNative.translatedText.trim()
+          ? trNative.translatedText.trim()
+          : (res.enhancedText || rawText).trim();
+    } else {
+      nativeText = (res.enhancedText || rawText).trim();
+    }
+
     const trToEn = await translateInboundMessageToEnglish({
-      text: nativeText,
+      text: rawText,
       hint: inputHint,
     }).catch(() => null);
     const enCandidate = String(trToEn?.englishText || "").trim();
-    const enCandidateHint = detectMessageLanguageHint(enCandidate);
-    const sameAsNative =
-      enCandidate.toLowerCase().replace(/\s+/g, " ") ===
-      nativeText.toLowerCase().replace(/\s+/g, " ");
-    enhancedText =
-      enCandidate && enCandidateHint.script !== "NATIVE" && !sameAsNative
-        ? enCandidate
-        : "";
+    enhancedText = isGenuineEnglishTranslationText(nativeText, enCandidate)
+      ? enCandidate
+      : "";
   } else if (customerLanguage && customerLanguage.languageCode !== "en") {
     const tr = await translateStaffReplyToLanguage({
       text: res.enhancedText,

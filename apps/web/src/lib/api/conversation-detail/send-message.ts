@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import {
   detectMessageLanguageHint,
   formatWhatsAppOutboundText,
+  isGenuineEnglishTranslationText,
   isWhatsAppServiceWindowOpen,
   sendWhatsAppCloudMessage,
   translateInboundMessageToEnglish,
@@ -225,21 +226,9 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
       }
     | null
     | undefined;
-  const textNormKey = text.trim().toLowerCase().replace(/\s+/g, " ");
   const textLangHint = !isTemplate ? detectMessageLanguageHint(text) : null;
-  const isValidEnglishCandidate = (candidate: string): boolean => {
-    const clean = candidate.trim();
-    if (!clean) return false;
-    const hint = detectMessageLanguageHint(clean);
-    if (hint.script === "NATIVE") return false;
-    if (
-      textLangHint?.isNonEnglish &&
-      clean.toLowerCase().replace(/\s+/g, " ") === textNormKey
-    ) {
-      return false;
-    }
-    return true;
-  };
+  const isValidEnglishCandidate = (candidate: string): boolean =>
+    isGenuineEnglishTranslationText(text, candidate);
 
   let resolvedAiTranslation: {
     sourceLanguage: string;

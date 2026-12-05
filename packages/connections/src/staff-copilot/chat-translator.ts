@@ -98,6 +98,7 @@ STRICT RULES (FOLLOW EVERY RULE):
    - Return standard ISO 639-1 language code ("hi", "te", "ta", "kn", "ml", "mr", "gu", "bn", "pa", "or", "ur", "ar", etc.).
 4. FORMAT:
    - Use plain text or single-asterisk WhatsApp bold only where helpful. No markdown code fences around your final text value.
+   - CRITICAL ANTI-TRANSLITERATION RULE: NEVER output Romanized transliteration or phonetic spelling of the original language (for example, NEVER write Hinglish like "Ji sir, 10 piece mein adjust ho jayegi"). Always translate the actual MEANING into natural, pure English (for example "Yes sir, it can be adjusted in 10 pieces").
 
 Return ONLY valid JSON:
 {"sourceLanguage":"Hindi","sourceLanguageCode":"hi","englishText":"Clean everyday English translation"}`;
@@ -131,19 +132,131 @@ const ROMANIZED_HINDI_MARKERS = [
   "bataiye",
   "batao",
   "kitna",
+  "kitne",
+  "kitni",
   "kimat",
   "keemat",
   "kya aap",
+  "kya",
   "bhej do",
   "bhejo",
+  "bhejenge",
   "bhaiya",
   "karna hai",
+  "karna",
+  "karke",
+  "karne",
+  "karega",
+  "karegi",
+  "karenge",
+  "karo",
+  "kar denge",
+  "kar diya",
+  "kar do",
   "milega",
+  "milegi",
+  "milenge",
   "mil jayega",
   "samajh",
+  "aap",
   "aapka",
+  "aapko",
+  "apko",
+  "aapke",
   "hamara",
+  "hamare",
+  "humara",
   "delivery chahiye",
+  "mein",
+  "hai",
+  "hain",
+  "aur",
+  "nahi",
+  "nahin",
+  "jayega",
+  "jayegi",
+  "jayenge",
+  "ho jayega",
+  "ho jayegi",
+  "ho gaya",
+  "ho gayi",
+  "hoga",
+  "hogi",
+  "honge",
+  "hota",
+  "hoti",
+  "hote",
+  "lagta",
+  "lagti",
+  "lagega",
+  "lagegi",
+  "chalega",
+  "chalegi",
+  "pata chalega",
+  "pata",
+  "jab",
+  "pura",
+  "poora",
+  "puri",
+  "kyunki",
+  "kyuki",
+  "kyonki",
+  "kyun",
+  "kyon",
+  "woh",
+  "uske",
+  "uska",
+  "uski",
+  "usme",
+  "iske",
+  "iska",
+  "iski",
+  "isme",
+  "abhi",
+  "baad",
+  "pehle",
+  "bahut",
+  "bohot",
+  "sirf",
+  "bhi",
+  "toh",
+  "kuch",
+  "raha",
+  "rahi",
+  "rahe",
+  "rahega",
+  "rahegi",
+  "diya",
+  "dega",
+  "degi",
+  "denge",
+  "liye",
+  "wala",
+  "wali",
+  "wale",
+  "yeh",
+  "lekin",
+  "agar",
+  "phir",
+  "yaha",
+  "waha",
+  "kaha",
+  "kaise",
+  "sakta",
+  "sakti",
+  "sakte",
+  "padega",
+  "padegi",
+  "jaise",
+  "waise",
+  "theek",
+  "thik",
+  "bilkul",
+  "zaroor",
+  "jarur",
+  "dhanyawad",
+  "shukriya",
+  "batayenge",
 ];
 
 const ROMANIZED_TELUGU_MARKERS = [
@@ -251,6 +364,31 @@ export function detectMessageLanguageHint(
   };
 }
 
+/**
+ * Validates that a candidate English translation is genuine natural English
+ * and not empty, untranslated native script, Romanized transliteration (e.g. Hinglish),
+ * or an exact echo of a non-English source message.
+ */
+export function isGenuineEnglishTranslationText(
+  sourceText: string | null | undefined,
+  englishText: unknown
+): englishText is string {
+  const cleanEn = String(englishText || "").trim();
+  if (!cleanEn) return false;
+  const enHint = detectMessageLanguageHint(cleanEn);
+  if (enHint.isNonEnglish) return false;
+  const cleanSrc = String(sourceText || "").trim();
+  if (
+    cleanSrc &&
+    cleanEn.toLowerCase().replace(/\s+/g, " ") ===
+      cleanSrc.toLowerCase().replace(/\s+/g, " ")
+  ) {
+    const srcHint = detectMessageLanguageHint(cleanSrc);
+    if (srcHint.isNonEnglish) return false;
+  }
+  return true;
+}
+
 export async function translateInboundMessageToEnglish(params: {
   text: string;
   hint?: DetectedLanguageHint;
@@ -261,7 +399,7 @@ export async function translateInboundMessageToEnglish(params: {
   const hint = params.hint || detectMessageLanguageHint(clean);
   const cacheKey = clean.toLowerCase().replace(/\s+/g, " ");
   const memHit = getCached(inboundTranslationCache, cacheKey);
-  if (memHit) {
+  if (memHit && isGenuineEnglishTranslationText(clean, memHit.translation.englishText)) {
     return memHit.translation;
   }
 
@@ -272,7 +410,7 @@ export async function translateInboundMessageToEnglish(params: {
     text: clean,
   });
   const dbHit = await getSavedAiTranslation(dbKey).catch(() => null);
-  if (dbHit?.translatedText) {
+  if (dbHit?.translatedText && isGenuineEnglishTranslationText(clean, dbHit.translatedText)) {
     const restored: MessageAiTranslation = {
       sourceLanguage: dbHit.sourceLanguage || hint.languageName || "Non-English",
       sourceLanguageCode: dbHit.sourceLanguageCode || hint.languageCode || "und",
@@ -291,6 +429,46 @@ export async function translateInboundMessageToEnglish(params: {
   const apiKey = adminKey.apiKey || clientKey.apiKey;
   if (!apiKey) return null;
 
+  const parseTranslationAttempt = (
+    rawResponseText: string
+  ): {
+    sourceLanguage: string;
+    sourceLanguageCode: string;
+    englishText: string;
+  } | null => {
+    const parsed = parseClaudeJson<{
+      sourceLanguage?: string;
+      sourceLanguageCode?: string;
+      englishText?: string;
+    }>(rawResponseText);
+
+    const rawEnglish = String(
+      parsed?.englishText ||
+        extractHumanTextFromRawAiOutput(rawResponseText, [
+          "englishText",
+          "translation",
+          "answer",
+        ]) ||
+        ""
+    ).trim();
+    if (!rawEnglish || looksLikeLeakedAiJsonEnvelope(rawEnglish)) {
+      return null;
+    }
+    const candidate = formatWhatsAppOutboundText(sanitizePlainEnglish(rawEnglish));
+    if (!candidate) return null;
+    return {
+      sourceLanguage: String(
+        parsed?.sourceLanguage || hint.languageName || "Non-English"
+      ).trim(),
+      sourceLanguageCode: String(
+        parsed?.sourceLanguageCode || hint.languageCode || "und"
+      )
+        .trim()
+        .toLowerCase(),
+      englishText: candidate,
+    };
+  };
+
   const aiRes = await callClaudeHaikuMessagesDetailed({
     apiKey,
     system: INBOUND_TRANSLATE_SYSTEM_PROMPT,
@@ -308,30 +486,48 @@ export async function translateInboundMessageToEnglish(params: {
 
   if (!aiRes.ok || !aiRes.text) return null;
 
-  const parsed = parseClaudeJson<{
-    sourceLanguage?: string;
-    sourceLanguageCode?: string;
-    englishText?: string;
-  }>(aiRes.text);
+  let chosen = parseTranslationAttempt(aiRes.text);
+  if (!chosen) return null;
 
-  const rawEnglish = String(
-    parsed?.englishText ||
-      extractHumanTextFromRawAiOutput(aiRes.text, ["englishText", "translation", "answer"]) ||
-      ""
-  ).trim();
-  if (!rawEnglish || looksLikeLeakedAiJsonEnvelope(rawEnglish)) {
+  // Retry once with an explicit anti-transliteration correction if the model echoed Romanized Hinglish
+  if (!isGenuineEnglishTranslationText(clean, chosen.englishText)) {
+    const retryRes = await callClaudeHaikuMessagesDetailed({
+      apiKey,
+      system: INBOUND_TRANSLATE_SYSTEM_PROMPT,
+      cacheSystem: true,
+      disableThinking: true,
+      maxTokens: 520,
+      timeoutMs: 12000,
+      messages: [
+        {
+          role: "user",
+          content: `Detected language hint: ${hint.languageName} (${hint.languageCode})\nCustomer message:\n${clean}`,
+        },
+        {
+          role: "assistant",
+          content: JSON.stringify(chosen),
+        },
+        {
+          role: "user",
+          content:
+            "Your previous answer was Romanized transliteration (phonetic spelling), NOT pure English translation. Translate the actual meaning into natural everyday English words only, with zero Hindi/regional words.",
+        },
+      ],
+    });
+    if (retryRes.ok && retryRes.text) {
+      const retryParsed = parseTranslationAttempt(retryRes.text);
+      if (retryParsed) chosen = retryParsed;
+    }
+  }
+
+  if (!isGenuineEnglishTranslationText(clean, chosen.englishText)) {
     return null;
   }
 
-  const englishText = formatWhatsAppOutboundText(sanitizePlainEnglish(rawEnglish));
-  if (!englishText) return null;
-
   const translation: MessageAiTranslation = {
-    sourceLanguage: String(parsed?.sourceLanguage || hint.languageName || "Non-English").trim(),
-    sourceLanguageCode: String(parsed?.sourceLanguageCode || hint.languageCode || "und")
-      .trim()
-      .toLowerCase(),
-    englishText,
+    sourceLanguage: chosen.sourceLanguage,
+    sourceLanguageCode: chosen.sourceLanguageCode,
+    englishText: chosen.englishText,
     translatedAt: new Date().toISOString(),
     direction: "INBOUND_TO_EN",
   };

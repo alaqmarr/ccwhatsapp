@@ -2,6 +2,7 @@ import type { Client } from "@libsql/client";
 import { NextResponse } from "next/server";
 import {
   detectMessageLanguageHint,
+  isGenuineEnglishTranslationText,
   translateInboundMessageToEnglish,
   translateStaffReplyToLanguage,
   type DetectedLanguageHint,
@@ -39,16 +40,7 @@ function isValidServerEnglishTranslation(
   sourceText: string,
   englishText: unknown
 ): englishText is string {
-  const cleanEn = String(englishText || "").trim();
-  if (!cleanEn) return false;
-  const enHint = detectMessageLanguageHint(cleanEn);
-  if (enHint.script === "NATIVE") return false;
-  const cleanSrc = String(sourceText || "").trim();
-  if (cleanSrc && normalizeCaptionKey(cleanEn) === normalizeCaptionKey(cleanSrc)) {
-    const srcHint = detectMessageLanguageHint(cleanSrc);
-    if (srcHint.isNonEnglish) return false;
-  }
-  return true;
+  return isGenuineEnglishTranslationText(sourceText, englishText);
 }
 
 function getCaptionHintFromAttachmentsMeta(meta: Record<string, unknown>): string[] {
