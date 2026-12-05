@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import type { StaffOption, TeamMemberPhotoEntry } from "@/lib/inbox-server-data";
 import type { HeaderPresenceViewer } from "./InboxChatHeader";
-import { getInitials } from "./inbox-helpers";
+import { getInitials, resolveStaffPhotoForSender } from "./inbox-helpers";
 
 export interface PresenceBubbleCopy {
   isTyping: boolean;
@@ -11,6 +12,7 @@ export interface PresenceBubbleCopy {
   subline: string;
   tooltip: string;
   primaryInitials: string;
+  primaryName: string;
 }
 
 export function formatPresenceBubbleCopy(
@@ -62,16 +64,23 @@ export function formatPresenceBubbleCopy(
     subline,
     tooltip,
     primaryInitials,
+    primaryName: primary?.userName || "Teammate",
   };
 }
 
 function AnimatedPeekingSticker({
   isTyping,
   primaryInitials,
+  primaryPhotoUrl,
+  primaryName,
 }: {
   isTyping: boolean;
   primaryInitials: string;
+  primaryPhotoUrl?: string | null;
+  primaryName: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showPhoto = Boolean(primaryPhotoUrl && failedUrl !== primaryPhotoUrl);
   return (
     <div
       aria-hidden="true"
@@ -200,28 +209,51 @@ function AnimatedPeekingSticker({
         )}
       </svg>
 
-      {/* Initials badge in bottom-right corner */}
-      <span
-        className={`absolute -bottom-1 -right-1 w-4.5 h-4.5 rounded-full text-[9px] font-bold flex items-center justify-center ring-2 ring-white shadow-2xs ${
-          isTyping
-            ? "bg-amber-600 text-white"
-            : "bg-[#008069] text-white"
-        }`}
-      >
-        {primaryInitials}
-      </span>
+      {/* Portrait or initials badge in bottom-right corner */}
+      {showPhoto && primaryPhotoUrl ? (
+        <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full overflow-hidden ring-2 ring-white shadow-2xs bg-neutral-100">
+          <img
+            src={primaryPhotoUrl}
+            alt={primaryName}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setFailedUrl(primaryPhotoUrl)}
+            className="w-full h-full object-cover object-top"
+          />
+        </span>
+      ) : (
+        <span
+          className={`absolute -bottom-1 -right-1 w-4.5 h-4.5 rounded-full text-[9px] font-bold flex items-center justify-center ring-2 ring-white shadow-2xs ${
+            isTyping
+              ? "bg-amber-600 text-white"
+              : "bg-[#008069] text-white"
+          }`}
+        >
+          {primaryInitials}
+        </span>
+      )}
     </div>
   );
 }
 
 export const ChatPresenceBubble = React.memo(function ChatPresenceBubble({
   viewers,
+  staffList,
+  teamPhotos,
 }: {
   viewers: HeaderPresenceViewer[];
+  staffList?: StaffOption[];
+  teamPhotos?: TeamMemberPhotoEntry[];
 }) {
   if (!viewers || viewers.length === 0) return null;
 
   const copy = formatPresenceBubbleCopy(viewers);
+  const primaryPhotoUrl = resolveStaffPhotoForSender(
+    copy.primaryName,
+    staffList,
+    teamPhotos
+  );
 
   return (
     <div className="flex justify-start my-1" data-testid="chat-presence-bubble">
@@ -236,6 +268,8 @@ export const ChatPresenceBubble = React.memo(function ChatPresenceBubble({
         <AnimatedPeekingSticker
           isTyping={copy.isTyping}
           primaryInitials={copy.primaryInitials}
+          primaryPhotoUrl={primaryPhotoUrl}
+          primaryName={copy.primaryName}
         />
 
         <div className="min-w-0 pr-1">

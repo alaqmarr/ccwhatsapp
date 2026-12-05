@@ -1,6 +1,8 @@
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
+  getVerifiedLiveBrandAndTeamInfo,
+  matchStaffPhotoFromTeamDirectory,
   parseConversationCollaborators,
 } from "@cc/database";
 import { canAssignToDev, type UserRole } from "@cc/rbac";
@@ -23,6 +25,7 @@ import type {
   InitialInboxPayload,
   QuickReplyItem,
   StaffOption,
+  TeamMemberPhotoEntry,
   TeamOption,
 } from "./types";
 
@@ -78,6 +81,7 @@ export async function getInitialInboxPayload(params: {
     templatesRes,
     quickRepliesRes,
     internalTeamMap,
+    brandTeamInfo,
   ] = await Promise.all([
       conv.execute(
         `SELECT c.*
@@ -91,7 +95,7 @@ export async function getInitialInboxPayload(params: {
       ),
       conv.execute(`SELECT * FROM teams ORDER BY priority_rank ASC, name ASC`),
       auth.execute(
-        `SELECT id, name, role, department, COALESCE(assignments_enabled, 1) AS assignments_enabled, chat_filter_enabled
+        `SELECT id, name, email, whatsapp_number, role, department, COALESCE(assignments_enabled, 1) AS assignments_enabled, chat_filter_enabled
          FROM users
          WHERE status = 'ACTIVE' AND role != 'CLIENT'
          ORDER BY name ASC`
@@ -113,6 +117,10 @@ export async function getInitialInboxPayload(params: {
         })
         .catch(() => ({ rows: [] as Record<string, unknown>[] })),
       getInternalTeamPhoneMap(),
+      Promise.race([
+        getVerifiedLiveBrandAndTeamInfo().catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]),
     ]);
 
   const missingIds = threadsRes.rows
@@ -195,6 +203,15 @@ export async function getInitialInboxPayload(params: {
     p1WaitMinutes: Number(t.p1_wait_minutes ?? 12),
   }));
 
+  const ccTeamMembers = brandTeamInfo?.teamMembers || [];
+  const teamPhotos: TeamMemberPhotoEntry[] = ccTeamMembers
+    .filter((m): m is typeof m & { photoUrl: string } => Boolean(m.photoUrl))
+    .map((m) => ({
+      name: m.name,
+      position: m.position,
+      photoUrl: m.photoUrl,
+    }));
+
   const allowDevAssign = canAssignToDev(params.userRole);
   const staffList: StaffOption[] = staffRes.rows
     .filter(
@@ -209,6 +226,14 @@ export async function getInitialInboxPayload(params: {
       role: String(s.role),
       department: String(s.department || "Operations"),
       assignmentsEnabled: Number(s.assignments_enabled ?? 1) !== 0,
+      photoUrl: matchStaffPhotoFromTeamDirectory(
+        {
+          name: String(s.name),
+          email: s.email ? String(s.email) : null,
+          whatsappNumber: s.whatsapp_number ? String(s.whatsapp_number) : null,
+        },
+        ccTeamMembers
+      ),
     }));
 
   const templates: ApprovedTemplateOption[] = templatesRes.rows.map((tpl) =>
@@ -280,6 +305,7 @@ export async function getInitialInboxPayload(params: {
     requestedChatId: params.selectedConversationId,
     teams,
     staffList,
+    teamPhotos,
     templates,
     quickReplies,
   };

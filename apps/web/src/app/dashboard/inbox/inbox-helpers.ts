@@ -14,6 +14,8 @@ import type {
   ChatMessage,
   CustomerSharedMediaRecord,
   QuotedMessageRef,
+  StaffOption,
+  TeamMemberPhotoEntry,
 } from "@/lib/inbox-server-data";
 
 /** Toast text after saving a note: says who was pinged and whether ACRIO is answering. */
@@ -1129,4 +1131,132 @@ export function needsVoiceTranscriptUpgrade(
     }
   }
   return false;
+}
+
+const NON_HUMAN_STAFF_SENDER_RE =
+  /^(?:acrio|system|classic\s*concepts|wait-time\s*escalation|acrio\s*auto-handler|bot|auto|internal\s*note)$/i;
+
+function cleanSenderNameForPhoto(rawName: string): string {
+  return String(rawName || "")
+    .replace(/\s+via\s+acrio\b/gi, "")
+    .replace(/\s*\([^)]*\)\s*/g, " ")
+    .replace(/\s*•\s*.*$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function splitSignificantNameWords(name: string): string[] {
+  const words = name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const noSingleInitial = words.filter((w) => w.length > 1);
+  return noSingleInitial.length >= 2 ? noSingleInitial : words;
+}
+
+function surnameDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a || !b) return 99;
+  const cols = b.length + 1;
+  const dp: number[] = Array.from({ length: cols }, (_, idx) => idx);
+  for (let i = 1; i <= a.length; i += 1) {
+    let prevDiag = dp[0]!;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const temp = dp[j]!;
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j]! + 1, dp[j - 1]! + 1, prevDiag + cost);
+      prevDiag = temp;
+    }
+  }
+  return dp[b.length]!;
+}
+
+/**
+ * Resolves a human staff member's official Classic Concepts photo URL for message bubbles,
+ * notes, and live presence indicators. Returns `null` for ACRIO/system senders.
+ */
+export function resolveStaffPhotoForSender(
+  senderName: string | null | undefined,
+  staffList?: StaffOption[],
+  teamPhotos?: TeamMemberPhotoEntry[]
+): string | null {
+  const cleaned = cleanSenderNameForPhoto(String(senderName || ""));
+  if (!cleaned || NON_HUMAN_STAFF_SENDER_RE.test(cleaned)) {
+    return null;
+  }
+
+  const candidates: Array<{ name: string; photoUrl: string }> = [];
+  for (const s of staffList || []) {
+    if (s.photoUrl) {
+      candidates.push({ name: s.name, photoUrl: s.photoUrl });
+    }
+  }
+  for (const t of teamPhotos || []) {
+    if (t.photoUrl) {
+      candidates.push({ name: t.name, photoUrl: t.photoUrl });
+    }
+  }
+  if (candidates.length === 0) return null;
+
+  const targetExact = cleaned.toLowerCase();
+  for (const c of candidates) {
+    if (cleanSenderNameForPhoto(c.name).toLowerCase() === targetExact) {
+      return c.photoUrl;
+    }
+  }
+
+  const targetWords = splitSignificantNameWords(cleaned);
+  if (targetWords.length === 0) return null;
+  const targetJoined = targetWords.join(" ");
+
+  for (const c of candidates) {
+    const candWords = splitSignificantNameWords(cleanSenderNameForPhoto(c.name));
+    if (candWords.join(" ") === targetJoined) {
+      return c.photoUrl;
+    }
+    if (targetWords.length >= 2 && candWords.length >= 2) {
+      const shorter = targetWords.length <= candWords.length ? targetWords : candWords;
+      const longerSet = new Set(
+        targetWords.length <= candWords.length ? candWords : targetWords
+      );
+      if (shorter.every((w) => longerSet.has(w))) {
+        return c.photoUrl;
+      }
+    }
+  }
+
+  if (targetWords.length >= 2) {
+    const firstT = targetWords[0]!;
+    const lastT = targetWords[targetWords.length - 1]!;
+    for (const c of candidates) {
+      const candWords = splitSignificantNameWords(cleanSenderNameForPhoto(c.name));
+      if (candWords.length < 2) continue;
+      if (
+        firstT === candWords[0] &&
+        surnameDistance(lastT, candWords[candWords.length - 1]!) <= 2
+      ) {
+        return c.photoUrl;
+      }
+    }
+  }
+
+  const firstT = targetWords[0]!;
+  if (firstT.length >= 3) {
+    const seenUrls = new Set<string>();
+    const matches: string[] = [];
+    for (const c of candidates) {
+      const candWords = splitSignificantNameWords(cleanSenderNameForPhoto(c.name));
+      if (candWords[0] === firstT && !seenUrls.has(c.photoUrl)) {
+        seenUrls.add(c.photoUrl);
+        matches.push(c.photoUrl);
+      }
+    }
+    if (matches.length === 1) {
+      return matches[0] || null;
+    }
+  }
+
+  return null;
 }

@@ -27,7 +27,12 @@ import {
   extractMessageMedia,
   type NormalizedMessageMedia,
 } from "@/components/MediaAttachmentTools";
-import type { ChatMessage, QuotedMessageRef } from "@/lib/inbox-server-data";
+import type {
+  ChatMessage,
+  QuotedMessageRef,
+  StaffOption,
+  TeamMemberPhotoEntry,
+} from "@/lib/inbox-server-data";
 import {
   detectClientNonEnglishHint,
   extractCtaButton,
@@ -35,15 +40,19 @@ import {
   extractQuotedReply,
   isStandaloneMediaPlaceholder,
   isValidEnglishTranslation,
+  resolveStaffPhotoForSender,
   type MessageAiTranslationData,
   type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
 import { VoiceNoteInsightCard } from "./VoiceNoteInsightCard";
 import { QuotedReplyCard } from "./QuotedReplyCard";
+import { StaffAvatar } from "./StaffAvatar";
 
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: m,
   allMessages,
+  staffList,
+  teamPhotos,
   isHighlighted,
   aiTranslation,
   isTranslating,
@@ -63,6 +72,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 }: {
   message: ChatMessage;
   allMessages?: ChatMessage[];
+  staffList?: StaffOption[];
+  teamPhotos?: TeamMemberPhotoEntry[];
   isHighlighted: boolean;
   aiTranslation?: MessageAiTranslationData | null;
   isTranslating?: boolean;
@@ -103,11 +114,17 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 
   const isAcrioBubble = m.billingCategory === "ACRIO";
   const isTemplateBubble = m.messageType === "TEMPLATE";
+  const isAcrioSender =
+    isAcrioBubble || /^acrio\b/i.test(String(m.senderName || "").trim());
+  const replyAvatarPhotoUrl =
+    isOutbound && !isAcrioSender
+      ? resolveStaffPhotoForSender(m.senderName, staffList, teamPhotos)
+      : null;
 
   return (
     <div
       id={`chat-msg-${m.id}`}
-      className={`group flex ${isOutbound ? "justify-end" : "justify-start"}`}
+      className={`group flex ${isOutbound ? "justify-end items-end gap-2" : "justify-start"}`}
     >
       <div
         onDoubleClick={() => onStartReplyToMessage(m)}
@@ -117,7 +134,11 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           if (target?.closest("a,button,video,audio,input")) return;
           setMobileActionsOpen((v) => !v);
         }}
-        className={`max-w-[92%] sm:max-w-[80%] lg:max-w-[70%] rounded-2xl px-3.5 py-2 cc-bubble-surface relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
+        className={`rounded-2xl px-3.5 py-2 cc-bubble-surface relative transition-colors duration-200 min-w-0 [overflow-wrap:anywhere] ${
+          isOutbound
+            ? "max-w-[calc(100%-2.5rem)] sm:max-w-[78%] lg:max-w-[68%]"
+            : "max-w-[92%] sm:max-w-[80%] lg:max-w-[70%]"
+        } ${
           isHighlighted
             ? "ring-2 ring-[#00a884] bg-[#fff8d6] text-[#111b21]"
             : isOutbound
@@ -626,6 +647,15 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             );
           })()}
       </div>
+      {isOutbound && (
+        <StaffAvatar
+          name={m.senderName}
+          photoUrl={replyAvatarPhotoUrl}
+          isAcrio={isAcrioSender}
+          size="sm"
+          className="mb-0.5"
+        />
+      )}
     </div>
   );
 });

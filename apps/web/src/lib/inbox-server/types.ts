@@ -171,12 +171,19 @@ export interface TeamOption {
   p1WaitMinutes: number;
 }
 
+export interface TeamMemberPhotoEntry {
+  name: string;
+  position?: string;
+  photoUrl: string;
+}
+
 export interface StaffOption {
   id: string;
   name: string;
   role: string;
   department: string;
   assignmentsEnabled?: boolean;
+  photoUrl?: string | null;
 }
 
 export interface TemplateVariableSpecOption {
@@ -283,6 +290,7 @@ export interface InitialInboxPayload {
   requestedChatId?: string;
   teams: TeamOption[];
   staffList: StaffOption[];
+  teamPhotos?: TeamMemberPhotoEntry[];
   templates: ApprovedTemplateOption[];
   quickReplies: QuickReplyItem[];
 }

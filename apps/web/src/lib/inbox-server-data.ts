@@ -11,6 +11,7 @@ export type {
   AcrioCopilot,
   TeamOption,
   StaffOption,
+  TeamMemberPhotoEntry,
   TemplateVariableSpecOption,
   ApprovedTemplateOption,
   CustomLinkItem,

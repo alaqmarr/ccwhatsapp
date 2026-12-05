@@ -29,6 +29,7 @@ import type {
   CustomerSharedMediaRecord,
   QuotedMessageRef,
   StaffOption,
+  TeamMemberPhotoEntry,
 } from "@/lib/inbox-server-data";
 import {
   detectClientNonEnglishHint,
@@ -36,18 +37,21 @@ import {
   extractNoteAttachments,
   extractQuotedReply,
   normalizeTranslationTextKey,
+  resolveStaffPhotoForSender,
   stripRedundantPanelAttachmentLine,
   type MessageAiTranslationData,
 } from "./inbox-helpers";
 import { InternalNoteAcrioActions } from "./InternalNoteAcrioActions";
 import { InternalNoteMistakeGuard } from "./InternalNoteMistakeGuard";
 import { QuotedReplyCard } from "./QuotedReplyCard";
+import { StaffAvatar } from "./StaffAvatar";
 
 export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   message: m,
   allMessages,
   sharedMediaVault,
   staffList,
+  teamPhotos,
   isHighlighted,
   isAssignedToCurrentUser,
   acrioActionBusyId,
@@ -73,6 +77,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   allMessages?: ChatMessage[];
   sharedMediaVault?: CustomerSharedMediaRecord[];
   staffList: StaffOption[];
+  teamPhotos?: TeamMemberPhotoEntry[];
   isHighlighted: boolean;
   isAssignedToCurrentUser: boolean;
   acrioActionBusyId: string | null;
@@ -110,6 +115,9 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   const [hideBodyTranslation, setHideBodyTranslation] = useState(false);
   const [hiddenCaptionKeys, setHiddenCaptionKeys] = useState<Record<string, boolean>>({});
   const isAcrioNote = m.senderName === "ACRIO";
+  const authorPhotoUrl = !isAcrioNote
+    ? resolveStaffPhotoForSender(m.senderName, staffList, teamPhotos)
+    : null;
   const [shouldStreamBody] = useState<boolean>(() => {
     if (!isAcrioNote || !m.body.trim()) return false;
     const createdMs = new Date(m.createdAt).getTime();
@@ -188,7 +196,14 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
                 label="ACRIO private answer"
               />
             ) : (
-              <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+              <>
+                <StaffAvatar
+                  name={m.senderName}
+                  photoUrl={authorPhotoUrl}
+                  size="xs"
+                />
+                <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+              </>
             )}
             <span
               className={`truncate ${

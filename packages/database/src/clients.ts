@@ -80,6 +80,8 @@ export {
 
 export {
   getVerifiedLiveBrandAndTeamInfo,
+  matchStaffPhotoFromTeamDirectory,
+  normalizeClassicConceptsPhotoUrl,
   type ClassicConceptsTeamMemberInfo,
   type VerifiedGoogleMapsDetails,
 } from "./clients/brand-team-info";

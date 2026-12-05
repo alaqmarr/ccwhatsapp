@@ -12,6 +12,7 @@ import type {
   InitialInboxPayload,
   QuickReplyItem,
   StaffOption,
+  TeamMemberPhotoEntry,
   TeamOption,
 } from "@/lib/inbox-server-data";
 import { mergeChatAndVaultSharedMedia } from "./inbox-helpers";
@@ -58,6 +59,7 @@ export function InboxClient({
 
   const [teams, setTeams] = useState<TeamOption[]>(initialData.teams);
   const [staffList] = useState<StaffOption[]>(initialData.staffList);
+  const teamPhotos: TeamMemberPhotoEntry[] = initialData.teamPhotos || [];
   const [templates] = useState<ApprovedTemplateOption[]>(initialData.templates);
   const [customQuickReplies, setCustomQuickReplies] = useState<QuickReplyItem[]>(
     initialData.quickReplies || []
@@ -596,6 +598,7 @@ export function InboxClient({
         loadingOlderMessages={rt.loadingOlderMessages}
         handleLoadOlderMessages={rt.handleLoadOlderMessages}
         staffList={staffList}
+        teamPhotos={teamPhotos}
         isAssignedToCurrentUser={isAssignedToCurrentUser}
         highlightedMsgId={highlightedMsgId}
         acrioActionBusyId={msgActions.acrioActionBusyId}

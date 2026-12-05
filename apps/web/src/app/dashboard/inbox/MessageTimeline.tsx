@@ -22,6 +22,7 @@ import type {
   CustomerSharedMediaRecord,
   QuotedMessageRef,
   StaffOption,
+  TeamMemberPhotoEntry,
 } from "@/lib/inbox-server-data";
 import type { TemplateCustomerContext } from "@/lib/template-variables";
 import { AssignmentEventCard } from "./AssignmentEventCard";
@@ -59,6 +60,7 @@ export function MessageTimeline({
   nowMs,
   windowOpen,
   staffList,
+  teamPhotos,
   isAssignedToCurrentUser,
   highlightedMsgId,
   acrioActionBusyId,
@@ -105,6 +107,7 @@ export function MessageTimeline({
   nowMs: number;
   windowOpen?: boolean;
   staffList: StaffOption[];
+  teamPhotos?: TeamMemberPhotoEntry[];
   isAssignedToCurrentUser: boolean;
   highlightedMsgId: string | null;
   acrioActionBusyId: string | null;
@@ -478,7 +481,11 @@ export function MessageTimeline({
               )}
 
               {row.kind === "live_presence_bubble" && (
-                <ChatPresenceBubble viewers={otherViewers} />
+                <ChatPresenceBubble
+                  viewers={otherViewers}
+                  staffList={staffList}
+                  teamPhotos={teamPhotos}
+                />
               )}
 
               {row.kind === "message" &&
@@ -495,6 +502,7 @@ export function MessageTimeline({
                     allMessages={messages}
                     sharedMediaVault={sharedMediaVault}
                     staffList={staffList}
+                    teamPhotos={teamPhotos}
                     isHighlighted={highlightedMsgId === row.message.id}
                     isAssignedToCurrentUser={isAssignedToCurrentUser}
                     acrioActionBusyId={acrioActionBusyId}
@@ -522,6 +530,8 @@ export function MessageTimeline({
                   <ChatMessageBubble
                     message={row.message}
                     allMessages={messages}
+                    staffList={staffList}
+                    teamPhotos={teamPhotos}
                     isHighlighted={highlightedMsgId === row.message.id}
                     aiTranslation={translationsByMsgId?.[row.message.id] || null}
                     isTranslating={Boolean(translatingMsgIds?.has(row.message.id))}

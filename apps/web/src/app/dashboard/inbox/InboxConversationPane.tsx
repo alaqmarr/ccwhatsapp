@@ -30,6 +30,7 @@ import type {
   ConversationDetailBundle,
   QuotedMessageRef,
   StaffOption,
+  TeamMemberPhotoEntry,
 } from "@/lib/inbox-server-data";
 import { InboxChatHeader, type HeaderPresenceViewer } from "./InboxChatHeader";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
@@ -83,6 +84,7 @@ export function InboxConversationPane({
   loadingOlderMessages,
   handleLoadOlderMessages,
   staffList,
+  teamPhotos,
   isAssignedToCurrentUser,
   highlightedMsgId,
   acrioActionBusyId,
@@ -219,6 +221,7 @@ export function InboxConversationPane({
   loadingOlderMessages: boolean;
   handleLoadOlderMessages: () => Promise<void>;
   staffList: StaffOption[];
+  teamPhotos?: TeamMemberPhotoEntry[];
   isAssignedToCurrentUser: boolean;
   highlightedMsgId: string | null;
   acrioActionBusyId: string | null;
@@ -1411,6 +1414,7 @@ export function InboxConversationPane({
             nowMs={nowMs}
             windowOpen={windowOpen}
             staffList={staffList}
+            teamPhotos={teamPhotos}
             isAssignedToCurrentUser={isAssignedToCurrentUser}
             highlightedMsgId={highlightedMsgId}
             acrioActionBusyId={acrioActionBusyId}
