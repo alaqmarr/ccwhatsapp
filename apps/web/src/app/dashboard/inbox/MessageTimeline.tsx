@@ -26,7 +26,9 @@ import type {
 import type { TemplateCustomerContext } from "@/lib/template-variables";
 import { AssignmentEventCard } from "./AssignmentEventCard";
 import { ChatMessageBubble } from "./ChatMessageBubble";
+import { ChatPresenceBubble } from "./ChatPresenceBubble";
 import { EmptyChatStarterTemplates } from "./EmptyChatStarterTemplates";
+import type { HeaderPresenceViewer } from "./InboxChatHeader";
 import type { MessageAiTranslationData } from "./inbox-helpers";
 import { InternalNoteBubble } from "./InternalNoteBubble";
 
@@ -42,7 +44,8 @@ type TimelineRow =
       mode: "NOTE_REPLY" | "SUMMARY";
       prompt?: string;
     }
-  | { key: string; kind: "resolved_footer" };
+  | { key: string; kind: "resolved_footer" }
+  | { key: string; kind: "live_presence_bubble" };
 
 export function MessageTimeline({
   conversationId,
@@ -60,6 +63,7 @@ export function MessageTimeline({
   highlightedMsgId,
   acrioActionBusyId,
   pendingAcrioCard,
+  otherViewers = [],
   onStartReplyToMessage,
   onStartNoteReplyToMessage,
   onJumpToQuotedMessage,
@@ -105,6 +109,7 @@ export function MessageTimeline({
   highlightedMsgId: string | null;
   acrioActionBusyId: string | null;
   pendingAcrioCard?: { mode: "NOTE_REPLY" | "SUMMARY"; prompt?: string } | null;
+  otherViewers?: HeaderPresenceViewer[];
   onStartReplyToMessage: (m: ChatMessage) => void;
   onStartNoteReplyToMessage: (m: ChatMessage) => void;
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
@@ -147,6 +152,7 @@ export function MessageTimeline({
   const lastConvIdRef = useRef<string | null>(null);
   const prevLenRef = useRef<number>(0);
   const prevFirstIdRef = useRef<string | null>(null);
+  const prevViewersCountRef = useRef<number>(0);
   const isNearBottomRef = useRef<boolean>(true);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
 
@@ -200,12 +206,16 @@ export function MessageTimeline({
     if (conversationStatus === "RESOLVED") {
       out.push({ key: "resolved_footer", kind: "resolved_footer" });
     }
+    if (otherViewers.length > 0) {
+      out.push({ key: "live_presence_bubble", kind: "live_presence_bubble" });
+    }
     return out;
   }, [
     conversationStatus,
     hasOlderMessages,
     hasWhatsAppMessages,
     messages,
+    otherViewers.length,
     pendingAcrioCard,
     todayRefMs,
   ]);
@@ -221,6 +231,7 @@ export function MessageTimeline({
       if (row.kind === "date_separator") return 42;
       if (row.kind === "pending_acrio_note") return 148;
       if (row.kind === "resolved_footer") return 80;
+      if (row.kind === "live_presence_bubble") return 76;
       if (row.message.messageType === "ASSIGNMENT_EVENT") return 110;
       return 96;
     },
@@ -256,9 +267,12 @@ export function MessageTimeline({
     const prevLen = prevLenRef.current;
     const deltaCount = messages.length - prevLen;
 
+    const prevViewersCount = prevViewersCountRef.current;
+
     lastConvIdRef.current = conversationId;
     prevLenRef.current = messages.length;
     prevFirstIdRef.current = firstMsgId;
+    prevViewersCountRef.current = otherViewers.length;
 
     if (isSwitching) {
       isNearBottomRef.current = true;
@@ -280,7 +294,12 @@ export function MessageTimeline({
       return;
     }
 
-    if ((deltaCount > 0 || Boolean(pendingAcrioCard)) && isNearBottomRef.current) {
+    if (
+      (deltaCount > 0 ||
+        Boolean(pendingAcrioCard) ||
+        otherViewers.length > prevViewersCount) &&
+      isNearBottomRef.current
+    ) {
       requestAnimationFrame(() => {
         rowVirtualizer.scrollToIndex(rows.length - 1, {
           align: "end",
@@ -288,7 +307,7 @@ export function MessageTimeline({
         });
       });
     }
-  }, [conversationId, messages, pendingAcrioCard, rowVirtualizer, rows]);
+  }, [conversationId, messages, otherViewers.length, pendingAcrioCard, rowVirtualizer, rows]);
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
@@ -456,6 +475,10 @@ export function MessageTimeline({
                     Reopen
                   </button>
                 </div>
+              )}
+
+              {row.kind === "live_presence_bubble" && (
+                <ChatPresenceBubble viewers={otherViewers} />
               )}
 
               {row.kind === "message" &&

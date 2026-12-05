@@ -47,7 +47,6 @@ export function InboxChatHeader({
   hasUnreadOutboundByCustomer,
   summarizingChat,
   takingOver,
-  otherViewers = [],
   onGenerateSummary,
   onTakeOverChat,
   onSmartAssignSalesP0,
@@ -201,34 +200,6 @@ export function InboxChatHeader({
               {syncingThread && (
                 <span className="text-[11px] text-[#667781] shrink-0">Syncing...</span>
               )}
-              {otherViewers.length > 0 && (() => {
-                const typingUser = otherViewers.find((v) => v.state === "TYPING");
-                const primary = typingUser || otherViewers[0];
-                const firstName = primary.userName.split(" ")[0] || primary.userName;
-                const extraCount = otherViewers.length - 1;
-                const label = typingUser
-                  ? `${firstName} is typing...`
-                  : extraCount > 0
-                  ? `${firstName} +${extraCount} viewing`
-                  : `${firstName} is viewing`;
-                return (
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
-                      typingUser
-                        ? "bg-amber-100 text-amber-900 border border-amber-200"
-                        : "bg-sky-50 text-sky-800 border border-sky-200"
-                    }`}
-                    title={otherViewers.map((v) => `${v.userName} (${v.state.toLowerCase()})`).join(", ")}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        typingUser ? "bg-amber-500 animate-pulse" : "bg-sky-500"
-                      }`}
-                    />
-                    <span>{label}</span>
-                  </span>
-                );
-              })()}
             </div>
             <div className="flex items-center gap-1.5 text-[11.5px] text-[#54656f] truncate">
               <span className="truncate">

@@ -1302,7 +1302,6 @@ export function InboxConversationPane({
             hasUnreadOutboundByCustomer={hasUnreadOutboundByCustomer}
             summarizingChat={summarizingChat}
             takingOver={takingOver}
-            otherViewers={otherViewers}
             onGenerateSummary={() => void handleGenerateSummary()}
             onTakeOverChat={() => void handleTakeOverChat()}
             onSmartAssignSalesP0={() => void handleSmartAssignSalesP0()}
@@ -1416,6 +1415,7 @@ export function InboxConversationPane({
             highlightedMsgId={highlightedMsgId}
             acrioActionBusyId={acrioActionBusyId}
             pendingAcrioCard={pendingAcrioCard}
+            otherViewers={otherViewers}
             onStartReplyToMessage={startReplyToMessage}
             onStartNoteReplyToMessage={(m) => {
               startReplyToMessage(m);
