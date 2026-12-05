@@ -138,7 +138,7 @@ export function MessageTimeline({
   translatingMsgIds?: ReadonlySet<string>;
   onTranslateMessage?: (msgId: string) => void;
   transcribingVoiceMsgIds?: ReadonlySet<string>;
-  onTranscribeVoiceNote?: (msgId: string) => void;
+  onTranscribeVoiceNote?: (msgId: string, forceRetranscribe?: boolean) => void;
   extractingSpecMsgIds?: ReadonlySet<string>;
   onExtractMediaSpecs?: (msgId: string) => void;
   scrollTargetRef?: React.MutableRefObject<((msgId: string) => void) | null>;

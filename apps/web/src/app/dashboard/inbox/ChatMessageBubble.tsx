@@ -36,7 +36,9 @@ import {
   extractQuotedReply,
   isStandaloneMediaPlaceholder,
   isValidEnglishTranslation,
+  needsVoiceTranscriptUpgrade,
   type MessageAiTranslationData,
+  type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
 
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
@@ -71,7 +73,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   onCopyToast: (msg: string) => void;
   onRetryFailedMessage?: (messageId: string, opts?: { asDocument?: boolean }) => void;
   onOpenTemplateDialog?: () => void;
-  onTranscribeVoiceNote?: (msgId: string) => void;
+  onTranscribeVoiceNote?: (msgId: string, forceRetranscribe?: boolean) => void;
   isTranscribingVoice?: boolean;
   onExtractMediaSpecs?: (msgId: string) => void;
   isExtractingSpecs?: boolean;
@@ -252,40 +254,110 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
         {msgMedia?.mediaType === "AUDIO" &&
           (() => {
             const vt = m.metadata?.voiceTranscript as
-              | {
-                  transcript?: string;
-                  englishSummary?: string;
-                  detectedLanguage?: string;
-                }
+              | VoiceTranscriptMetadata
               | undefined;
-            if (vt?.englishSummary || vt?.transcript) {
-              const summaryText = vt.englishSummary || vt.transcript || "";
+            if (vt?.englishTranslation || vt?.englishSummary || vt?.transcript) {
+              const needsUpgrade = needsVoiceTranscriptUpgrade(vt);
+              const mainText =
+                vt.englishTranslation || vt.englishSummary || vt.transcript || "";
+              const summaryText =
+                vt.englishSummary &&
+                vt.englishSummary !== mainText &&
+                !needsVoiceTranscriptUpgrade({
+                  transcript: vt.transcript,
+                  englishTranslation: vt.englishSummary,
+                })
+                  ? vt.englishSummary
+                  : "";
+              const corrections = Array.isArray(vt.smartCorrections)
+                ? vt.smartCorrections.filter(Boolean)
+                : [];
               const hasDifferentTranscript =
-                Boolean(vt.transcript) && vt.transcript !== vt.englishSummary;
+                Boolean(vt.transcript) && vt.transcript !== mainText;
+              const langBadge =
+                vt.detectedLanguage &&
+                vt.detectedLanguage.toLowerCase() !== "detected automatically"
+                  ? vt.detectedLanguage
+                  : needsUpgrade
+                  ? "Translating..."
+                  : "";
               return (
-                <div className="my-1.5 rounded-lg bg-black/[0.04] border border-black/10 px-2.5 py-2 text-[12px] space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069]">
+                <div className="my-1.5 rounded-lg bg-black/[0.04] border border-black/10 px-2.5 py-2 text-[12px] space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#008069]">
                       <FileAudio2 className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        Voice note summary
-                        {vt.detectedLanguage ? ` (${vt.detectedLanguage})` : ""}
+                        {langBadge === "English" && corrections.length === 0
+                          ? "Voice note transcript"
+                          : "Voice note translation"}
+                        {langBadge ? ` (${langBadge})` : ""}
                       </span>
+                      {(corrections.length > 0 ||
+                        (Boolean(vt.englishTranslation) && hasDifferentTranscript)) && (
+                        <span className="rounded bg-emerald-100/80 px-1.5 py-0.5 text-[10px] font-medium text-[#005c4b]">
+                          Smart corrected
+                        </span>
+                      )}
                     </span>
-                    {hasDifferentTranscript && (
-                      <button
-                        type="button"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setShowRawVoiceText((v) => !v);
-                        }}
-                        className="text-[11px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
-                      >
-                        {showRawVoiceText ? "Hide text" : "Original text"}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {onTranscribeVoiceNote && (
+                        <button
+                          type="button"
+                          disabled={isTranscribingVoice}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onTranscribeVoiceNote(m.id, true);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#008069] hover:text-[#005c4b] cursor-pointer disabled:opacity-50"
+                        >
+                          {isTranscribingVoice ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3" />
+                          )}
+                          <span>
+                            {isTranscribingVoice
+                              ? "Translating..."
+                              : needsUpgrade
+                              ? "Translate & Fix"
+                              : "Re-translate"}
+                          </span>
+                        </button>
+                      )}
+                      {hasDifferentTranscript && (
+                        <button
+                          type="button"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setShowRawVoiceText((v) => !v);
+                          }}
+                          className="text-[11px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
+                        >
+                          {showRawVoiceText ? "Hide original" : "Original text"}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-[#111b21] leading-snug">{summaryText}</p>
+                  <p className="text-[#111b21] leading-snug">{mainText}</p>
+                  {summaryText && (
+                    <div className="rounded bg-white/75 border border-black/8 px-2 py-1 text-[11.5px] text-[#1f2c33] leading-snug">
+                      <span className="font-semibold text-[#005c4b]">Summary: </span>
+                      <span>{summaryText}</span>
+                    </div>
+                  )}
+                  {corrections.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10.5px] text-[#54656f]">
+                      <span className="font-medium text-[#005c4b]">Smart fixes:</span>
+                      {corrections.map((fix, idx) => (
+                        <span
+                          key={`${m.id}-fix-${idx}`}
+                          className="rounded bg-white/80 border border-black/10 px-1.5 py-0.5 text-[#3b4a54]"
+                        >
+                          {fix}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {hasDifferentTranscript && showRawVoiceText && (
                     <p className="text-[11px] text-[#54656f] pt-1 border-t border-black/8 leading-snug">
                       {vt.transcript}

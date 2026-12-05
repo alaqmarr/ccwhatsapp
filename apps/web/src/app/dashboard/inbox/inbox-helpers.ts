@@ -889,3 +889,56 @@ export function formatMediaPreviewLabel(
   }
   return clean;
 }
+
+export interface VoiceTranscriptMetadata {
+  transcript?: string;
+  englishSummary?: string;
+  englishTranslation?: string;
+  smartCorrections?: string[];
+  needsTranslation?: boolean;
+  detectedLanguage?: string;
+}
+
+const VOICE_NON_LATIN_SCRIPT_RE = /[\u0900-\u0D7F\u0600-\u06FF]/;
+const VOICE_WHISPER_NOISE_RE =
+  /सब्सक्राइब|thank you for watching|thanks for watching|like and share|subscribe/i;
+
+/**
+ * True when an existing voice transcript metadata object is still raw non-English
+ * script, marked "Detected automatically", missing smart English translation, or
+ * contains raw Whisper noise that needs ACRIO cleanup.
+ */
+export function needsVoiceTranscriptUpgrade(
+  vt: VoiceTranscriptMetadata | null | undefined
+): boolean {
+  if (!vt) return false;
+  const rawTranscript = String(vt.transcript || "").trim();
+  const displayText = String(
+    vt.englishTranslation || vt.englishSummary || ""
+  ).trim();
+  if (!rawTranscript && !displayText) return false;
+
+  if (vt.needsTranslation) return true;
+  if (
+    vt.detectedLanguage &&
+    vt.detectedLanguage.trim().toLowerCase() === "detected automatically"
+  ) {
+    return true;
+  }
+  if (displayText && VOICE_NON_LATIN_SCRIPT_RE.test(displayText)) {
+    return true;
+  }
+  if (displayText && VOICE_WHISPER_NOISE_RE.test(displayText)) {
+    return true;
+  }
+  if (!vt.englishTranslation && rawTranscript) {
+    if (Boolean(detectClientNonEnglishHint(rawTranscript))) return true;
+    if (
+      vt.englishSummary === rawTranscript &&
+      rawTranscript.length > 120
+    ) {
+      return true;
+    }
+  }
+  return false;
+}

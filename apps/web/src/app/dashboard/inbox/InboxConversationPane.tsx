@@ -41,10 +41,12 @@ import {
   detectClientNonEnglishHint,
   extractNoteAttachments,
   isValidEnglishTranslation,
+  needsVoiceTranscriptUpgrade,
   normalizeTranslationTextKey,
   stripRedundantPanelAttachmentLine,
   type CustomerDetectedLanguage,
   type MessageAiTranslationData,
+  type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
 import { MyLeadsChatWindow } from "./MyLeadsChatWindow";
 import type { MyLeadItem } from "@/app/api/leads/mine/route";
@@ -519,6 +521,26 @@ export function InboxConversationPane({
       if (hint) {
         return hint;
       }
+      const vt = m.metadata?.voiceTranscript as VoiceTranscriptMetadata | undefined;
+      if (vt?.detectedLanguage) {
+        const vtHint = detectClientNonEnglishHint(
+          vt.transcript || ""
+        );
+        if (vtHint) return vtHint;
+        const langLower = vt.detectedLanguage.toLowerCase();
+        if (langLower.includes("hindi") || langLower.includes("hinglish")) {
+          return { languageName: "Hindi", languageCode: "hi", script: "NATIVE" };
+        }
+        if (langLower.includes("telugu")) {
+          return { languageName: "Telugu", languageCode: "te", script: "NATIVE" };
+        }
+        if (langLower.includes("tamil")) {
+          return { languageName: "Tamil", languageCode: "ta", script: "NATIVE" };
+        }
+        if (langLower.includes("kannada")) {
+          return { languageName: "Kannada", languageCode: "kn", script: "NATIVE" };
+        }
+      }
     }
 
     // Fallback: inspect lead/intake notes & forwarded note attachment captions
@@ -843,7 +865,10 @@ export function InboxConversationPane({
   );
 
   const handleTranscribeVoiceNote = useCallback(
-    async (msgId: string, opts?: { silent?: boolean }) => {
+    async (
+      msgId: string,
+      opts?: { silent?: boolean; forceRetranscribe?: boolean }
+    ) => {
       if (!selectedId) return;
       const convIdForReq = selectedId;
       setTranscribingVoiceMsgIds((prev) => new Set(prev).add(msgId));
@@ -851,7 +876,11 @@ export function InboxConversationPane({
         const res = await fetch(`/api/conversations/${convIdForReq}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "transcribe_voice_note", messageId: msgId }),
+          body: JSON.stringify({
+            action: "transcribe_voice_note",
+            messageId: msgId,
+            ...(opts?.forceRetranscribe ? { forceRetranscribe: true } : {}),
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (data?.needsProviderKey) {
@@ -897,17 +926,18 @@ export function InboxConversationPane({
     [queryClient, selectedId, showToast]
   );
 
-  // Automatically transcribe any untranscribed voice notes when opening or viewing a chat
+  // Automatically transcribe untranscribed audio notes or upgrade old untranslated transcripts on chat open
   useEffect(() => {
     if (!selectedId || messages.length === 0 || voiceSttUnavailableRef.current) return;
-    const pendingAudioIds: string[] = [];
+    const pendingAudioItems: Array<{ msgId: string; hasExisting: boolean }> = [];
     for (const m of messages) {
       if (autoTranscribedVoiceIdsRef.current.has(m.id)) continue;
       const meta = (m.metadata || {}) as Record<string, unknown>;
-      const vt = meta.voiceTranscript as
-        | { englishSummary?: string; transcript?: string }
-        | undefined;
-      if (vt?.englishSummary || vt?.transcript) continue;
+      const vt = meta.voiceTranscript as VoiceTranscriptMetadata | undefined;
+      const hasExisting = Boolean(
+        vt?.englishTranslation || vt?.englishSummary || vt?.transcript
+      );
+      if (hasExisting && !needsVoiceTranscriptUpgrade(vt)) continue;
       const rawMedia = meta.media as Record<string, unknown> | undefined;
       const isAudioMsg =
         m.messageType === "AUDIO" ||
@@ -918,15 +948,18 @@ export function InboxConversationPane({
       const hasMediaId = Boolean(
         meta.mediaId || meta.media_id || rawMedia?.media_id || rawMedia?.mediaId
       );
-      if (!hasMediaId) continue;
-      pendingAudioIds.push(m.id);
+      if (!hasMediaId && !vt?.transcript) continue;
+      pendingAudioItems.push({ msgId: m.id, hasExisting });
     }
-    if (pendingAudioIds.length === 0) return;
+    if (pendingAudioItems.length === 0) return;
 
-    const batch = pendingAudioIds.slice(-3);
-    for (const mid of batch) {
-      autoTranscribedVoiceIdsRef.current.add(mid);
-      void handleTranscribeVoiceNote(mid, { silent: true });
+    const batch = pendingAudioItems.slice(-3);
+    for (const item of batch) {
+      autoTranscribedVoiceIdsRef.current.add(item.msgId);
+      void handleTranscribeVoiceNote(item.msgId, {
+        silent: true,
+        forceRetranscribe: item.hasExisting,
+      });
     }
   }, [selectedId, messages, handleTranscribeVoiceNote]);
 
@@ -1470,7 +1503,9 @@ export function InboxConversationPane({
             translatingMsgIds={translatingMsgIds}
             onTranslateMessage={(msgId) => void handleTranslateSingleMessage(msgId)}
             transcribingVoiceMsgIds={transcribingVoiceMsgIds}
-            onTranscribeVoiceNote={(msgId) => void handleTranscribeVoiceNote(msgId)}
+            onTranscribeVoiceNote={(msgId, forceRetranscribe) =>
+              void handleTranscribeVoiceNote(msgId, { forceRetranscribe })
+            }
             extractingSpecMsgIds={extractingSpecMsgIds}
             onExtractMediaSpecs={(msgId) => void handleExtractMediaSpecs(msgId)}
             scrollTargetRef={timelineScrollRef}

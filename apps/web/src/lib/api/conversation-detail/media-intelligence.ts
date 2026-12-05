@@ -4,7 +4,9 @@ import {
   extractRfqSpecsFromMedia,
   hasConfiguredVoiceSttKeyAsync,
   readLocalCachedMedia,
+  refineVoiceTranscriptWithAcrio,
   transcribeVoiceNoteMedia,
+  type VoiceNoteTranscriptResult,
 } from "@cc/connections";
 import { getRawLibSqlClient } from "@cc/database";
 import { socketHub } from "@cc/sockets";
@@ -97,38 +99,59 @@ export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) 
   }
 
   const meta = parseJsonMeta(row.metadata_json);
+  const forceRetranscribe = Boolean(body.forceRetranscribe);
+  const existingVt = meta.voiceTranscript as Partial<VoiceNoteTranscriptResult> | undefined;
   const resolved = await resolveMessageMediaBytes(meta, customerPhone);
-  if (!resolved) {
+
+  let nextTranscript: VoiceNoteTranscriptResult | null = null;
+  if (resolved) {
+    const res = await transcribeVoiceNoteMedia({
+      audioBytes: resolved.bytes,
+      mimeType: resolved.mimeType || "audio/ogg",
+      fileName: resolved.fileName,
+      bypassCache: forceRetranscribe,
+    });
+    if (!res.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          needsProviderKey: res.needsProviderKey,
+          error: res.error,
+        },
+        { status: res.needsProviderKey ? 400 : 502 }
+      );
+    }
+    nextTranscript = res.data;
+  } else if (existingVt?.transcript && existingVt.transcript.trim()) {
+    const refined = await refineVoiceTranscriptWithAcrio({
+      rawTranscript: existingVt.transcript,
+      sttModelUsed: existingVt.model,
+    });
+    nextTranscript = {
+      transcript: existingVt.transcript,
+      englishSummary: refined.englishSummary,
+      englishTranslation: refined.englishTranslation,
+      smartCorrections: refined.smartCorrections,
+      ...(refined.needsTranslation ? { needsTranslation: true } : {}),
+      detectedLanguage: refined.detectedLanguage,
+      transcribedAt: new Date().toISOString(),
+      model: refined.summaryModel,
+    };
+  } else {
     return NextResponse.json(
       { ok: false, error: "Voice note audio file is not available locally." },
       { status: 404 }
     );
   }
 
-  const res = await transcribeVoiceNoteMedia({
-    audioBytes: resolved.bytes,
-    mimeType: resolved.mimeType || "audio/ogg",
-    fileName: resolved.fileName,
-  });
-  if (!res.ok) {
-    return NextResponse.json(
-      {
-        ok: false,
-        needsProviderKey: res.needsProviderKey,
-        error: res.error,
-      },
-      { status: res.needsProviderKey ? 400 : 502 }
-    );
-  }
-
-  meta.voiceTranscript = res.data;
+  meta.voiceTranscript = nextTranscript;
   await conv.execute({
     sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
     args: [JSON.stringify(meta), messageId],
   });
 
   socketHub.emit("conversation:updated", { conversationId: id });
-  return NextResponse.json({ ok: true, voiceTranscript: res.data });
+  return NextResponse.json({ ok: true, voiceTranscript: nextTranscript });
 }
 
 /**
