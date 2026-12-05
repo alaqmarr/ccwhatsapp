@@ -6,7 +6,6 @@ import {
   Copy,
   CornerUpLeft,
   ExternalLink,
-  FileAudio2,
   Languages,
   Loader2,
   MapPin,
@@ -36,10 +35,10 @@ import {
   extractQuotedReply,
   isStandaloneMediaPlaceholder,
   isValidEnglishTranslation,
-  needsVoiceTranscriptUpgrade,
   type MessageAiTranslationData,
   type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
+import { VoiceNoteInsightCard } from "./VoiceNoteInsightCard";
 
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: m,
@@ -79,8 +78,6 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   isExtractingSpecs?: boolean;
 }) {
   const [hideTranslation, setHideTranslation] = useState(false);
-  const [showRawVoiceText, setShowRawVoiceText] = useState(false);
-  const [showFullVoiceTranscript, setShowFullVoiceTranscript] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const isOutbound = m.direction === "OUTBOUND";
   const quotedReply = extractQuotedReply(m);
@@ -130,7 +127,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
       >
         {/* Floating hover quick-action pill (sits cleanly above bubble header with bridge so cursor never drops hover) */}
         <div
-          className={`hidden sm:inline-flex items-center gap-0.5 w-max whitespace-nowrap [overflow-wrap:normal] absolute -top-[26px] z-30 rounded-full bg-white border border-[#d1d7db] shadow-[0_6px_18px_-4px_rgba(17,27,33,0.18),0_2px_6px_-2px_rgba(17,27,33,0.08)] p-0.5 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150 after:content-[''] after:absolute after:inset-x-0 after:-bottom-2.5 after:h-2.5 ${
+          className={`hidden sm:inline-flex items-center gap-0.5 w-max whitespace-nowrap [overflow-wrap:normal] absolute -top-[28px] z-30 rounded-full bg-white border border-[#d1d7db] shadow-[0_6px_18px_-4px_rgba(17,27,33,0.18),0_2px_6px_-2px_rgba(17,27,33,0.08)] p-0.5 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150 after:content-[''] after:absolute after:inset-x-0 after:-bottom-3 after:h-3 ${
             isOutbound ? "right-2" : "left-2"
           }`}
         >
@@ -252,332 +249,17 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           />
         )}
 
-        {msgMedia?.mediaType === "AUDIO" &&
-          (() => {
-            const vt = m.metadata?.voiceTranscript as
-              | VoiceTranscriptMetadata
-              | undefined;
-            const thinkingBanner = isTranscribingVoice ? (
-              <div className="rounded-lg bg-emerald-50/90 border border-emerald-200 px-2.5 py-2 flex items-center gap-2 text-[12px] font-medium text-[#005c4b]">
-                <AiThinkingOrb
-                  state="working"
-                  size={20}
-                  theme="light"
-                  label="Understanding voice note"
-                />
-                <ThinkingLine
-                  steps={[
-                    "Step 1 of 3: Transcribing entire audio...",
-                    "Step 2 of 3: Separating speakers & translating to clean English...",
-                    "Step 3 of 3: Summarizing requirement & staff actions with chat/media context...",
-                  ]}
-                  size="xs"
-                />
-              </div>
-            ) : null;
-
-            if (vt?.englishTranslation || vt?.englishSummary || vt?.transcript) {
-              const needsUpgrade = needsVoiceTranscriptUpgrade(vt);
-              const mainText =
-                vt.englishTranslation || vt.englishSummary || vt.transcript || "";
-              const rawSummary = String(
-                vt.requirementSummary || vt.englishSummary || ""
-              ).trim();
-              const summaryText =
-                rawSummary &&
-                rawSummary !== mainText &&
-                !needsVoiceTranscriptUpgrade({
-                  transcript: vt.transcript,
-                  englishTranslation: rawSummary,
-                })
-                  ? rawSummary
-                  : "";
-              const dialogueTurns = Array.isArray(vt.dialogueTurns)
-                ? vt.dialogueTurns.filter((t) => Boolean(t?.text))
-                : [];
-              const participants = Array.isArray(vt.participants)
-                ? vt.participants.filter((p) => Boolean(p?.speaker))
-                : [];
-              const isMultiSpeaker =
-                Boolean(vt.isMultiSpeakerCall) ||
-                dialogueTurns.length >= 2 ||
-                participants.length >= 2;
-              const staffActions = Array.isArray(vt.staffActionItems)
-                ? vt.staffActionItems.filter(Boolean)
-                : [];
-              const keySpecs = Array.isArray(vt.keySpecs)
-                ? vt.keySpecs.filter(Boolean)
-                : [];
-              const pairedNote = String(vt.pairedContextNote || "").trim();
-              const corrections = Array.isArray(vt.smartCorrections)
-                ? vt.smartCorrections.filter(Boolean)
-                : [];
-              const hasDifferentTranscript =
-                Boolean(vt.transcript) && vt.transcript !== mainText;
-              const isLongDialogue = dialogueTurns.length > 5;
-              const visibleTurns =
-                isLongDialogue && !showFullVoiceTranscript
-                  ? dialogueTurns.slice(0, 4)
-                  : dialogueTurns;
-              const isLongWithSummary =
-                !dialogueTurns.length && Boolean(summaryText) && mainText.length > 420;
-              const visibleTranscript =
-                isLongWithSummary && !showFullVoiceTranscript
-                  ? `${mainText.slice(0, 320).trimEnd()}...`
-                  : mainText;
-              const langBadge =
-                vt.detectedLanguage &&
-                vt.detectedLanguage.toLowerCase() !== "detected automatically"
-                  ? vt.detectedLanguage
-                  : needsUpgrade
-                  ? "Translating..."
-                  : "";
-              return (
-                <div className="my-1.5 rounded-lg bg-black/[0.04] border border-black/10 px-2.5 py-2 text-[12px] space-y-2">
-                  {thinkingBanner}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#008069]">
-                      <FileAudio2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {isMultiSpeaker
-                          ? "Call recording"
-                          : langBadge === "English" && corrections.length === 0
-                          ? "Voice note"
-                          : "Voice note translation"}
-                        {langBadge ? ` (${langBadge})` : ""}
-                      </span>
-                      {isMultiSpeaker && (
-                        <span className="rounded bg-sky-100/80 px-1.5 py-0.5 text-[10px] font-medium text-sky-900">
-                          Multi-speaker
-                        </span>
-                      )}
-                      {(corrections.length > 0 ||
-                        (Boolean(vt.englishTranslation) && hasDifferentTranscript)) && (
-                        <span className="rounded bg-emerald-100/80 px-1.5 py-0.5 text-[10px] font-medium text-[#005c4b]">
-                          Smart corrected
-                        </span>
-                      )}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {onTranscribeVoiceNote && (
-                        <button
-                          type="button"
-                          disabled={isTranscribingVoice}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            onTranscribeVoiceNote(m.id, true);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#008069] hover:text-[#005c4b] cursor-pointer disabled:opacity-50"
-                        >
-                          {isTranscribingVoice ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <RefreshCw className="w-3 h-3" />
-                          )}
-                          <span>
-                            {isTranscribingVoice
-                              ? "Working..."
-                              : needsUpgrade
-                              ? "Translate & Fix"
-                              : "Re-analyze"}
-                          </span>
-                        </button>
-                      )}
-                      {hasDifferentTranscript && (
-                        <button
-                          type="button"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            setShowRawVoiceText((v) => !v);
-                          }}
-                          className="text-[11px] font-medium text-[#54656f] hover:text-[#111b21] cursor-pointer"
-                        >
-                          {showRawVoiceText ? "Hide original" : "Original text"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {participants.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                      <span className="font-medium text-[#54656f]">Speakers:</span>
-                      {participants.map((p, idx) => (
-                        <span
-                          key={`${m.id}-vpart-${idx}`}
-                          className={`rounded px-1.5 py-0.5 font-medium border ${
-                            p.role === "CLASSIC_CONCEPTS"
-                              ? "bg-emerald-50 border-emerald-200 text-[#005c4b]"
-                              : p.role === "CUSTOMER"
-                              ? "bg-amber-50 border-amber-200 text-amber-900"
-                              : "bg-neutral-100 border-black/10 text-[#3b4a54]"
-                          }`}
-                        >
-                          {p.speaker}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {(summaryText || keySpecs.length > 0 || staffActions.length > 0) && (
-                    <div className="rounded-md bg-white/85 border border-emerald-200/80 px-2.5 py-2 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-[11px] font-semibold text-[#005c4b]">
-                          Requirement Summary
-                        </span>
-                        {pairedNote && (
-                          <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-[#005c4b]">
-                            Paired context: {pairedNote}
-                          </span>
-                        )}
-                      </div>
-                      {summaryText && (
-                        <p className="text-[12px] text-[#111b21] leading-snug">
-                          {summaryText}
-                        </p>
-                      )}
-                      {keySpecs.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {keySpecs.map((spec, idx) => (
-                            <span
-                              key={`${m.id}-vspec-${idx}`}
-                              className="rounded bg-neutral-100 border border-black/10 px-1.5 py-0.5 text-[10.5px] font-medium text-[#1f2c33]"
-                            >
-                              {spec}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {staffActions.length > 0 && (
-                        <div className="pt-1 border-t border-emerald-200/60 space-y-0.5 text-[11px] text-[#1f2c33]">
-                          <div className="font-semibold text-[#005c4b]">
-                            Next steps for staff:
-                          </div>
-                          {staffActions.map((act, idx) => (
-                            <div key={`${m.id}-vact-${idx}`} className="leading-snug">
-                              {idx + 1}. {act}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {dialogueTurns.length > 0 ? (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-[#54656f]">
-                        <span>Speaker-separated conversation ({dialogueTurns.length} turns)</span>
-                        {isLongDialogue && (
-                          <button
-                            type="button"
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              setShowFullVoiceTranscript((v) => !v);
-                            }}
-                            className="text-[#008069] hover:text-[#005c4b] font-semibold cursor-pointer"
-                          >
-                            {showFullVoiceTranscript
-                              ? "Collapse"
-                              : `Show all ${dialogueTurns.length} turns`}
-                          </button>
-                        )}
-                      </div>
-                      <div className="space-y-1">
-                        {visibleTurns.map((turn, idx) => (
-                          <div
-                            key={`${m.id}-vturn-${idx}`}
-                            className="rounded bg-white/70 border border-black/8 px-2 py-1 text-[11.5px] leading-snug"
-                          >
-                            <span
-                              className={`font-semibold mr-1.5 ${
-                                turn.role === "CLASSIC_CONCEPTS"
-                                  ? "text-[#005c4b]"
-                                  : turn.role === "CUSTOMER"
-                                  ? "text-amber-900"
-                                  : "text-[#54656f]"
-                              }`}
-                            >
-                              {turn.speaker}:
-                            </span>
-                            <span className="text-[#111b21]">{turn.text}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      {summaryText && (
-                        <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-[#54656f]">
-                          <span>Full English transcript</span>
-                          {isLongWithSummary && (
-                            <button
-                              type="button"
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                setShowFullVoiceTranscript((v) => !v);
-                              }}
-                              className="text-[#008069] hover:text-[#005c4b] font-semibold cursor-pointer"
-                            >
-                              {showFullVoiceTranscript
-                                ? "Collapse"
-                                : "Show full transcript"}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <p className="text-[#111b21] leading-snug">{visibleTranscript}</p>
-                    </div>
-                  )}
-
-                  {corrections.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10.5px] text-[#54656f]">
-                      <span className="font-medium text-[#005c4b]">Smart fixes:</span>
-                      {corrections.map((fix, idx) => (
-                        <span
-                          key={`${m.id}-fix-${idx}`}
-                          className="rounded bg-white/80 border border-black/10 px-1.5 py-0.5 text-[#3b4a54]"
-                        >
-                          {fix}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {hasDifferentTranscript && showRawVoiceText && (
-                    <p className="text-[11px] text-[#54656f] pt-1 border-t border-black/8 leading-snug">
-                      {vt.transcript}
-                    </p>
-                  )}
-                </div>
-              );
-            }
-            if (isTranscribingVoice) {
-              return <div className="my-1.5">{thinkingBanner}</div>;
-            }
-            if (onTranscribeVoiceNote) {
-              return (
-                <div className="mb-1.5">
-                  <button
-                    type="button"
-                    disabled={isTranscribingVoice}
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      onTranscribeVoiceNote(m.id);
-                    }}
-                    className="cc-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-black/10 text-[11px] font-semibold text-[#008069] cursor-pointer disabled:opacity-50"
-                  >
-                    {isTranscribingVoice ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <FileAudio2 className="w-3 h-3" />
-                    )}
-                    <span>
-                      {isTranscribingVoice ? "Transcribing..." : "Transcribe Voice Note"}
-                    </span>
-                  </button>
-                </div>
-              );
-            }
-            return null;
-          })()}
+        {msgMedia?.mediaType === "AUDIO" && (
+          <VoiceNoteInsightCard
+            messageId={m.id}
+            senderName={m.senderName}
+            sentAtLabel={formatTimeIst(m.createdAt)}
+            voiceTranscript={m.metadata?.voiceTranscript as VoiceTranscriptMetadata | undefined}
+            isTranscribingVoice={isTranscribingVoice}
+            onTranscribeVoiceNote={onTranscribeVoiceNote}
+            onCopyToast={onCopyToast}
+          />
+        )}
 
         {msgMedia &&
           (msgMedia.mediaType === "IMAGE" || msgMedia.mediaType === "DOCUMENT") &&
