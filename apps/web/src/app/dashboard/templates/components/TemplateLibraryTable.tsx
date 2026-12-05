@@ -8,6 +8,7 @@ import {
   WhatsAppLogoIcon,
   stripWhatsAppFormatting,
 } from "@cc/ui";
+import { getMappedOrderStageLabelForTemplate } from "@/lib/template-variables";
 import {
   formatApprovalStatusLabel,
   formatHeaderTypeLabel,
@@ -149,13 +150,22 @@ export function TemplateLibraryTable({
               {visibleTemplates.map((t) => (
                 <tr key={t.id} className="hover:bg-neutral-50/70">
                   <td className="py-3 pr-3 max-w-md">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-semibold text-neutral-900">
                         {t.name}
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[11px]">
                         {t.language}
                       </span>
+                      {(() => {
+                        const orderStageLabel = getMappedOrderStageLabelForTemplate(t.name);
+                        if (!orderStageLabel) return null;
+                        return (
+                          <span className="px-1.5 py-0.5 rounded bg-[#e8f5f0] border border-[#008069]/25 text-[#008069] text-[10.5px] font-semibold">
+                            {orderStageLabel}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <p className="text-neutral-600 line-clamp-2 mt-0.5">
                       {stripWhatsAppFormatting(t.bodyText)}

@@ -726,6 +726,29 @@ export async function insertExternalOrder(
   };
 }
 
+export async function getOrderRecordByIdOrNo(
+  idParam: string
+): Promise<OrderRecord | null> {
+  const crm = getRawLibSqlClient("crm_orders");
+  const cleanParam = decodeURIComponent(String(idParam || "")).trim();
+  if (!cleanParam) return null;
+  const isDigits = /^\d+$/.test(cleanParam);
+  const res = isDigits
+    ? await crm.execute({
+        sql: `SELECT * FROM customer_orders
+              WHERE external_order_id = ? OR LOWER(orderno) = LOWER(?) OR LOWER(order_number) = LOWER(?) OR id = ?
+              LIMIT 1`,
+        args: [Number(cleanParam), cleanParam, cleanParam, cleanParam],
+      })
+    : await crm.execute({
+        sql: `SELECT * FROM customer_orders
+              WHERE LOWER(orderno) = LOWER(?) OR LOWER(order_number) = LOWER(?) OR id = ?
+              LIMIT 1`,
+        args: [cleanParam, cleanParam, cleanParam],
+      });
+  return res.rows[0] ? mapOrderRow(res.rows[0] as Record<string, unknown>) : null;
+}
+
 export async function updateExternalOrderById(
   idParam: string,
   rawBody: Record<string, unknown>
@@ -733,6 +756,8 @@ export async function updateExternalOrderById(
   ok: boolean;
   status: number;
   order?: OrderRecord;
+  previousOrderStatus?: string;
+  previousAwbNo?: string;
   error?: string;
 }> {
   const crm = getRawLibSqlClient("crm_orders");
@@ -870,7 +895,13 @@ export async function updateExternalOrderById(
   const order = mapOrderRow(updatedRes.rows[0] as Record<string, unknown>, convMap);
   await syncOrderTrackingIfPresent(order);
 
-  return { ok: true, status: 200, order };
+  return {
+    ok: true,
+    status: 200,
+    order,
+    previousOrderStatus: String(prev.orderstatus || "pending"),
+    previousAwbNo: String(prev.awb_no || ""),
+  };
 }
 
 export async function insertExternalQuotation(

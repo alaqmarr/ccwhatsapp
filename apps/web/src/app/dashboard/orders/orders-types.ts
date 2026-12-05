@@ -79,6 +79,7 @@ export interface OrdersDashboardPayload {
   quotations: QuotationItemRow[];
   stageCounts: Record<string, number>;
   approvedTemplates: ApprovedTemplateOption[];
+  salespersonPhones?: Record<string, string>;
   rates: { marketingRateInr: number; otherRateInr: number };
   apiIntegration: {
     baseUrl: string;

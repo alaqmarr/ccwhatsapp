@@ -39,6 +39,7 @@ import {
   TemplateSendDialog,
   type TemplateSendPayload,
 } from "@/components/TemplateSendDialog";
+import { getMappedTemplateNameForOrderStage } from "@/lib/template-variables";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { OrderDetailModal } from "./OrderDetailModal";
 import { OrdersApiGuidePanel } from "./OrdersApiGuidePanel";
@@ -104,7 +105,7 @@ export function OrdersClient({
   });
 
   const [templateTarget, setTemplateTarget] = useState<
-    | { kind: "ORDER"; order: OrderItemRow }
+    | { kind: "ORDER"; order: OrderItemRow; targetStage?: string }
     | { kind: "QUOTATION"; quotation: QuotationItemRow }
     | null
   >(null);
@@ -223,6 +224,7 @@ export function OrdersClient({
     dispatchdate: string;
     paidamt: string;
     dueamt: string;
+    sendMappedTemplate?: boolean;
   }) {
     setSavingOrder(true);
     setDetailError("");
@@ -245,7 +247,14 @@ export function OrdersClient({
       setSelectedOrder(null);
       setDetailError("");
       await refreshData();
-      showToast(`Updated order ${json.order?.orderno || ""}.`);
+      const waSentName = json.whatsappUpdate?.sent
+        ? String(json.whatsappUpdate.templateName || "")
+        : "";
+      showToast(
+        waSentName
+          ? `Updated order ${json.order?.orderno || ""} and sent "${waSentName}" on WhatsApp.`
+          : `Updated order ${json.order?.orderno || ""}.`
+      );
     } catch {
       const msg = "Network error while saving order changes.";
       setDetailError(msg);
@@ -344,6 +353,19 @@ export function OrdersClient({
         parameters: payload.bodyValues.map((text) => ({ type: "text", text })),
       });
     }
+    if (payload.buttonUrlSuffix) {
+      components.push({
+        type: "button",
+        sub_type: "url",
+        index: "0",
+        parameters: [
+          {
+            type: "text",
+            text: encodeURIComponent(payload.buttonUrlSuffix),
+          },
+        ],
+      });
+    }
 
     try {
       const sendRes = await fetch("/api/conversations", {
@@ -357,6 +379,12 @@ export function OrdersClient({
           templateName: payload.template.name,
           billingCategory: payload.template.category,
           languageCode: payload.template.language,
+          ...(payload.buttonUrlSuffix
+            ? { buttonUrlSuffix: encodeURIComponent(payload.buttonUrlSuffix) }
+            : {}),
+          ...(templateTarget.kind === "ORDER"
+            ? { orderno: templateTarget.order.orderno }
+            : {}),
           ...(components.length > 0 ? { templateComponents: components } : {}),
           messageText: payload.renderedText,
         }),
@@ -1149,6 +1177,7 @@ export function OrdersClient({
 
       <OrderDetailModal
         order={selectedOrder}
+        approvedTemplates={data.approvedTemplates}
         saving={savingOrder}
         error={detailError}
         onClose={() => {
@@ -1156,10 +1185,10 @@ export function OrdersClient({
           setSelectedOrder(null);
         }}
         onSaveUpdate={handleSaveOrderUpdate}
-        onOpenSendTemplate={(order) => {
+        onOpenSendTemplate={(order, targetStage) => {
           setDetailError("");
           setSelectedOrder(null);
-          setTemplateTarget({ kind: "ORDER", order });
+          setTemplateTarget({ kind: "ORDER", order, targetStage });
         }}
       />
 
@@ -1183,18 +1212,48 @@ export function OrdersClient({
           onClose={() => setTemplateTarget(null)}
           templates={data.approvedTemplates}
           windowOpen={false}
+          isExistingChatOrCustomer
+          recommendedTemplateName={
+            templateTarget.kind === "ORDER"
+              ? getMappedTemplateNameForOrderStage(
+                  templateTarget.targetStage || templateTarget.order.orderstatus
+                )
+              : undefined
+          }
           rates={data.rates}
           customer={
             templateTarget.kind === "ORDER"
-              ? {
-                  name: templateTarget.order.custname,
-                  phone:
-                    templateTarget.order.customerPhone ||
-                    templateTarget.order.custmobile,
-                  companyName: null,
-                  city: null,
-                  latestOrderNumber: templateTarget.order.orderno,
-                }
+              ? (() => {
+                  const ord = templateTarget.order;
+                  const spKey = String(ord.salesperson || "").trim().toLowerCase();
+                  const spFirst = spKey.split(/\s+/)[0] || "";
+                  const spPhone =
+                    (spKey && data.salespersonPhones?.[spKey]) ||
+                    (spFirst && data.salespersonPhones?.[spFirst]) ||
+                    "+91 73372 20568";
+                  return {
+                    name: ord.custname,
+                    phone: ord.customerPhone || ord.custmobile,
+                    companyName: null,
+                    city: null,
+                    latestOrderNumber: ord.orderno,
+                    order: {
+                      orderno: ord.orderno,
+                      itemname: ord.itemname || ord.itemsSummary,
+                      qty: ord.qty || String(ord.quantity || 1),
+                      ordamt: ord.ordamt || String(ord.totalAmountInr || 0),
+                      paidamt: ord.paidamt || "0",
+                      dueamt: ord.dueamt || "0",
+                      dispatchdate: ord.dispatchdate || "",
+                      salesperson: ord.salesperson || "",
+                      salespersonPhone: spPhone,
+                      courierName: ord.courierName || "",
+                      awbNo: ord.awbNo || "",
+                      trackingUrl: `https://track.ccapl.cc/${encodeURIComponent(ord.orderno)}`,
+                      orderstatus: templateTarget.targetStage || ord.orderstatus,
+                    },
+                  };
+                })()
               : {
                   name: templateTarget.quotation.custname,
                   phone:

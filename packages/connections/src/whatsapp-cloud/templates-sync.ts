@@ -262,13 +262,65 @@ export async function syncTemplatesFromMetaCloud(): Promise<{
           : [];
         const uniqueVarNums = Array.from(new Set(bodyMatches)).sort((a, b) => a - b);
         const lowerName = name.toLowerCase();
+        const CANONICAL_ORDER_SPECS: Record<
+          string,
+          Record<number, { label: string; sourceField: string; sampleValue: string }>
+        > = {
+          order_confirmed: {
+            1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+            2: { label: "Order No.", sourceField: "order.latestNumber", sampleValue: "CC-2026-1089" },
+            3: { label: "Product", sourceField: "order.itemname", sampleValue: "Podium" },
+            4: { label: "Quantity", sourceField: "order.qty", sampleValue: "1 nos" },
+            5: { label: "Order Value (₹)", sourceField: "order.ordamt", sampleValue: "5,000" },
+            6: { label: "Advance Received (₹)", sourceField: "order.paidamt", sampleValue: "1,000" },
+            7: { label: "Balance (₹)", sourceField: "order.dueamt", sampleValue: "4,000" },
+            8: { label: "Expected Dispatch", sourceField: "order.dispatchdate", sampleValue: "13 Dec 2026" },
+            9: { label: "Relationship Manager", sourceField: "order.salesperson", sampleValue: "Shilpa" },
+            10: { label: "Manager Phone", sourceField: "order.salespersonPhone", sampleValue: "+91 8977765662" },
+          },
+          cc_production_started: {
+            1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+            2: { label: "Order No.", sourceField: "order.latestNumber", sampleValue: "CC-2026-1089" },
+          },
+          cc_ready_for_dispatch: {
+            1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+            2: { label: "Product", sourceField: "order.itemname", sampleValue: "Podium" },
+            3: { label: "Quantity", sourceField: "order.qty", sampleValue: "1" },
+            4: { label: "Balance Amount (₹)", sourceField: "order.dueamt", sampleValue: "4,000" },
+          },
+          cc_order_dispatched: {
+            1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+            2: { label: "Courier / Transport", sourceField: "order.courierName", sampleValue: "Delhivery" },
+            3: { label: "Tracking / LR No.", sourceField: "order.awbNo", sampleValue: "AWB5498498498" },
+            4: { label: "Dispatch Date", sourceField: "order.dispatchdate", sampleValue: "12 Dec 2026" },
+            5: { label: "Tracking Link", sourceField: "order.trackingUrl", sampleValue: "https://track.ccapl.cc/CC-2026-1089" },
+          },
+          cc_delivery_review: {
+            1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+          },
+        };
         const varSpecs = uniqueVarNums.map((num) => {
           const exampleVal = exampleValues[num - 1] || "";
+          const canonical = CANONICAL_ORDER_SPECS[lowerName]?.[num];
+          if (canonical) {
+            return {
+              index: num,
+              label: canonical.label,
+              sourceField: canonical.sourceField,
+              sampleValue: exampleVal || canonical.sampleValue,
+            };
+          }
+
           const tokenPos = bodyText.indexOf(`{{${num}}}`);
-          const snippetBefore =
+          const rawWindow =
             tokenPos >= 0
-              ? bodyText.slice(Math.max(0, tokenPos - 65), tokenPos).toLowerCase()
+              ? bodyText.slice(Math.max(0, tokenPos - 65), tokenPos)
               : "";
+          // Only inspect the current line before {{num}} so earlier lines never bleed into subsequent fields
+          const lastNewline = rawWindow.lastIndexOf("\n");
+          const snippetBefore = (
+            lastNewline >= 0 ? rawWindow.slice(lastNewline + 1) : rawWindow
+          ).toLowerCase();
 
           if (item.category === "AUTHENTICATION" && num === 1) {
             return {
@@ -299,10 +351,7 @@ export async function syncTemplatesFromMetaCloud(): Promise<{
             };
           }
 
-          if (
-            /\border(?:\s*(?:id|no|number|#))?\b/i.test(snippetBefore) ||
-            /\b(?:order_status|order_tracking|dispatch|order_update)\b/i.test(lowerName)
-          ) {
+          if (/\border(?:\s*(?:id|no|number|#))?\b/i.test(snippetBefore)) {
             return {
               index: num,
               label: "Order Number",

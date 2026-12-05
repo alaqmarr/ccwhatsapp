@@ -3,6 +3,7 @@ import {
   ensureDatabasesBootstrapped,
   getOrCreateExternalOrdersApiConfig,
   getRawLibSqlClient,
+  getVerifiedLiveBrandAndTeamInfo,
   listOrdersAndQuotations,
   SHIPPING_PROVIDERS,
 } from "@cc/database";
@@ -23,7 +24,7 @@ export async function loadOrdersDashboardPayload(opts: {
   const mkt = getRawLibSqlClient("marketing");
   const bill = getRawLibSqlClient("billing_ops");
 
-  const [data, tplRes, priceRes, apiCfg] = await Promise.all([
+  const [data, tplRes, priceRes, apiCfg, brandInfo] = await Promise.all([
     listOrdersAndQuotations({
       statusFilter: opts.statusFilter || "ALL",
       query: opts.query || "",
@@ -36,7 +37,25 @@ export async function loadOrdersDashboardPayload(opts: {
       .execute(`SELECT client_marketing_rate_inr, client_other_rate_inr FROM pricing_config LIMIT 1`)
       .catch(() => ({ rows: [] as Record<string, unknown>[] })),
     getOrCreateExternalOrdersApiConfig(),
+    Promise.race([
+      getVerifiedLiveBrandAndTeamInfo().catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+    ]),
   ]);
+
+  const salespersonPhones: Record<string, string> = {};
+  const sharedOffice = new Set(["7337220568", "7901650662", "7901650663"]);
+  for (const m of brandInfo?.teamMembers || []) {
+    const cleanPhone = String(m.phone || "").trim();
+    const last10 = cleanPhone.replace(/\D/g, "").slice(-10);
+    if (!cleanPhone || last10.length < 10 || sharedOffice.has(last10)) continue;
+    const fullLower = m.name.trim().toLowerCase();
+    const firstLower = fullLower.split(/\s+/)[0] || "";
+    if (fullLower) salespersonPhones[fullLower] = cleanPhone;
+    if (firstLower && !salespersonPhones[firstLower]) {
+      salespersonPhones[firstLower] = cleanPhone;
+    }
+  }
 
   const approvedTemplates = tplRes.rows.map((r) =>
     mapApprovedTemplateRow(r as Record<string, unknown>)
@@ -59,6 +78,7 @@ export async function loadOrdersDashboardPayload(opts: {
     quotations: data.quotations,
     stageCounts: data.stageCounts,
     approvedTemplates,
+    salespersonPhones,
     rates,
     providers: SHIPPING_PROVIDERS,
     apiIntegration: {

@@ -253,6 +253,13 @@ export function resolveOutboundTemplateComponents(
             (btn.urlType === "DYNAMIC" || /\{\{1\}\}/.test(String(btn.url || "")))
           ) {
             if (!templateComponents) templateComponents = [];
+            const urlSuffix = String(
+              body.buttonUrlSuffix ||
+                body.orderno ||
+                body.orderNumber ||
+                btn.exampleSuffix ||
+                "CC-2026"
+            );
             templateComponents.push({
               type: "button",
               sub_type: "url",
@@ -260,7 +267,7 @@ export function resolveOutboundTemplateComponents(
               parameters: [
                 {
                   type: "text",
-                  text: cleanTemplateParamText(btn.exampleSuffix || "CC-2026"),
+                  text: cleanTemplateParamText(urlSuffix),
                 },
               ],
             });

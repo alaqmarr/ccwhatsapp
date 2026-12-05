@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import { updateExternalOrderById } from "@cc/database";
+import {
+  getOrderRecordByIdOrNo,
+  normalizeOrderStatusStage,
+  updateExternalOrderById,
+} from "@cc/database";
 import { socketHub } from "@cc/sockets";
+import { dispatchMappedOrderUpdateTemplate } from "@cc/workers";
 import {
   authorizeAndParseExternalPost,
   methodNotAllowedResponse,
@@ -24,15 +29,47 @@ export async function POST(
     );
   }
 
-  socketHub.emit("order:updated", { order: result.order });
+  let finalOrder = result.order;
+  let whatsappUpdate: Record<string, unknown> | null = null;
+  const prevStage = normalizeOrderStatusStage(result.previousOrderStatus || "");
+  const nextStage = normalizeOrderStatusStage(result.order.orderstatus);
+  const stageChanged = prevStage !== nextStage;
+  const newlyDispatchedWithAwb =
+    nextStage === "shipped" &&
+    !String(result.previousAwbNo || "").trim() &&
+    Boolean(String(result.order.awbNo || "").trim());
+
+  if (
+    guard.body.skipAutoTemplate !== true &&
+    (stageChanged || newlyDispatchedWithAwb)
+  ) {
+    const waRes = await dispatchMappedOrderUpdateTemplate({
+      order: result.order,
+      triggerSource: "EXTERNAL_API_UPDATE",
+      actorName: "Order Updates",
+      forceResend: newlyDispatchedWithAwb && !stageChanged,
+    }).catch(() => null);
+    if (waRes) {
+      whatsappUpdate = waRes;
+      if (waRes.sent) {
+        const refreshed = await getOrderRecordByIdOrNo(result.order.id).catch(
+          () => null
+        );
+        if (refreshed) finalOrder = refreshed;
+      }
+    }
+  }
+
+  socketHub.emit("order:updated", { order: finalOrder });
 
   return NextResponse.json(
     {
       ok: true,
-      id: result.order.externalOrderId ?? result.order.id,
-      orderId: result.order.id,
-      orderno: result.order.orderno,
-      order: result.order,
+      id: finalOrder.externalOrderId ?? finalOrder.id,
+      orderId: finalOrder.id,
+      orderno: finalOrder.orderno,
+      order: finalOrder,
+      ...(whatsappUpdate ? { whatsappUpdate } : {}),
     },
     { status: 200 }
   );

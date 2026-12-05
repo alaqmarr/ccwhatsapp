@@ -6,6 +6,8 @@ import Link from "next/link";
 import { AlertCircle, Check, Loader2, Truck, X } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { WhatsAppLogoIcon, formatDateTimeShortIst } from "@cc/ui";
+import type { ApprovedTemplateOption } from "@/lib/inbox-server-data";
+import { getMappedTemplateNameForOrderStage } from "@/lib/template-variables";
 import {
   ORDER_PROCESS_STEPS,
   computeDueAmount,
@@ -20,6 +22,7 @@ import {
 
 export function OrderDetailModal({
   order,
+  approvedTemplates,
   saving,
   error,
   onClose,
@@ -27,6 +30,7 @@ export function OrderDetailModal({
   onOpenSendTemplate,
 }: {
   order: OrderItemRow | null;
+  approvedTemplates?: ApprovedTemplateOption[];
   saving: boolean;
   error?: string;
   onClose: () => void;
@@ -39,10 +43,12 @@ export function OrderDetailModal({
     dispatchdate: string;
     paidamt: string;
     dueamt: string;
+    sendMappedTemplate?: boolean;
   }) => Promise<void>;
-  onOpenSendTemplate: (order: OrderItemRow) => void;
+  onOpenSendTemplate: (order: OrderItemRow, targetStage?: string) => void;
 }) {
   const [orderstatus, setOrderstatus] = useState("pending");
+  const [sendMappedTemplate, setSendMappedTemplate] = useState(false);
   const [msgstatus, setMsgstatus] = useState("pending");
   const [courierName, setCourierName] = useState("");
   const [awbNo, setAwbNo] = useState("");
@@ -69,6 +75,7 @@ export function OrderDetailModal({
     setDateTouched(false);
     setPaidamt(order.paidamt || "0");
     setDueamt(order.dueamt || "0");
+    setSendMappedTemplate(false);
   }, [order]);
 
   useEffect(() => {
@@ -93,6 +100,13 @@ export function OrderDetailModal({
   if (!order) return null;
 
   const activeStageKey = normalizeStageKey(orderstatus);
+  const initialStageKey = normalizeStageKey(order.orderstatus || "pending");
+  const mappedTemplateName = getMappedTemplateNameForOrderStage(orderstatus);
+  const isMappedTemplateApproved = Boolean(
+    approvedTemplates?.some(
+      (t) => t.name.trim().toLowerCase() === mappedTemplateName.toLowerCase()
+    )
+  );
   const activeStepIdx = Math.max(
     0,
     ORDER_PROCESS_STEPS.findIndex((s) => s.key === activeStageKey)
@@ -114,6 +128,7 @@ export function OrderDetailModal({
       dispatchdate: finalDispatchDate,
       paidamt,
       dueamt,
+      sendMappedTemplate: sendMappedTemplate && isMappedTemplateApproved,
     });
   }
 
@@ -215,7 +230,20 @@ export function OrderDetailModal({
                   <button
                     key={st.key}
                     type="button"
-                    onClick={() => setOrderstatus(st.key)}
+                    onClick={() => {
+                      setOrderstatus(st.key);
+                      if (st.key !== initialStageKey) {
+                        const targetTpl = getMappedTemplateNameForOrderStage(st.key);
+                        const approvedForTarget = Boolean(
+                          approvedTemplates?.some(
+                            (t) =>
+                              t.name.trim().toLowerCase() ===
+                              targetTpl.toLowerCase()
+                          )
+                        );
+                        setSendMappedTemplate(approvedForTarget);
+                      }
+                    }}
                     title={st.hint}
                     className={`cc-press rounded-[10px] px-2.5 py-2 min-h-[44px] sm:min-h-0 text-left border cursor-pointer transition-colors ${
                       isSelected
@@ -243,6 +271,38 @@ export function OrderDetailModal({
                   </button>
                 );
               })}
+            </div>
+
+            <div className="pt-2 border-t border-neutral-200/80 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="text-neutral-600 font-medium">
+                  Mapped WhatsApp update:
+                </span>
+                <code className="px-1.5 py-0.5 rounded bg-white border border-neutral-200 font-mono text-[11px] font-semibold text-neutral-900">
+                  {mappedTemplateName}
+                </code>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${
+                    isMappedTemplateApproved
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
+                  }`}
+                >
+                  {isMappedTemplateApproved ? "Approved" : "Waiting for Meta approval"}
+                </span>
+              </div>
+
+              {isMappedTemplateApproved && (
+                <label className="inline-flex items-center gap-1.5 text-neutral-800 font-medium cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sendMappedTemplate}
+                    onChange={(e) => setSendMappedTemplate(e.target.checked)}
+                    className="rounded border-neutral-300 text-[#008069] focus:ring-[#008069]"
+                  />
+                  <span>Send this WhatsApp update on save</span>
+                </label>
+              )}
             </div>
           </div>
 
@@ -369,7 +429,7 @@ export function OrderDetailModal({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => onOpenSendTemplate(order)}
+                onClick={() => onOpenSendTemplate(order, orderstatus)}
                 className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 cursor-pointer"
               >
                 <WhatsAppLogoIcon className="w-3.5 h-3.5" />

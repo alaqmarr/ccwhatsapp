@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   ensureDatabasesBootstrapped,
+  getOrderRecordByIdOrNo,
   insertExternalOrder,
   markQuotationMessageSent,
   normalizeOrderStatusStage,
@@ -9,6 +10,7 @@ import {
 } from "@cc/database";
 import { hasPermission, isDevRole, isSuperAdminCapable } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
+import { dispatchMappedOrderUpdateTemplate } from "@cc/workers";
 import { loadOrdersDashboardPayload } from "@/lib/loaders/orders";
 import { getCurrentUser } from "@/lib/session";
 
@@ -68,8 +70,76 @@ export async function POST(req: Request) {
         { status: res.status }
       );
     }
-    socketHub.emit("order:updated", { order: res.order });
-    return NextResponse.json({ ok: true, order: res.order });
+    let finalOrder = res.order;
+    let whatsappUpdate: Record<string, unknown> | null = null;
+    if (body.sendMappedTemplate === true) {
+      const waRes = await dispatchMappedOrderUpdateTemplate({
+        order: res.order,
+        triggerSource: "MANUAL_ORDER_UPDATE",
+        actorName: user.name,
+        forceResend: Boolean(body.forceResend),
+      }).catch(() => null);
+      if (waRes) {
+        whatsappUpdate = waRes;
+        if (waRes.sent) {
+          const refreshed = await getOrderRecordByIdOrNo(res.order.id).catch(
+            () => null
+          );
+          if (refreshed) finalOrder = refreshed;
+        }
+      }
+    }
+    socketHub.emit("order:updated", { order: finalOrder });
+    return NextResponse.json({
+      ok: true,
+      order: finalOrder,
+      ...(whatsappUpdate ? { whatsappUpdate } : {}),
+    });
+  }
+
+  if (action === "send_mapped_order_template") {
+    const idTarget = String(body.orderId || body.id || body.orderno || "").trim();
+    if (!idTarget) {
+      return NextResponse.json(
+        { ok: false, error: "Order ID is required." },
+        { status: 400 }
+      );
+    }
+    const foundOrder = await getOrderRecordByIdOrNo(idTarget);
+    if (!foundOrder) {
+      return NextResponse.json(
+        { ok: false, error: "Order not found." },
+        { status: 404 }
+      );
+    }
+    const waRes = await dispatchMappedOrderUpdateTemplate({
+      order: foundOrder,
+      triggerSource: "MANUAL_ONE_CLICK",
+      actorName: user.name,
+      forceResend: Boolean(body.forceResend),
+      overrideTemplateName: body.templateName
+        ? String(body.templateName).trim()
+        : undefined,
+    });
+    const refreshed = waRes.sent
+      ? (await getOrderRecordByIdOrNo(foundOrder.id).catch(() => null)) || foundOrder
+      : foundOrder;
+    return NextResponse.json({
+      ok: waRes.ok && waRes.sent,
+      whatsappUpdate: waRes,
+      order: refreshed,
+      ...(waRes.sent
+        ? {}
+        : {
+            error:
+              waRes.error ||
+              (waRes.skippedReason === "template_not_approved"
+                ? `Template "${waRes.templateName}" is not Meta-approved yet.`
+                : waRes.skippedReason === "already_sent_for_stage"
+                ? `Template "${waRes.templateName}" was already sent for this order.`
+                : "Could not send WhatsApp order update."),
+          }),
+    });
   }
 
   if (action === "mark_order_message_sent") {

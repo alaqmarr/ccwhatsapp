@@ -50,6 +50,13 @@ export {
   getCurrentIstDateAndTime,
   isWithinWorkingHoursIst,
 } from "./core/time-ist";
+export {
+  ORDER_STAGE_TO_TEMPLATE_NAME,
+  buildMappedOrderTemplatePayload,
+  dispatchMappedOrderUpdateTemplate,
+  getMappedTemplateForOrderStage,
+  resolveSalespersonPhoneForOrder,
+} from "./core/order-update-templates";
 export { postAutoHandoffBriefIfNeeded } from "./core/handoff-brief";
 export { checkAndSendDailyShiftDigest } from "./core/shift-digest";
 

@@ -49,7 +49,7 @@ export async function handleCreateOrSendConversation(
   if (isTemplate && templateName) {
     const mkt = getRawLibSqlClient("marketing");
     const tplCheck = await mkt.execute({
-      sql: `SELECT name, approval_status, language, header_type, header_text, body_text, header_media_url, variables_schema_json FROM templates WHERE name = ? LIMIT 1`,
+      sql: `SELECT name, approval_status, language, header_type, header_text, body_text, header_media_url, buttons_json, variables_schema_json FROM templates WHERE name = ? LIMIT 1`,
       args: [templateName],
     });
     if (tplCheck.rows[0]) {
@@ -310,6 +310,46 @@ export async function handleCreateOrSendConversation(
           type: "header",
           parameters: [{ type: mediaKey, [mediaKey]: { link: headerMediaUrl } }],
         });
+      }
+    }
+
+    if (tplRecord?.buttons_json) {
+      try {
+        const parsedBtns = JSON.parse(String(tplRecord.buttons_json));
+        if (Array.isArray(parsedBtns)) {
+          parsedBtns.forEach((btn: Record<string, unknown>, idx: number) => {
+            const btnType = String(btn?.type || "").toUpperCase();
+            const hasBtnAlready = Boolean(
+              templateComponents?.some(
+                (c) =>
+                  String(c?.type || "").toLowerCase() === "button" &&
+                  String(c?.index ?? "") === String(idx)
+              )
+            );
+            if (hasBtnAlready) return;
+            if (
+              btnType === "URL" &&
+              (btn.urlType === "DYNAMIC" || /\{\{1\}\}/.test(String(btn.url || "")))
+            ) {
+              if (!templateComponents) templateComponents = [];
+              const suffix = String(
+                body.buttonUrlSuffix ||
+                  body.orderno ||
+                  body.orderNumber ||
+                  btn.exampleSuffix ||
+                  "CC-2026"
+              ).trim();
+              templateComponents.push({
+                type: "button",
+                sub_type: "url",
+                index: String(idx),
+                parameters: [{ type: "text", text: suffix }],
+              });
+            }
+          });
+        }
+      } catch {
+        // ignore malformed button JSON
       }
     }
 

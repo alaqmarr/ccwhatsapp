@@ -24,6 +24,7 @@ export interface TemplateSendPayload {
   bodyValues: string[];
   headerValues: string[];
   headerMediaUrl?: string;
+  buttonUrlSuffix?: string;
   renderedText: string;
 }
 
@@ -53,6 +54,7 @@ export function TemplateSendDialog({
   customer,
   windowOpen,
   isExistingChatOrCustomer = false,
+  recommendedTemplateName,
   rates,
   onSend,
 }: {
@@ -62,6 +64,7 @@ export function TemplateSendDialog({
   customer: TemplateCustomerContext;
   windowOpen: boolean;
   isExistingChatOrCustomer?: boolean;
+  recommendedTemplateName?: string | null;
   rates?: { marketingRateInr?: number; otherRateInr?: number };
   onSend: (payload: TemplateSendPayload) => Promise<{ ok: boolean; error?: string }>;
 }) {
@@ -89,22 +92,33 @@ export function TemplateSendDialog({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
-  // Start fresh every time the dialog opens, so nothing from an earlier chat carries over.
+  // Start fresh every time the dialog opens, and pre-select any stage-recommended template automatically.
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    setQuery("");
+    setCat("ALL");
+    setError("");
+    setConfirmed(false);
+    setSending(false);
+    const rec = recommendedTemplateName
+      ? templates.find(
+          (t) =>
+            t.name.trim().toLowerCase() ===
+            recommendedTemplateName.trim().toLowerCase()
+        )
+      : undefined;
+    if (rec) {
+      choose(rec);
+    } else {
       setStep("PICK");
-      setQuery("");
-      setCat("ALL");
       setTpl(null);
       setBodyVals({});
       setHeaderVals({});
       setHeaderMediaUrl("");
       setAutoSrc({});
-      setConfirmed(false);
-      setSending(false);
-      setError("");
     }
-  }, [open, customer.phone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, customer.phone, recommendedTemplateName]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -190,6 +204,15 @@ export function TemplateSendDialog({
     if (!tpl || allErrors.length > 0 || !confirmed) return;
     setSending(true);
     setError("");
+    const hasDynamicUrlBtn = Boolean(
+      tpl.buttons?.some(
+        (b) =>
+          b.type === "URL" &&
+          /\{\{1\}\}/.test(String((b as { url?: string }).url || ""))
+      ) || /\{\{1\}\}/.test(String(tpl.ctaUrl || ""))
+    );
+    const orderSuffix =
+      customer.order?.orderno?.trim() || customer.latestOrderNumber?.trim() || "";
     const res = await onSend({
       template: tpl,
       bodyValues: bodyIdx.map((i) => (bodyVals[i] || "").trim()),
@@ -197,6 +220,7 @@ export function TemplateSendDialog({
       ...(needsHeaderMediaUrl && headerMediaUrl.trim()
         ? { headerMediaUrl: headerMediaUrl.trim() }
         : {}),
+      ...(hasDynamicUrlBtn && orderSuffix ? { buttonUrlSuffix: orderSuffix } : {}),
       renderedText,
     });
     setSending(false);

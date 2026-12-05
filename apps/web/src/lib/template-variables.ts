@@ -1,11 +1,75 @@
 import type { ApprovedTemplateOption } from "./inbox-server-data";
 
+export interface TemplateOrderContext {
+  orderno?: string;
+  itemname?: string;
+  qty?: string;
+  ordamt?: string;
+  paidamt?: string;
+  dueamt?: string;
+  dispatchdate?: string;
+  salesperson?: string;
+  salespersonPhone?: string;
+  courierName?: string;
+  awbNo?: string;
+  trackingUrl?: string;
+  orderstatus?: string;
+}
+
 export interface TemplateCustomerContext {
   name: string;
   phone: string;
   companyName: string | null;
   city: string | null;
   latestOrderNumber: string | null;
+  order?: TemplateOrderContext;
+}
+
+export const ORDER_TEMPLATE_STAGE_META: Record<
+  string,
+  { stageKey: string; badgeLabel: string; summary: string }
+> = {
+  order_confirmed: {
+    stageKey: "new",
+    badgeLabel: "Order Update: Pending / New (Confirmed)",
+    summary: "Sent when an order is created or confirmed",
+  },
+  cc_production_started: {
+    stageKey: "under cutting",
+    badgeLabel: "Order Update: Under Cutting (Production Started)",
+    summary: "Sent when production starts on an order",
+  },
+  cc_ready_for_dispatch: {
+    stageKey: "ready to ship",
+    badgeLabel: "Order Update: Ready to Ship",
+    summary: "Sent when quality checks complete and balance details apply",
+  },
+  cc_order_dispatched: {
+    stageKey: "shipped",
+    badgeLabel: "Order Update: Shipped (Dispatched)",
+    summary: "Sent when order is handed over with courier & AWB",
+  },
+  cc_delivery_review: {
+    stageKey: "delivered",
+    badgeLabel: "Order Update: Delivered (Review)",
+    summary: "Sent after delivery with customer feedback link",
+  },
+};
+
+export function getMappedTemplateNameForOrderStage(orderstatus: string): string {
+  const s = String(orderstatus || "").trim().toLowerCase().replace(/[_-]+/g, " ");
+  if (s.includes("deliver")) return "cc_delivery_review";
+  if (s.includes("ship") || s.includes("dispatch") || s.includes("transit")) {
+    return "cc_order_dispatched";
+  }
+  if (s.includes("ready")) return "cc_ready_for_dispatch";
+  if (s.includes("cut") || s.includes("prod")) return "cc_production_started";
+  return "order_confirmed";
+}
+
+export function getMappedOrderStageLabelForTemplate(templateName: string): string | null {
+  const clean = String(templateName || "").trim().toLowerCase();
+  return ORDER_TEMPLATE_STAGE_META[clean]?.badgeLabel || null;
 }
 
 export interface SmartFilledTemplateResult {
@@ -108,7 +172,71 @@ function contextSnippetBeforeVar(text: string | null | undefined, index: number)
   return text.slice(start, pos).toLowerCase();
 }
 
-/** Resolves variable metadata cleanly and corrects stale synced schemas (e.g. cc_contact_form_reply {{2}} as Custom Message). */
+const CANONICAL_ORDER_TEMPLATE_SPECS: Record<
+  string,
+  Record<number, { label: string; sourceField: string; sampleValue: string }>
+> = {
+  order_confirmed: {
+    1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+    2: { label: "Order No.", sourceField: "order.latestNumber", sampleValue: "CC-2026-1089" },
+    3: { label: "Product", sourceField: "order.itemname", sampleValue: "Podium" },
+    4: { label: "Quantity", sourceField: "order.qty", sampleValue: "1 nos" },
+    5: { label: "Order Value (₹)", sourceField: "order.ordamt", sampleValue: "5,000" },
+    6: { label: "Advance Received (₹)", sourceField: "order.paidamt", sampleValue: "1,000" },
+    7: { label: "Balance (₹)", sourceField: "order.dueamt", sampleValue: "4,000" },
+    8: { label: "Expected Dispatch", sourceField: "order.dispatchdate", sampleValue: "13 Dec 2026" },
+    9: { label: "Relationship Manager", sourceField: "order.salesperson", sampleValue: "Shilpa" },
+    10: { label: "Manager Phone", sourceField: "order.salespersonPhone", sampleValue: "+91 8977765662" },
+  },
+  cc_production_started: {
+    1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+    2: { label: "Order No.", sourceField: "order.latestNumber", sampleValue: "CC-2026-1089" },
+  },
+  cc_ready_for_dispatch: {
+    1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+    2: { label: "Product", sourceField: "order.itemname", sampleValue: "Podium" },
+    3: { label: "Quantity", sourceField: "order.qty", sampleValue: "1" },
+    4: { label: "Balance Amount (₹)", sourceField: "order.dueamt", sampleValue: "4,000" },
+  },
+  cc_order_dispatched: {
+    1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+    2: { label: "Courier / Transport", sourceField: "order.courierName", sampleValue: "Delhivery" },
+    3: { label: "Tracking / LR No.", sourceField: "order.awbNo", sampleValue: "AWB5498498498" },
+    4: { label: "Dispatch Date", sourceField: "order.dispatchdate", sampleValue: "12 Dec 2026" },
+    5: { label: "Tracking Link", sourceField: "order.trackingUrl", sampleValue: "https://track.ccapl.cc/CC-2026-1089" },
+  },
+  cc_delivery_review: {
+    1: { label: "Customer First Name", sourceField: "customer.firstName", sampleValue: "Vikram" },
+  },
+};
+
+function formatOrderAmountPlain(raw: string | undefined): string {
+  const cleaned = String(raw || "").replace(/[₹$,\s]/g, "").trim();
+  const num = Number(cleaned);
+  if (Number.isFinite(num) && num >= 0 && cleaned !== "") {
+    return Math.round(num).toLocaleString("en-IN");
+  }
+  return cleanTemplateVarValue(raw, 40).replace(/^₹\s*/, "") || "0";
+}
+
+function formatOrderDateLabel(raw: string | undefined, fallbackText: string): string {
+  const clean = cleanTemplateVarValue(raw, 60);
+  if (!clean) return fallbackText;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const dt = new Date(`${clean}T12:00:00+05:30`);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        timeZone: "Asia/Kolkata",
+      });
+    }
+  }
+  return clean;
+}
+
+/** Resolves variable metadata cleanly and corrects stale synced schemas (e.g. order update templates and cc_contact_form_reply). */
 export function resolveTemplateVariableSpec(
   tpl: Pick<ApprovedTemplateOption, "name" | "headerText" | "bodyText" | "variablesSchema">,
   part: "HEADER" | "BODY",
@@ -120,8 +248,18 @@ export function resolveTemplateVariableSpec(
       : undefined;
   }
 
-  const rawSpec = tpl.variablesSchema.find((v) => v.index === index);
   const lowerName = tpl.name.trim().toLowerCase();
+  const canonicalOrderSpec = CANONICAL_ORDER_TEMPLATE_SPECS[lowerName]?.[index];
+  if (canonicalOrderSpec) {
+    return {
+      index,
+      label: canonicalOrderSpec.label,
+      sourceField: canonicalOrderSpec.sourceField,
+      sampleValue: canonicalOrderSpec.sampleValue,
+    };
+  }
+
+  const rawSpec = tpl.variablesSchema.find((v) => v.index === index);
   const snippetBefore = contextSnippetBeforeVar(tpl.bodyText, index);
   const hasOrderWord = /\border\b/i.test(
     `${tpl.name} ${tpl.headerText || ""} ${tpl.bodyText}`
@@ -201,8 +339,98 @@ export function guessTemplateVariableValue(
       : { value: "", source: "" };
   }
   if (src === "order.latestNumber") {
-    return ctx.latestOrderNumber?.trim()
-      ? { value: cleanTemplateVarValue(ctx.latestOrderNumber), source: "latest order" }
+    const orderVal = ctx.order?.orderno?.trim() || ctx.latestOrderNumber?.trim() || "";
+    return orderVal
+      ? { value: cleanTemplateVarValue(orderVal), source: "order number" }
+      : { value: "", source: "" };
+  }
+  if (src === "order.itemname") {
+    return ctx.order?.itemname?.trim()
+      ? { value: cleanTemplateVarValue(ctx.order.itemname, 180), source: "order product" }
+      : { value: "", source: "" };
+  }
+  if (src === "order.qty") {
+    return ctx.order?.qty?.trim()
+      ? { value: cleanTemplateVarValue(ctx.order.qty, 40), source: "order quantity" }
+      : { value: "", source: "" };
+  }
+  if (src === "order.ordamt" && ctx.order) {
+    return {
+      value: formatOrderAmountPlain(ctx.order.ordamt),
+      source: "order value",
+    };
+  }
+  if (src === "order.paidamt" && ctx.order) {
+    return {
+      value: formatOrderAmountPlain(ctx.order.paidamt),
+      source: "advance paid",
+    };
+  }
+  if (src === "order.dueamt" && ctx.order) {
+    return {
+      value: formatOrderAmountPlain(ctx.order.dueamt),
+      source: "balance due",
+    };
+  }
+  if (src === "order.dispatchdate" && ctx.order) {
+    const fallbackToday = new Date().toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Kolkata",
+    });
+    const fallback =
+      tpl.name.trim().toLowerCase() === "cc_order_dispatched"
+        ? fallbackToday
+        : "To be confirmed";
+    return {
+      value: formatOrderDateLabel(ctx.order.dispatchdate, fallback),
+      source: ctx.order.dispatchdate?.trim() ? "dispatch date" : "default schedule",
+    };
+  }
+  if (src === "order.salesperson" && ctx.order) {
+    return {
+      value:
+        cleanTemplateVarValue(ctx.order.salesperson, 80) ||
+        "Classic Concepts Team",
+      source: ctx.order.salesperson?.trim() ? "relationship manager" : "default team",
+    };
+  }
+  if (src === "order.salespersonPhone" && ctx.order) {
+    return {
+      value:
+        cleanTemplateVarValue(ctx.order.salespersonPhone, 30) || "+91 73372 20568",
+      source: ctx.order.salespersonPhone?.trim() ? "manager phone" : "official WhatsApp",
+    };
+  }
+  if (src === "order.courierName" && ctx.order) {
+    return {
+      value:
+        cleanTemplateVarValue(ctx.order.courierName, 80) || "Workshop Dispatch",
+      source: ctx.order.courierName?.trim() ? "courier / transport" : "default dispatch",
+    };
+  }
+  if (src === "order.awbNo" && ctx.order) {
+    const awbVal =
+      cleanTemplateVarValue(ctx.order.awbNo, 80) ||
+      cleanTemplateVarValue(ctx.order.orderno || ctx.latestOrderNumber, 80);
+    return awbVal
+      ? { value: awbVal, source: ctx.order.awbNo?.trim() ? "tracking number" : "order reference" }
+      : { value: "", source: "" };
+  }
+  if (src === "order.trackingUrl" && ctx.order) {
+    const orderRef = cleanTemplateVarValue(
+      ctx.order.orderno || ctx.latestOrderNumber,
+      80
+    );
+    const urlVal =
+      cleanTemplateVarValue(ctx.order.trackingUrl, 300) ||
+      (orderRef ? `https://track.ccapl.cc/${encodeURIComponent(orderRef)}` : "");
+    return urlVal
+      ? {
+          value: urlVal,
+          source: ctx.order.trackingUrl?.trim() ? "courier tracking link" : "Classic Concepts tracking link",
+        }
       : { value: "", source: "" };
   }
 

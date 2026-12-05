@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
-import { insertExternalOrder } from "@cc/database";
+import {
+  getOrderRecordByIdOrNo,
+  insertExternalOrder,
+} from "@cc/database";
 import { socketHub } from "@cc/sockets";
+import { dispatchMappedOrderUpdateTemplate } from "@cc/workers";
 import {
   authorizeAndParseExternalPost,
   methodNotAllowedResponse,
@@ -20,16 +24,36 @@ export async function POST(req: Request) {
     );
   }
 
-  socketHub.emit("order:updated", { order: result.order });
+  let finalOrder = result.order;
+  let whatsappUpdate: Record<string, unknown> | null = null;
+  if (result.action === "inserted" && guard.body.skipAutoTemplate !== true) {
+    const waRes = await dispatchMappedOrderUpdateTemplate({
+      order: result.order,
+      triggerSource: "EXTERNAL_API_INSERT",
+      actorName: "Order Updates",
+    }).catch(() => null);
+    if (waRes) {
+      whatsappUpdate = waRes;
+      if (waRes.sent) {
+        const refreshed = await getOrderRecordByIdOrNo(result.order.id).catch(
+          () => null
+        );
+        if (refreshed) finalOrder = refreshed;
+      }
+    }
+  }
+
+  socketHub.emit("order:updated", { order: finalOrder });
 
   return NextResponse.json(
     {
       ok: true,
       action: result.action,
-      id: result.order.externalOrderId ?? result.order.id,
-      orderId: result.order.id,
-      orderno: result.order.orderno,
-      order: result.order,
+      id: finalOrder.externalOrderId ?? finalOrder.id,
+      orderId: finalOrder.id,
+      orderno: finalOrder.orderno,
+      order: finalOrder,
+      ...(whatsappUpdate ? { whatsappUpdate } : {}),
     },
     { status: result.status }
   );
