@@ -6,6 +6,9 @@ import {
   readLocalCachedMedia,
   refineVoiceTranscriptWithAcrio,
   transcribeVoiceNoteMedia,
+  type SupportedVisionMimeType,
+  type VoiceContextMediaImage,
+  type VoiceConversationContext,
   type VoiceNoteTranscriptResult,
 } from "@cc/connections";
 import { getRawLibSqlClient } from "@cc/database";
@@ -76,6 +79,125 @@ async function resolveMessageMediaBytes(
   };
 }
 
+const SUPPORTED_VOICE_CONTEXT_IMAGE_MIMES = new Set<string>([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+/**
+ * Gathers nearby conversation context (previous voice notes, shared images/PDFs,
+ * and recent text messages) so ACRIO pairs voice notes with visual/chat context.
+ */
+export async function loadVoiceConversationContext(
+  conversationId: string,
+  currentMessageId: string
+): Promise<VoiceConversationContext> {
+  const conv = getRawLibSqlClient("conversations");
+  const rowsRes = await conv.execute({
+    sql: `SELECT id, direction, sender_name, message_type, body, metadata_json, created_at
+          FROM messages
+          WHERE conversation_id = ?
+          ORDER BY created_at DESC
+          LIMIT 14`,
+    args: [conversationId],
+  });
+
+  const rows = [...rowsRes.rows].reverse() as Array<Record<string, unknown>>;
+  const previousVoiceNotes: NonNullable<VoiceConversationContext["previousVoiceNotes"]> = [];
+  const nearbyMediaSummaries: string[] = [];
+  const nearbyImages: VoiceContextMediaImage[] = [];
+  const recentMessagesText: string[] = [];
+
+  for (const r of rows) {
+    const mid = String(r.id || "");
+    if (!mid || mid === currentMessageId) continue;
+    const senderName = String(r.sender_name || (r.direction === "OUTBOUND" ? "Staff" : "Customer"));
+    if (senderName === "ACRIO") continue;
+
+    const msgType = String(r.message_type || "TEXT").toUpperCase();
+    const bodyText = String(r.body || "").trim();
+    const meta = parseJsonMeta(r.metadata_json);
+    const createdAt = String(r.created_at || "");
+
+    if (msgType === "AUDIO") {
+      const vt = meta.voiceTranscript as Partial<VoiceNoteTranscriptResult> | undefined;
+      const vtSummary = String(
+        vt?.requirementSummary || vt?.englishSummary || vt?.englishTranslation || vt?.transcript || ""
+      ).trim();
+      if (vtSummary) {
+        previousVoiceNotes.push({
+          senderName,
+          sentAt: createdAt.slice(0, 19).replace("T", " "),
+          summaryOrTranslation: vtSummary.slice(0, 320),
+        });
+      }
+      continue;
+    }
+
+    if (msgType === "IMAGE" || msgType === "DOCUMENT" || msgType === "VIDEO") {
+      const nested =
+        meta.media && typeof meta.media === "object"
+          ? (meta.media as Record<string, unknown>)
+          : {};
+      const mediaId = String(
+        nested.mediaId || nested.media_id || meta.mediaId || meta.media_id || ""
+      ).trim();
+      const fileName = String(
+        nested.filename || nested.fileName || meta.filename || mediaId || msgType.toLowerCase()
+      );
+      const caption = String(nested.caption || meta.caption || "").trim();
+      const specs = meta.extractedSpecs as Record<string, unknown> | undefined;
+      const specBits = specs
+        ? [specs.productType, specs.material, specs.thickness, specs.dimensions, specs.quantity]
+            .map((v) => String(v || "").trim())
+            .filter(Boolean)
+            .join(", ")
+        : "";
+      const summaryLine = `${msgType} (${fileName})${caption ? `: "${caption.slice(0, 160)}"` : ""}${specBits ? ` [Specs: ${specBits}]` : ""}`;
+      nearbyMediaSummaries.push(summaryLine);
+
+      if (msgType === "IMAGE" && mediaId && nearbyImages.length < 2) {
+        const cached = await readLocalCachedMedia(mediaId).catch(() => null);
+        const rawMime = String(cached?.mimeType || nested.mimeType || nested.mime_type || "")
+          .toLowerCase()
+          .split(";")[0]
+          .trim();
+        const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+        if (
+          cached &&
+          cached.buffer.byteLength > 0 &&
+          cached.buffer.byteLength <= 1_500_000 &&
+          SUPPORTED_VOICE_CONTEXT_IMAGE_MIMES.has(normalizedMime)
+        ) {
+          nearbyImages.push({
+            fileName,
+            caption: caption || undefined,
+            mimeType: normalizedMime as SupportedVisionMimeType,
+            base64Data: Buffer.from(cached.buffer).toString("base64"),
+          });
+        }
+      }
+      continue;
+    }
+
+    if (
+      bodyText &&
+      !/^\[(?:Image|Photo|Voice\s*Note|Audio|Video|Document|Sticker|Location)\]$/i.test(bodyText)
+    ) {
+      recentMessagesText.push(`${senderName}: ${bodyText.slice(0, 220)}`);
+    }
+  }
+
+  return {
+    previousVoiceNotes: previousVoiceNotes.slice(-3),
+    nearbyMediaSummaries: nearbyMediaSummaries.slice(-4),
+    nearbyImages: nearbyImages.slice(0, 2),
+    recentMessagesText: recentMessagesText.slice(-6),
+  };
+}
+
 export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) {
   const { id, body, conv, customerPhone } = ctx;
   const messageId = String(body.messageId || "").trim();
@@ -101,7 +223,10 @@ export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) 
   const meta = parseJsonMeta(row.metadata_json);
   const forceRetranscribe = Boolean(body.forceRetranscribe);
   const existingVt = meta.voiceTranscript as Partial<VoiceNoteTranscriptResult> | undefined;
-  const resolved = await resolveMessageMediaBytes(meta, customerPhone);
+  const [resolved, conversationContext] = await Promise.all([
+    resolveMessageMediaBytes(meta, customerPhone),
+    loadVoiceConversationContext(id, messageId).catch(() => undefined),
+  ]);
 
   let nextTranscript: VoiceNoteTranscriptResult | null = null;
   if (resolved) {
@@ -110,6 +235,7 @@ export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) 
       mimeType: resolved.mimeType || "audio/ogg",
       fileName: resolved.fileName,
       bypassCache: forceRetranscribe,
+      conversationContext,
     });
     if (!res.ok) {
       return NextResponse.json(
@@ -126,11 +252,17 @@ export async function handleTranscribeVoiceNote(ctx: ConversationActionContext) 
     const refined = await refineVoiceTranscriptWithAcrio({
       rawTranscript: existingVt.transcript,
       sttModelUsed: existingVt.model,
+      conversationContext,
     });
     nextTranscript = {
       transcript: existingVt.transcript,
       englishSummary: refined.englishSummary,
+      requirementSummary: refined.requirementSummary,
       englishTranslation: refined.englishTranslation,
+      ...(refined.keySpecs.length > 0 ? { keySpecs: refined.keySpecs } : {}),
+      ...(refined.pairedContextNote
+        ? { pairedContextNote: refined.pairedContextNote }
+        : {}),
       smartCorrections: refined.smartCorrections,
       ...(refined.needsTranslation ? { needsTranslation: true } : {}),
       detectedLanguage: refined.detectedLanguage,
@@ -165,15 +297,18 @@ export async function autoTranscribeMessageInBackground(params: {
 }): Promise<void> {
   try {
     if (!(await hasConfiguredVoiceSttKeyAsync())) return;
-    const resolved = await resolveMessageMediaBytes(
-      params.meta,
-      params.customerPhone
-    );
+    const [resolved, conversationContext] = await Promise.all([
+      resolveMessageMediaBytes(params.meta, params.customerPhone),
+      loadVoiceConversationContext(params.conversationId, params.messageId).catch(
+        () => undefined
+      ),
+    ]);
     if (!resolved) return;
     const res = await transcribeVoiceNoteMedia({
       audioBytes: resolved.bytes,
       mimeType: resolved.mimeType || "audio/ogg",
       fileName: resolved.fileName,
+      conversationContext,
     });
     if (!res.ok) return;
 

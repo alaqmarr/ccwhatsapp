@@ -893,7 +893,10 @@ export function formatMediaPreviewLabel(
 export interface VoiceTranscriptMetadata {
   transcript?: string;
   englishSummary?: string;
+  requirementSummary?: string;
   englishTranslation?: string;
+  keySpecs?: string[];
+  pairedContextNote?: string;
   smartCorrections?: string[];
   needsTranslation?: boolean;
   detectedLanguage?: string;
@@ -905,8 +908,8 @@ const VOICE_WHISPER_NOISE_RE =
 
 /**
  * True when an existing voice transcript metadata object is still raw non-English
- * script, marked "Detected automatically", missing smart English translation, or
- * contains raw Whisper noise that needs ACRIO cleanup.
+ * script, marked "Detected automatically", missing smart English translation, missing
+ * requirement summary on a long recording, or contains raw Whisper noise.
  */
 export function needsVoiceTranscriptUpgrade(
   vt: VoiceTranscriptMetadata | null | undefined
@@ -929,6 +932,13 @@ export function needsVoiceTranscriptUpgrade(
     return true;
   }
   if (displayText && VOICE_WHISPER_NOISE_RE.test(displayText)) {
+    return true;
+  }
+  if (
+    !vt.requirementSummary &&
+    rawTranscript.length > 180 &&
+    (!vt.englishSummary || vt.englishSummary === rawTranscript)
+  ) {
     return true;
   }
   if (!vt.englishTranslation && rawTranscript) {

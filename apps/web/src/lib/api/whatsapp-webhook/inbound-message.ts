@@ -21,6 +21,7 @@ import {
   processInboundAutomations,
 } from "@cc/workers";
 import { parseInboundMessageContent } from "./parse-inbound";
+import { loadVoiceConversationContext } from "@/lib/api/conversation-detail/media-intelligence";
 
 async function ensureInboundCustomerAndContact(params: {
   e164: string;
@@ -387,10 +388,15 @@ export async function handleInboundMessage(
         }
         const cached = await readLocalCachedMedia(mediaMeta.mediaId);
         if (!cached) return;
+        const conversationContext = await loadVoiceConversationContext(
+          convId,
+          inboundMsgId
+        ).catch(() => undefined);
         const stt = await transcribeVoiceNoteMedia({
           audioBytes: cached.buffer,
           mimeType: cached.mimeType || mediaMeta.mimeType || "audio/ogg",
           fileName: cached.fileName || mediaMeta.filename || "voice.ogg",
+          conversationContext,
         });
         if (!stt.ok) return;
         const conv = getRawLibSqlClient("conversations");
