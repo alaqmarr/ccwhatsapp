@@ -5,15 +5,6 @@ import { invalidateWhatsAppCacheTags } from "@cc/storage";
 import { loadPricingPayload } from "@/lib/loaders/core";
 import { getCurrentUser } from "@/lib/session";
 
-export const dynamic = "force-dynamic";
-
-/**
- * STRICT ROLE-SEPARATED PRICING & PROFIT API:
- * - Staff / Manager / Admin NEVER see message charges here (403).
- * - Superadmin on `/dashboard/pricing` ("Cost Breakdown") sees ONLY Classic Concepts' set client charges:
- *   ₹0.95 per Marketing message and ₹0.30 per ACRIO / Utility / Auth message.
- * - DEV on `/dashboard/dev` (`?scope=dev`) sees actual Meta wholesale costs, net profit, and margin!
- */
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user || user.status !== "ACTIVE" || !canViewCostBreakdown(user.role)) {

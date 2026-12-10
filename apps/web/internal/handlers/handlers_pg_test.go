@@ -31,7 +31,7 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		t.Skip("TEST_PG_BRIDGE_URL not set; skipping PG wire bridge integration test")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 
 	pool, err := pgxpool.New(ctx, dsn)
@@ -1243,6 +1243,168 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleUtmAnalyticsGET(app, uCsvRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/utm-analytics?range=30d&format=csv", nil), staffTok))
 		if uCsvRec.Code != http.StatusOK || !strings.Contains(uCsvRec.Header().Get("Content-Type"), "text/csv") || !strings.Contains(uCsvRec.Body.String(), "Occurred (UTC),Brand") {
 			t.Fatalf("expected 200 CSV export /api/utm-analytics?format=csv, got %d ct=%q body=%s", uCsvRec.Code, uCsvRec.Header().Get("Content-Type"), uCsvRec.Body.String())
+		}
+	}
+
+	// 36. /api/cache/sync (GET + POST)
+	{
+		csGet := httptest.NewRecorder()
+		HandleCacheSyncGET(app, csGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/cache/sync", nil), devTok))
+		if csGet.Code != http.StatusOK || !strings.Contains(csGet.Body.String(), `"classicConceptsCount"`) {
+			t.Fatalf("expected 200 GET /api/cache/sync, got %d %s", csGet.Code, csGet.Body.String())
+		}
+
+		csPost := httptest.NewRecorder()
+		HandleCacheSyncPOST(app, csPost, withCookie(httptest.NewRequest(http.MethodPost, "/api/cache/sync", bytes.NewBufferString(`{"brand":"all"}`)), devTok))
+		if csPost.Code != http.StatusOK || !strings.Contains(csPost.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 POST /api/cache/sync, got %d %s", csPost.Code, csPost.Body.String())
+		}
+	}
+
+	// 37. /api/media/library (GET + search)
+	{
+		mlGet := httptest.NewRecorder()
+		HandleMediaLibraryGET(app, mlGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/media/library?q=acrylic", nil), staffTok))
+		if mlGet.Code != http.StatusOK || !strings.Contains(mlGet.Body.String(), `"products"`) || !strings.Contains(mlGet.Body.String(), `"resources"`) {
+			t.Fatalf("expected 200 GET /api/media/library, got %d %s", mlGet.Code, mlGet.Body.String())
+		}
+	}
+
+	// 38. /api/dev/backups (STAFF 403, DEV GET + save_config POST)
+	{
+		dbStaff := httptest.NewRecorder()
+		HandleDevBackupsGET(app, dbStaff, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/backups", nil), staffTok))
+		if dbStaff.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF on /api/dev/backups, got %d", dbStaff.Code)
+		}
+
+		dbDev := httptest.NewRecorder()
+		HandleDevBackupsGET(app, dbDev, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/backups", nil), devTok))
+		if dbDev.Code != http.StatusOK || !strings.Contains(dbDev.Body.String(), `"backupConfig"`) || !strings.Contains(dbDev.Body.String(), `"databases"`) {
+			t.Fatalf("expected 200 GET /api/dev/backups, got %d %s", dbDev.Code, dbDev.Body.String())
+		}
+
+		dbPost := httptest.NewRecorder()
+		HandleDevBackupsPOST(app, dbPost, withCookie(httptest.NewRequest(http.MethodPost, "/api/dev/backups", bytes.NewBufferString(`{"action":"save_config","enabled":true,"retentionDays":30}`)), devTok))
+		if dbPost.Code != http.StatusOK || !strings.Contains(dbPost.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 POST /api/dev/backups save_config, got %d %s", dbPost.Code, dbPost.Body.String())
+		}
+	}
+
+	// 39. /api/dev/claude-usage (STAFF 403, DEV GET)
+	{
+		cuStaff := httptest.NewRecorder()
+		HandleDevClaudeUsageGET(app, cuStaff, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/claude-usage", nil), staffTok))
+		if cuStaff.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF on /api/dev/claude-usage, got %d", cuStaff.Code)
+		}
+
+		cuDev := httptest.NewRecorder()
+		HandleDevClaudeUsageGET(app, cuDev, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/claude-usage?preset=7d", nil), devTok))
+		if cuDev.Code != http.StatusOK || !strings.Contains(cuDev.Body.String(), `"ok":true`) || !strings.Contains(cuDev.Body.String(), `"preset"`) || !strings.Contains(cuDev.Body.String(), `"overallStatus"`) {
+			t.Fatalf("expected 200 GET /api/dev/claude-usage, got %d %s", cuDev.Code, cuDev.Body.String())
+		}
+	}
+
+	// 40. /api/pricing (STAFF 403, client_set_pricing omits aiCosts, DEV scope=dev includes aiCosts, POST update)
+	{
+		prStaff := httptest.NewRecorder()
+		HandlePricingGET(app, prStaff, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing", nil), staffTok))
+		if prStaff.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF on /api/pricing, got %d", prStaff.Code)
+		}
+
+		prClient := httptest.NewRecorder()
+		HandlePricingGET(app, prClient, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing", nil), devTok))
+		if prClient.Code != http.StatusOK || !strings.Contains(prClient.Body.String(), `"viewMode":"client_set_pricing"`) || strings.Contains(prClient.Body.String(), `"aiCosts"`) {
+			t.Fatalf("expected 200 client_set_pricing without aiCosts, got %d %s", prClient.Code, prClient.Body.String())
+		}
+
+		prDev := httptest.NewRecorder()
+		HandlePricingGET(app, prDev, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing?scope=dev", nil), devTok))
+		if prDev.Code != http.StatusOK || !strings.Contains(prDev.Body.String(), `"viewMode":"dev_actual_and_margin"`) || !strings.Contains(prDev.Body.String(), `"aiCosts"`) {
+			t.Fatalf("expected 200 dev_actual_and_margin with aiCosts, got %d %s", prDev.Code, prDev.Body.String())
+		}
+
+		prPost := httptest.NewRecorder()
+		HandlePricingPOST(app, prPost, withCookie(httptest.NewRequest(http.MethodPost, "/api/pricing", bytes.NewBufferString(`{"clientMarketingRateInr":0.95,"clientOtherRateInr":0.3}`)), devTok))
+		if prPost.Code != http.StatusOK || !strings.Contains(prPost.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 POST /api/pricing, got %d %s", prPost.Code, prPost.Body.String())
+		}
+	}
+
+	// 41. /api/orders (GET + create_order + update_order + mark_order_message_sent)
+	{
+		ordCreate := httptest.NewRecorder()
+		HandleOrdersDashboardPOST(app, ordCreate, withCookie(httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(`{"action":"create_order","orderno":"PG-ORD-701","custname":"Stage7 Order Buyer","custmobile":"9848070701","itemname":"Acrylic Podium","qty":"2","orderamt":"8500"}`)), staffTok))
+		if ordCreate.Code != http.StatusOK || !strings.Contains(ordCreate.Body.String(), `"PG-ORD-701"`) {
+			t.Fatalf("expected 200 create_order, got %d %s", ordCreate.Code, ordCreate.Body.String())
+		}
+		var ordResp struct {
+			Ok    bool `json:"ok"`
+			Order struct {
+				ID string `json:"id"`
+			} `json:"order"`
+		}
+		_ = json.Unmarshal(ordCreate.Body.Bytes(), &ordResp)
+
+		ordUpd := httptest.NewRecorder()
+		HandleOrdersDashboardPOST(app, ordUpd, withCookie(httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(`{"action":"update_order","orderId":"`+ordResp.Order.ID+`","orderstatus":"new"}`)), staffTok))
+		if ordUpd.Code != http.StatusOK || !strings.Contains(ordUpd.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 update_order, got %d %s", ordUpd.Code, ordUpd.Body.String())
+		}
+
+		ordMark := httptest.NewRecorder()
+		HandleOrdersDashboardPOST(app, ordMark, withCookie(httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(`{"action":"mark_order_message_sent","orderId":"`+ordResp.Order.ID+`","currentOrderStatus":"pending"}`)), staffTok))
+		if ordMark.Code != http.StatusOK || !strings.Contains(ordMark.Body.String(), `"msgstatus":"sent"`) {
+			t.Fatalf("expected 200 mark_order_message_sent, got %d %s", ordMark.Code, ordMark.Body.String())
+		}
+
+		ordGet := httptest.NewRecorder()
+		HandleOrdersDashboardGET(app, ordGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/orders?q=PG-ORD-701", nil), staffTok))
+		if ordGet.Code != http.StatusOK || !strings.Contains(ordGet.Body.String(), `"PG-ORD-701"`) {
+			t.Fatalf("expected 200 GET /api/orders, got %d %s", ordGet.Code, ordGet.Body.String())
+		}
+	}
+
+	// 42. /api/templates (GET + save_draft + delete_template)
+	{
+		tplSave := httptest.NewRecorder()
+		HandleTemplatesPOST(app, tplSave, withCookie(httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewBufferString(`{"action":"save_draft","name":"pg_stage7_test_tpl","language":"en","category":"UTILITY","headerType":"NONE","bodyText":"Hello {{1}}, order update ready.","variablesSchema":[{"index":1,"label":"Name","sourceField":"customer.firstName","sampleValue":"Ravi"}]}`)), devTok))
+		if tplSave.Code != http.StatusOK || !strings.Contains(tplSave.Body.String(), `"templateId"`) {
+			t.Fatalf("expected 200 save_draft template, got %d %s", tplSave.Code, tplSave.Body.String())
+		}
+		var tplResp struct {
+			Ok         bool   `json:"ok"`
+			TemplateID string `json:"templateId"`
+		}
+		_ = json.Unmarshal(tplSave.Body.Bytes(), &tplResp)
+
+		tplGet := httptest.NewRecorder()
+		HandleTemplatesGET(app, tplGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/templates", nil), staffTok))
+		if tplGet.Code != http.StatusOK || !strings.Contains(tplGet.Body.String(), `"pg_stage7_test_tpl"`) {
+			t.Fatalf("expected 200 GET /api/templates, got %d %s", tplGet.Code, tplGet.Body.String())
+		}
+
+		tplDel := httptest.NewRecorder()
+		HandleTemplatesPOST(app, tplDel, withCookie(httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewBufferString(`{"action":"delete_template","templateId":"`+tplResp.TemplateID+`"}`)), devTok))
+		if tplDel.Code != http.StatusOK {
+			t.Fatalf("expected 200 delete_template, got %d %s", tplDel.Code, tplDel.Body.String())
+		}
+	}
+
+	// 43. /api/marketing (GET + update_queue_settings POST)
+	{
+		mkGet := httptest.NewRecorder()
+		HandleMarketingGET(app, mkGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/marketing", nil), staffTok))
+		if mkGet.Code != http.StatusOK || !strings.Contains(mkGet.Body.String(), `"broadcasts"` ) || !strings.Contains(mkGet.Body.String(), `"lists"` ) {
+			t.Fatalf("expected 200 GET /api/marketing, got %d %s", mkGet.Code, mkGet.Body.String())
+		}
+
+		mkPost := httptest.NewRecorder()
+		HandleMarketingPOST(app, mkPost, withCookie(httptest.NewRequest(http.MethodPost, "/api/marketing", bytes.NewBufferString(`{"action":"update_queue_settings","defaultPacingMode":"BALANCED","delaySeconds":4,"batchSize":25,"batchPauseSeconds":20}`)), devTok))
+		if mkPost.Code != http.StatusOK || !strings.Contains(mkPost.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 POST /api/marketing update_queue_settings, got %d %s", mkPost.Code, mkPost.Body.String())
 		}
 	}
 }

@@ -945,3 +945,124 @@ func TestStage6OtpCostsAnalyticsAndCsvHelpers(t *testing.T) {
 		t.Fatalf("expected 403 unauth GET /api/utm-analytics, got %d", utmUnauth.Code)
 	}
 }
+
+func TestStage7TemplateValidationClaudeAndPricingHelpers(t *testing.T) {
+	// Template rule validation
+	validTpl := waTemplateDefDTO{
+		Name:       "order_update_utility_2026",
+		Language:   "en",
+		Category:   "UTILITY",
+		HeaderType: "NONE",
+		BodyText:   "Hello {{1}}, your order #{{2}} is ready for dispatch.",
+		VariablesSchema: []waTemplateVarSpecDTO{
+			{Index: 1, Label: "Name", SampleValue: "Arjun"},
+			{Index: 2, Label: "OrderNo", SampleValue: "CC-1001"},
+		},
+	}
+	ok, errs, _ := validateWhatsAppTemplateRulesGo(validTpl)
+	if !ok || len(errs) != 0 {
+		t.Fatalf("expected valid utility template, got errs=%v", errs)
+	}
+
+	badTpl := waTemplateDefDTO{
+		Name:       "bad_var_position",
+		Language:   "en",
+		Category:   "UTILITY",
+		HeaderType: "NONE",
+		BodyText:   "{{1}} is ready {{2}}",
+		VariablesSchema: []waTemplateVarSpecDTO{
+			{Index: 1, Label: "A", SampleValue: "x"},
+			{Index: 2, Label: "B", SampleValue: "y"},
+		},
+	}
+	okBad, badErrs, _ := validateWhatsAppTemplateRulesGo(badTpl)
+	if okBad || len(badErrs) == 0 {
+		t.Fatalf("expected start/end variable validation error on bad template")
+	}
+
+	metaPayload := buildMetaGraphTemplatePayloadGo(validTpl, "")
+	if metaPayload["name"] != "order_update_utility_2026" || metaPayload["category"] != "UTILITY" {
+		t.Fatalf("unexpected Meta template payload: %+v", metaPayload)
+	}
+
+	// Claude JSON extraction and plain-English sanitizer
+	var parsed struct {
+		Ok    bool   `json:"ok"`
+		Reply string `json:"reply"`
+	}
+	if !parseClaudeJSONGo("```json\n{\"ok\":true,\"reply\":\"Hello\"}\n```", &parsed) || !parsed.Ok || parsed.Reply != "Hello" {
+		t.Fatalf("expected fenced JSON parse to succeed, got %+v", parsed)
+	}
+	sanitized := sanitizePlainEnglishGo("We provide seamless bespoke optical-grade fabrication — ready today.")
+	if strings.Contains(strings.ToLower(sanitized), "bespoke") || strings.Contains(strings.ToLower(sanitized), "seamless") || strings.Contains(sanitized, "—") {
+		t.Fatalf("expected buzzwords and em-dash sanitized, got %q", sanitized)
+	}
+
+	// Anthropic Usage cost calculation & UTC window bounds
+	usd := computeUsdFromAnthropicUsageItemGo(map[string]any{
+		"model":                       "claude-haiku-5-5",
+		"uncached_input_tokens":       1_000_000.0,
+		"output_tokens":               100_000.0,
+		"cache_read_input_tokens":     500_000.0,
+		"cache_creation_input_tokens": 200_000.0,
+	})
+	// $0.10 + $0.05 + $0.005 + $0.025 = $0.18
+	if usd < 0.179 || usd > 0.181 {
+		t.Fatalf("expected ~$0.18 USD, got %f", usd)
+	}
+	preset, startUtc, endUtc := resolveReportWindowUtcGo("7d", "", "", time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
+	if preset != "7d" || startUtc != "2026-12-04T00:00:00Z" || endUtc != "2026-12-11T00:00:00Z" {
+		t.Fatalf("unexpected 7d window: preset=%s start=%s end=%s", preset, startUtc, endUtc)
+	}
+
+	// Marketing pacing defaults
+	dSafe, bSafe, pSafe := pacingDefaultsForModeGo("EXTRA_CAREFUL", broadcastQueueSafetySettingsDTO{})
+	if dSafe != 8 || bSafe != 15 || pSafe != 30 {
+		t.Fatalf("unexpected EXTRA_CAREFUL pacing: %d %d %d", dSafe, bSafe, pSafe)
+	}
+	dFast, bFast, pFast := pacingDefaultsForModeGo("WARMED_FAST", broadcastQueueSafetySettingsDTO{})
+	if dFast != 2 || bFast != 40 || pFast != 15 {
+		t.Fatalf("unexpected WARMED_FAST pacing: %d %d %d", dFast, bFast, pFast)
+	}
+
+	// Stage 7 auth guards (unauth and STAFF)
+	app := newStubApp(t)
+	checkStatus := func(name string, got, want int) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s expected HTTP %d, got %d", name, want, got)
+		}
+	}
+
+	csRec := httptest.NewRecorder()
+	HandleCacheSyncGET(app, csRec, httptest.NewRequest(http.MethodGet, "/api/cache/sync", nil))
+	checkStatus("unauth /api/cache/sync", csRec.Code, http.StatusForbidden)
+
+	mlRec := httptest.NewRecorder()
+	HandleMediaLibraryGET(app, mlRec, httptest.NewRequest(http.MethodGet, "/api/media/library", nil))
+	checkStatus("unauth /api/media/library", mlRec.Code, http.StatusForbidden)
+
+	dbRec := httptest.NewRecorder()
+	HandleDevBackupsGET(app, dbRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/backups", nil), "staff-tok"))
+	checkStatus("staff /api/dev/backups", dbRec.Code, http.StatusForbidden)
+
+	cuRec := httptest.NewRecorder()
+	HandleDevClaudeUsageGET(app, cuRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/claude-usage", nil), "staff-tok"))
+	checkStatus("staff /api/dev/claude-usage", cuRec.Code, http.StatusForbidden)
+
+	prRec := httptest.NewRecorder()
+	HandlePricingGET(app, prRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing", nil), "staff-tok"))
+	checkStatus("staff /api/pricing", prRec.Code, http.StatusForbidden)
+
+	odRec := httptest.NewRecorder()
+	HandleOrdersDashboardGET(app, odRec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
+	checkStatus("unauth /api/orders", odRec.Code, http.StatusForbidden)
+
+	tpRec := httptest.NewRecorder()
+	HandleTemplatesGET(app, tpRec, httptest.NewRequest(http.MethodGet, "/api/templates", nil))
+	checkStatus("unauth /api/templates", tpRec.Code, http.StatusForbidden)
+
+	mkRec := httptest.NewRecorder()
+	HandleMarketingGET(app, mkRec, httptest.NewRequest(http.MethodGet, "/api/marketing", nil))
+	checkStatus("unauth /api/marketing", mkRec.Code, http.StatusForbidden)
+}
