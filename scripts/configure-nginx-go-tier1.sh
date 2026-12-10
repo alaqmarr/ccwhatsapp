@@ -16,14 +16,26 @@ sudo mkdir -p /etc/nginx/conf.d /etc/nginx/snippets /etc/nginx/backups
 sudo cp "$UPSTREAM_SRC" "$UPSTREAM_DST"
 sudo cp "$LOCATIONS_SRC" "$LOCATIONS_DST"
 
+RAW_MATCHES="$(
+  sudo grep -RlE "proxy_pass[[:space:]]+http://(127\.0\.0\.1|localhost|\[::1\]):3007\b" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null \
+    | grep -vE 'ccwhatsapp-go-tier1-|\.bak' || true
+)"
+if [ -z "$RAW_MATCHES" ]; then
+  RAW_MATCHES="$(
+    sudo grep -RlE ":3007\b" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null \
+      | grep -vE 'ccwhatsapp-go-tier1-|\.bak' || true
+  )"
+fi
+
 mapfile -t TARGET_SITES < <(
-  grep -rlE "proxy_pass[[:space:]]+http://(127\.0\.0\.1|localhost):3007" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null \
-    | grep -vE 'ccwhatsapp-go-tier1-|\.bak' \
-    | sort -u || true
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    readlink -f "$f" 2>/dev/null || printf '%s\n' "$f"
+  done <<< "$RAW_MATCHES" | sort -u
 )
 
 if [ "${#TARGET_SITES[@]}" -eq 0 ]; then
-  echo "ERROR: Could not locate any Nginx site config proxying to 127.0.0.1:3007 or localhost:3007."
+  echo "ERROR: Could not locate any Nginx site config proxying to port 3007 under /etc/nginx/sites-enabled or /etc/nginx/conf.d."
   exit 1
 fi
 
@@ -46,7 +58,7 @@ for site in "${TARGET_SITES[@]}"; do
       const serverRe = /(server\s*\{[\s\S]*?\n\})/g;
       let updated = false;
       content = content.replace(serverRe, (block) => {
-        if (!/proxy_pass\s+http:\/\/(?:127\.0\.0\.1|localhost):3007\b/.test(block)) {
+        if (!/proxy_pass\s+http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):3007\b/.test(block)) {
           return block;
         }
         const nextBlock = block.replace(/([ \t]*location\s+\/\s*\{)/, incLine + "\n$1");
