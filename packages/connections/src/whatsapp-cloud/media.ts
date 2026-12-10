@@ -437,14 +437,14 @@ export async function readLocalCachedMedia(mediaId: string): Promise<{
   if (!mediaId) return null;
   try {
     const { uploadsDir, localMetaPath } = resolveVaultUploadPaths(mediaId);
-    const metaRaw = await fs.readFile(localMetaPath, "utf8");
+    const metaRaw = await fs.readFile(/*turbopackIgnore: true*/ localMetaPath, "utf8");
     const meta = JSON.parse(metaRaw) as {
       fileName?: string;
       storedFileName?: string;
       mimeType?: string;
     };
     if (!meta.storedFileName) return null;
-    const buf = await fs.readFile(path.join(uploadsDir, meta.storedFileName));
+    const buf = await fs.readFile(/*turbopackIgnore: true*/ path.join(uploadsDir, meta.storedFileName));
     if (buf.byteLength === 0) return null;
     return {
       buffer: new Uint8Array(buf),
@@ -476,7 +476,7 @@ async function writeLocalCachedMedia(params: {
     await fs.mkdir(uploadsDir, { recursive: true });
     let existingMeta: Record<string, unknown> = {};
     try {
-      existingMeta = JSON.parse(await fs.readFile(localMetaPath, "utf8"));
+      existingMeta = JSON.parse(await fs.readFile(/*turbopackIgnore: true*/ localMetaPath, "utf8"));
     } catch {
       existingMeta = {};
     }
