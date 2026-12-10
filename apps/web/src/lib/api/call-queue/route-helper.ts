@@ -9,8 +9,6 @@ import {
   handleOpenCallQueueInInbox,
 } from "@/lib/api/call-queue/handlers";
 
-export const dynamic = "force-dynamic";
-
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user.role, "call_queue:view", user.status)) {

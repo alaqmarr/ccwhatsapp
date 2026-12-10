@@ -834,3 +834,114 @@ func TestStage5AuthGuards(t *testing.T) {
 		t.Fatalf("expected 401 unauth POST /api/v1/orders/insert, got %d", ordUnauth.Code)
 	}
 }
+
+func TestStage6OtpCostsAnalyticsAndCsvHelpers(t *testing.T) {
+	// OTP hashing parity with Node crypto SHA-256("${salt}:${code}")
+	otpHash := hashOtpGo("654321", "ab12cd34")
+	if !safeEqualHexGo(otpHash, hashOtpGo("654321", "ab12cd34")) || safeEqualHexGo(otpHash, hashOtpGo("000000", "ab12cd34")) {
+		t.Fatal("OTP SHA-256 constant-time hash comparison failed")
+	}
+
+	// Analytics hour labels & cutoff window
+	if formatHourLabelGo(0) != "12 AM" || formatHourLabelGo(12) != "12 PM" || formatHourLabelGo(15) != "3 PM" {
+		t.Fatalf("unexpected hour labels: 0=%q 12=%q 15=%q", formatHourLabelGo(0), formatHourLabelGo(12), formatHourLabelGo(15))
+	}
+	fixedNow := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	normR, cut, span := resolveAnalyticsCutoffGo("today", fixedNow)
+	if normR != "today" || span != 1 || cut == "" {
+		t.Fatalf("unexpected cutoff result: %s %s %d", normR, cut, span)
+	}
+
+	// Claude Haiku 5.5 + Groq voice cost breakdown
+	entries := []aiTraceLogEntry{
+		{
+			ID:            "t1",
+			Website:       "WHATSAPP_HUB",
+			Feature:       "inbox_reply",
+			Model:         "claude-haiku-5-5",
+			OutcomeSource: "LIVE_AI",
+			TokenUsage: &aiTokenUsage{
+				InputTokens:              1_000_000,
+				OutputTokens:             100_000,
+				CacheReadInputTokens:     500_000,
+				CacheCreationInputTokens: 200_000,
+			},
+		},
+		{
+			ID:            "t2",
+			Website:       "WHATSAPP_HUB",
+			Feature:       "voice_transcribe",
+			Model:         "groq:whisper-large-v3-turbo",
+			OutcomeSource: "LIVE_AI",
+			TokenUsage: &aiTokenUsage{
+				AudioSeconds: 1800,
+			},
+		},
+	}
+	costs := computeClaudeAiCostBreakdownGo(entries, 93.4, 18.0)
+	// $0.10 + $0.05 + $0.005 + $0.025 = $0.18 tokens + $0.02 voice = $0.20 USD
+	if costs.AllEcosystem.TotalUsd < 0.199 || costs.AllEcosystem.TotalUsd > 0.201 {
+		t.Fatalf("expected ~0.20 USD total AI cost, got %f", costs.AllEcosystem.TotalUsd)
+	}
+	if costs.VoiceStt.BilledCalls != 1 || costs.VoiceStt.AudioMinutes != 30 {
+		t.Fatalf("unexpected voice STT metrics: %+v", costs.VoiceStt)
+	}
+
+	// RFC-4180 CSV escaping for UTM events
+	src := "whatsapp"
+	csvOut := formatUtmEventsCsvGo([]utmEventNormalized{
+		{
+			OccurredAt:   "2026-12-10T10:00:00.000Z",
+			Brand:        "CLASSIC_CONCEPTS",
+			EventType:    "PAGE_VIEW",
+			ChannelGroup: "WhatsApp",
+			UtmSource:    &src,
+			Pathname:     `/shop, "vip"`,
+			FullUrl:      "https://classicconcepts.in/shop",
+			DeviceType:   "Mobile",
+			OsName:       "Android",
+			BrowserName:  "Chrome",
+		},
+	})
+	if !strings.Contains(csvOut, `"/shop, ""vip"""`) {
+		t.Fatalf("expected CSV quoting on comma/quote cell, got:\n%s", csvOut)
+	}
+
+	// Auth guards for Stage 6 routes
+	app := newStubApp(t)
+	regBad := httptest.NewRecorder()
+	HandleAuthRegisterPOST(app, regBad, httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"name":"Test"}`)))
+	if regBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 invalid register payload, got %d", regBad.Code)
+	}
+	profEmailUnauth := httptest.NewRecorder()
+	HandleProfileEmailPOST(app, profEmailUnauth, httptest.NewRequest(http.MethodPost, "/api/profile/email", bytes.NewBufferString(`{"action":"request"}`)))
+	if profEmailUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth POST /api/profile/email, got %d", profEmailUnauth.Code)
+	}
+	teamsUnauth := httptest.NewRecorder()
+	HandleTeamsGET(app, teamsUnauth, httptest.NewRequest(http.MethodGet, "/api/teams", nil))
+	if teamsUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/teams, got %d", teamsUnauth.Code)
+	}
+	cqUnauth := httptest.NewRecorder()
+	HandleCallQueueGET(app, cqUnauth, httptest.NewRequest(http.MethodGet, "/api/call-queue", nil))
+	if cqUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/call-queue, got %d", cqUnauth.Code)
+	}
+	dashUnauth := httptest.NewRecorder()
+	HandleDashboardGET(app, dashUnauth, httptest.NewRequest(http.MethodGet, "/api/dashboard", nil))
+	if dashUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/dashboard, got %d", dashUnauth.Code)
+	}
+	anaDevForbidden := httptest.NewRecorder()
+	HandleAnalyticsGET(app, anaDevForbidden, withCookie(httptest.NewRequest(http.MethodGet, "/api/analytics?scope=dev", nil), "staff-tok"))
+	if anaDevForbidden.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on /api/analytics?scope=dev, got %d", anaDevForbidden.Code)
+	}
+	utmUnauth := httptest.NewRecorder()
+	HandleUtmAnalyticsGET(app, utmUnauth, httptest.NewRequest(http.MethodGet, "/api/utm-analytics", nil))
+	if utmUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/utm-analytics, got %d", utmUnauth.Code)
+	}
+}

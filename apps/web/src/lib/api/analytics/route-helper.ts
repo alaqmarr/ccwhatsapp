@@ -3,8 +3,6 @@ import { hasPermission, isDevRole } from "@cc/rbac";
 import { loadAnalyticsPayload } from "@/lib/loaders/analytics";
 import { getCurrentUser } from "@/lib/session";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user.role, "analytics:view", user.status)) {

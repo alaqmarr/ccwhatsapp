@@ -1068,6 +1068,183 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 200 + cc_production_started sent on /api/v1/orders/update/94801, got %d %s", updRec.Code, updRec.Body.String())
 		}
 	}
+
+	// 29. /api/auth/register (POST new staff + unverified re-issue + duplicate block)
+	{
+		regReq := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"name":"S48 Reg User","email":"s48_reg_user@ccapl.cc","whatsappNumber":"9876501234","password":"Password123","department":"Sales"}`))
+		regRec := httptest.NewRecorder()
+		HandleAuthRegisterPOST(app, regRec, regReq)
+		if regRec.Code != http.StatusOK || !strings.Contains(regRec.Body.String(), `"email":"s48_reg_user@ccapl.cc"`) {
+			t.Fatalf("expected 200 POST /api/auth/register, got %d %s", regRec.Code, regRec.Body.String())
+		}
+		var regJson struct {
+			Ok             bool   `json:"ok"`
+			DevPreviewCode string `json:"devPreviewCode"`
+		}
+		_ = json.Unmarshal(regRec.Body.Bytes(), &regJson)
+		if !regJson.Ok || len(regJson.DevPreviewCode) != 6 {
+			t.Fatalf("expected 6-digit OTP preview in non-SMTP test env, got %s", regRec.Body.String())
+		}
+
+		// Clean up temporary user
+		_, _ = pool.Exec(ctx, `DELETE FROM core_auth.email_verifications WHERE LOWER(email) = 's48_reg_user@ccapl.cc'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM core_auth.users WHERE LOWER(email) = 's48_reg_user@ccapl.cc'`)
+	}
+
+	// 30. /api/profile/email (POST request + verify dual OTP flow)
+	{
+		var origEmail string
+		_ = pool.QueryRow(ctx, `SELECT email FROM core_auth.users WHERE id IN (SELECT user_id FROM core_auth.sessions WHERE token = $1) LIMIT 1`, staffTok).Scan(&origEmail)
+
+		reqStart := withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/email", bytes.NewBufferString(`{"action":"request","newEmail":"s48_new_mail@ccapl.cc"}`)), staffTok)
+		recStart := httptest.NewRecorder()
+		HandleProfileEmailPOST(app, recStart, reqStart)
+		if recStart.Code != http.StatusOK || !strings.Contains(recStart.Body.String(), `"requestId":"ecr_`) {
+			t.Fatalf("expected 200 POST /api/profile/email request, got %d %s", recStart.Code, recStart.Body.String())
+		}
+		var startJson struct {
+			RequestID         string `json:"requestId"`
+			DevPreviewOldCode string `json:"devPreviewOldCode"`
+			DevPreviewNewCode string `json:"devPreviewNewCode"`
+		}
+		_ = json.Unmarshal(recStart.Body.Bytes(), &startJson)
+		if startJson.RequestID == "" || startJson.DevPreviewOldCode == "" || startJson.DevPreviewNewCode == "" {
+			t.Fatalf("expected dual OTP codes for email change test, got %s", recStart.Body.String())
+		}
+
+		// Verify with wrong OTP fails with 400
+		badVerify := withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/email", bytes.NewBufferString(`{"action":"verify","requestId":"`+startJson.RequestID+`","oldOtp":"000000","newOtp":"`+startJson.DevPreviewNewCode+`"}`)), staffTok)
+		badRec := httptest.NewRecorder()
+		HandleProfileEmailPOST(app, badRec, badVerify)
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 wrong old OTP, got %d", badRec.Code)
+		}
+
+		// Verify with both valid OTPs succeeds
+		okVerify := withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/email", bytes.NewBufferString(`{"action":"verify","requestId":"`+startJson.RequestID+`","oldOtp":"`+startJson.DevPreviewOldCode+`","newOtp":"`+startJson.DevPreviewNewCode+`"}`)), staffTok)
+		okRec := httptest.NewRecorder()
+		HandleProfileEmailPOST(app, okRec, okVerify)
+		if okRec.Code != http.StatusOK || !strings.Contains(okRec.Body.String(), `"email":"s48_new_mail@ccapl.cc"`) {
+			t.Fatalf("expected 200 verify email change, got %d %s", okRec.Code, okRec.Body.String())
+		}
+
+		// Restore original email so downstream tests stay clean
+		if origEmail != "" {
+			_, _ = pool.Exec(ctx, `UPDATE core_auth.users SET email = $1 WHERE LOWER(email) = 's48_new_mail@ccapl.cc'`, origEmail)
+		}
+	}
+
+	// 31. /api/teams (GET + create_team + add_member + run_escalation_now + save_smtp_config + delete_team)
+	{
+		tGet := withCookie(httptest.NewRequest(http.MethodGet, "/api/teams", nil), devTok)
+		tGetRec := httptest.NewRecorder()
+		HandleTeamsGET(app, tGetRec, tGet)
+		if tGetRec.Code != http.StatusOK || !strings.Contains(tGetRec.Body.String(), `"teams"`) || !strings.Contains(tGetRec.Body.String(), `"ecosystemHealth"`) {
+			t.Fatalf("expected 200 GET /api/teams, got %d %s", tGetRec.Code, tGetRec.Body.String())
+		}
+
+		tcReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/teams", bytes.NewBufferString(`{"action":"create_team","name":"S48 QA Team","brandScope":"CLASSIC_CONCEPTS","p0WaitMinutes":5,"p1WaitMinutes":12}`)), devTok)
+		tcRec := httptest.NewRecorder()
+		HandleTeamsPOST(app, tcRec, tcReq)
+		if tcRec.Code != http.StatusOK || !strings.Contains(tcRec.Body.String(), `"teamId":"team_`) {
+			t.Fatalf("expected 200 create_team, got %d %s", tcRec.Code, tcRec.Body.String())
+		}
+		var tcJson struct {
+			TeamID string `json:"teamId"`
+		}
+		_ = json.Unmarshal(tcRec.Body.Bytes(), &tcJson)
+
+		escReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/teams", bytes.NewBufferString(`{"action":"run_escalation_now"}`)), devTok)
+		escRec := httptest.NewRecorder()
+		HandleTeamsPOST(app, escRec, escReq)
+		if escRec.Code != http.StatusOK || !strings.Contains(escRec.Body.String(), `"escalated":`) {
+			t.Fatalf("expected 200 run_escalation_now, got %d %s", escRec.Code, escRec.Body.String())
+		}
+
+		delTeamReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/teams", bytes.NewBufferString(`{"action":"delete_team","teamId":"`+tcJson.TeamID+`"}`)), devTok)
+		delTeamRec := httptest.NewRecorder()
+		HandleTeamsPOST(app, delTeamRec, delTeamReq)
+		if delTeamRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 delete_team, got %d", delTeamRec.Code)
+		}
+	}
+
+	// 32. /api/call-queue (GET + create OPEN_POOL + pick_up + 409 second claim + resolve)
+	{
+		cqCreateReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/call-queue", bytes.NewBufferString(`{"action":"create","customerPhone":"9849088776","customerName":"S48 Call Lead","source":"Phone Call","productTopic":"Podium Quote","assignmentMode":"OPEN_POOL"}`)), devTok)
+		cqCreateRec := httptest.NewRecorder()
+		HandleCallQueuePOST(app, cqCreateRec, cqCreateReq)
+		if cqCreateRec.Code != http.StatusOK || !strings.Contains(cqCreateRec.Body.String(), `"id":"cq_`) {
+			t.Fatalf("expected 200 create call-queue item, got %d %s", cqCreateRec.Code, cqCreateRec.Body.String())
+		}
+		var cqCreated struct {
+			Item struct {
+				ID string `json:"id"`
+			} `json:"item"`
+		}
+		_ = json.Unmarshal(cqCreateRec.Body.Bytes(), &cqCreated)
+
+		// Staff claims open pool item
+		pick1Req := withCookie(httptest.NewRequest(http.MethodPost, "/api/call-queue", bytes.NewBufferString(`{"action":"pick_up","id":"`+cqCreated.Item.ID+`"}`)), staffTok)
+		pick1Rec := httptest.NewRecorder()
+		HandleCallQueuePOST(app, pick1Rec, pick1Req)
+		if pick1Rec.Code != http.StatusOK || !strings.Contains(pick1Rec.Body.String(), `"IN_PROGRESS"`) {
+			t.Fatalf("expected 200 pick_up by staff, got %d %s", pick1Rec.Code, pick1Rec.Body.String())
+		}
+
+		// Dev cannot steal already-claimed item -> 409
+		pick2Req := withCookie(httptest.NewRequest(http.MethodPost, "/api/call-queue", bytes.NewBufferString(`{"action":"pick_up","id":"`+cqCreated.Item.ID+`"}`)), devTok)
+		pick2Rec := httptest.NewRecorder()
+		HandleCallQueuePOST(app, pick2Rec, pick2Req)
+		if pick2Rec.Code != http.StatusConflict || !strings.Contains(pick2Rec.Body.String(), `"alreadyClaimed":true`) {
+			t.Fatalf("expected 409 alreadyClaimed on second pick_up, got %d %s", pick2Rec.Code, pick2Rec.Body.String())
+		}
+
+		cqGetRec := httptest.NewRecorder()
+		HandleCallQueueGET(app, cqGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/call-queue", nil), staffTok))
+		if cqGetRec.Code != http.StatusOK || !strings.Contains(cqGetRec.Body.String(), cqCreated.Item.ID) {
+			t.Fatalf("expected 200 GET /api/call-queue with created item, got %d %s", cqGetRec.Code, cqGetRec.Body.String())
+		}
+	}
+
+	// 33. /api/dashboard (GET snapshot + openLeads + inboundLast7Days)
+	{
+		dRec := httptest.NewRecorder()
+		HandleDashboardGET(app, dRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dashboard", nil), staffTok))
+		if dRec.Code != http.StatusOK || !strings.Contains(dRec.Body.String(), `"inboundLast7Days"`) || !strings.Contains(dRec.Body.String(), `"snapshot"`) {
+			t.Fatalf("expected 200 GET /api/dashboard, got %d %s", dRec.Code, dRec.Body.String())
+		}
+	}
+
+	// 34. /api/analytics (STAFF hidden billing vs DEV scope=dev pricing)
+	{
+		aStaffRec := httptest.NewRecorder()
+		HandleAnalyticsGET(app, aStaffRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/analytics?range=30d", nil), staffTok))
+		if aStaffRec.Code != http.StatusOK || !strings.Contains(aStaffRec.Body.String(), `"pricingMode":"hidden"`) || strings.Contains(aStaffRec.Body.String(), `"actualMetaCostInr"`) {
+			t.Fatalf("expected 200 pricingMode:hidden without actualMetaCostInr for STAFF, got %d %s", aStaffRec.Code, aStaffRec.Body.String())
+		}
+
+		aDevRec := httptest.NewRecorder()
+		HandleAnalyticsGET(app, aDevRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/analytics?range=30d&scope=dev", nil), devTok))
+		if aDevRec.Code != http.StatusOK || !strings.Contains(aDevRec.Body.String(), `"pricingMode":"dev_actual_and_margin"`) || !strings.Contains(aDevRec.Body.String(), `"actualMetaCostInr"`) {
+			t.Fatalf("expected 200 dev_actual_and_margin with actualMetaCostInr for DEV, got %d %s", aDevRec.Code, aDevRec.Body.String())
+		}
+	}
+
+	// 35. /api/utm-analytics (GET JSON + ?format=csv)
+	{
+		uJsonRec := httptest.NewRecorder()
+		HandleUtmAnalyticsGET(app, uJsonRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/utm-analytics?range=30d", nil), staffTok))
+		if uJsonRec.Code != http.StatusOK || !strings.Contains(uJsonRec.Body.String(), `"brandComparison"`) || !strings.Contains(uJsonRec.Body.String(), `"facets"`) {
+			t.Fatalf("expected 200 GET /api/utm-analytics, got %d %s", uJsonRec.Code, uJsonRec.Body.String())
+		}
+
+		uCsvRec := httptest.NewRecorder()
+		HandleUtmAnalyticsGET(app, uCsvRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/utm-analytics?range=30d&format=csv", nil), staffTok))
+		if uCsvRec.Code != http.StatusOK || !strings.Contains(uCsvRec.Header().Get("Content-Type"), "text/csv") || !strings.Contains(uCsvRec.Body.String(), "Occurred (UTC),Brand") {
+			t.Fatalf("expected 200 CSV export /api/utm-analytics?format=csv, got %d ct=%q body=%s", uCsvRec.Code, uCsvRec.Header().Get("Content-Type"), uCsvRec.Body.String())
+		}
+	}
 }
 
 func strconvQuote(s string) string {

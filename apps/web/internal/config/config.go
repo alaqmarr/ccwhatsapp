@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,7 +47,14 @@ type Config struct {
 	MetaAppID                  string
 	AnthropicClientAPIKey      string
 	AnthropicAdminAPIKey       string
+	AnthropicOrgAdminAPIKey    string
 	WhatsAppForceSandbox       bool
+	SmtpHost                   string
+	SmtpPort                   int
+	SmtpUser                   string
+	SmtpPass                   string
+	SmtpFrom                   string
+	WebAppOrigin               string
 }
 
 func resolveRepoRoot() string {
@@ -216,6 +224,24 @@ func Load() *Config {
 	anthShared := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
 	anthClient := firstNonEmptyConfig(os.Getenv("ANTHROPIC_CLIENT_API_KEY"), anthShared)
 	anthAdmin := firstNonEmptyConfig(os.Getenv("ANTHROPIC_ADMIN_API_KEY"), anthShared)
+	anthOrgFallback := ""
+	if strings.HasPrefix(anthAdmin, "sk-ant-admin") {
+		anthOrgFallback = anthAdmin
+	}
+	anthOrgAdmin := firstNonEmptyConfig(
+		os.Getenv("ANTHROPIC_ORG_ADMIN_API_KEY"),
+		os.Getenv("ACRIO_ANTHROPIC_ORG_ADMIN_API_KEY"),
+		os.Getenv("ACRO_ANTHROPIC_ORG_ADMIN_API_KEY"),
+		anthOrgFallback,
+	)
+
+	smtpPort := 587
+	if rawPort := strings.TrimSpace(os.Getenv("SMTP_PORT")); rawPort != "" {
+		if parsed, err := strconv.Atoi(rawPort); err == nil && parsed > 0 {
+			smtpPort = parsed
+		}
+	}
+	webOrigin := firstNonEmptyConfig(os.Getenv("NEXT_PUBLIC_APP_URL"), os.Getenv("APP_URL"), "https://chat.ccapl.cc")
 
 	return &Config{
 		Host:                       host,
@@ -253,7 +279,14 @@ func Load() *Config {
 		MetaAppID:                  metaAppID,
 		AnthropicClientAPIKey:      anthClient,
 		AnthropicAdminAPIKey:       anthAdmin,
+		AnthropicOrgAdminAPIKey:    anthOrgAdmin,
 		WhatsAppForceSandbox:       strings.TrimSpace(os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS")) == "1",
+		SmtpHost:                   strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		SmtpPort:                   smtpPort,
+		SmtpUser:                   strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SmtpPass:                   strings.TrimSpace(os.Getenv("SMTP_PASS")),
+		SmtpFrom:                   strings.TrimSpace(os.Getenv("SMTP_FROM")),
+		WebAppOrigin:               strings.TrimRight(webOrigin, "/"),
 	}
 }
 
