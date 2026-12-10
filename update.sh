@@ -27,6 +27,38 @@ log() {
   printf '%s\n' "$*"
 }
 
+read_repo_env_value() {
+  local base_dir="$1"
+  local target_key="$2"
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const root = process.argv[1];
+    const keyName = process.argv[2];
+    const files = [".env.production.local", ".env.production", ".env.local", ".env"];
+    for (const f of files) {
+      const p = path.join(root, f);
+      if (!fs.existsSync(p)) continue;
+      for (const raw of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+        if (k !== keyName) continue;
+        let v = line.slice(eq + 1).trim();
+        if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'\''") && v.endsWith("'\''"))) {
+          v = v.slice(1, -1);
+        }
+        if (v) {
+          process.stdout.write(v);
+          process.exit(0);
+        }
+      }
+    }
+  ' "$base_dir" "$target_key"
+}
+
 acquire_lock() {
   if mkdir "$LOCK_DIR" 2>/dev/null; then
     echo "$$" > "${LOCK_DIR}/pid"
@@ -234,6 +266,26 @@ run_hot_sqlite_backup() {
   ls -1dt backups/pre-update-* 2>/dev/null | tail -n +6 | xargs -r rm -rf || true
 }
 
+run_hot_postgres_backup_if_active() {
+  local pg_url
+  pg_url="$(read_repo_env_value "$SCRIPT_DIR" "DATABASE_URL" || true)"
+  case "${pg_url,,}" in
+    postgres://*|postgresql://*) ;;
+    *) return 0 ;;
+  esac
+  if [ ! -f "${SCRIPT_DIR}/data/.pg-migration-completed.json" ]; then
+    return 0
+  fi
+  if ! command -v pg_dump >/dev/null 2>&1; then
+    return 0
+  fi
+  mkdir -p backups
+  local dump_file="backups/pre-update-pg-$(date +%Y%m%d_%H%M%S).dump"
+  pg_dump -Fc -d "$pg_url" -f "$dump_file"
+  log "[3/7] Online PostgreSQL backup saved to ${dump_file}"
+  ls -1dt backups/pre-update-pg-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f || true
+}
+
 wait_for_port_health() {
   local port="$1"
   local attempt=0
@@ -316,6 +368,7 @@ else
 fi
 
 run_hot_sqlite_backup
+run_hot_postgres_backup_if_active
 
 log "[4/7] Running TypeScript check, lint & Next.js build in staging (live remains online)..."
 (
@@ -324,7 +377,7 @@ log "[4/7] Running TypeScript check, lint & Next.js build in staging (live remai
   if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.lint ? 0 : 1)" 2>/dev/null; then
     npm run lint
   fi
-  DATABASE_DATA_DIR="${STAGING_DIR}/.build-db" NODE_OPTIONS="--max-old-space-size=1536" npm run build
+  DATABASE_URL="" DATABASE_ENGINE="sqlite" DATABASE_DATA_DIR="${STAGING_DIR}/.build-db" NODE_OPTIONS="--max-old-space-size=1536" npm run build
   rm -rf "${STAGING_DIR}/.build-db"
 )
 
@@ -395,6 +448,16 @@ if [ "$DEPS_CHANGED" -eq 1 ] && [ -d "${STAGING_DIR}/node_modules" ]; then
   done
   relink_workspace_packages "$SCRIPT_DIR"
 fi
+
+PG_MIGRATE_URL="$(read_repo_env_value "$SCRIPT_DIR" "DATABASE_URL" || true)"
+case "${PG_MIGRATE_URL,,}" in
+  postgres://*|postgresql://*)
+    if [ ! -f "${SCRIPT_DIR}/data/.pg-migration-completed.json" ] && [ -f "${SCRIPT_DIR}/scripts/migrate-sqlite-to-postgres.ts" ]; then
+      log "[PG-MIGRATE] Running verified one-time SQLite -> PostgreSQL migration (live processes paused)..."
+      NODE_ENV=production node "${SCRIPT_DIR}/node_modules/tsx/dist/cli.mjs" "${SCRIPT_DIR}/scripts/migrate-sqlite-to-postgres.ts"
+    fi
+    ;;
+esac
 
 if command -v redis-cli >/dev/null 2>&1 && redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
   redis-cli -h 127.0.0.1 -p 6379 -n 1 FLUSHDB ASYNC >/dev/null 2>&1 || true

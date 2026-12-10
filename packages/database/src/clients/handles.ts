@@ -2,6 +2,10 @@ import type BetterSqlite3 from "better-sqlite3";
 import type { Client } from "@libsql/client";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import {
+  closeAllPostgresPools,
+  createPostgresCompatClient,
+} from "@cc/database/postgres-compat";
+import {
   createBetterSqliteCompatClient,
   openConfiguredSqliteDb,
 } from "@cc/database/sqlite-compat";
@@ -10,12 +14,15 @@ import {
   getDatabaseFilePath,
   resolveClassicEdgeDbPath,
   resolveMainWebsiteDbPath,
+  resolvePostgresDatabaseUrl,
 } from "./env-config";
 
 interface CachedMultiDb {
   nativeDbs: Partial<Record<DatabaseDomain, BetterSqlite3.Database>>;
   rawClients: Partial<Record<DatabaseDomain, Client>>;
   drizzleClients: Partial<Record<DatabaseDomain, BetterSQLite3Database>>;
+  pgClients: Partial<Record<DatabaseDomain, Client>>;
+  pgUrl?: string | null;
   bootstrapped?: Promise<void>;
   mainCatalogNativeDb?: BetterSqlite3.Database | null;
   classicEdgeNativeDb?: BetterSqlite3.Database | null;
@@ -33,6 +40,8 @@ function getHolder(): CachedMultiDb {
       nativeDbs: {},
       rawClients: {},
       drizzleClients: {},
+      pgClients: {},
+      pgUrl: null,
     };
   }
   return globalDbHolder.__ccMultiSqlite;
@@ -69,11 +78,59 @@ export function runImmediateTransaction<T>(
 
 export function getRawLibSqlClient(domain: DatabaseDomain): Client {
   const holder = getHolder();
+  const pgUrl = resolvePostgresDatabaseUrl();
+  if (pgUrl) {
+    if (holder.pgUrl !== pgUrl) {
+      holder.pgClients = {};
+      holder.pgUrl = pgUrl;
+    }
+    const existingPg = holder.pgClients[domain];
+    if (!existingPg || existingPg.closed) {
+      holder.pgClients[domain] = createPostgresCompatClient(domain, pgUrl);
+    }
+    return holder.pgClients[domain]!;
+  }
+
   if (!holder.rawClients[domain]) {
     const db = getNativeSqliteDb(domain);
     holder.rawClients[domain] = createBetterSqliteCompatClient(db);
   }
   return holder.rawClients[domain]!;
+}
+
+export async function resetAllDatabaseHandles(): Promise<void> {
+  const holder = globalDbHolder.__ccMultiSqlite;
+  if (holder) {
+    for (const db of Object.values(holder.nativeDbs)) {
+      try {
+        if (db && db.open) db.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+    for (const c of Object.values(holder.rawClients)) {
+      try {
+        c?.close?.();
+      } catch {
+        // Ignore
+      }
+    }
+    for (const c of Object.values(holder.pgClients || {})) {
+      try {
+        c?.close?.();
+      } catch {
+        // Ignore
+      }
+    }
+    try {
+      holder.mainCatalogNativeDb?.close?.();
+    } catch {}
+    try {
+      holder.classicEdgeNativeDb?.close?.();
+    } catch {}
+    delete globalDbHolder.__ccMultiSqlite;
+  }
+  await closeAllPostgresPools();
 }
 
 export function getDrizzleDb(domain: DatabaseDomain): BetterSQLite3Database {

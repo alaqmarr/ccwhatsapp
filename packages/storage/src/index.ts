@@ -108,7 +108,7 @@ export async function createCustomAdminLink(params: {
       };
     }
     const existing = await conv.execute({
-      sql: `SELECT id FROM custom_links WHERE code COLLATE NOCASE = ? LIMIT 1`,
+      sql: `SELECT id FROM custom_links WHERE LOWER(code) = LOWER(?) LIMIT 1`,
       args: [sanitized],
     });
     if (existing.rows.length > 0) {
@@ -123,7 +123,7 @@ export async function createCustomAdminLink(params: {
     for (let attempt = 0; attempt < 25; attempt++) {
       const candidate = generateSixCharShortCode();
       const existing = await conv.execute({
-        sql: `SELECT id FROM custom_links WHERE code COLLATE NOCASE = ? LIMIT 1`,
+        sql: `SELECT id FROM custom_links WHERE LOWER(code) = LOWER(?) LIMIT 1`,
         args: [candidate],
       });
       if (existing.rows.length === 0) {
@@ -192,19 +192,19 @@ async function lookupCustomLinkInDb(
     args: [decoded],
   });
 
-  // 2. Case-insensitive code lookup (uses COLLATE NOCASE index)
+  // 2. Case-insensitive code lookup (uses LOWER(code) index)
   if (!res.rows[0]) {
     res = await conv.execute({
-      sql: `SELECT ${selectCols} FROM custom_links WHERE code COLLATE NOCASE = ? LIMIT 1`,
+      sql: `SELECT ${selectCols} FROM custom_links WHERE LOWER(code) = LOWER(?) LIMIT 1`,
       args: [decoded],
     });
   }
 
-  // 3. Indexed product_slug lookup (COLLATE NOCASE IN uses index, avoiding full-scan LIKE)
+  // 3. Indexed product_slug lookup (uses LOWER(product_slug) index)
   if (!res.rows[0]) {
     res = await conv.execute({
       sql: `SELECT ${selectCols} FROM custom_links
-            WHERE product_slug COLLATE NOCASE IN (?, ?, ?)
+            WHERE LOWER(product_slug) IN (LOWER(?), LOWER(?), LOWER(?))
             LIMIT 1`,
       args: [decoded, `cc:product:${decoded}`, `ce53:machine:${decoded}`],
     });

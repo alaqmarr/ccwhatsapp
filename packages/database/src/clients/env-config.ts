@@ -169,6 +169,27 @@ export function getDatabaseFilePath(domain: DatabaseDomain): string {
   return path.join(/*turbopackIgnore: true*/ resolveDataDirectory(), DATABASE_FILES[domain]);
 }
 
+export function resolvePostgresDatabaseUrl(): string | null {
+  if (String(process.env.DATABASE_ENGINE || "").trim().toLowerCase() === "sqlite") {
+    return null;
+  }
+  const raw = String(process.env.DATABASE_URL || "").trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (
+    lower.startsWith("postgres://") ||
+    lower.startsWith("postgresql://") ||
+    lower.startsWith("pglite://")
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+export function isPostgresDatabaseActive(): boolean {
+  return Boolean(resolvePostgresDatabaseUrl());
+}
+
 export function resolveWhatsAppWebAppOrigin(): string {
   const raw = (
     process.env.NEXT_PUBLIC_APP_URL ||

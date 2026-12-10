@@ -440,7 +440,7 @@ export async function handleInboundMessage(
   }
   if (!isInternalCaller) {
     if (parsed.mediaMeta?.mediaId && (parsed.messageType === "IMAGE" || parsed.messageType === "VIDEO" || parsed.messageType === "DOCUMENT" || parsed.messageType === "AUDIO")) {
-      void upsertCustomerSharedMedia({
+      await upsertCustomerSharedMedia({
         customerPhone: e164,
         conversationId: convId,
         messageId: inboundMsgId,
@@ -458,7 +458,7 @@ export async function handleInboundMessage(
       }).catch(() => {});
     }
     if (parsed.locationPin) {
-      void upsertCustomerSharedMedia({
+      await upsertCustomerSharedMedia({
         customerPhone: e164,
         conversationId: convId,
         messageId: inboundMsgId,
@@ -477,7 +477,7 @@ export async function handleInboundMessage(
       }).catch(() => {});
     } else {
       for (const link of extractGoogleMapsLinksFromText(parsed.textBody)) {
-        void upsertCustomerSharedMedia({
+        await upsertCustomerSharedMedia({
           customerPhone: e164,
           conversationId: convId,
           messageId: inboundMsgId,

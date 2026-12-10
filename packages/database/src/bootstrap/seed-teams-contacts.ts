@@ -16,14 +16,14 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
              SELECT m.direction FROM messages m
              WHERE m.conversation_id = conversations.id
                AND m.direction IN ('INBOUND', 'OUTBOUND')
-             ORDER BY m.created_at DESC, m.rowid DESC
+             ORDER BY m.created_at DESC, m.id DESC
              LIMIT 1
            ),
            last_message_status = (
              SELECT m.delivery_status FROM messages m
              WHERE m.conversation_id = conversations.id
                AND m.direction IN ('INBOUND', 'OUTBOUND')
-             ORDER BY m.created_at DESC, m.rowid DESC
+             ORDER BY m.created_at DESC, m.id DESC
              LIMIT 1
            )
        WHERE last_message_direction IS NULL`

@@ -142,7 +142,11 @@ export async function getOrCreateExternalOrdersApiConfig(): Promise<{
   const nowIso = new Date().toISOString();
   await auth
     .execute({
-      sql: `INSERT OR REPLACE INTO setup_state (key, value_json, updated_at) VALUES (?, ?, ?)`,
+      sql: `INSERT INTO setup_state (key, value_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT (key) DO UPDATE SET
+              value_json = excluded.value_json,
+              updated_at = excluded.updated_at`,
       args: [
         SETUP_STATE_KEY,
         JSON.stringify({
@@ -170,7 +174,11 @@ export async function rotateExternalOrdersApiKey(
   const nowIso = new Date().toISOString();
   const auth = getRawLibSqlClient("core_auth");
   await auth.execute({
-    sql: `INSERT OR REPLACE INTO setup_state (key, value_json, updated_at) VALUES (?, ?, ?)`,
+    sql: `INSERT INTO setup_state (key, value_json, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT (key) DO UPDATE SET
+            value_json = excluded.value_json,
+            updated_at = excluded.updated_at`,
     args: [
       SETUP_STATE_KEY,
       JSON.stringify({

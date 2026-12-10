@@ -374,10 +374,20 @@ export async function handleNewWebsiteEnquiry(body: Record<string, unknown>) {
 
   await crm
     .execute({
-      sql: `INSERT OR REPLACE INTO website_enquiry_sync_logs (
+      sql: `INSERT INTO website_enquiry_sync_logs (
         id, external_key, brand, customer_name, customer_phone, customer_email,
         enquiry_text, ai_reply_text, conversation_id, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (external_key) DO UPDATE SET
+        brand = excluded.brand,
+        customer_name = excluded.customer_name,
+        customer_phone = excluded.customer_phone,
+        customer_email = excluded.customer_email,
+        enquiry_text = excluded.enquiry_text,
+        ai_reply_text = excluded.ai_reply_text,
+        conversation_id = excluded.conversation_id,
+        status = excluded.status,
+        created_at = excluded.created_at`,
       args: [
         `wes_${crypto.randomUUID().slice(0, 10)}`,
         `${brand}:${externalId}`,

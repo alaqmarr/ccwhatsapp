@@ -1163,6 +1163,43 @@ update_ccwhatsapp() {
     log "[${app_name} 3/6] No existing data/*.db files yet; skipping hot backup."
   fi
 
+  local pg_backup_url=""
+  pg_backup_url="$(node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const root = process.argv[1];
+    for (const f of [".env.production.local", ".env.production", ".env.local", ".env"]) {
+      const p = path.join(root, f);
+      if (!fs.existsSync(p)) continue;
+      for (const raw of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+        if (k !== "DATABASE_URL") continue;
+        let v = line.slice(eq + 1).trim();
+        if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'\''") && v.endsWith("'\''"))) v = v.slice(1, -1);
+        if (v) { process.stdout.write(v); process.exit(0); }
+      }
+    }
+  ' "$repo_dir" || true)"
+  case "${pg_backup_url,,}" in
+    postgres://*|postgresql://*)
+      if [ -f "${repo_dir}/data/.pg-migration-completed.json" ] && command -v pg_dump >/dev/null 2>&1; then
+        local pg_dump_file="${repo_dir}/backups/pre-update-pg-${ts}.dump"
+        if ! pg_dump -Fc -d "$pg_backup_url" -f "$pg_dump_file"; then
+          log "ERROR [${app_name}]: Pre-update PostgreSQL pg_dump failed. Live site untouched."
+          rm -rf "$staging_dir"
+          record_summary "$app_name" "FAILED (PG BACKUP)" "$default_port" "$prev_short -> $target_short" "0s"
+          return 1
+        fi
+        log "[${app_name} 3/6] Online PostgreSQL backup saved to ${pg_dump_file}"
+        prune_old_files "${repo_dir}/backups/pre-update-pg-*.dump" 10
+      fi
+      ;;
+  esac
+
   log "[${app_name} 4/6] Running typecheck, lint & Next.js build in staging (live stays online)..."
   local phase_a_ok=1
   if (
@@ -1171,7 +1208,7 @@ update_ccwhatsapp() {
     if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.lint ? 0 : 1)" 2>/dev/null; then
       npm run lint
     fi
-    DATABASE_DATA_DIR="${staging_dir}/.build-db" NODE_OPTIONS="--max-old-space-size=${CCWA_BUILD_HEAP_MB:-1536}" npm run build
+    DATABASE_URL="" DATABASE_ENGINE="sqlite" DATABASE_DATA_DIR="${staging_dir}/.build-db" NODE_OPTIONS="--max-old-space-size=${CCWA_BUILD_HEAP_MB:-1536}" npm run build
     rm -rf "${staging_dir}/.build-db"
   ); then
     :
@@ -1247,6 +1284,20 @@ update_ccwhatsapp() {
       done
       relink_workspace_packages "$repo_dir"
     fi
+  fi
+
+  if [ "$phase_b_ok" -eq 1 ]; then
+    case "${pg_backup_url,,}" in
+      postgres://*|postgresql://*)
+        if [ ! -f "${repo_dir}/data/.pg-migration-completed.json" ] && [ -f "${repo_dir}/scripts/migrate-sqlite-to-postgres.ts" ]; then
+          log "[${app_name} 5/6] Running verified one-time SQLite -> PostgreSQL migration (live processes paused)..."
+          if ! NODE_ENV=production node "${repo_dir}/node_modules/tsx/dist/cli.mjs" "${repo_dir}/scripts/migrate-sqlite-to-postgres.ts"; then
+            log "ERROR [${app_name}]: SQLite -> PostgreSQL migration failed. Triggering automatic rollback..."
+            phase_b_ok=0
+          fi
+        fi
+        ;;
+    esac
   fi
 
   if [ "$phase_b_ok" -eq 1 ] && command -v redis-cli >/dev/null 2>&1 && redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then

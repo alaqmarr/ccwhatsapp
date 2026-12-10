@@ -41,7 +41,7 @@ async function fetchMissingLastMessageFallback(
     sql: `SELECT conversation_id, direction, delivery_status
           FROM (
             SELECT conversation_id, direction, delivery_status,
-                   ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at DESC, rowid DESC) AS rn
+                   ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at DESC, id DESC) AS rn
             FROM messages
             WHERE conversation_id IN (${placeholders})
               AND direction IN ('INBOUND', 'OUTBOUND')

@@ -28,6 +28,11 @@ export * from "./clients/staff-tasks";
 export * from "./clients/justdial-leads";
 
 export {
+  isPostgresDatabaseActive,
+  resolvePostgresDatabaseUrl,
+} from "./clients/env-config";
+
+export {
   authDb,
   billingDb,
   contactsDb,
@@ -38,6 +43,7 @@ export {
   getRawLibSqlClient,
   marketingDb,
   queueDb,
+  resetAllDatabaseHandles,
   runImmediateTransaction,
 } from "./clients/handles";
 

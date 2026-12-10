@@ -161,7 +161,11 @@ export async function updatePlatformSettings(input: {
 
   const auth = getRawLibSqlClient("core_auth");
   await auth.execute({
-    sql: `INSERT OR REPLACE INTO setup_state (key, value_json, updated_at) VALUES (?, ?, ?)`,
+    sql: `INSERT INTO setup_state (key, value_json, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT (key) DO UPDATE SET
+            value_json = excluded.value_json,
+            updated_at = excluded.updated_at`,
     args: [PLATFORM_SETTINGS_KEY, JSON.stringify(nextSettings), nowIso],
   });
 
@@ -200,7 +204,11 @@ export async function resolveAndTrackRatingRedirect(options?: {
     };
     const auth = getRawLibSqlClient("core_auth");
     await auth.execute({
-      sql: `INSERT OR REPLACE INTO setup_state (key, value_json, updated_at) VALUES (?, ?, ?)`,
+      sql: `INSERT INTO setup_state (key, value_json, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT (key) DO UPDATE SET
+            value_json = excluded.value_json,
+            updated_at = excluded.updated_at`,
       args: [PLATFORM_SETTINGS_KEY, JSON.stringify(updated), settings.updatedAt || nowIso],
     });
     return {

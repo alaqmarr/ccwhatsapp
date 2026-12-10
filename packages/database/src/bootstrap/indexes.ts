@@ -1,4 +1,5 @@
 import type { Client } from "@libsql/client";
+import { isPostgresDatabaseActive } from "@cc/database/clients/env-config";
 import { getRawLibSqlClient } from "@cc/database/clients/handles";
 
 async function applyIndexesSafely(client: Client, statements: string[]): Promise<void> {
@@ -46,8 +47,8 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_quick_replies_staff ON staff_quick_replies (staff_id, is_shared)`,
       `CREATE INDEX IF NOT EXISTS idx_ai_train_ex_enabled ON ai_training_examples (is_enabled, category)`,
       `CREATE INDEX IF NOT EXISTS idx_call_queue_status ON call_dispatch_queue (status, assigned_staff_id, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS idx_custom_links_code_nocase ON custom_links (code COLLATE NOCASE)`,
-      `CREATE INDEX IF NOT EXISTS idx_custom_links_slug ON custom_links (product_slug COLLATE NOCASE)`,
+      `CREATE INDEX IF NOT EXISTS idx_custom_links_code_nocase ON custom_links (LOWER(code))`,
+      `CREATE INDEX IF NOT EXISTS idx_custom_links_slug ON custom_links (LOWER(product_slug))`,
       `CREATE INDEX IF NOT EXISTS idx_csm_phone_created ON customer_shared_media (customer_phone, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_csm_conv_created ON customer_shared_media (conversation_id, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_csm_wa_media ON customer_shared_media (wa_media_id)`,
@@ -105,4 +106,12 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_jobs_cleanup ON jobs (status, created_at)`,
     ]),
   ]);
+
+  if (isPostgresDatabaseActive()) {
+    await applyIndexesSafely(conv, [
+      `CREATE INDEX IF NOT EXISTS idx_conv_cust_name_trgm ON conversations USING GIN (customer_name gin_trgm_ops)`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_cust_phone_trgm ON conversations USING GIN (customer_phone gin_trgm_ops)`,
+      `CREATE INDEX IF NOT EXISTS idx_msg_body_trgm ON messages USING GIN (body gin_trgm_ops)`,
+    ]);
+  }
 }

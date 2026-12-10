@@ -1,6 +1,9 @@
+import { isPostgresDatabaseActive } from "@cc/database/clients/env-config";
 import { getRawLibSqlClient } from "@cc/database/clients/handles";
 
 export async function applyAllDatabasePragmas(): Promise<void> {
+  if (isPostgresDatabaseActive()) return;
+
   const clients = [
     getRawLibSqlClient("core_auth"),
     getRawLibSqlClient("conversations"),

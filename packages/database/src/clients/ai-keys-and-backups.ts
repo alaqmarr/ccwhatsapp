@@ -1,14 +1,18 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { ensureDatabasesBootstrapped } from "../bootstrap";
 import {
   DATABASE_DESCRIPTIONS,
   DATABASE_FILES,
   type DatabaseDomain,
   getDatabaseFilePath,
+  isPostgresDatabaseActive,
   resolveClassicEdgeDbPath,
   resolveMainWebsiteDbPath,
   resolveMonorepoRoot,
+  resolvePostgresDatabaseUrl,
 } from "./env-config";
 import {
   getClassicEdgeClient,
@@ -351,16 +355,33 @@ export async function snapshotAllDatabasesToFolder(
 
   const files: { domain: string; filePath: string; sizeBytes: number }[] = [];
   let totalBytes = 0;
+  const pgUrl = resolvePostgresDatabaseUrl();
 
-  for (const domain of Object.keys(DATABASE_FILES) as DatabaseDomain[]) {
-    const client = getRawLibSqlClient(domain);
-    const outFile = path.join(/*turbopackIgnore: true*/ targetFolder, DATABASE_FILES[domain]);
+  if (pgUrl && !pgUrl.toLowerCase().startsWith("pglite://")) {
+    const outFile = path.join(/*turbopackIgnore: true*/ targetFolder, "ccwhatsapp_postgres.dump");
     if (fs.existsSync(/*turbopackIgnore: true*/ outFile)) fs.unlinkSync(/*turbopackIgnore: true*/ outFile);
-    const escapedPath = outFile.replace(/\\/g, "/").replace(/'/g, "''");
-    await client.execute(`VACUUM INTO '${escapedPath}'`);
+    const execFileAsync = promisify(execFile);
+    await execFileAsync("pg_dump", ["-Fc", "-d", pgUrl, "-f", outFile], {
+      timeout: 120_000,
+    });
     const stat = fs.statSync(/*turbopackIgnore: true*/ outFile);
-    files.push({ domain, filePath: outFile, sizeBytes: stat.size });
+    files.push({
+      domain: "postgres_all_schemas",
+      filePath: outFile,
+      sizeBytes: stat.size,
+    });
     totalBytes += stat.size;
+  } else {
+    for (const domain of Object.keys(DATABASE_FILES) as DatabaseDomain[]) {
+      const client = getRawLibSqlClient(domain);
+      const outFile = path.join(/*turbopackIgnore: true*/ targetFolder, DATABASE_FILES[domain]);
+      if (fs.existsSync(/*turbopackIgnore: true*/ outFile)) fs.unlinkSync(/*turbopackIgnore: true*/ outFile);
+      const escapedPath = outFile.replace(/\\/g, "/").replace(/'/g, "''");
+      await client.execute(`VACUUM INTO '${escapedPath}'`);
+      const stat = fs.statSync(/*turbopackIgnore: true*/ outFile);
+      files.push({ domain, filePath: outFile, sizeBytes: stat.size });
+      totalBytes += stat.size;
+    }
   }
 
   if (includeMainWebsiteDb) {
@@ -419,9 +440,49 @@ export async function getMultiDatabaseDiagnostics(): Promise<
   }[]
 > {
   const results = [];
+  const pgActive = isPostgresDatabaseActive();
+
   for (const domain of Object.keys(DATABASE_FILES) as DatabaseDomain[]) {
-    const filePath = getDatabaseFilePath(domain);
     const client = getRawLibSqlClient(domain);
+
+    if (pgActive) {
+      const tblRes = await client.execute({
+        sql: `SELECT table_name AS name
+              FROM information_schema.tables
+              WHERE table_schema = ? AND table_type = 'BASE TABLE'
+              ORDER BY table_name`,
+        args: [domain],
+      });
+      let totalRows = 0;
+      for (const row of tblRes.rows) {
+        const tblName = String(row.name);
+        const cntRes = await client.execute(`SELECT COUNT(*) AS cnt FROM "${tblName}"`);
+        totalRows += Number(cntRes.rows[0]?.cnt ?? 0);
+      }
+      let sizeBytes = 0;
+      try {
+        const sizeRes = await client.execute({
+          sql: `SELECT COALESCE(SUM(pg_total_relation_size(quote_ident(table_schema) || '.' || quote_ident(table_name))), 0) AS sz
+                FROM information_schema.tables
+                WHERE table_schema = ? AND table_type = 'BASE TABLE'`,
+          args: [domain],
+        });
+        sizeBytes = Number(sizeRes.rows[0]?.sz ?? 0);
+      } catch {
+        sizeBytes = 0;
+      }
+      results.push({
+        domain,
+        fileName: `postgres://${domain}`,
+        description: DATABASE_DESCRIPTIONS[domain],
+        sizeBytes,
+        tablesCount: tblRes.rows.length,
+        totalRows,
+      });
+      continue;
+    }
+
+    const filePath = getDatabaseFilePath(domain);
     const sizeBytes = fs.existsSync(/*turbopackIgnore: true*/ filePath) ? fs.statSync(/*turbopackIgnore: true*/ filePath).size : 0;
 
     const tblRes = await client.execute(
