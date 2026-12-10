@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -904,4 +905,172 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 400 when DEV already exists, got %d", dupDevRec.Code)
 		}
 	}
+
+	// 25. /api/justdial (GET + send_test_lead + claim + start_whatsapp_chat + delete)
+	{
+		jdTestRec := httptest.NewRecorder()
+		HandleJustdialDashboardPOST(app, jdTestRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/justdial", bytes.NewBufferString(`{"action":"send_test_lead"}`)), devTok))
+		if jdTestRec.Code != http.StatusOK || !strings.Contains(jdTestRec.Body.String(), `"Sample Justdial Caller"`) {
+			t.Fatalf("expected 200 send_test_lead, got %d %s", jdTestRec.Code, jdTestRec.Body.String())
+		}
+		var jdTestJson struct {
+			Ok   bool `json:"ok"`
+			Lead struct {
+				ID string `json:"id"`
+			} `json:"lead"`
+		}
+		_ = json.Unmarshal(jdTestRec.Body.Bytes(), &jdTestJson)
+
+		jdClaimRec := httptest.NewRecorder()
+		HandleJustdialDashboardPOST(app, jdClaimRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/justdial", bytes.NewBufferString(`{"action":"claim","id":"`+jdTestJson.Lead.ID+`"}`)), staffTok))
+		if jdClaimRec.Code != http.StatusOK || !strings.Contains(jdClaimRec.Body.String(), "S48 Go Staff") {
+			t.Fatalf("expected 200 claim lead, got %d %s", jdClaimRec.Code, jdClaimRec.Body.String())
+		}
+
+		jdChatRec := httptest.NewRecorder()
+		HandleJustdialDashboardPOST(app, jdChatRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/justdial", bytes.NewBufferString(`{"action":"start_whatsapp_chat","id":"`+jdTestJson.Lead.ID+`"}`)), staffTok))
+		if jdChatRec.Code != http.StatusOK || !strings.Contains(jdChatRec.Body.String(), `"conversationId":"conv_`) {
+			t.Fatalf("expected 200 start_whatsapp_chat, got %d %s", jdChatRec.Code, jdChatRec.Body.String())
+		}
+
+		jdGetRec := httptest.NewRecorder()
+		HandleJustdialDashboardGET(app, jdGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/justdial?status=New", nil), staffTok))
+		if jdGetRec.Code != http.StatusOK || !strings.Contains(jdGetRec.Body.String(), jdTestJson.Lead.ID) {
+			t.Fatalf("expected 200 GET /api/justdial, got %d %s", jdGetRec.Code, jdGetRec.Body.String())
+		}
+
+		jdDelRec := httptest.NewRecorder()
+		HandleJustdialDashboardPOST(app, jdDelRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/justdial", bytes.NewBufferString(`{"action":"delete","id":"`+jdTestJson.Lead.ID+`"}`)), devTok))
+		if jdDelRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 delete justdial lead, got %d %s", jdDelRec.Code, jdDelRec.Body.String())
+		}
+	}
+
+	// 26. /api/chats/import (JSON + ZIP upload + dedup)
+	{
+		chatBody := "12/08/26, 10:16 am - Priya Buyer: Interested in podium\n12/08/26, 10:18 am - Classic Concepts: Sent quote\n"
+		impReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/chats/import", bytes.NewBufferString(`{"customerPhone":"9849099887","customerName":"Priya Buyer","rawText":`+strconvQuote(chatBody)+`}`)), staffTok)
+		impRec := httptest.NewRecorder()
+		HandleChatsImportPOST(app, impRec, impReq)
+		if impRec.Code != http.StatusOK || !strings.Contains(impRec.Body.String(), `"importedCount":2`) {
+			t.Fatalf("expected 200 importedCount:2 on JSON chat import, got %d %s", impRec.Code, impRec.Body.String())
+		}
+
+		var zBuf bytes.Buffer
+		zw := zip.NewWriter(&zBuf)
+		fw, _ := zw.Create("_chat.txt")
+		_, _ = fw.Write([]byte(chatBody))
+		_ = zw.Close()
+
+		var mpBuf bytes.Buffer
+		mw := multipart.NewWriter(&mpBuf)
+		_ = mw.WriteField("customerPhone", "9849099887")
+		zf, _ := mw.CreateFormFile("file", "Export.zip")
+		_, _ = zf.Write(zBuf.Bytes())
+		_ = mw.Close()
+
+		zipReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/chats/import", &mpBuf), staffTok)
+		zipReq.Header.Set("Content-Type", mw.FormDataContentType())
+		zipRec := httptest.NewRecorder()
+		HandleChatsImportPOST(app, zipRec, zipReq)
+		if zipRec.Code != http.StatusOK || !strings.Contains(zipRec.Body.String(), `"skippedDuplicates":2`) {
+			t.Fatalf("expected 200 skippedDuplicates:2 on ZIP re-import, got %d %s", zipRec.Code, zipRec.Body.String())
+		}
+	}
+
+	// 27. /api/contacts (upsert_contact + create_group + bulk_import + bulk_action + detail GET)
+	{
+		grpRec := httptest.NewRecorder()
+		HandleContactsPOST(app, grpRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/contacts", bytes.NewBufferString(`{"action":"create_group","name":"S48 Dealers","color":"emerald"}`)), staffTok))
+		if grpRec.Code != http.StatusOK || !strings.Contains(grpRec.Body.String(), `"id":"grp_`) {
+			t.Fatalf("expected 200 create_group, got %d %s", grpRec.Code, grpRec.Body.String())
+		}
+		var grpJson struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(grpRec.Body.Bytes(), &grpJson)
+
+		upRec := httptest.NewRecorder()
+		HandleContactsPOST(app, upRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/contacts", bytes.NewBufferString(`{"action":"upsert_contact","phone":"9811223344","name":"S48 Contact Buyer","city":"Hyderabad","tags":["VIP","Podium"]}`)), staffTok))
+		if upRec.Code != http.StatusOK || !strings.Contains(upRec.Body.String(), `"+919811223344"`) {
+			t.Fatalf("expected 200 upsert_contact, got %d %s", upRec.Code, upRec.Body.String())
+		}
+		var upJson struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(upRec.Body.Bytes(), &upJson)
+
+		bulkImpRec := httptest.NewRecorder()
+		csvPayload := "Customer Name,Mobile,Company,City\nBulk One,9848012345,Alpha Corp,Pune\n"
+		HandleContactsPOST(app, bulkImpRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/contacts", bytes.NewBufferString(`{"action":"bulk_import","groupId":"`+grpJson.ID+`","csvText":`+strconvQuote(csvPayload)+`}`)), staffTok))
+		if bulkImpRec.Code != http.StatusOK || !strings.Contains(bulkImpRec.Body.String(), `"importedCount":1`) {
+			t.Fatalf("expected 200 bulk_import, got %d %s", bulkImpRec.Code, bulkImpRec.Body.String())
+		}
+
+		blkActRec := httptest.NewRecorder()
+		HandleContactsPOST(app, blkActRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/contacts", bytes.NewBufferString(`{"action":"bulk_action","subAction":"add_tag","contactIds":["`+upJson.ID+`"],"tag":"S48Checked"}`)), staffTok))
+		if blkActRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 bulk_action, got %d %s", blkActRec.Code, blkActRec.Body.String())
+		}
+
+		detRec := httptest.NewRecorder()
+		HandleContactsGET(app, detRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/contacts?contactId="+upJson.ID, nil), staffTok))
+		if detRec.Code != http.StatusOK || !strings.Contains(detRec.Body.String(), "S48Checked") {
+			t.Fatalf("expected 200 contactId detail with S48Checked tag, got %d %s", detRec.Code, detRec.Body.String())
+		}
+
+		listRec := httptest.NewRecorder()
+		HandleContactsGET(app, listRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/contacts?q=Alpha+Corp", nil), staffTok))
+		if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "+919848012345") {
+			t.Fatalf("expected 200 GET /api/contacts search, got %d %s", listRec.Code, listRec.Body.String())
+		}
+	}
+
+	// 28. /api/v1/orders/insert + /api/v1/orders/update/[id] (mapped template dispatch + CRM tracking + billing ledger)
+	{
+		nowIso := time.Now().UTC().Format(time.RFC3339Nano)
+		for _, tplName := range []string{"order_confirmed", "cc_production_started", "cc_order_dispatched"} {
+			_, _ = pool.Exec(ctx, `
+				INSERT INTO marketing.templates (id, name, language, category, body_text, approval_status, created_at)
+				VALUES ($1, $2, 'en', 'UTILITY', 'Order update for {{1}}', 'APPROVED', $3)
+				ON CONFLICT (name) DO UPDATE SET approval_status = 'APPROVED'
+			`, "tpl_s48_"+tplName, tplName, nowIso)
+		}
+
+		extApp := runtime.NewForTest(&config.Config{
+			RepoRoot:             ".",
+			DatabaseURL:          dsn,
+			RedisDisabled:        true,
+			ExternalOrdersAPIKey: "s48_ext_orders_key",
+			WhatsAppMode:         "SANDBOX_SIMULATOR",
+			WhatsAppForceSandbox: true,
+		}, pool, nil, nil, sse.NewHub(nil))
+
+		insReq := httptest.NewRequest(http.MethodPost, "/api/v1/orders/insert", bytes.NewBufferString(`{"id":94801,"orderno":"CC-S48-94801","custname":"Ramesh Order","custmobile":"9849012345","itemname":"Acrylic Display Stand","qty":"3","ordamt":"15000","paidamt":"5000","dueamt":"10000","salesperson":"S48 Go Staff","dispatchdate":"2026-12-25","orderstatus":"pending"}`))
+		insReq.Header.Set("x-api-key", "s48_ext_orders_key")
+		insRec := httptest.NewRecorder()
+		HandleOrdersInsertPOST(extApp, insRec, insReq)
+		if insRec.Code != http.StatusCreated || !strings.Contains(insRec.Body.String(), `"templateName":"order_confirmed"`) || !strings.Contains(insRec.Body.String(), `"sent":true`) {
+			t.Fatalf("expected 201 + order_confirmed sent on /api/v1/orders/insert, got %d %s", insRec.Code, insRec.Body.String())
+		}
+
+		var msgCnt int64
+		_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM conversations.messages WHERE template_name = 'order_confirmed' AND metadata_json LIKE '%CC-S48-94801%'`).Scan(&msgCnt)
+		if msgCnt == 0 {
+			t.Fatal("expected order_confirmed message recorded in conversations.messages")
+		}
+
+		updReq := httptest.NewRequest(http.MethodPost, "/api/v1/orders/update/94801", bytes.NewBufferString(`{"orderstatus":"under cutting"}`))
+		updReq.Header.Set("x-api-key", "s48_ext_orders_key")
+		updRec := httptest.NewRecorder()
+		HandleOrdersUpdatePOST(extApp, updRec, updReq, "94801")
+		if updRec.Code != http.StatusOK || !strings.Contains(updRec.Body.String(), `"templateName":"cc_production_started"`) || !strings.Contains(updRec.Body.String(), `"sent":true`) {
+			t.Fatalf("expected 200 + cc_production_started sent on /api/v1/orders/update/94801, got %d %s", updRec.Code, updRec.Body.String())
+		}
+	}
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

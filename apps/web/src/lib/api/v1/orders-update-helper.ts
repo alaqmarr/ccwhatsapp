@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import {
   getOrderRecordByIdOrNo,
-  insertExternalOrder,
+  normalizeOrderStatusStage,
+  updateExternalOrderById,
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import { dispatchMappedOrderUpdateTemplate } from "@cc/workers";
@@ -10,27 +11,41 @@ import {
   methodNotAllowedResponse,
 } from "@/lib/api/v1-external";
 
-export const dynamic = "force-dynamic";
-
-export async function POST(req: Request) {
-  const guard = await authorizeAndParseExternalPost(req, "v1_orders_insert");
+export async function POST(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const guard = await authorizeAndParseExternalPost(req, "v1_orders_update");
   if (!guard.ok) return guard.response;
 
-  const result = await insertExternalOrder(guard.body, "EXTERNAL_API");
+  const { id } = await context.params;
+  const result = await updateExternalOrderById(id, guard.body);
   if (!result.ok || !result.order) {
     return NextResponse.json(
-      { ok: false, error: result.error || "Could not insert order." },
+      { ok: false, error: result.error || "Could not update order." },
       { status: result.status }
     );
   }
 
   let finalOrder = result.order;
   let whatsappUpdate: Record<string, unknown> | null = null;
-  if (result.action === "inserted" && guard.body.skipAutoTemplate !== true) {
+  const prevStage = normalizeOrderStatusStage(result.previousOrderStatus || "");
+  const nextStage = normalizeOrderStatusStage(result.order.orderstatus);
+  const stageChanged = prevStage !== nextStage;
+  const newlyDispatchedWithAwb =
+    nextStage === "shipped" &&
+    !String(result.previousAwbNo || "").trim() &&
+    Boolean(String(result.order.awbNo || "").trim());
+
+  if (
+    guard.body.skipAutoTemplate !== true &&
+    (stageChanged || newlyDispatchedWithAwb)
+  ) {
     const waRes = await dispatchMappedOrderUpdateTemplate({
       order: result.order,
-      triggerSource: "EXTERNAL_API_INSERT",
+      triggerSource: "EXTERNAL_API_UPDATE",
       actorName: "Order Updates",
+      forceResend: newlyDispatchedWithAwb && !stageChanged,
     }).catch((err) => {
       console.error("[Orders] dispatchMappedOrderUpdateTemplate error:", err);
       return null;
@@ -51,14 +66,13 @@ export async function POST(req: Request) {
   return NextResponse.json(
     {
       ok: true,
-      action: result.action,
       id: finalOrder.externalOrderId ?? finalOrder.id,
       orderId: finalOrder.id,
       orderno: finalOrder.orderno,
       order: finalOrder,
       ...(whatsappUpdate ? { whatsappUpdate } : {}),
     },
-    { status: result.status }
+    { status: 200 }
   );
 }
 

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -707,5 +708,129 @@ func TestStaffAndSetupAuthGuards(t *testing.T) {
 	// Non-DEV POST /api/setup returns 500 only if pool is nil; validation helper works cleanly
 	if got := maskAnthropicKeyForSetup("sk-ant-api03-abcdef123456"); got != "sk-ant-api0...3456" {
 		t.Fatalf("unexpected setup key mask: %q", got)
+	}
+}
+
+func TestContactsCsvParserAndPhoneExtraction(t *testing.T) {
+	phones, emails := extractPhonesAndEmailsFromCellGo("7066942727 ( ansolnetworks@gmail.com )", "Whatup number 9657716501")
+	if len(phones) != 2 || phones[0] != "+917066942727" || phones[1] != "+919657716501" {
+		t.Fatalf("unexpected extracted phones: %v", phones)
+	}
+	if len(emails) != 1 || emails[0] != "ansolnetworks@gmail.com" {
+		t.Fatalf("unexpected extracted emails: %v", emails)
+	}
+
+	// Reject malformed "+9140280329" (8 subscriber digits) while keeping valid "+91 63063 66024"
+	phones2, _ := extractPhonesAndEmailsFromCellGo("+91 63063 66024' +9140280329", "")
+	if len(phones2) != 1 || phones2[0] != "+916306366024" {
+		t.Fatalf("expected only valid +916306366024, got %v", phones2)
+	}
+
+	sampleCsv := strings.Join([]string{
+		"Company Name,Customer Name,Number,Manage By",
+		"NOVOTEL,Roopesh,8904473075'7799884010,Syed Murtuza",
+		"Date,Customer Name,Number,Lead Source,Call Status,Cust Voice",
+		"2026-08-13,Roopesh,8904473075,Just Dial,Order Closed,Order no 7142",
+	}, "\n")
+	parsed := parseAndSanitizeContactsImportGo(sampleCsv, "Stage5Tag")
+	if parsed.HeaderSectionsDetected != 2 || parsed.MultiNumberRowCount != 1 || len(parsed.Rows) != 2 {
+		t.Fatalf("unexpected CSV import parse result: %+v", parsed)
+	}
+	if parsed.Rows[0].Stage != "CUSTOMER" || parsed.Rows[0].AcrioSegment != "Converted Customer" {
+		t.Fatalf("expected CUSTOMER funnel stage promotion, got %+v", parsed.Rows[0])
+	}
+	if got := pickHigherFunnelStageGo("QUOTED", "NEW_LEAD"); got != "QUOTED" {
+		t.Fatalf("expected higher funnel stage QUOTED, got %q", got)
+	}
+}
+
+func TestWhatsAppChatExportParserAndZip(t *testing.T) {
+	chatTxt := strings.Join([]string{
+		"12/08/26, 10:15 am - Messages and calls are end-to-end encrypted.",
+		"12/08/26, 10:16 am - Arjun Buyer: Need 5 acrylic podiums",
+		"[12/08/2026, 10:18:00 AM] Classic Concepts Acrylic: Sure sir, sharing details.",
+		"12/08/26, 10:19 am - Arjun Buyer: <Media omitted>",
+	}, "\n")
+
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	fw, err := zw.Create("WhatsApp Chat/_chat.txt")
+	if err != nil {
+		t.Fatalf("zip Create failed: %v", err)
+	}
+	_, _ = fw.Write([]byte(chatTxt))
+	_ = zw.Close()
+
+	extracted := extractChatTextFromZipBytesGo(zipBuf.Bytes())
+	if extracted == "" {
+		t.Fatal("expected _chat.txt extracted from zip buffer")
+	}
+	res := parseWhatsAppExportedChatTextGo(extracted, nil)
+	if len(res.Messages) != 3 || res.SkippedSystemLines != 1 {
+		t.Fatalf("unexpected chat parse result: msgs=%d skipped=%d", len(res.Messages), res.SkippedSystemLines)
+	}
+	if res.Messages[0].Direction != "INBOUND" || res.Messages[1].Direction != "OUTBOUND" || res.Messages[2].Body != "[Media shared in earlier WhatsApp chat]" {
+		t.Fatalf("unexpected message directions/body: %+v", res.Messages)
+	}
+}
+
+func TestOrderTemplatePayloadBuilderAndStageMapping(t *testing.T) {
+	if m := getMappedTemplateForOrderStageGo("under cutting"); m.TemplateName != "cc_production_started" || !m.HasDynamicTrackButton {
+		t.Fatalf("unexpected mapping for under cutting: %+v", m)
+	}
+	if m := getMappedTemplateForOrderStageGo("delivered"); m.TemplateName != "cc_delivery_review" || m.HasDynamicTrackButton {
+		t.Fatalf("unexpected mapping for delivered: %+v", m)
+	}
+	if got := formatInrPlainGo("125000"); got != "1,25,000" {
+		t.Fatalf("expected Indian comma formatting 1,25,000, got %q", got)
+	}
+
+	built := buildMappedOrderTemplatePayloadGo(orderRecordDTO{
+		ID:           "ord_1",
+		Orderno:      "CC-2026-999",
+		Custname:     "Ramesh Gupta",
+		Itemname:     "Acrylic Podium",
+		Qty:          "2",
+		Ordamt:       "50000",
+		Paidamt:      "20000",
+		Dueamt:       "30000",
+		Salesperson:  "Syed Murtuza",
+		Dispatchdate: "2026-12-20",
+		Orderstatus:  "pending",
+	}, "", "", "+91 98490 11223", "", "", "", time.Now())
+	if built.TemplateName != "order_confirmed" || len(built.BodyValues) != 10 || built.ButtonURLSuffix != "CC-2026-999" {
+		t.Fatalf("unexpected built order_confirmed payload: %+v", built)
+	}
+	if !strings.Contains(built.RenderedText, "Ramesh") || !strings.Contains(built.RenderedText, "50,000") {
+		t.Fatalf("expected rendered text with Ramesh and 50,000, got: %s", built.RenderedText)
+	}
+}
+
+func TestStage5AuthGuards(t *testing.T) {
+	app := newStubApp(t)
+	app.Cfg.ExternalOrdersAPIKey = "cc_unit_orders_key"
+
+	jdUnauth := httptest.NewRecorder()
+	HandleJustdialDashboardGET(app, jdUnauth, httptest.NewRequest(http.MethodGet, "/api/justdial", nil))
+	if jdUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/justdial, got %d", jdUnauth.Code)
+	}
+
+	impUnauth := httptest.NewRecorder()
+	HandleChatsImportPOST(app, impUnauth, httptest.NewRequest(http.MethodPost, "/api/chats/import", nil))
+	if impUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth POST /api/chats/import, got %d", impUnauth.Code)
+	}
+
+	cntUnauth := httptest.NewRecorder()
+	HandleContactsGET(app, cntUnauth, httptest.NewRequest(http.MethodGet, "/api/contacts", nil))
+	if cntUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/contacts, got %d", cntUnauth.Code)
+	}
+
+	ordUnauth := httptest.NewRecorder()
+	HandleOrdersInsertPOST(app, ordUnauth, httptest.NewRequest(http.MethodPost, "/api/v1/orders/insert", bytes.NewBufferString(`{}`)))
+	if ordUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth POST /api/v1/orders/insert, got %d", ordUnauth.Code)
 	}
 }

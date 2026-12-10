@@ -16,8 +16,6 @@ import {
 } from "@/lib/api/contacts/sync-and-groups";
 import { handleBulkAction } from "@/lib/api/contacts/bulk-actions";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user.role, "contacts:view", user.status)) {

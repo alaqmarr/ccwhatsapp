@@ -8,33 +8,206 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
 type syncedContactInput struct {
-	Phone            string
-	Name             string
-	Email            string
-	CompanyName      string
-	City             string
-	Source           string
-	Stage            string
-	OptInMarketing   *bool
-	OptOutReason     *string
-	Tags             []string
-	LifetimeValueInr *float64
-	TotalOrdersCount *int64
-	LastContactedAt  string
+	Phone              string
+	Name               string
+	WhatsAppName       *string
+	Email              string
+	EmailOpt           *string
+	CompanyName        string
+	CompanyNameOpt     *string
+	Designation        *string
+	OrganizationType   *string
+	City               string
+	CityOpt            *string
+	State              *string
+	Country            *string
+	GstNumber          *string
+	Source             string
+	Stage              string
+	AcrioSegment       string
+	Tags               []string
+	SetTags            bool
+	Groups             []string
+	SetGroups          bool
+	OptInMarketing     *bool
+	OptOutReason       *string
+	AssignedOwnerID    *string
+	AssignedOwnerName  *string
+	PreferredStaffID   *string
+	PreferredStaffName *string
+	LifetimeValueInr   *float64
+	TotalOrdersCount   *int64
+	Notes              *string
+	LastContactedAt    string
+}
+
+type activeStaffOption struct {
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Email              string `json:"email"`
+	Role               string `json:"role"`
+	Department         string `json:"department"`
+	WhatsAppNumber     string `json:"whatsappNumber"`
+	AssignmentsEnabled bool   `json:"assignmentsEnabled"`
+	ChatFilterEnabled  bool   `json:"chatFilterEnabled"`
+}
+
+func optStrPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	v := s
+	return &v
+}
+
+func normalizeWhatsAppPhoneGo(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var b strings.Builder
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if c >= '0' && c <= '9' {
+			b.WriteByte(c)
+		}
+	}
+	digits := b.String()
+	if digits == "" {
+		return ""
+	}
+	if len(digits) == 10 && digits[0] >= '6' && digits[0] <= '9' {
+		return "+91" + digits
+	}
+	if len(digits) == 11 && digits[0] == '0' {
+		return "+91" + digits[1:]
+	}
+	if len(digits) >= 10 && len(digits) <= 15 {
+		return "+" + digits
+	}
+	return ""
+}
+
+func listActiveNonClientStaffPG(ctx context.Context, a *runtime.App) []activeStaffOption {
+	if a == nil || a.Pool == nil {
+		return []activeStaffOption{}
+	}
+	rows, err := a.Pool.Query(ctx, `
+		SELECT id, name, email, role, COALESCE(department, 'Sales & Support'),
+		       COALESCE(whatsapp_number, ''), COALESCE(assignments_enabled, 1), chat_filter_enabled
+		FROM core_auth.users
+		WHERE status = 'ACTIVE' AND role != 'CLIENT'
+		ORDER BY name ASC
+	`)
+	if err != nil {
+		return []activeStaffOption{}
+	}
+	defer rows.Close()
+
+	out := make([]activeStaffOption, 0)
+	for rows.Next() {
+		var (
+			item        activeStaffOption
+			assignInt   int64
+			chatFiltRaw *int64
+		)
+		if rows.Scan(
+			&item.ID, &item.Name, &item.Email, &item.Role, &item.Department,
+			&item.WhatsAppNumber, &assignInt, &chatFiltRaw,
+		) != nil {
+			continue
+		}
+		item.AssignmentsEnabled = assignInt != 0
+		if item.Role == "DEV" || item.Role == "SUPERADMIN" {
+			item.ChatFilterEnabled = true
+		} else if chatFiltRaw != nil {
+			item.ChatFilterEnabled = *chatFiltRaw != 0
+		} else {
+			item.ChatFilterEnabled = item.Role == "ADMIN"
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func resolveStaffMemberByQueryGo(query string, staffList []activeStaffOption) *activeStaffOption {
+	clean := stripInvisibleCharsGo(query)
+	clean = strings.ToLower(strings.TrimSpace(clean))
+	clean = strings.TrimLeft(clean, "@")
+	clean = strings.Join(strings.Fields(clean), " ")
+	if len(clean) < 2 || len(staffList) == 0 {
+		return nil
+	}
+
+	for i := range staffList {
+		s := &staffList[i]
+		if strings.EqualFold(s.ID, clean) ||
+			(s.Email != "" && strings.EqualFold(s.Email, clean)) ||
+			strings.EqualFold(strings.TrimSpace(s.Name), clean) {
+			return s
+		}
+	}
+
+	for i := range staffList {
+		s := &staffList[i]
+		if s.Email != "" {
+			if at := strings.IndexByte(s.Email, '@'); at > 0 && strings.EqualFold(s.Email[:at], clean) {
+				return s
+			}
+		}
+	}
+
+	firstCounts := make(map[string]int)
+	for _, s := range staffList {
+		parts := strings.Fields(strings.ToLower(strings.TrimSpace(s.Name)))
+		if len(parts) > 0 && len(parts[0]) >= 3 {
+			firstCounts[parts[0]]++
+		}
+	}
+	for i := range staffList {
+		s := &staffList[i]
+		parts := strings.Fields(strings.ToLower(strings.TrimSpace(s.Name)))
+		if len(parts) > 0 && parts[0] == clean && firstCounts[parts[0]] == 1 {
+			return s
+		}
+	}
+
+	var subMatches []*activeStaffOption
+	for i := range staffList {
+		s := &staffList[i]
+		tokens := strings.Fields(strings.ToLower(strings.TrimSpace(s.Name)))
+		matched := false
+		for _, tok := range tokens {
+			if len(tok) >= 3 && (tok == clean || (len(clean) >= 4 && strings.Contains(tok, clean))) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			subMatches = append(subMatches, s)
+		}
+	}
+	if len(subMatches) == 1 {
+		return subMatches[0]
+	}
+	return nil
 }
 
 func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContactInput) {
+	_, _, _, _, _ = upsertSyncedContactFullPG(ctx, a, in)
+}
+
+func upsertSyncedContactFullPG(ctx context.Context, a *runtime.App, in syncedContactInput) (string, string, bool, bool, string) {
 	if a == nil || a.Pool == nil {
-		return
+		return "", "", false, false, "Database unavailable."
 	}
-	ok, phone, _, _ := auth.NormalizeWhatsAppNumber(in.Phone)
-	if !ok || phone == "" {
-		return
+	phone := normalizeWhatsAppPhoneGo(in.Phone)
+	if phone == "" {
+		return "", "", false, false, "Please enter a valid 10 to 15 digit WhatsApp phone number."
 	}
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 
@@ -80,26 +253,60 @@ func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContact
 		id = randomHexID("cnt_", 4)
 	}
 
+	finalWaName := exWaName
+	if in.WhatsAppName != nil {
+		finalWaName = strings.TrimSpace(*in.WhatsAppName)
+	}
+
 	finalName := strings.TrimSpace(in.Name)
 	if finalName == "" {
 		if hasExisting && strings.TrimSpace(exName) != "" && exName != phone {
 			finalName = exName
+		} else if finalWaName != "" {
+			finalName = finalWaName
 		} else {
 			finalName = phone
 		}
 	}
 
 	finalEmail := firstNonEmptyStr(strings.TrimSpace(in.Email), exEmail)
+	if in.EmailOpt != nil {
+		finalEmail = strings.TrimSpace(*in.EmailOpt)
+	}
 	finalCompany := firstNonEmptyStr(strings.TrimSpace(in.CompanyName), exCompany)
-	finalCity := firstNonEmptyStr(strings.TrimSpace(in.City), exCity)
+	if in.CompanyNameOpt != nil {
+		finalCompany = strings.TrimSpace(*in.CompanyNameOpt)
+	}
+	finalDesignation := exDesignation
+	if in.Designation != nil {
+		finalDesignation = strings.TrimSpace(*in.Designation)
+	}
 	finalOrgType := firstNonEmptyStr(exOrgType, "Business")
+	if in.OrganizationType != nil && strings.TrimSpace(*in.OrganizationType) != "" {
+		finalOrgType = strings.TrimSpace(*in.OrganizationType)
+	}
+	finalCity := firstNonEmptyStr(strings.TrimSpace(in.City), exCity)
+	if in.CityOpt != nil {
+		finalCity = strings.TrimSpace(*in.CityOpt)
+	}
+	finalState := exState
+	if in.State != nil {
+		finalState = strings.TrimSpace(*in.State)
+	}
 	finalCountry := firstNonEmptyStr(exCountry, "India")
+	if in.Country != nil && strings.TrimSpace(*in.Country) != "" {
+		finalCountry = strings.TrimSpace(*in.Country)
+	}
+	finalGst := exGst
+	if in.GstNumber != nil {
+		finalGst = strings.ToUpper(strings.TrimSpace(*in.GstNumber))
+	}
 	finalSource := firstNonEmptyStr(strings.TrimSpace(in.Source), exSource, "MANUAL")
 	finalStage := firstNonEmptyStr(strings.TrimSpace(in.Stage), exStage, "NEW_LEAD")
-	finalSegment := firstNonEmptyStr(exSegment, "Active Prospect")
+	finalSegment := firstNonEmptyStr(strings.TrimSpace(in.AcrioSegment), exSegment, "Active Prospect")
 
 	var finalTags []string
-	if in.Tags != nil {
+	if in.Tags != nil || in.SetTags {
 		seen := make(map[string]struct{}, len(in.Tags))
 		for _, t := range in.Tags {
 			c := strings.TrimSpace(t)
@@ -118,9 +325,25 @@ func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContact
 	}
 	tagsBytes, _ := json.Marshal(finalTags)
 
-	if strings.TrimSpace(exGroupsJSON) == "" {
-		exGroupsJSON = "[]"
+	var finalGroups []string
+	if in.Groups != nil || in.SetGroups {
+		seen := make(map[string]struct{}, len(in.Groups))
+		for _, g := range in.Groups {
+			c := strings.TrimSpace(g)
+			if c != "" {
+				if _, dup := seen[c]; !dup {
+					seen[c] = struct{}{}
+					finalGroups = append(finalGroups, c)
+				}
+			}
+		}
+	} else if exGroupsJSON != "" {
+		_ = json.Unmarshal([]byte(exGroupsJSON), &finalGroups)
 	}
+	if finalGroups == nil {
+		finalGroups = []string{}
+	}
+	groupsBytes, _ := json.Marshal(finalGroups)
 
 	finalOptIn := int64(1)
 	if hasExisting {
@@ -141,6 +364,49 @@ func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContact
 		finalOptOutReason = ""
 	}
 
+	finalPrefStaffID := exPrefStaffID
+	if in.PreferredStaffID != nil {
+		if strings.TrimSpace(*in.PreferredStaffID) == "" {
+			finalPrefStaffID = nil
+		} else {
+			v := strings.TrimSpace(*in.PreferredStaffID)
+			finalPrefStaffID = &v
+		}
+	} else if in.AssignedOwnerID != nil {
+		if strings.TrimSpace(*in.AssignedOwnerID) == "" {
+			finalPrefStaffID = nil
+		} else {
+			v := strings.TrimSpace(*in.AssignedOwnerID)
+			finalPrefStaffID = &v
+		}
+	}
+
+	finalPrefStaffName := exPrefStaffName
+	if in.PreferredStaffName != nil {
+		finalPrefStaffName = strings.TrimSpace(*in.PreferredStaffName)
+	} else if finalPrefStaffName == "" && in.AssignedOwnerName != nil {
+		finalPrefStaffName = strings.TrimSpace(*in.AssignedOwnerName)
+	}
+
+	finalOwnerID := exOwnerID
+	if in.AssignedOwnerID != nil {
+		if strings.TrimSpace(*in.AssignedOwnerID) == "" {
+			finalOwnerID = nil
+		} else {
+			v := strings.TrimSpace(*in.AssignedOwnerID)
+			finalOwnerID = &v
+		}
+	} else if finalOwnerID == nil {
+		finalOwnerID = finalPrefStaffID
+	}
+
+	finalOwnerName := exOwnerName
+	if in.AssignedOwnerName != nil {
+		finalOwnerName = strings.TrimSpace(*in.AssignedOwnerName)
+	} else if finalOwnerName == "" {
+		finalOwnerName = finalPrefStaffName
+	}
+
 	finalLtv := exLtv
 	if in.LifetimeValueInr != nil {
 		finalLtv = *in.LifetimeValueInr
@@ -148,6 +414,10 @@ func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContact
 	finalOrders := exOrders
 	if in.TotalOrdersCount != nil {
 		finalOrders = *in.TotalOrdersCount
+	}
+	finalNotes := exNotes
+	if in.Notes != nil {
+		finalNotes = strings.TrimSpace(*in.Notes)
 	}
 
 	finalLastContacted := strings.TrimSpace(in.LastContactedAt)
@@ -164,7 +434,7 @@ func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContact
 		createdAt = *exCreatedAt
 	}
 
-	_, _ = a.Pool.Exec(ctx, `
+	_, execErr := a.Pool.Exec(ctx, `
 		INSERT INTO contacts.contacts (
 			id, phone, whatsapp_name, name, email, company_name, designation,
 			organization_type, city, state, country, gst_number, source, stage,
@@ -208,42 +478,83 @@ func upsertSyncedContactPG(ctx context.Context, a *runtime.App, in syncedContact
 			last_contacted_at = EXCLUDED.last_contacted_at,
 			updated_at = EXCLUDED.updated_at
 	`,
-		id, phone, exWaName, finalName, finalEmail, finalCompany, exDesignation,
-		finalOrgType, finalCity, exState, finalCountry, exGst, finalSource, finalStage,
-		finalSegment, string(tagsBytes), exGroupsJSON, finalOptIn, finalOptOutReason,
-		exOwnerID, exOwnerName, exPrefStaffID, exPrefStaffName,
+		id, phone, finalWaName, finalName, finalEmail, finalCompany, finalDesignation,
+		finalOrgType, finalCity, finalState, finalCountry, finalGst, finalSource, finalStage,
+		finalSegment, string(tagsBytes), string(groupsBytes), finalOptIn, finalOptOutReason,
+		finalOwnerID, finalOwnerName, finalPrefStaffID, finalPrefStaffName,
 		finalLtv, finalOrders,
-		exNotes, finalLastContacted, createdAt, nowISO,
+		finalNotes, finalLastContacted, createdAt, nowISO,
+	)
+	if execErr != nil {
+		return "", "", false, false, "Failed to save contact."
+	}
+
+	var existingCustID string
+	errCust := a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, phone).Scan(&existingCustID)
+	custID := existingCustID
+	if errCust != nil || custID == "" {
+		custID = "cust_" + strings.TrimPrefix(id, "cnt_")
+	}
+
+	var emailArg, companyArg, cityArg, gstArg *string
+	if finalEmail != "" {
+		emailArg = &finalEmail
+	}
+	if finalCompany != "" {
+		companyArg = &finalCompany
+	}
+	if finalCity != "" {
+		cityArg = &finalCity
+	}
+	if finalGst != "" {
+		gstArg = &finalGst
+	}
+
+	_, _ = a.Pool.Exec(ctx, `
+		INSERT INTO crm_orders.customers (
+			id, phone, name, email, company_name, organization_type, city, gst_number,
+			acrio_segment, tags_json, preferred_staff_id, preferred_staff_name,
+			lifetime_value_inr, total_orders_count,
+			opt_in_marketing, notes, last_interaction_at, created_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8,
+			$9, $10, $11, $12,
+			$13, $14,
+			$15, $16, $17, $18
+		)
+		ON CONFLICT (phone) DO UPDATE SET
+			name = EXCLUDED.name,
+			email = EXCLUDED.email,
+			company_name = EXCLUDED.company_name,
+			organization_type = EXCLUDED.organization_type,
+			city = EXCLUDED.city,
+			gst_number = EXCLUDED.gst_number,
+			acrio_segment = EXCLUDED.acrio_segment,
+			tags_json = EXCLUDED.tags_json,
+			preferred_staff_id = EXCLUDED.preferred_staff_id,
+			preferred_staff_name = EXCLUDED.preferred_staff_name,
+			lifetime_value_inr = EXCLUDED.lifetime_value_inr,
+			total_orders_count = EXCLUDED.total_orders_count,
+			opt_in_marketing = EXCLUDED.opt_in_marketing,
+			notes = EXCLUDED.notes,
+			last_interaction_at = EXCLUDED.last_interaction_at
+	`,
+		custID, phone, finalName, emailArg, companyArg, finalOrgType, cityArg, gstArg,
+		finalSegment, string(tagsBytes), finalPrefStaffID, finalPrefStaffName,
+		finalLtv, finalOrders,
+		finalOptIn, finalNotes, finalLastContacted, createdAt,
 	)
 
-	var custID string
-	errCust := a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, phone).Scan(&custID)
-	if errCust == nil && custID != "" {
+	if finalName != "" && finalName != phone {
 		_, _ = a.Pool.Exec(ctx, `
-			UPDATE crm_orders.customers
-			SET name = $1,
-			    email = COALESCE(NULLIF($2, ''), email),
-			    company_name = COALESCE(NULLIF($3, ''), company_name),
-			    city = COALESCE(NULLIF($4, ''), city),
-			    acrio_segment = $5,
-			    tags_json = $6,
-			    opt_in_marketing = $7,
-			    lifetime_value_inr = $8,
-			    total_orders_count = $9,
-			    last_interaction_at = $10
-			WHERE id = $11
-		`, finalName, finalEmail, finalCompany, finalCity, finalSegment, string(tagsBytes), finalOptIn, finalLtv, finalOrders, nowISO, custID)
-	} else {
-		_, _ = a.Pool.Exec(ctx, `
-			INSERT INTO crm_orders.customers (
-				id, phone, name, email, company_name, organization_type, city,
-				acrio_segment, tags_json, lifetime_value_inr, total_orders_count,
-				opt_in_marketing, last_interaction_at, created_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-			ON CONFLICT (phone) DO NOTHING
-		`, randomHexID("cust_", 4), phone, finalName, finalEmail, finalCompany, finalOrgType, finalCity,
-			finalSegment, string(tagsBytes), finalLtv, finalOrders, finalOptIn, nowISO, nowISO)
+			UPDATE conversations.conversations
+			SET customer_name = $1,
+			    customer_id = COALESCE(customer_id, $2)
+			WHERE customer_phone = $3
+		`, finalName, custID, phone)
 	}
+
+	return id, phone, !hasExisting, true, ""
 }
 
 func syncCustomerAndAggregatesPG(ctx context.Context, a *runtime.App, phone, name, nowISO string) (customerID string, conversationID *string) {

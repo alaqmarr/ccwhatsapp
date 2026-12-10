@@ -7,8 +7,6 @@ import { hasPermission } from "@cc/rbac";
 import { socketHub } from "@cc/sockets";
 import { getCurrentUser } from "@/lib/session";
 
-export const dynamic = "force-dynamic";
-
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 
 export async function POST(req: Request) {

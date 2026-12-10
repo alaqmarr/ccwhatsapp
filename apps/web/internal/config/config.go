@@ -36,6 +36,7 @@ type Config struct {
 	NodeEnv                    string
 	ExternalOrdersAPIKey       string
 	JustdialAllowedParentIDs   string
+	JustdialFeedbackEmail      string
 	WhatsAppMode               string
 	MetaBusinessPortfolioID    string
 	WhatsAppWabaID             string
@@ -242,6 +243,7 @@ func Load() *Config {
 		NodeEnv:                    strings.TrimSpace(os.Getenv("NODE_ENV")),
 		ExternalOrdersAPIKey:       extOrdersKey,
 		JustdialAllowedParentIDs:   strings.TrimSpace(os.Getenv("JUSTDIAL_ALLOWED_PARENT_IDS")),
+		JustdialFeedbackEmail:      firstNonEmptyConfig(os.Getenv("JUSTDIAL_FEEDBACK_EMAIL"), "sales@classicconcepts.in"),
 		WhatsAppMode:               waMode,
 		MetaBusinessPortfolioID:    metaPortfolioID,
 		WhatsAppWabaID:             wabaID,
