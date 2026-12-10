@@ -22,7 +22,7 @@ import {
   WhatsAppLogoIcon,
   formatDateTimeShortIst,
 } from "@cc/ui";
-import type { MyLeadItem } from "@/app/api/leads/mine/route";
+import type { MyLeadItem } from "@/lib/leads-types";
 import type { StaffOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 

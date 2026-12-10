@@ -85,7 +85,7 @@ export async function runAcrioEcosystemIssuesIdentifier(options?: {
   scanShortlinksAndCrossSite(linkRows, allSlugsSet, pushIssue);
   scanClassicConceptsProducts(ccProducts, skuMap, pushIssue);
   scanClassicEdgeItems(ceItems, pushIssue);
-  const recentLogsCount = scanTemplatesAndAiLogs(templateRows, pushIssue);
+  const recentLogsCount = await scanTemplatesAndAiLogs(templateRows, pushIssue);
 
   const sevRank: Record<EcosystemIssueSeverity, number> = {
     CRITICAL: 0,

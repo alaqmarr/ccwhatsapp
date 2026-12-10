@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { resolvePostgresDatabaseUrl } from "../clients/env-config";
 import {
   enqueueAsyncLogBlockAppend,
   ensureLogFileInitializedSync,
@@ -8,6 +9,11 @@ import {
   runOneTimeMasterBackfillIfNeeded,
   syncSiblingWebsiteAiLogs,
 } from "./legacy-sync";
+import {
+  clearAiTracePg,
+  insertAiTraceEntryPg,
+  queryAiTraceSummaryAndEntriesPg,
+} from "./pg-store";
 import {
   clearAiTraceSqlite,
   insertAiTraceEntrySync,
@@ -38,11 +44,36 @@ export function appendAiTraceLog(
   };
 
   try {
-    const inserted = insertAiTraceEntrySync(entry);
-    if (inserted) {
-      const filePath = resolveMasterAiLogFilePath();
-      const block = formatAiTraceBlock(entry);
-      enqueueAsyncLogBlockAppend(filePath, block);
+    const filePath = resolveMasterAiLogFilePath();
+    const safeFormatBlock = (): string | null => {
+      try {
+        return formatAiTraceBlock({
+          ...entry,
+          productsLookedUp: entry.productsLookedUp ?? [],
+          steps: entry.steps ?? [],
+        });
+      } catch {
+        return null;
+      }
+    };
+
+    if (resolvePostgresDatabaseUrl()) {
+      void insertAiTraceEntryPg(entry)
+        .then((inserted) => {
+          if (inserted) {
+            const block = safeFormatBlock();
+            if (block) enqueueAsyncLogBlockAppend(filePath, block);
+          }
+        })
+        .catch(() => {
+          // Never crash caller on logging I/O
+        });
+    } else {
+      const inserted = insertAiTraceEntrySync(entry);
+      if (inserted) {
+        const block = safeFormatBlock();
+        if (block) enqueueAsyncLogBlockAppend(filePath, block);
+      }
     }
   } catch {
     // Never crash caller on logging I/O
@@ -51,19 +82,22 @@ export function appendAiTraceLog(
   return entry;
 }
 
-export function readAiTraceLogs(filters?: {
+export async function readAiTraceLogs(filters?: {
   website?: string;
   outcome?: string;
   cache?: string;
   search?: string;
   sinceUtc?: string;
   limit?: number;
-}): AiLogsQuerySummary {
-  runOneTimeMasterBackfillIfNeeded();
-  syncSiblingWebsiteAiLogs();
+}): Promise<AiLogsQuerySummary> {
+  await runOneTimeMasterBackfillIfNeeded();
+  await syncSiblingWebsiteAiLogs();
 
   const filePath = resolveMasterAiLogFilePath();
-  const dbSummary = queryAiTraceSummaryAndEntries(filters);
+  const isPg = Boolean(resolvePostgresDatabaseUrl());
+  const dbSummary = isPg
+    ? await queryAiTraceSummaryAndEntriesPg(filters)
+    : queryAiTraceSummaryAndEntries(filters);
   const tail = readTailFromAiLogFile(filePath);
 
   return {
@@ -84,9 +118,13 @@ export function readRawAiLogFile(): { filePath: string; content: string } {
   };
 }
 
-export function clearAiTraceLogs(): { filePath: string } {
+export async function clearAiTraceLogs(): Promise<{ filePath: string }> {
   try {
-    clearAiTraceSqlite();
+    if (resolvePostgresDatabaseUrl()) {
+      await clearAiTracePg();
+    } else {
+      clearAiTraceSqlite();
+    }
   } catch {
     // Non-blocking
   }

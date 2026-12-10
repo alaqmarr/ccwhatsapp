@@ -332,10 +332,10 @@ export function scanClassicEdgeItems(
   }
 }
 
-export function scanTemplatesAndAiLogs(
+export async function scanTemplatesAndAiLogs(
   templateRows: Record<string, unknown>[],
   pushIssue: IssuePushFn
-): number {
+): Promise<number> {
   for (const tpl of templateRows) {
     const name = String(tpl.name || "");
     const status = String(tpl.approval_status || "");
@@ -372,7 +372,7 @@ export function scanTemplatesAndAiLogs(
 
   let recentLogsCount = 0;
   try {
-    const recentEntries = readAiTraceLogs({ limit: 120 }).entries;
+    const recentEntries = (await readAiTraceLogs({ limit: 120 })).entries;
     recentLogsCount = recentEntries.length;
 
     if (recentLogsCount > 0) {

@@ -56,7 +56,7 @@ export async function DELETE() {
     );
   }
 
-  const cleared = clearAiTraceLogs();
+  const cleared = await clearAiTraceLogs();
   return NextResponse.json({
     ok: true,
     filePath: cleared.filePath,

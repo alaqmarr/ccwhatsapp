@@ -50,7 +50,7 @@ import {
   type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
 import { MyLeadsChatWindow } from "./MyLeadsChatWindow";
-import type { MyLeadItem } from "@/app/api/leads/mine/route";
+import type { MyLeadItem } from "@/lib/leads-types";
 import { inboxKeys } from "@/lib/inbox-queries";
 
 export function InboxConversationPane({

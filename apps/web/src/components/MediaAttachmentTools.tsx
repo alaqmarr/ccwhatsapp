@@ -166,7 +166,10 @@ export function AttachmentPickerPopover({
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok || !data?.attachment) {
           onShowToast(data?.error || `Failed to upload ${file.name}.`);
-          if (uploadedList.length === 0) return;
+          if (uploadedList.length === 0) {
+            closePendingConfirm();
+            return;
+          }
           continue;
         }
         uploadedList.push({
@@ -225,7 +228,7 @@ export function AttachmentPickerPopover({
         onCancel={closePendingConfirm}
         onConfirmUploadAttach={() => void executeConfirmedUpload(false)}
         onConfirmUploadAndSend={
-          onSendUploadedAttachment
+          onSendUploadedAttachments || onSendUploadedAttachment
             ? () => void executeConfirmedUpload(true)
             : undefined
         }

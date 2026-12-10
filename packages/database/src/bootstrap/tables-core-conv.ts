@@ -60,6 +60,14 @@ export async function createCoreAuthTables(): Promise<void> {
         error_message TEXT,
         created_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS staff_push_tokens (
+        token TEXT PRIMARY KEY,
+        staff_id TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'unknown',
+        device_name TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
     ],
     "write"
   );
@@ -329,6 +337,34 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         reminder_sent_at TEXT,
         completed_at TEXT,
         completed_by_name TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS staff_notifications (
+        id TEXT PRIMARY KEY,
+        staff_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        message_id TEXT NOT NULL DEFAULT '',
+        from_name TEXT NOT NULL DEFAULT '',
+        customer_name TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL DEFAULT '',
+        is_read INTEGER NOT NULL DEFAULT 0,
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        archived_at TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS callback_requests (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        customer_phone TEXT NOT NULL,
+        customer_name TEXT NOT NULL DEFAULT '',
+        preferred_slot TEXT NOT NULL,
+        topic TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        assigned_staff_id TEXT,
+        assigned_staff_name TEXT,
+        handled_by TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,

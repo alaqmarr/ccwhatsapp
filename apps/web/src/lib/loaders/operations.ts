@@ -31,7 +31,7 @@ export async function loadAiLogsPayload(opts?: {
   limit?: number;
 }) {
   const limit = Number(opts?.limit ?? 150);
-  const summary = readAiTraceLogs({
+  const summary = await readAiTraceLogs({
     website: opts?.website || "ALL",
     outcome: opts?.outcome || "ALL",
     cache: opts?.cache || "ALL",

@@ -104,7 +104,7 @@ export async function loadCostBreakdownPayload(user: AuthenticatedUser) {
     };
   });
 
-  const aiReport = readAiTraceLogs({ limit: 5000 });
+  const aiReport = await readAiTraceLogs({ limit: 5000 });
   const aiAndFreeRequestsCount = aiReport.entries.length;
   if (aiAndFreeRequestsCount > 0 && clientFreeRequestRateInr > 0) {
     byCategory.push({
@@ -204,7 +204,7 @@ export async function loadDevPricingPayload() {
   const usdToInrRate = Number(cfg.usd_to_inr_rate ?? 93.4);
   const gstMultiplier = 1 + gstRatePct / 100;
 
-  const aiReport = readAiTraceLogs({ limit: 5000 });
+  const aiReport = await readAiTraceLogs({ limit: 5000 });
   const [aiCosts, liveAnthropicBilling] = await Promise.all([
     Promise.resolve(
       computeClaudeAiCostBreakdown(aiReport.entries, {

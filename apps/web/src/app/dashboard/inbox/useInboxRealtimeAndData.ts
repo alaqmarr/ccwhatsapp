@@ -19,7 +19,7 @@ import {
   sortConversationsByPinnedAndDate,
 } from "@/lib/inbox-filter-helpers";
 import { MY_LEADS_THREAD_ID, useInboxStore } from "@/lib/inbox-store";
-import type { MyLeadItem } from "@/app/api/leads/mine/route";
+import type { MyLeadItem } from "@/lib/leads-types";
 import {
   appendOptimisticMessageToCache,
   attachInboxRealtimeQuerySync,

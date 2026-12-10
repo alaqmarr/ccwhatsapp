@@ -56,21 +56,6 @@ const webInstances = Math.max(
   1,
   Number(dotEnv.WEB_INSTANCES || process.env.WEB_INSTANCES) || 1
 );
-const goApiPort =
-  Number(dotEnv.GO_API_PORT) || Number(process.env.GO_API_PORT) || 3070;
-const goApiHost =
-  dotEnv.GO_API_HOST || process.env.GO_API_HOST || "127.0.0.1";
-const databaseUrl = String(dotEnv.DATABASE_URL || process.env.DATABASE_URL || "").trim();
-const isPostgresUrl = /^(postgres|postgresql):\/\//i.test(databaseUrl);
-const goApiBinary = path.join(
-  __dirname,
-  "bin",
-  process.platform === "win32" ? "ccwhatsapp-go-api.exe" : "ccwhatsapp-go-api"
-);
-const goApiEnabled =
-  String(dotEnv.DISABLE_GO_API || process.env.DISABLE_GO_API || "0") !== "1" &&
-  isPostgresUrl &&
-  fs.existsSync(goApiBinary);
 
 const sharedAppUrl =
   !dotEnv.APP_URL || dotEnv.APP_URL === "https://whatsapp.ccapl.cc"
@@ -147,33 +132,5 @@ module.exports = {
         DISABLE_IN_PROCESS_WORKERS: "0",
       },
     },
-    ...(goApiEnabled
-      ? [
-          {
-            name: "ccwhatsapp-go-api",
-            cwd: __dirname,
-            script: goApiBinary,
-            instances: 1,
-            exec_mode: "fork",
-            max_memory_restart: "256M",
-            exp_backoff_restart_delay: 200,
-            kill_timeout: 5000,
-            autorestart: true,
-            out_file: path.join(__dirname, "logs", "ccwhatsapp-go-api-out.log"),
-            error_file: path.join(__dirname, "logs", "ccwhatsapp-go-api-error.log"),
-            merge_logs: true,
-            time: true,
-            env: {
-              ...dotEnv,
-              CCWHATSAPP_ROOT: __dirname,
-              GO_API_HOST: goApiHost,
-              GO_API_PORT: String(goApiPort),
-              NEXT_UPSTREAM_URL: `http://127.0.0.1:${port}`,
-              REDIS_URL: redisUrl,
-              WEBHOOK_ASYNC_RECEIPTS: dotEnv.WEBHOOK_ASYNC_RECEIPTS || "1",
-            },
-          },
-        ]
-      : []),
   ],
 };

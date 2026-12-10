@@ -372,7 +372,7 @@ export async function loadAnalyticsPayload(
       }).catch(() => null)
     : null;
 
-  const billing = buildBillingAndAiSummary({
+  const billing = await buildBillingAndAiSummary({
     ledgerAggRows: ledgerAggRes.rows as Record<string, unknown>[],
     pricingCfg,
     freeStaffRepliesCount: metrics.freeStaffRepliesCount,

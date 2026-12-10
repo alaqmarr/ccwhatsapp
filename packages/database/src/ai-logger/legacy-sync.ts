@@ -1,5 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolvePostgresDatabaseUrl } from "../clients/env-config";
+import {
+  batchInsertAiTraceEntriesPg,
+  getSyncStateOffsetPg,
+  hasAnyAiTraceRowsPg,
+  upsertSyncStateOffsetPg,
+} from "./pg-store";
 import {
   batchInsertAiTraceEntriesSync,
   getSyncStateOffset,
@@ -215,19 +222,28 @@ function readCompleteLinesFromOffset(
 /**
  * One-time backfill from existing master `ai.logs` into SQLite on first read when `ai_trace_logs` is empty.
  */
-export function runOneTimeMasterBackfillIfNeeded(): void {
+export async function runOneTimeMasterBackfillIfNeeded(): Promise<void> {
   try {
+    const isPg = Boolean(resolvePostgresDatabaseUrl());
     const masterPath = path.resolve(/*turbopackIgnore: true*/ resolveMasterAiLogFilePath());
-    if (hasAnyAiTraceRows()) return;
-    if (getSyncStateOffset(masterPath)) return;
+    if (isPg ? await hasAnyAiTraceRowsPg() : hasAnyAiTraceRows()) return;
+    if (isPg ? await getSyncStateOffsetPg(masterPath) : getSyncStateOffset(masterPath)) return;
     if (!fs.existsSync(/*turbopackIgnore: true*/ masterPath)) {
-      upsertSyncStateOffset(masterPath, 0, 0);
+      if (isPg) {
+        await upsertSyncStateOffsetPg(masterPath, 0, 0);
+      } else {
+        upsertSyncStateOffset(masterPath, 0, 0);
+      }
       return;
     }
 
     const stat = fs.statSync(/*turbopackIgnore: true*/ masterPath);
     if (stat.size === 0) {
-      upsertSyncStateOffset(masterPath, 0, 0);
+      if (isPg) {
+        await upsertSyncStateOffsetPg(masterPath, 0, 0);
+      } else {
+        upsertSyncStateOffset(masterPath, 0, 0);
+      }
       return;
     }
 
@@ -239,13 +255,21 @@ export function runOneTimeMasterBackfillIfNeeded(): void {
       if (text) {
         const entries = extractEntriesFromRawContent(text);
         if (entries.length > 0) {
-          batchInsertAiTraceEntriesSync(entries);
+          if (isPg) {
+            await batchInsertAiTraceEntriesPg(entries);
+          } else {
+            batchInsertAiTraceEntriesSync(entries);
+          }
         }
       }
       if (nextOffset <= offset) break;
       offset = nextOffset;
     }
-    upsertSyncStateOffset(masterPath, offset, stat.size);
+    if (isPg) {
+      await upsertSyncStateOffsetPg(masterPath, offset, stat.size);
+    } else {
+      upsertSyncStateOffset(masterPath, offset, stat.size);
+    }
   } catch {
     // Non-blocking backfill
   }
@@ -253,11 +277,12 @@ export function runOneTimeMasterBackfillIfNeeded(): void {
 
 /**
  * Incrementally reads unseen trace entries from sibling `ai.logs` files using persisted byte offsets,
- * inserts them into SQLite, and appends formatted blocks asynchronously to master `ai.logs`.
+ * inserts them into the active database, and appends formatted blocks asynchronously to master `ai.logs`.
  */
-export function syncSiblingWebsiteAiLogs(): number {
+export async function syncSiblingWebsiteAiLogs(): Promise<number> {
   let importedCount = 0;
   try {
+    const isPg = Boolean(resolvePostgresDatabaseUrl());
     const masterPath = resolveMasterAiLogFilePath();
     const siblingPaths = resolveSiblingAiLogFilePaths();
     const blocksToAppend: string[] = [];
@@ -265,7 +290,9 @@ export function syncSiblingWebsiteAiLogs(): number {
     for (const sibPath of siblingPaths) {
       try {
         const stat = fs.statSync(/*turbopackIgnore: true*/ sibPath);
-        const prev = getSyncStateOffset(sibPath);
+        const prev = isPg
+          ? await getSyncStateOffsetPg(sibPath)
+          : getSyncStateOffset(sibPath);
         if (prev && stat.size === prev.lastByteOffset && stat.size >= prev.lastSizeBytes) {
           continue;
         }
@@ -279,7 +306,9 @@ export function syncSiblingWebsiteAiLogs(): number {
         if (text) {
           const sibEntries: AiTraceLogEntry[] = extractEntriesFromRawContent(text);
           if (sibEntries.length > 0) {
-            const added = batchInsertAiTraceEntriesSync(sibEntries);
+            const added = isPg
+              ? await batchInsertAiTraceEntriesPg(sibEntries)
+              : batchInsertAiTraceEntriesSync(sibEntries);
             importedCount += added;
             if (added > 0) {
               for (const entry of sibEntries) {
@@ -288,7 +317,11 @@ export function syncSiblingWebsiteAiLogs(): number {
             }
           }
         }
-        upsertSyncStateOffset(sibPath, nextOffset, stat.size);
+        if (isPg) {
+          await upsertSyncStateOffsetPg(sibPath, nextOffset, stat.size);
+        } else {
+          upsertSyncStateOffset(sibPath, nextOffset, stat.size);
+        }
       } catch {
         // Ignore unreadable sibling log
       }

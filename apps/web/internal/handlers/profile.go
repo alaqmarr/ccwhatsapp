@@ -1,0 +1,272 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"ccwhatsapp-web/internal/auth"
+	"ccwhatsapp-web/internal/runtime"
+)
+
+func resolveEffectiveAvailabilityStatus(rawStatus string, untilISO *string, now time.Time) string {
+	norm := strings.ToUpper(strings.TrimSpace(rawStatus))
+	if norm != "LUNCH" && norm != "AWAY" && norm != "ON_LEAVE" {
+		norm = "ONLINE"
+	}
+	if norm == "ONLINE" {
+		return "ONLINE"
+	}
+	if untilISO != nil && strings.TrimSpace(*untilISO) != "" {
+		if t, err := parseISOAny(strings.TrimSpace(*untilISO)); err == nil {
+			if !t.After(now) {
+				return "ONLINE"
+			}
+		}
+	}
+	return norm
+}
+
+func HandleProfileGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	user := a.CurrentUser(r.Context(), r, false)
+	if user == nil || user.Status != "ACTIVE" {
+		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+		return
+	}
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"profile": map[string]any{
+			"id":             user.ID,
+			"name":           user.Name,
+			"email":          user.Email,
+			"whatsappNumber": user.WhatsAppNumber,
+			"department":     user.Department,
+			"role":           user.Role,
+		},
+	})
+}
+
+func HandleProfilePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	user := a.CurrentUser(r.Context(), r, false)
+	if user == nil || user.Status != "ACTIVE" {
+		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+		return
+	}
+	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
+	var body struct {
+		Name           *string `json:"name"`
+		WhatsAppNumber *string `json:"whatsappNumber"`
+		Department     *string `json:"department"`
+	}
+	_ = json.Unmarshal(raw, &body)
+
+	rawName := user.Name
+	if body.Name != nil {
+		rawName = *body.Name
+	}
+	name := strings.Join(strings.Fields(strings.TrimSpace(rawName)), " ")
+	if len([]rune(name)) < 2 || len([]rune(name)) > 60 {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Name must be 2 to 60 characters."})
+		return
+	}
+
+	rawPhone := user.WhatsAppNumber
+	if body.WhatsAppNumber != nil {
+		rawPhone = *body.WhatsAppNumber
+	}
+	valid, e164, _, phoneErr := auth.NormalizeWhatsAppNumber(rawPhone)
+	if !valid {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": phoneErr})
+		return
+	}
+
+	rawDept := user.Department
+	if body.Department != nil {
+		rawDept = *body.Department
+	}
+	dept := strings.TrimSpace(rawDept)
+	if len([]rune(dept)) > 60 {
+		dept = string([]rune(dept)[:60])
+	}
+	if dept == "" {
+		dept = "Sales & Support"
+	}
+
+	if a.Pool != nil {
+		if _, err := a.Pool.Exec(r.Context(), `
+			UPDATE core_auth.users
+			SET name = $1, whatsapp_number = $2, department = $3
+			WHERE id = $4
+		`, name, e164, dept, user.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update profile."})
+			return
+		}
+		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET staff_name = $1 WHERE staff_id = $2`, name, user.ID)
+		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.conversations SET assigned_staff_name = $1 WHERE assigned_staff_id = $2`, name, user.ID)
+	}
+
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func HandleProfileAvailabilityGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	user := a.CurrentUser(r.Context(), r, false)
+	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" {
+		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+		return
+	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"status":   "ONLINE",
+			"untilIso": nil,
+			"note":     "",
+		})
+		return
+	}
+
+	var rawStatus, untilRaw, noteRaw *string
+	err := a.Pool.QueryRow(r.Context(), `
+		SELECT availability_status, availability_until, COALESCE(availability_note, '')
+		FROM core_auth.users
+		WHERE id = $1 LIMIT 1
+	`, user.ID).Scan(&rawStatus, &untilRaw, &noteRaw)
+	if err != nil {
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"status":   "ONLINE",
+			"untilIso": nil,
+			"note":     "",
+		})
+		return
+	}
+
+	curStatus := "ONLINE"
+	if rawStatus != nil && strings.TrimSpace(*rawStatus) != "" {
+		curStatus = *rawStatus
+	}
+	note := ""
+	if noteRaw != nil {
+		note = *noteRaw
+	}
+
+	effective := resolveEffectiveAvailabilityStatus(curStatus, untilRaw, time.Now())
+	if effective == "ONLINE" && curStatus != "ONLINE" {
+		_, _ = a.Pool.Exec(r.Context(), `
+			UPDATE core_auth.users
+			SET availability_status = 'ONLINE', availability_until = NULL, availability_note = ''
+			WHERE id = $1
+		`, user.ID)
+		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET is_available = 1 WHERE staff_id = $1`, user.ID)
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"status":   "ONLINE",
+			"untilIso": nil,
+			"note":     "",
+		})
+		return
+	}
+
+	var respUntil any
+	respNote := ""
+	if effective != "ONLINE" {
+		if untilRaw != nil && strings.TrimSpace(*untilRaw) != "" {
+			respUntil = *untilRaw
+		}
+		respNote = note
+	}
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"status":   effective,
+		"untilIso": respUntil,
+		"note":     respNote,
+	})
+}
+
+func HandleProfileAvailabilityPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	user := a.CurrentUser(r.Context(), r, false)
+	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" {
+		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+		return
+	}
+	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
+	var body struct {
+		Status          string   `json:"status"`
+		ReturnInMinutes *float64 `json:"returnInMinutes"`
+		UntilISO        *string  `json:"untilIso"`
+		Note            string   `json:"note"`
+	}
+	_ = json.Unmarshal(raw, &body)
+
+	rawStatus := strings.ToUpper(strings.TrimSpace(body.Status))
+	status := "ONLINE"
+	if rawStatus == "LUNCH" || rawStatus == "AWAY" || rawStatus == "ON_LEAVE" {
+		status = rawStatus
+	}
+
+	now := time.Now()
+	var untilISO *string
+	if status != "ONLINE" {
+		if body.ReturnInMinutes != nil && *body.ReturnInMinutes > 0 {
+			mins := *body.ReturnInMinutes
+			if mins < 5 {
+				mins = 5
+			}
+			if mins > 720 {
+				mins = 720
+			}
+			u := now.Add(time.Duration(mins) * time.Minute).UTC().Format(time.RFC3339Nano)
+			untilISO = &u
+		} else if body.UntilISO != nil && strings.TrimSpace(*body.UntilISO) != "" {
+			if t, err := parseISOAny(strings.TrimSpace(*body.UntilISO)); err == nil && t.After(now) {
+				u := t.UTC().Format(time.RFC3339Nano)
+				untilISO = &u
+			}
+		}
+	}
+
+	effective := resolveEffectiveAvailabilityStatus(status, untilISO, now)
+	var nextUntil *string
+	nextNote := ""
+	if effective != "ONLINE" {
+		nextUntil = untilISO
+		nextNote = strings.TrimSpace(body.Note)
+		if len([]rune(nextNote)) > 120 {
+			nextNote = string([]rune(nextNote)[:120])
+		}
+	}
+
+	if a.Pool != nil {
+		_, _ = a.Pool.Exec(r.Context(), `
+			UPDATE core_auth.users
+			SET availability_status = $1, availability_until = $2, availability_note = $3
+			WHERE id = $4
+		`, effective, nextUntil, nextNote, user.ID)
+		isAvail := 0
+		if effective == "ONLINE" {
+			isAvail = 1
+		}
+		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET is_available = $1 WHERE staff_id = $2`, isAvail, user.ID)
+	}
+
+	var respUntil any
+	if nextUntil != nil {
+		respUntil = *nextUntil
+	}
+
+	if a.Hub != nil {
+		a.Hub.Emit("staff:availability_changed", map[string]any{
+			"userId":   user.ID,
+			"userName": user.Name,
+			"status":   effective,
+			"untilIso": respUntil,
+		})
+	}
+
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"status":   effective,
+		"untilIso": respUntil,
+		"note":     nextNote,
+	})
+}

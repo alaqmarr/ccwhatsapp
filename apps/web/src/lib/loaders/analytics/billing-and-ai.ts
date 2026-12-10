@@ -6,7 +6,7 @@ import { computeClaudeAiCostBreakdown, readAiTraceLogs } from "@cc/database";
 
 type DbRow = Record<string, unknown>;
 
-export function buildBillingAndAiSummary(params: {
+export async function buildBillingAndAiSummary(params: {
   ledgerAggRows: DbRow[];
   pricingCfg: DbRow;
   freeStaffRepliesCount: number;
@@ -117,7 +117,7 @@ export function buildBillingAndAiSummary(params: {
   }
 
   // Single AI trace log read for the selected period
-  const aiLogsReport = readAiTraceLogs({
+  const aiLogsReport = await readAiTraceLogs({
     sinceUtc: cutoffIso,
     limit: 5000,
   });
