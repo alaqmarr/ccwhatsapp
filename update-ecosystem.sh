@@ -299,6 +299,13 @@ has_missing_declared_deps() {
     const path = require("path");
     const repoDir = process.argv[1];
     const stagingDir = process.argv[2];
+    let lockPackages = {};
+    const lockPath = path.join(stagingDir, "package-lock.json");
+    if (fs.existsSync(lockPath)) {
+      try {
+        lockPackages = JSON.parse(fs.readFileSync(lockPath, "utf8")).packages || {};
+      } catch {}
+    }
     const manifests = [{ stg: path.join(stagingDir, "package.json"), rel: "" }];
     for (const parent of ["apps", "packages"]) {
       const parentDir = path.join(stagingDir, parent);
@@ -323,8 +330,30 @@ has_missing_declared_deps() {
           const localPkg = m.rel
             ? path.join(repoDir, m.rel, "node_modules", ...depName.split("/"), "package.json")
             : "";
-          if (!fs.existsSync(rootPkg) && (!localPkg || !fs.existsSync(localPkg))) {
+          const installedPkgPath = localPkg && fs.existsSync(localPkg)
+            ? localPkg
+            : fs.existsSync(rootPkg)
+            ? rootPkg
+            : "";
+          if (!installedPkgPath) {
             process.exit(0);
+          }
+          const relLockKey = m.rel
+            ? m.rel.replace(/\\/g, "/") + "/node_modules/" + depName
+            : "node_modules/" + depName;
+          const expectedVer =
+            (lockPackages[relLockKey] && lockPackages[relLockKey].version) ||
+            (lockPackages["node_modules/" + depName] && lockPackages["node_modules/" + depName].version) ||
+            "";
+          if (expectedVer) {
+            try {
+              const installedVer = JSON.parse(fs.readFileSync(installedPkgPath, "utf8")).version || "";
+              if (installedVer !== expectedVer) {
+                process.exit(0);
+              }
+            } catch {
+              process.exit(0);
+            }
           }
         }
       }
