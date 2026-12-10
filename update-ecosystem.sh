@@ -291,6 +291,48 @@ install_single_deps_in() {
   )
 }
 
+has_missing_declared_deps() {
+  local repo_dir="$1"
+  local staging_dir="$2"
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const repoDir = process.argv[1];
+    const stagingDir = process.argv[2];
+    const manifests = [{ stg: path.join(stagingDir, "package.json"), rel: "" }];
+    for (const parent of ["apps", "packages"]) {
+      const parentDir = path.join(stagingDir, parent);
+      if (!fs.existsSync(parentDir)) continue;
+      for (const entry of fs.readdirSync(parentDir)) {
+        const pkgJson = path.join(parentDir, entry, "package.json");
+        if (fs.existsSync(pkgJson)) {
+          manifests.push({ stg: pkgJson, rel: path.join(parent, entry) });
+        }
+      }
+    }
+    for (const m of manifests) {
+      if (!fs.existsSync(m.stg)) continue;
+      let pkg;
+      try { pkg = JSON.parse(fs.readFileSync(m.stg, "utf8")); } catch { continue; }
+      for (const sec of ["dependencies", "devDependencies"]) {
+        const deps = pkg && pkg[sec];
+        if (!deps || typeof deps !== "object") continue;
+        for (const depName of Object.keys(deps)) {
+          if (depName.startsWith("@cc/")) continue;
+          const rootPkg = path.join(repoDir, "node_modules", ...depName.split("/"), "package.json");
+          const localPkg = m.rel
+            ? path.join(repoDir, m.rel, "node_modules", ...depName.split("/"), "package.json")
+            : "";
+          if (!fs.existsSync(rootPkg) && (!localPkg || !fs.existsSync(localPkg))) {
+            process.exit(0);
+          }
+        }
+      }
+    }
+    process.exit(1);
+  ' "$repo_dir" "$staging_dir"
+}
+
 stage_single_app_deps() {
   local repo_dir="$1"
   local staging_dir="$2"
@@ -303,6 +345,8 @@ stage_single_app_deps() {
   elif [ "$(uname -s)" = "Linux" ] && ls "${repo_dir}"/node_modules/@next/swc-win32-* >/dev/null 2>&1; then
     DEPS_CHANGED=1
   elif git -C "$repo_dir" diff --name-only "$prev_sha" "$target_ref" | grep -qE '^(package\.json|package-lock\.json)$'; then
+    DEPS_CHANGED=1
+  elif has_missing_declared_deps "$repo_dir" "$staging_dir"; then
     DEPS_CHANGED=1
   fi
 
@@ -368,6 +412,8 @@ stage_monorepo_deps() {
   elif [ "$(uname -s)" = "Linux" ] && ls "${repo_dir}"/node_modules/@next/swc-win32-* >/dev/null 2>&1; then
     DEPS_CHANGED=1
   elif git -C "$repo_dir" diff --name-only "$prev_sha" "$target_ref" | grep -qE '(^|/)(package\.json|package-lock\.json)$'; then
+    DEPS_CHANGED=1
+  elif has_missing_declared_deps "$repo_dir" "$staging_dir"; then
     DEPS_CHANGED=1
   fi
 
