@@ -1066,3 +1066,63 @@ func TestStage7TemplateValidationClaudeAndPricingHelpers(t *testing.T) {
 	HandleMarketingGET(app, mkRec, httptest.NewRequest(http.MethodGet, "/api/marketing", nil))
 	checkStatus("unauth /api/marketing", mkRec.Code, http.StatusForbidden)
 }
+
+func TestStage8ATasksEnquiriesIssuesHelpers(t *testing.T) {
+	nowUTC := time.Date(2026, 12, 10, 6, 30, 0, 0, time.UTC) // 12:00 PM IST
+	iso1, lbl1 := resolveTaskDueAtIstGo("", "in 30 mins", nowUTC)
+	if iso1 == nil || !strings.Contains(lbl1, "Today, 12:30 PM IST") {
+		t.Fatalf("expected Today, 12:30 PM IST for in 30 mins, got %v %q", iso1, lbl1)
+	}
+	iso2, lbl2 := resolveTaskDueAtIstGo("", "tomorrow 4pm", nowUTC)
+	if iso2 == nil || !strings.Contains(lbl2, "Tomorrow, 4:00 PM IST") {
+		t.Fatalf("expected Tomorrow, 4:00 PM IST, got %v %q", iso2, lbl2)
+	}
+
+	futureWin := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339Nano)
+	pastWin := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339Nano)
+	if !isWhatsAppServiceWindowOpenGo(&futureWin, time.Now()) || isWhatsAppServiceWindowOpenGo(&pastWin, time.Now()) {
+		t.Fatal("window open check failed")
+	}
+
+	var issFound []ecoDetectedIssueDTO
+	scanShortlinksForIssuesGo([]map[string]string{
+		{"code": "bad123", "title": "Local", "targetUrl": "http://localhost:3003/shop", "productSlug": "cc:product:podium", "linkType": "PRODUCT"},
+	}, map[string]bool{"podium": true, "cc:product:podium": true}, func(iss ecoDetectedIssueDTO) {
+		issFound = append(issFound, iss)
+	})
+	if len(issFound) != 1 || issFound[0].Severity != "CRITICAL" {
+		t.Fatalf("expected 1 CRITICAL localhost issue, got %+v", issFound)
+	}
+
+	app := newStubApp(t)
+	checkCode := func(label string, got, want int) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s expected HTTP %d, got %d", label, want, got)
+		}
+	}
+
+	tskRec := httptest.NewRecorder()
+	HandleTasksGET(app, tskRec, httptest.NewRequest(http.MethodGet, "/api/tasks", nil))
+	checkCode("unauth /api/tasks", tskRec.Code, http.StatusForbidden)
+
+	aitRec := httptest.NewRecorder()
+	HandleAiTrainingGET(app, aitRec, httptest.NewRequest(http.MethodGet, "/api/ai-training", nil))
+	checkCode("unauth /api/ai-training", aitRec.Code, http.StatusForbidden)
+
+	enqRec := httptest.NewRecorder()
+	HandleEnquiriesGET(app, enqRec, httptest.NewRequest(http.MethodGet, "/api/enquiries", nil))
+	checkCode("unauth /api/enquiries", enqRec.Code, http.StatusUnauthorized)
+
+	webEnqRec := httptest.NewRecorder()
+	HandleWebsiteEnquiryPOST(app, webEnqRec, httptest.NewRequest(http.MethodPost, "/api/internal/website-enquiry", bytes.NewBufferString(`{}`)))
+	checkCode("unauth /api/internal/website-enquiry POST", webEnqRec.Code, http.StatusUnauthorized)
+
+	fwdRec := httptest.NewRecorder()
+	HandleLeadsForwardPOST(app, fwdRec, httptest.NewRequest(http.MethodPost, "/api/leads/forward", bytes.NewBufferString(`{}`)))
+	checkCode("unauth /api/leads/forward POST", fwdRec.Code, http.StatusUnauthorized)
+
+	issStaffRec := httptest.NewRecorder()
+	HandleDevIssuesIdentifierGET(app, issStaffRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/issues-identifier", nil), "staff-tok"))
+	checkCode("staff /api/dev/issues-identifier", issStaffRec.Code, http.StatusForbidden)
+}

@@ -10,8 +10,6 @@ import {
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: Request) {
   const user = await getCurrentUser().catch(() => null);
   if (!user || user.status !== "ACTIVE" || user.role === "CLIENT") {

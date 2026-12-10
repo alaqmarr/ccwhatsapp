@@ -9,8 +9,6 @@ import { logConversationAssignment } from "@cc/workers";
 import { assignLeadFromOwner, type LeadItem } from "@cc/workers/owner-desk";
 import { getCurrentUser } from "@/lib/session";
 
-export const dynamic = "force-dynamic";
-
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) {
@@ -23,7 +21,7 @@ export async function POST(req: Request) {
   await ensureDatabasesBootstrapped();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const leadId = String(body.leadId || "").trim();
-  const targetStaffId = String(body.targetStaffId || "").trim(); // empty = next in A-Z sequence
+  const targetStaffId = String(body.targetStaffId || "").trim();
   const noteText = String(body.note || "").trim();
   const conv = getRawLibSqlClient("conversations");
   const auth = getRawLibSqlClient("core_auth");

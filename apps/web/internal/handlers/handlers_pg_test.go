@@ -31,7 +31,7 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		t.Skip("TEST_PG_BRIDGE_URL not set; skipping PG wire bridge integration test")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	pool, err := pgxpool.New(ctx, dsn)
@@ -1405,6 +1405,146 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleMarketingPOST(app, mkPost, withCookie(httptest.NewRequest(http.MethodPost, "/api/marketing", bytes.NewBufferString(`{"action":"update_queue_settings","defaultPacingMode":"BALANCED","delaySeconds":4,"batchSize":25,"batchPauseSeconds":20}`)), devTok))
 		if mkPost.Code != http.StatusOK || !strings.Contains(mkPost.Body.String(), `"ok":true`) {
 			t.Fatalf("expected 200 POST /api/marketing update_queue_settings, got %d %s", mkPost.Code, mkPost.Body.String())
+		}
+	}
+
+	// 44. /api/tasks (POST create -> GET list -> PATCH status -> DELETE)
+	{
+		tPost := httptest.NewRecorder()
+		HandleTasksPOST(app, tPost, withCookie(httptest.NewRequest(http.MethodPost, "/api/tasks", bytes.NewBufferString(`{"title":"Follow up PG Stage 8A","customerName":"Arjun Client","customerPhone":"9848088001","dueText":"tomorrow 4pm","priority":"HIGH"}`)), staffTok))
+		if tPost.Code != http.StatusOK || !strings.Contains(tPost.Body.String(), `"Follow up PG Stage 8A"`) {
+			t.Fatalf("expected 200 POST /api/tasks, got %d %s", tPost.Code, tPost.Body.String())
+		}
+		var tResp struct {
+			Ok   bool `json:"ok"`
+			Task struct {
+				ID string `json:"id"`
+			} `json:"task"`
+		}
+		_ = json.Unmarshal(tPost.Body.Bytes(), &tResp)
+
+		tGet := httptest.NewRecorder()
+		HandleTasksGET(app, tGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/tasks?includeStaff=1", nil), staffTok))
+		if tGet.Code != http.StatusOK || !strings.Contains(tGet.Body.String(), tResp.Task.ID) || !strings.Contains(tGet.Body.String(), `"staffList"`) {
+			t.Fatalf("expected 200 GET /api/tasks with task & staffList, got %d %s", tGet.Code, tGet.Body.String())
+		}
+
+		tPatch := httptest.NewRecorder()
+		HandleTasksPATCH(app, tPatch, withCookie(httptest.NewRequest(http.MethodPatch, "/api/tasks", bytes.NewBufferString(`{"id":"`+tResp.Task.ID+`","status":"DONE"}`)), staffTok))
+		if tPatch.Code != http.StatusOK || !strings.Contains(tPatch.Body.String(), `"status":"DONE"`) {
+			t.Fatalf("expected 200 PATCH /api/tasks DONE, got %d %s", tPatch.Code, tPatch.Body.String())
+		}
+
+		tDel := httptest.NewRecorder()
+		HandleTasksDELETE(app, tDel, withCookie(httptest.NewRequest(http.MethodDelete, "/api/tasks?id="+tResp.Task.ID, nil), staffTok))
+		if tDel.Code != http.StatusOK {
+			t.Fatalf("expected 200 DELETE /api/tasks, got %d %s", tDel.Code, tDel.Body.String())
+		}
+	}
+
+	// 45. /api/ai-training (GET + upsert_example + upsert_rule + cleanup)
+	{
+		aitEx := httptest.NewRecorder()
+		HandleAiTrainingPOST(app, aitEx, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_example","title":"Stage8A Podium Q","customerQuestion":"Can you make custom podium?","idealAnswer":"Yes, we make custom podiums in Hyderabad."}`)), devTok))
+		if aitEx.Code != http.StatusOK || !strings.Contains(aitEx.Body.String(), `"Stage8A Podium Q"`) {
+			t.Fatalf("expected 200 upsert_example, got %d %s", aitEx.Code, aitEx.Body.String())
+		}
+		var exResp struct {
+			Example struct {
+				ID string `json:"id"`
+			} `json:"example"`
+		}
+		_ = json.Unmarshal(aitEx.Body.Bytes(), &exResp)
+
+		aitRule := httptest.NewRecorder()
+		HandleAiTrainingPOST(app, aitRule, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_rule","title":"Stage8A Rule","ruleText":"Always ask for city and quantity."}`)), devTok))
+		if aitRule.Code != http.StatusOK || !strings.Contains(aitRule.Body.String(), `"Stage8A Rule"`) {
+			t.Fatalf("expected 200 upsert_rule, got %d %s", aitRule.Code, aitRule.Body.String())
+		}
+		var rlResp struct {
+			Rule struct {
+				ID string `json:"id"`
+			} `json:"rule"`
+		}
+		_ = json.Unmarshal(aitRule.Body.Bytes(), &rlResp)
+
+		aitGet := httptest.NewRecorder()
+		HandleAiTrainingGET(app, aitGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/ai-training", nil), staffTok))
+		if aitGet.Code != http.StatusOK || !strings.Contains(aitGet.Body.String(), `"Stage8A Podium Q"`) {
+			t.Fatalf("expected 200 GET /api/ai-training, got %d %s", aitGet.Code, aitGet.Body.String())
+		}
+
+		_ = func() int {
+			d1 := httptest.NewRecorder()
+			HandleAiTrainingPOST(app, d1, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"delete_example","id":"`+exResp.Example.ID+`"}`)), devTok))
+			d2 := httptest.NewRecorder()
+			HandleAiTrainingPOST(app, d2, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"delete_rule","id":"`+rlResp.Rule.ID+`"}`)), devTok))
+			return d1.Code + d2.Code
+		}()
+	}
+
+	// 46. /api/internal/website-enquiry (GET health + POST enquiry) & 47. /api/enquiries (GET + claim + draft_ai_reply)
+	{
+		app.Cfg.EcosystemBridgeKey = "s48_bridge_key"
+		weGet := httptest.NewRecorder()
+		weGetReq := httptest.NewRequest(http.MethodGet, "/api/internal/website-enquiry", nil)
+		weGetReq.Header.Set("x-cc-bridge-key", "s48_bridge_key")
+		HandleWebsiteEnquiryGET(app, weGet, weGetReq)
+		if weGet.Code != http.StatusOK || !strings.Contains(weGet.Body.String(), `"health"`) {
+			t.Fatalf("expected 200 GET /api/internal/website-enquiry, got %d %s", weGet.Code, weGet.Body.String())
+		}
+
+		wePostReq := httptest.NewRequest(http.MethodPost, "/api/internal/website-enquiry", bytes.NewBufferString(`{"enquiryId":"s48_we_1","brand":"CLASSIC_CONCEPTS","customerName":"Meera Form","customerPhone":"9848088002","productName":"Acrylic Podium","message":"Need 2 podiums for conference"}`))
+		wePostReq.Header.Set("x-cc-bridge-key", "s48_bridge_key")
+		wePost := httptest.NewRecorder()
+		HandleWebsiteEnquiryPOST(app, wePost, wePostReq)
+		if wePost.Code != http.StatusOK || !strings.Contains(wePost.Body.String(), `"conversationId":"conv_`) {
+			t.Fatalf("expected 200 POST /api/internal/website-enquiry, got %d %s", wePost.Code, wePost.Body.String())
+		}
+
+		enqGet := httptest.NewRecorder()
+		HandleEnquiriesGET(app, enqGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/enquiries", nil), staffTok))
+		if enqGet.Code != http.StatusOK || !strings.Contains(enqGet.Body.String(), `"Meera Form"`) || !strings.Contains(enqGet.Body.String(), `"stats"`) {
+			t.Fatalf("expected 200 GET /api/enquiries, got %d %s", enqGet.Code, enqGet.Body.String())
+		}
+
+		enqClaim := httptest.NewRecorder()
+		HandleEnquiriesPOST(app, enqClaim, withCookie(httptest.NewRequest(http.MethodPost, "/api/enquiries", bytes.NewBufferString(`{"action":"claim","id":"cc_s48_we_1"}`)), staffTok))
+		if enqClaim.Code != http.StatusOK || !strings.Contains(enqClaim.Body.String(), `"claimedByName"`) {
+			t.Fatalf("expected 200 POST /api/enquiries claim, got %d %s", enqClaim.Code, enqClaim.Body.String())
+		}
+	}
+
+	// 48. /api/leads/forward (POST manual forward to staff)
+	{
+		var s48StaffID string
+		_ = pool.QueryRow(ctx, `SELECT id FROM core_auth.users WHERE status = 'ACTIVE' AND role != 'DEV' AND role != 'CLIENT' LIMIT 1`).Scan(&s48StaffID)
+		fwdReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/leads/forward", bytes.NewBufferString(`{"customerName":"Vikram Lead","customerPhone":"9848088003","body":"Need 10 trophy awards","targetStaffId":"`+s48StaffID+`"}`)), devTok)
+		fwdRec := httptest.NewRecorder()
+		HandleLeadsForwardPOST(app, fwdRec, fwdReq)
+		if fwdRec.Code != http.StatusOK || !strings.Contains(fwdRec.Body.String(), `"assignedStaffName"`) {
+			t.Fatalf("expected 200 POST /api/leads/forward, got %d %s", fwdRec.Code, fwdRec.Body.String())
+		}
+	}
+
+	// 49. /api/dev/issues-identifier (STAFF 403, DEV GET + auto_fix POST)
+	{
+		issStaff := httptest.NewRecorder()
+		HandleDevIssuesIdentifierGET(app, issStaff, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/issues-identifier", nil), staffTok))
+		if issStaff.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF on /api/dev/issues-identifier, got %d", issStaff.Code)
+		}
+
+		issDev := httptest.NewRecorder()
+		HandleDevIssuesIdentifierGET(app, issDev, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/issues-identifier", nil), devTok))
+		if issDev.Code != http.StatusOK || !strings.Contains(issDev.Body.String(), `"healthScore"`) || !strings.Contains(issDev.Body.String(), `"siteSummaries"`) {
+			t.Fatalf("expected 200 GET /api/dev/issues-identifier, got %d %s", issDev.Code, issDev.Body.String())
+		}
+
+		issFix := httptest.NewRecorder()
+		HandleDevIssuesIdentifierPOST(app, issFix, withCookie(httptest.NewRequest(http.MethodPost, "/api/dev/issues-identifier", bytes.NewBufferString(`{"action":"auto_fix","fixType":"REFRESH_CATALOG_CACHE"}`)), devTok))
+		if issFix.Code != http.StatusOK || !strings.Contains(issFix.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 POST /api/dev/issues-identifier auto_fix, got %d %s", issFix.Code, issFix.Body.String())
 		}
 	}
 }
