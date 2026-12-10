@@ -15,8 +15,6 @@ import { socketHub } from "@cc/sockets";
 import { loadStaffDirectoryPayload } from "@/lib/loaders/core";
 import { getCurrentUser } from "@/lib/session";
 
-export const dynamic = "force-dynamic";
-
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
@@ -29,7 +27,10 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
-  if (!user || !isSuperAdminCapable(user.role)) {
+  if (
+    !user ||
+    !isSuperAdminCapable(user.role)
+  ) {
     return NextResponse.json(
       { ok: false, error: "Only SUPERADMIN or DEV can approve or modify staff accounts." },
       { status: 403 }

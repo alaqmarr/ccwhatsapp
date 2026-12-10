@@ -36,6 +36,16 @@ type Config struct {
 	NodeEnv                    string
 	ExternalOrdersAPIKey       string
 	JustdialAllowedParentIDs   string
+	WhatsAppMode               string
+	MetaBusinessPortfolioID    string
+	WhatsAppWabaID             string
+	WhatsAppPhoneNumberID      string
+	WhatsAppDisplayPhone       string
+	WhatsAppVerifiedName       string
+	MetaAppID                  string
+	AnthropicClientAPIKey      string
+	AnthropicAdminAPIKey       string
+	WhatsAppForceSandbox       bool
 }
 
 func resolveRepoRoot() string {
@@ -188,6 +198,23 @@ func Load() *Config {
 	if extOrdersKey == "" {
 		extOrdersKey = strings.TrimSpace(os.Getenv("EXTERNAL_ORDERS_API_KEY"))
 	}
+	metaPortfolioID := firstNonEmptyConfig(os.Getenv("META_BUSINESS_PORTFOLIO_ID"), os.Getenv("WHATSAPP_BUSINESS_PORTFOLIO_ID"))
+	wabaID := firstNonEmptyConfig(os.Getenv("WHATSAPP_WABA_ID"), os.Getenv("WHATSAPP_MESSAGING_ACCOUNT_ID"))
+	phoneNumID := strings.TrimSpace(os.Getenv("WHATSAPP_PHONE_NUMBER_ID"))
+	displayPhone := firstNonEmptyConfig(os.Getenv("WHATSAPP_DISPLAY_PHONE"), "+91 73372 20568")
+	verifiedName := firstNonEmptyConfig(os.Getenv("WHATSAPP_VERIFIED_NAME"), "Classic Concepts Acrylic Private Limited")
+	metaAppID := strings.TrimSpace(os.Getenv("META_APP_ID"))
+	waMode := strings.ToUpper(strings.TrimSpace(os.Getenv("WHATSAPP_MODE")))
+	if waMode != "SANDBOX_SIMULATOR" && waMode != "LIVE_META_CLOUD" {
+		if phoneNumID != "" && metaToken != "" {
+			waMode = "LIVE_META_CLOUD"
+		} else {
+			waMode = "SANDBOX_SIMULATOR"
+		}
+	}
+	anthShared := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
+	anthClient := firstNonEmptyConfig(os.Getenv("ANTHROPIC_CLIENT_API_KEY"), anthShared)
+	anthAdmin := firstNonEmptyConfig(os.Getenv("ANTHROPIC_ADMIN_API_KEY"), anthShared)
 
 	return &Config{
 		Host:                       host,
@@ -215,7 +242,26 @@ func Load() *Config {
 		NodeEnv:                    strings.TrimSpace(os.Getenv("NODE_ENV")),
 		ExternalOrdersAPIKey:       extOrdersKey,
 		JustdialAllowedParentIDs:   strings.TrimSpace(os.Getenv("JUSTDIAL_ALLOWED_PARENT_IDS")),
+		WhatsAppMode:               waMode,
+		MetaBusinessPortfolioID:    metaPortfolioID,
+		WhatsAppWabaID:             wabaID,
+		WhatsAppPhoneNumberID:      phoneNumID,
+		WhatsAppDisplayPhone:       displayPhone,
+		WhatsAppVerifiedName:       verifiedName,
+		MetaAppID:                  metaAppID,
+		AnthropicClientAPIKey:      anthClient,
+		AnthropicAdminAPIKey:       anthAdmin,
+		WhatsAppForceSandbox:       strings.TrimSpace(os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS")) == "1",
 	}
+}
+
+func firstNonEmptyConfig(vals ...string) string {
+	for _, v := range vals {
+		if t := strings.TrimSpace(v); t != "" {
+			return t
+		}
+	}
+	return ""
 }
 
 type BuildResolver struct {

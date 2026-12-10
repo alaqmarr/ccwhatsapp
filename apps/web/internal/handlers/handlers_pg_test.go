@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -783,6 +784,124 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleCompanyDocumentsDELETE(app, cdDelRec, withCookie(httptest.NewRequest(http.MethodDelete, "/api/company-documents?id="+cdResp.Document.ID, nil), devTok))
 		if cdDelRec.Code != http.StatusOK {
 			t.Fatalf("expected 200 on DELETE /api/company-documents, got %d %s", cdDelRec.Code, cdDelRec.Body.String())
+		}
+	}
+
+	// 22. /api/media/upload -> /api/media/[id] roundtrip (disk persist + PNG magic + sandbox waMediaId)
+	{
+		var mpBuf bytes.Buffer
+		mw := multipart.NewWriter(&mpBuf)
+		fw, err := mw.CreateFormFile("file", "quote-sample.png")
+		if err != nil {
+			t.Fatalf("CreateFormFile failed: %v", err)
+		}
+		pngBytes := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
+		_, _ = fw.Write(pngBytes)
+		_ = mw.Close()
+
+		upReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/media/upload", &mpBuf), staffTok)
+		upReq.Header.Set("Content-Type", mw.FormDataContentType())
+		upRec := httptest.NewRecorder()
+		HandleMediaUploadPOST(app, upRec, upReq)
+		if upRec.Code != http.StatusOK || !strings.Contains(upRec.Body.String(), `"mediaType":"IMAGE"`) {
+			t.Fatalf("expected 200 IMAGE upload, got %d %s", upRec.Code, upRec.Body.String())
+		}
+		var upJson struct {
+			Ok         bool `json:"ok"`
+			Attachment struct {
+				MediaID string `json:"mediaId"`
+			} `json:"attachment"`
+		}
+		_ = json.Unmarshal(upRec.Body.Bytes(), &upJson)
+		if upJson.Attachment.MediaID == "" {
+			t.Fatalf("expected non-empty mediaId in upload response: %s", upRec.Body.String())
+		}
+
+		dlRec := httptest.NewRecorder()
+		HandleMediaGET(app, dlRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+upJson.Attachment.MediaID, nil), staffTok), upJson.Attachment.MediaID)
+		if dlRec.Code != http.StatusOK || !bytes.Equal(dlRec.Body.Bytes(), pngBytes) {
+			t.Fatalf("expected uploaded binary roundtrip match, got %d len=%d", dlRec.Code, dlRec.Body.Len())
+		}
+	}
+
+	// 23. /api/staff (GET slim vs full + toggle_assignments + toggle_chat_filter + approve + delete_staff)
+	{
+		stStaffGet := httptest.NewRecorder()
+		HandleStaffGET(app, stStaffGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/staff", nil), staffTok))
+		if stStaffGet.Code != http.StatusOK || !strings.Contains(stStaffGet.Body.String(), "S48 Go Staff") {
+			t.Fatalf("expected 200 GET /api/staff for STAFF, got %d %s", stStaffGet.Code, stStaffGet.Body.String())
+		}
+
+		var pendID string
+		pendEmail := "s48pending_" + randomHexID("", 3) + "@ccapl.cc"
+		pendID = "usr_s48_pend_" + randomHexID("", 3)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO core_auth.users (id, name, email, whatsapp_number, password_hash, role, status, department, created_at)
+			VALUES ($1, 'S48 Pending User', $2, '+919800112299', 'hash', 'STAFF', 'PENDING_APPROVAL', 'Sales', $3)
+		`, pendID, pendEmail, time.Now().UTC().Format(time.RFC3339Nano))
+
+		appRec := httptest.NewRecorder()
+		HandleStaffPOST(app, appRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"targetUserId":"`+pendID+`","decision":"APPROVE","assignedRole":"STAFF"}`)), devTok))
+		if appRec.Code != http.StatusOK || !strings.Contains(appRec.Body.String(), `"status":"ACTIVE"`) {
+			t.Fatalf("expected 200 ACTIVE on staff approve, got %d %s", appRec.Code, appRec.Body.String())
+		}
+
+		togAsgRec := httptest.NewRecorder()
+		HandleStaffPOST(app, togAsgRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"action":"toggle_assignments","targetUserId":"`+pendID+`","assignmentsEnabled":false}`)), devTok))
+		if togAsgRec.Code != http.StatusOK || !strings.Contains(togAsgRec.Body.String(), `"assignmentsEnabled":false`) {
+			t.Fatalf("expected assignmentsEnabled:false, got %d %s", togAsgRec.Code, togAsgRec.Body.String())
+		}
+
+		togFiltRec := httptest.NewRecorder()
+		HandleStaffPOST(app, togFiltRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"action":"toggle_chat_filter","targetUserId":"`+pendID+`","chatFilterEnabled":true}`)), devTok))
+		if togFiltRec.Code != http.StatusOK || !strings.Contains(togFiltRec.Body.String(), `"chatFilterEnabled":true`) {
+			t.Fatalf("expected chatFilterEnabled:true, got %d %s", togFiltRec.Code, togFiltRec.Body.String())
+		}
+
+		delStRec := httptest.NewRecorder()
+		HandleStaffPOST(app, delStRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"action":"delete_staff","targetUserId":"`+pendID+`"}`)), devTok))
+		if delStRec.Code != http.StatusOK || !strings.Contains(delStRec.Body.String(), `"deletedName":"S48 Pending User"`) {
+			t.Fatalf("expected 200 delete_staff, got %d %s", delStRec.Code, delStRec.Body.String())
+		}
+	}
+
+	// 24. /api/setup (GET masked for staff vs unmasked for DEV + POST update_facebook 403/200 + duplicate create_dev 400)
+	{
+		setupApp := runtime.NewForTest(&config.Config{
+			RepoRoot:             ".",
+			DatabaseURL:          dsn,
+			RedisDisabled:        true,
+			WhatsAppVerifiedName: "Classic Concepts Acrylic Private Limited",
+		}, pool, nil, nil, sse.NewHub(nil))
+
+		stForbSetup := httptest.NewRecorder()
+		HandleSetupPOST(setupApp, stForbSetup, withCookie(httptest.NewRequest(http.MethodPost, "/api/setup", bytes.NewBufferString(`{"action":"update_facebook","facebookConfig":{"verifiedName":"Hacked"}}`)), staffTok))
+		if stForbSetup.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF update_facebook, got %d", stForbSetup.Code)
+		}
+
+		devUpdSetup := httptest.NewRecorder()
+		HandleSetupPOST(setupApp, devUpdSetup, withCookie(httptest.NewRequest(http.MethodPost, "/api/setup", bytes.NewBufferString(`{"action":"update_facebook","facebookConfig":{"metaAppSecret":"sec_s48_secret_val","businessDisplayPhone":"+91 73372 20568"},"anthropicApiKey":"sk-ant-s48setupkey12345678"}`)), devTok))
+		if devUpdSetup.Code != http.StatusOK || !strings.Contains(devUpdSetup.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 DEV update_facebook, got %d %s", devUpdSetup.Code, devUpdSetup.Body.String())
+		}
+
+		stGetSetup := httptest.NewRecorder()
+		HandleSetupGET(setupApp, stGetSetup, withCookie(httptest.NewRequest(http.MethodGet, "/api/setup", nil), staffTok))
+		if stGetSetup.Code != http.StatusOK || strings.Contains(stGetSetup.Body.String(), "sec_s48_secret_val") || strings.Contains(stGetSetup.Body.String(), "sk-ant-s48setupkey") {
+			t.Fatalf("expected secrets masked for STAFF on GET /api/setup, got %d %s", stGetSetup.Code, stGetSetup.Body.String())
+		}
+
+		devGetSetup := httptest.NewRecorder()
+		HandleSetupGET(setupApp, devGetSetup, withCookie(httptest.NewRequest(http.MethodGet, "/api/setup", nil), devTok))
+		if devGetSetup.Code != http.StatusOK || !strings.Contains(devGetSetup.Body.String(), "sec_s48_secret_val") || !strings.Contains(devGetSetup.Body.String(), `"aiConnected":true`) {
+			t.Fatalf("expected DEV to see unmasked setup config and aiConnected, got %d %s", devGetSetup.Code, devGetSetup.Body.String())
+		}
+
+		dupDevRec := httptest.NewRecorder()
+		HandleSetupPOST(setupApp, dupDevRec, httptest.NewRequest(http.MethodPost, "/api/setup", bytes.NewBufferString(`{"action":"create_dev","name":"Dup","email":"dup@ccapl.cc","whatsappNumber":"9876543210","password":"Password123"}`)))
+		if dupDevRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 when DEV already exists, got %d", dupDevRec.Code)
 		}
 	}
 }

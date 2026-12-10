@@ -35,6 +35,8 @@ type InternalTeamPhoneEntry struct {
 }
 
 type FacebookConfig struct {
+	Mode                  string
+	PhoneNumberID         string
 	SystemUserAccessToken string
 	MetaAppSecret         string
 	WebhookVerifyToken    string
@@ -171,6 +173,15 @@ func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken 
 	return u
 }
 
+func (a *App) InvalidateFacebookConfigCache() {
+	if a == nil {
+		return
+	}
+	a.FacebookCfgMu.Lock()
+	a.FacebookCfgExpires = time.Time{}
+	a.FacebookCfgMu.Unlock()
+}
+
 func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 	a.FacebookCfgMu.RLock()
 	if time.Now().Before(a.FacebookCfgExpires) {
@@ -180,36 +191,73 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 	}
 	a.FacebookCfgMu.RUnlock()
 
-	cfg := FacebookConfig{}
+	cfg := FacebookConfig{
+		Mode: "SANDBOX_SIMULATOR",
+	}
 	if a.Cfg != nil {
+		cfg.PhoneNumberID = strings.TrimSpace(a.Cfg.WhatsAppPhoneNumberID)
 		cfg.SystemUserAccessToken = strings.TrimSpace(a.Cfg.MetaAccessToken)
 		cfg.MetaAppSecret = strings.TrimSpace(a.Cfg.MetaAppSecret)
 		cfg.WebhookVerifyToken = strings.TrimSpace(a.Cfg.WebhookVerifyToken)
+		if strings.TrimSpace(a.Cfg.WhatsAppMode) != "" {
+			cfg.Mode = strings.TrimSpace(a.Cfg.WhatsAppMode)
+		}
 	}
 	if cfg.WebhookVerifyToken == "" {
 		cfg.WebhookVerifyToken = "cc_whatsapp_verify_2026"
 	}
 
 	if a.Pool != nil {
-		var rawJSON string
-		err := a.Pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'facebook_config' LIMIT 1`).Scan(&rawJSON)
-		if err == nil && strings.TrimSpace(rawJSON) != "" {
-			var dbCfg struct {
-				SystemUserAccessToken string `json:"systemUserAccessToken"`
-				MetaAppSecret         string `json:"metaAppSecret"`
-				WebhookVerifyToken    string `json:"webhookVerifyToken"`
-			}
-			if json.Unmarshal([]byte(rawJSON), &dbCfg) == nil {
-				if tok := strings.TrimSpace(dbCfg.SystemUserAccessToken); tok != "" && (cfg.SystemUserAccessToken == "" || isValidProductionToken(tok)) {
-					cfg.SystemUserAccessToken = tok
-				}
-				if sec := strings.TrimSpace(dbCfg.MetaAppSecret); sec != "" {
-					cfg.MetaAppSecret = sec
-				}
-				if vt := strings.TrimSpace(dbCfg.WebhookVerifyToken); vt != "" {
-					cfg.WebhookVerifyToken = vt
+		rows, err := a.Pool.Query(ctx, `
+			SELECT key, value_json FROM core_auth.setup_state
+			WHERE key IN ('facebook_whatsapp_config', 'facebook_config')
+		`)
+		if err == nil {
+			byKey := make(map[string]string, 2)
+			for rows.Next() {
+				var k, v string
+				if rows.Scan(&k, &v) == nil && strings.TrimSpace(v) != "" {
+					byKey[k] = v
 				}
 			}
+			rows.Close()
+			for _, k := range []string{"facebook_config", "facebook_whatsapp_config"} {
+				rawJSON, ok := byKey[k]
+				if !ok {
+					continue
+				}
+				var dbCfg struct {
+					Mode                  string `json:"mode"`
+					PhoneNumberID         string `json:"phoneNumberId"`
+					SystemUserAccessToken string `json:"systemUserAccessToken"`
+					MetaAppSecret         string `json:"metaAppSecret"`
+					WebhookVerifyToken    string `json:"webhookVerifyToken"`
+				}
+				if json.Unmarshal([]byte(rawJSON), &dbCfg) == nil {
+					if m := strings.TrimSpace(dbCfg.Mode); m != "" && cfg.Mode != "LIVE_META_CLOUD" {
+						cfg.Mode = m
+					}
+					if pid := strings.TrimSpace(dbCfg.PhoneNumberID); pid != "" && (cfg.PhoneNumberID == "" || isValidNumericID(pid)) {
+						cfg.PhoneNumberID = pid
+					}
+					if tok := strings.TrimSpace(dbCfg.SystemUserAccessToken); tok != "" && (cfg.SystemUserAccessToken == "" || isValidProductionToken(tok)) {
+						cfg.SystemUserAccessToken = tok
+					}
+					if sec := strings.TrimSpace(dbCfg.MetaAppSecret); sec != "" {
+						cfg.MetaAppSecret = sec
+					}
+					if vt := strings.TrimSpace(dbCfg.WebhookVerifyToken); vt != "" {
+						cfg.WebhookVerifyToken = vt
+					}
+				}
+			}
+		}
+	}
+	if a.Cfg != nil && a.Cfg.WhatsAppForceSandbox {
+		cfg.Mode = "SANDBOX_SIMULATOR"
+	} else if cfg.PhoneNumberID != "" && cfg.SystemUserAccessToken != "" && cfg.Mode != "LIVE_META_CLOUD" {
+		if a.Cfg == nil || !strings.EqualFold(strings.TrimSpace(a.Cfg.WhatsAppMode), "SANDBOX_SIMULATOR") {
+			cfg.Mode = "LIVE_META_CLOUD"
 		}
 	}
 
@@ -218,6 +266,18 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 	a.FacebookCfgExpires = time.Now().Add(30 * time.Second)
 	a.FacebookCfgMu.Unlock()
 	return cfg
+}
+
+func isValidNumericID(s string) bool {
+	if len(s) < 8 || len(s) > 25 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func isValidProductionToken(s string) bool {

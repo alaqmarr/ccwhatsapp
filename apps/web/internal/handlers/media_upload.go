@@ -1,0 +1,387 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"ccwhatsapp-web/internal/auth"
+	"ccwhatsapp-web/internal/runtime"
+)
+
+const maxMediaUploadBytes = 64 * 1024 * 1024
+
+var reSafeUploadFileChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+
+var uploadExtMimeMap = map[string]string{
+	".pdf":  "application/pdf",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".webp": "image/webp",
+	".gif":  "image/gif",
+	".svg":  "image/svg+xml",
+	".mp4":  "video/mp4",
+	".mov":  "video/quicktime",
+	".webm": "video/webm",
+	".mp3":  "audio/mpeg",
+	".ogg":  "audio/ogg",
+	".opus": "audio/ogg",
+	".wav":  "audio/wav",
+	".m4a":  "audio/mp4",
+	".aac":  "audio/aac",
+	".amr":  "audio/amr",
+	".m4v":  "video/mp4",
+	".doc":  "application/msword",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xls":  "application/vnd.ms-excel",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".csv":  "text/csv",
+	".txt":  "text/plain",
+	".zip":  "application/zip",
+	".dxf":  "application/dxf",
+	".cdr":  "application/x-coreldraw",
+	".ai":   "application/postscript",
+}
+
+func inferUploadMimeType(rawMime, fileName string) string {
+	clean := strings.TrimSpace(rawMime)
+	if clean != "" && clean != "application/octet-stream" {
+		return clean
+	}
+	ext := strings.ToLower(filepath.Ext(fileName))
+	if m, ok := uploadExtMimeMap[ext]; ok {
+		return m
+	}
+	if clean != "" {
+		return clean
+	}
+	return "application/octet-stream"
+}
+
+func detectCanonicalUploadMimeAndExt(rawMime, fileName string, buf []byte) (string, string) {
+	base := strings.ToLower(strings.TrimSpace(strings.SplitN(rawMime, ";", 2)[0]))
+	if base == "" {
+		base = "application/octet-stream"
+	}
+	extLower := strings.TrimPrefix(strings.ToLower(filepath.Ext(fileName)), ".")
+
+	if len(buf) >= 4 {
+		b0, b1, b2, b3 := buf[0], buf[1], buf[2], buf[3]
+		if b0 == 0xff && b1 == 0xd8 && b2 == 0xff {
+			return "image/jpeg", "jpg"
+		}
+		if b0 == 0x89 && b1 == 0x50 && b2 == 0x4e && b3 == 0x47 {
+			return "image/png", "png"
+		}
+		if b0 == 0x47 && b1 == 0x49 && b2 == 0x46 && b3 == 0x38 {
+			return "image/gif", "gif"
+		}
+		if b0 == 0x25 && b1 == 0x50 && b2 == 0x44 && b3 == 0x46 {
+			return "application/pdf", "pdf"
+		}
+		if len(buf) >= 12 && b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46 &&
+			buf[8] == 0x57 && buf[9] == 0x45 && buf[10] == 0x42 && buf[11] == 0x50 {
+			return "image/webp", "webp"
+		}
+		if b0 == 0x4f && b1 == 0x67 && b2 == 0x67 && b3 == 0x53 {
+			return "audio/ogg", "ogg"
+		}
+		if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) || (b0 == 0xff && (b1 == 0xfb || b1 == 0xf3 || b1 == 0xf2)) {
+			return "audio/mpeg", "mp3"
+		}
+		if b0 == 0x23 && b1 == 0x21 && b2 == 0x41 && b3 == 0x4d {
+			return "audio/amr", "amr"
+		}
+		if len(buf) >= 12 && b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46 &&
+			buf[8] == 0x57 && buf[9] == 0x41 && buf[10] == 0x56 && buf[11] == 0x45 {
+			return "audio/wav", "wav"
+		}
+		if b0 == 0xff && (b1&0xf6) == 0xf0 {
+			return "audio/aac", "aac"
+		}
+	}
+
+	if len(buf) >= 8 && buf[4] == 0x66 && buf[5] == 0x74 && buf[6] == 0x79 && buf[7] == 0x70 {
+		if extLower == "m4a" || strings.HasPrefix(base, "audio/") {
+			return "audio/mp4", "m4a"
+		}
+		if extLower == "mov" {
+			return "video/mp4", "mov"
+		}
+		return "video/mp4", "mp4"
+	}
+
+	switch base {
+	case "audio/opus":
+		return "audio/ogg", "ogg"
+	case "audio/mp3", "audio/x-mpeg":
+		return "audio/mpeg", "mp3"
+	case "audio/x-m4a", "audio/m4a":
+		return "audio/mp4", "m4a"
+	case "audio/x-aac":
+		return "audio/aac", "aac"
+	case "audio/wave", "audio/x-wav":
+		return "audio/wav", "wav"
+	}
+
+	ext := extLower
+	if ext == "" {
+		if parts := strings.SplitN(base, "/", 2); len(parts) == 2 && parts[1] != "" {
+			ext = parts[1]
+		} else {
+			ext = "bin"
+		}
+	}
+	return base, ext
+}
+
+func classifyUploadMediaType(mimeType, fileName string) string {
+	mime := strings.ToLower(strings.TrimSpace(mimeType))
+	ext := strings.ToLower(filepath.Ext(fileName))
+	if strings.HasPrefix(mime, "image/") {
+		return "IMAGE"
+	}
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".svg":
+		return "IMAGE"
+	}
+	if strings.HasPrefix(mime, "video/") {
+		return "VIDEO"
+	}
+	switch ext {
+	case ".mp4", ".mov", ".webm", ".m4v", ".avi", ".mkv":
+		return "VIDEO"
+	}
+	if strings.HasPrefix(mime, "audio/") {
+		return "AUDIO"
+	}
+	switch ext {
+	case ".mp3", ".ogg", ".opus", ".wav", ".m4a", ".aac":
+		return "AUDIO"
+	}
+	return "DOCUMENT"
+}
+
+func uploadBinaryToMetaCloud(ctx context.Context, a *runtime.App, buf []byte, mimeType, fileName, extHint string) string {
+	fb := a.GetFacebookConfig(ctx)
+	if fb.Mode != "LIVE_META_CLOUD" || fb.PhoneNumberID == "" || fb.SystemUserAccessToken == "" {
+		b := make([]byte, 3)
+		_, _ = rand.Read(b)
+		return fmt.Sprintf("sim_media_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(b))
+	}
+
+	uploadName := strings.TrimSpace(fileName)
+	if uploadName == "" {
+		uploadName = "attachment." + firstNonEmptyStr(extHint, "bin")
+	} else if extHint != "" && !strings.Contains(uploadName, ".") {
+		uploadName = uploadName + "." + extHint
+	}
+
+	var bodyBuf bytes.Buffer
+	mw := multipart.NewWriter(&bodyBuf)
+	_ = mw.WriteField("messaging_product", "whatsapp")
+	_ = mw.WriteField("type", mimeType)
+
+	h := make(textproto.MIMEHeader)
+	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(uploadName, `"`, "")))
+	h.Set("Content-Type", mimeType)
+	part, err := mw.CreatePart(h)
+	if err != nil {
+		return ""
+	}
+	if _, err := part.Write(buf); err != nil {
+		return ""
+	}
+	_ = mw.Close()
+
+	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	endpoint := "https://graph.facebook.com/v21.0/" + urlPathEscapeSafe(fb.PhoneNumberID) + "/media"
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, &bodyBuf)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Authorization", "Bearer "+fb.SystemUserAccessToken)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+
+	var resJSON struct {
+		ID string `json:"id"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&resJSON)
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && strings.TrimSpace(resJSON.ID) != "" {
+		return strings.TrimSpace(resJSON.ID)
+	}
+	return ""
+}
+
+func urlPathEscapeSafe(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := a.CurrentUser(ctx, r, false)
+	if user == nil || !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxMediaUploadBytes+1024*1024)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "too large") {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
+			return
+		}
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "No file uploaded."})
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil || file == nil {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "No file uploaded."})
+		return
+	}
+	defer file.Close()
+
+	if header != nil && header.Size > maxMediaUploadBytes {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
+		return
+	}
+
+	buf, err := io.ReadAll(io.LimitReader(file, maxMediaUploadBytes+1))
+	if err != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to upload file."})
+		return
+	}
+	if len(buf) > maxMediaUploadBytes {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
+		return
+	}
+
+	rawName := "attachment"
+	partMime := ""
+	if header != nil {
+		if n := strings.TrimSpace(header.Filename); n != "" {
+			rawName = n
+		}
+		partMime = header.Header.Get("Content-Type")
+	}
+
+	safeName := strings.TrimSpace(reSafeUploadFileChars.ReplaceAllString(rawName, "_"))
+	if len(safeName) > 140 {
+		safeName = safeName[:140]
+	}
+	if safeName == "" {
+		safeName = "attachment"
+	}
+
+	rawMime := inferUploadMimeType(partMime, rawName)
+	detMime, detExt := detectCanonicalUploadMimeAndExt(rawMime, rawName, buf)
+	mimeType := rawMime
+	if detMime != "" && detMime != "application/octet-stream" {
+		mimeType = detMime
+	}
+	mediaType := classifyUploadMediaType(mimeType, rawName)
+
+	rnd := make([]byte, 5)
+	_, _ = rand.Read(rnd)
+	mediaID := fmt.Sprintf("local_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(rnd))
+	storedFileName := mediaID + "_" + safeName
+
+	uploadsDir := "."
+	if a != nil && a.Cfg != nil && a.Cfg.UploadsDir != "" {
+		uploadsDir = a.Cfg.UploadsDir
+	}
+	if err := os.MkdirAll(uploadsDir, 0o755); err != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to upload file."})
+		return
+	}
+
+	binPath := filepath.Join(uploadsDir, storedFileName)
+	metaPath := filepath.Join(uploadsDir, mediaID+".json")
+
+	var writeErr error
+	var waMediaID string
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		writeErr = os.WriteFile(binPath, buf, 0o644)
+	}()
+	go func() {
+		defer wg.Done()
+		waMediaID = uploadBinaryToMetaCloud(ctx, a, buf, mimeType, rawName, detExt)
+	}()
+	wg.Wait()
+
+	if writeErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to upload file."})
+		return
+	}
+
+	var waMediaPtr *string
+	if waMediaID != "" {
+		waMediaPtr = &waMediaID
+	}
+	metaRecord := map[string]any{
+		"id":             mediaID,
+		"waMediaId":      waMediaPtr,
+		"fileName":       rawName,
+		"storedFileName": storedFileName,
+		"mimeType":       mimeType,
+		"mediaType":      mediaType,
+		"sizeBytes":      len(buf),
+		"uploadedBy":     user.Name,
+		"createdAt":      time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if metaBytes, err := json.MarshalIndent(metaRecord, "", "  "); err == nil {
+		_ = os.WriteFile(metaPath, metaBytes, 0o644)
+	}
+
+	attachment := map[string]any{
+		"mediaId":   mediaID,
+		"mediaType": mediaType,
+		"url":       "/api/media/" + mediaID,
+		"fileName":  rawName,
+		"mimeType":  mimeType,
+		"sizeBytes": len(buf),
+	}
+	if waMediaID != "" {
+		attachment["waMediaId"] = waMediaID
+	}
+
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"attachment": attachment,
+	})
+}

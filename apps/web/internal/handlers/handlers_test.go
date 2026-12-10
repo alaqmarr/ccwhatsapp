@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -642,5 +643,69 @@ func TestAutomationsTriggerAndCompanyDocsGuards(t *testing.T) {
 	}
 	if slug := makeDocSlug("ISO 9001:2015 Certificate!", "fallback"); slug != "iso-9001-2015-certificate" {
 		t.Fatalf("unexpected doc slug: %q", slug)
+	}
+}
+
+func TestMediaUploadGuardsAndMagicBytes(t *testing.T) {
+	if mime, ext := detectCanonicalUploadMimeAndExt("application/octet-stream", "test.bin", []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a}); mime != "image/png" || ext != "png" {
+		t.Fatalf("expected PNG magic detection, got %s %s", mime, ext)
+	}
+	if mime, ext := detectCanonicalUploadMimeAndExt("audio/opus", "voice.opus", []byte("OggS\x00")); mime != "audio/ogg" || ext != "ogg" {
+		t.Fatalf("expected OGG magic detection, got %s %s", mime, ext)
+	}
+	if mt := classifyUploadMediaType("application/pdf", "quote.pdf"); mt != "DOCUMENT" {
+		t.Fatalf("expected DOCUMENT media type, got %s", mt)
+	}
+
+	app := newStubApp(t)
+	app.Cfg.UploadsDir = t.TempDir()
+
+	// Unauthenticated -> 403
+	unauthRec := httptest.NewRecorder()
+	HandleMediaUploadPOST(app, unauthRec, httptest.NewRequest(http.MethodPost, "/api/media/upload", nil))
+	if unauthRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth /api/media/upload, got %d", unauthRec.Code)
+	}
+
+	// Missing file part -> 400
+	var emptyBuf bytes.Buffer
+	mw := multipart.NewWriter(&emptyBuf)
+	_ = mw.Close()
+	emptyReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/media/upload", &emptyBuf), "staff-tok")
+	emptyReq.Header.Set("Content-Type", mw.FormDataContentType())
+	emptyRec := httptest.NewRecorder()
+	HandleMediaUploadPOST(app, emptyRec, emptyReq)
+	if emptyRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when file part is missing, got %d %s", emptyRec.Code, emptyRec.Body.String())
+	}
+}
+
+func TestStaffAndSetupAuthGuards(t *testing.T) {
+	app := newStubApp(t)
+
+	// Unauthenticated GET /api/staff -> 401
+	sUnauth := httptest.NewRecorder()
+	HandleStaffGET(app, sUnauth, httptest.NewRequest(http.MethodGet, "/api/staff", nil))
+	if sUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/staff, got %d", sUnauth.Code)
+	}
+
+	// STAFF cannot POST /api/staff -> 403
+	sForb := httptest.NewRecorder()
+	HandleStaffPOST(app, sForb, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"action":"delete_staff"}`)), "staff-tok"))
+	if sForb.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF POST /api/staff, got %d", sForb.Code)
+	}
+
+	// Active non-DEV GET /api/staff filters slim objects cleanly
+	sOk := httptest.NewRecorder()
+	HandleStaffGET(app, sOk, withCookie(httptest.NewRequest(http.MethodGet, "/api/staff", nil), "staff-tok"))
+	if sOk.Code != http.StatusOK || !strings.Contains(sOk.Body.String(), `"Lalitha Barma"`) {
+		t.Fatalf("expected 200 slim directory for staff, got %d %s", sOk.Code, sOk.Body.String())
+	}
+
+	// Non-DEV POST /api/setup returns 500 only if pool is nil; validation helper works cleanly
+	if got := maskAnthropicKeyForSetup("sk-ant-api03-abcdef123456"); got != "sk-ant-api0...3456" {
+		t.Fatalf("unexpected setup key mask: %q", got)
 	}
 }
