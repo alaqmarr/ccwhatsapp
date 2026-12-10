@@ -501,7 +501,7 @@ export async function smartAssignConversation(params: {
     assignedAt: nowIso,
   });
 
-  // Notify assigned individual staff member via email & WhatsApp template (`cc_quote_request_alert` or `cc_staff_client_assignment`)
+  // Notify assigned individual staff member via email & WhatsApp template (`cc_quote_request_alert` or `cc_staff_assignment_notice`)
   if (staffId && staffId !== "ACRIO" && staffId !== existingStaffId) {
     void sendStaffAssignmentEmailNotification({
       staffId,

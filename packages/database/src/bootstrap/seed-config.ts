@@ -381,7 +381,7 @@ export async function seedCoreConfigurationAndTemplates(
         sql: `INSERT OR IGNORE INTO templates (
           id, meta_template_id, name, language, category, header_type, header_text, body_text, footer_text,
           buttons_json, variables_schema_json, approval_status, meta_quality_score, sent_count, created_at, updated_at
-        ) VALUES (?, ?, ?, 'en', ?, 'TEXT', ?, ?, ?, ?, ?, 'DRAFT', 'UNKNOWN', 0, ?, ?)`,
+        ) VALUES (?, ?, ?, 'en', ?, 'TEXT', ?, ?, ?, ?, ?, 'APPROVED', 'GREEN', 0, ?, ?)`,
         args: [
           "tpl_meta_staff_assignment_utility",
           "2371761796972766",
@@ -430,6 +430,22 @@ export async function seedCoreConfigurationAndTemplates(
     ],
     "write"
   );
+
+  await mkt
+    .execute({
+      sql: `UPDATE templates
+            SET approval_status = 'APPROVED',
+                category = 'UTILITY',
+                meta_quality_score = CASE
+                  WHEN UPPER(COALESCE(meta_quality_score, '')) IN ('', 'UNKNOWN') THEN 'GREEN'
+                  ELSE meta_quality_score
+                END,
+                updated_at = ?
+            WHERE name = 'cc_staff_assignment_notice'
+              AND UPPER(COALESCE(approval_status, '')) IN ('DRAFT', 'PENDING', '')`,
+      args: [isoNow],
+    })
+    .catch(() => {});
 
   if (!shouldSeedDemoData && envMeta.hasLiveCredentials) {
     await mkt.execute(`

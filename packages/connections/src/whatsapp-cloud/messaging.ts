@@ -160,6 +160,7 @@ export async function recordOutboundTemplateInChat(params: {
   let billingCat: "MARKETING" | "UTILITY" | "AUTHENTICATION" =
     params.billingCategory ||
     (params.templateName === "cc_quote_request_alert" ||
+    params.templateName === "cc_staff_assignment_notice" ||
     params.templateName === "cc_order_tracking_dispatch" ||
     params.templateName === "order_confirmed" ||
     params.templateName === "cc_production_started" ||

@@ -104,6 +104,7 @@ const GENERIC_PLACEHOLDER_NAMES = new Set([
 
 const INTERNAL_STAFF_TEMPLATE_NAMES = new Set([
   "cc_quote_request_alert",
+  "cc_staff_assignment_notice",
   "cc_staff_client_assignment",
   "cc_callback_request_alert",
   "cc_staff_login_otp",
