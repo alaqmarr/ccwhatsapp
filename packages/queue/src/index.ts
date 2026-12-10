@@ -10,7 +10,8 @@ export type QueueName =
   | "acrio:categorize"
   | "backup:midnight_gdrive"
   | "email:staff_otp"
-  | "acrio:staff_note_answer";
+  | "acrio:staff_note_answer"
+  | "webhook:status_receipts";
 
 export interface QueuedJob<TPayload = Record<string, unknown>> {
   id: string;

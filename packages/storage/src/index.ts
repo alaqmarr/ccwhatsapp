@@ -172,19 +172,18 @@ export async function createCustomAdminLink(params: {
   };
 }
 
-export async function resolveAndTrackCustomLink(
-  code: string
-): Promise<CustomAdminLinkItem | null> {
+interface CachedShortLinkEntry {
+  item: CustomAdminLinkItem;
+  rawTarget: string;
+}
+
+const SHORTLINK_MISS_ERR = "SHORTLINK_NOT_FOUND";
+
+async function lookupCustomLinkInDb(
+  decoded: string
+): Promise<CachedShortLinkEntry | null> {
   await ensureDatabasesBootstrapped();
   const conv = getRawLibSqlClient("conversations");
-  let decoded = String(code || "").trim();
-  try {
-    decoded = decodeURIComponent(decoded).trim();
-  } catch {
-    // Keep raw
-  }
-  if (!decoded) return null;
-
   const selectCols = `id, code, title, target_url, link_type, product_slug, utm_campaign, created_by_name, clicks_count, last_clicked_at, created_at`;
 
   // 1. Exact code lookup (uses unique code index)
@@ -223,19 +222,81 @@ export async function resolveAndTrackCustomLink(
 
   if (!res.rows[0]) return null;
   const rawRow = res.rows[0] as Record<string, unknown>;
-  const item = mapLinkRow(rawRow);
-  const rawTarget = String(rawRow.target_url || "");
+  return {
+    item: mapLinkRow(rawRow),
+    rawTarget: String(rawRow.target_url || ""),
+  };
+}
 
-  await conv.execute({
+export async function resolveAndTrackCustomLink(
+  code: string
+): Promise<CustomAdminLinkItem | null> {
+  let decoded = String(code || "").trim();
+  try {
+    decoded = decodeURIComponent(decoded).trim();
+  } catch {
+    // Keep raw
+  }
+  if (!decoded) return null;
+
+  const dbScope = String(process.env.DATABASE_DATA_DIR || "default").slice(-32);
+  const cacheKey = `shortlink:resolve:${dbScope}:${decoded.toLowerCase()}`;
+
+  // Cache only non-null link matches so newly inserted links resolve immediately
+  let cached: CachedShortLinkEntry | null = null;
+  try {
+    cached = await rememberWhatsAppCache<CachedShortLinkEntry>(
+      cacheKey,
+      ["custom-links"],
+      60,
+      async () => {
+        const found = await lookupCustomLinkInDb(decoded);
+        if (!found) throw new Error(SHORTLINK_MISS_ERR);
+        return found;
+      },
+      { skipClone: true }
+    );
+  } catch {
+    return null;
+  }
+
+  await ensureDatabasesBootstrapped();
+  const conv = getRawLibSqlClient("conversations");
+  const nextTarget = cached.item.targetUrl || cached.rawTarget;
+  const nowIso = new Date().toISOString();
+
+  let updRes = await conv.execute({
     sql: `UPDATE custom_links
           SET clicks_count = clicks_count + 1,
               last_clicked_at = ?,
-              target_url = ?
-          WHERE id = ?`,
-    args: [new Date().toISOString(), item.targetUrl || rawTarget, item.id],
+              target_url = CASE WHEN target_url != ? THEN ? ELSE target_url END
+          WHERE id = ?
+          RETURNING clicks_count`,
+    args: [nowIso, nextTarget, nextTarget, cached.item.id],
   });
 
-  return { ...item, clicksCount: item.clicksCount + 1 };
+  // If cached row disappeared (e.g. deleted or sandbox reset), invalidate and reload once
+  if (updRes.rows.length === 0) {
+    await invalidateWhatsAppCacheTags(["custom-links"]);
+    const fresh = await lookupCustomLinkInDb(decoded);
+    if (!fresh) return null;
+    cached = fresh;
+    const freshTarget = fresh.item.targetUrl || fresh.rawTarget;
+    updRes = await conv.execute({
+      sql: `UPDATE custom_links
+            SET clicks_count = clicks_count + 1,
+                last_clicked_at = ?,
+                target_url = CASE WHEN target_url != ? THEN ? ELSE target_url END
+            WHERE id = ?
+            RETURNING clicks_count`,
+      args: [nowIso, freshTarget, freshTarget, fresh.item.id],
+    });
+  }
+
+  const nextClicks = Number(
+    updRes.rows[0]?.clicks_count ?? cached.item.clicksCount + 1
+  );
+  return { ...cached.item, clicksCount: nextClicks };
 }
 
 export {

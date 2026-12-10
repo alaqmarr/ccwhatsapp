@@ -3,6 +3,7 @@
 set -Eeuo pipefail
 
 APP_NAME="ccwhatsapp"
+WORKER_APP_NAME="ccwhatsapp-worker"
 DEFAULT_PORT="3007"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,6 +78,7 @@ rollback_live() {
   log "=================================================="
 
   pm2 stop "${APP_NAME}" >/dev/null 2>&1 || true
+  pm2 stop "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
 
   if [ -n "$PREV_GIT_SHA" ]; then
     git reset --hard "$PREV_GIT_SHA" >/dev/null 2>&1 || true
@@ -107,6 +109,7 @@ rollback_live() {
   fi
 
   pm2 delete "${APP_NAME}" >/dev/null 2>&1 || true
+  pm2 delete "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
   if pm2 start ecosystem.config.cjs --update-env >/dev/null 2>&1; then
     pm2 save >/dev/null 2>&1 || true
     log "Rollback complete: previous '${APP_NAME}' build is running again."
@@ -348,9 +351,12 @@ fi
 trap rollback_live ERR
 
 DOWN_START_EPOCH="$(date +%s)"
-log "[5/7] Pausing '${APP_NAME}' briefly for final swap..."
+log "[5/7] Pausing '${APP_NAME}' & '${WORKER_APP_NAME}' briefly for final swap..."
 if pm2 describe "${APP_NAME}" >/dev/null 2>&1; then
   pm2 stop "${APP_NAME}" || true
+fi
+if pm2 describe "${WORKER_APP_NAME}" >/dev/null 2>&1; then
+  pm2 stop "${WORKER_APP_NAME}" || true
 fi
 
 log "[6/7] Swapping verified build into place & starting '${APP_NAME}'..."
@@ -395,8 +401,12 @@ if command -v redis-cli >/dev/null 2>&1 && redis-cli -h 127.0.0.1 -p 6379 ping >
 fi
 
 pm2 flush "${APP_NAME}" >/dev/null 2>&1 || true
+pm2 flush "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
 if pm2 describe "${APP_NAME}" >/dev/null 2>&1; then
   pm2 delete "${APP_NAME}" >/dev/null 2>&1 || true
+fi
+if pm2 describe "${WORKER_APP_NAME}" >/dev/null 2>&1; then
+  pm2 delete "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
 fi
 pm2 start ecosystem.config.cjs --update-env
 pm2 save >/dev/null 2>&1 || true

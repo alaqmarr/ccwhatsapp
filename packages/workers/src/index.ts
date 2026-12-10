@@ -80,6 +80,7 @@ export {
 export {
   applyWhatsAppMessageReceipt,
   markPriorOutboundMessagesRead,
+  processWhatsAppStatusReceiptsBatch,
   recordExternalOutboundEcho,
   scheduleSandboxDeliveryReceipt,
 } from "./core/message-receipts";
@@ -95,6 +96,7 @@ export {
   drainPendingWorkerJobs,
   ensureBackgroundWorkersRunning,
   triggerBroadcastQueueTick,
+  triggerWorkerQueueDrain,
 } from "./core/worker-daemon";
 
 export * from "./staff-notes";

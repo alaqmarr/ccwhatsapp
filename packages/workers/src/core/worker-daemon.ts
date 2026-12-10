@@ -16,6 +16,7 @@ import {
   executeBroadcastJob,
   processMarketingBroadcastQueue,
 } from "./broadcast-processor";
+import { processWhatsAppStatusReceiptsBatch } from "./message-receipts";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
 import { checkAndSendDueTaskReminders } from "./task-reminders";
 import { checkAndSendDailyShiftDigest } from "./shift-digest";
@@ -28,6 +29,7 @@ const IDLE_BROADCAST_POLL_MS = 20000;
 const globalWorkerRunner = globalThis as unknown as {
   __ccBackgroundWorkersStarted?: boolean;
   __ccPushBridgeAttached?: boolean;
+  __ccWakeBridgeAttached?: boolean;
   __ccLastMidnightBackupDate?: string;
   __ccBroadcastLoopTimer?: ReturnType<typeof setTimeout> | null;
 };
@@ -92,12 +94,31 @@ async function runBroadcastQueueTick(): Promise<void> {
  * is created, resumed, or failed recipients are retried).
  */
 export function triggerBroadcastQueueTick(): void {
-  if (areInProcessWorkersDisabled()) return;
+  if (areInProcessWorkersDisabled()) {
+    socketHub.emit("queue:updated", { reason: "broadcast_wake" });
+    return;
+  }
   if (!globalWorkerRunner.__ccBackgroundWorkersStarted) {
     ensureBackgroundWorkersRunning();
     return;
   }
   scheduleNextBroadcastTick(10);
+}
+
+/**
+ * Triggers an immediate job queue drain in the local worker process, or broadcasts a
+ * Redis-backed wakeup event to the dedicated worker process when running in web-only mode.
+ */
+export function triggerWorkerQueueDrain(): void {
+  if (areInProcessWorkersDisabled()) {
+    socketHub.emit("queue:updated", { reason: "queue_wake" });
+    return;
+  }
+  if (!globalWorkerRunner.__ccBackgroundWorkersStarted) {
+    ensureBackgroundWorkersRunning();
+    return;
+  }
+  void drainPendingWorkerJobs().catch(() => {});
 }
 
 /**
@@ -121,6 +142,11 @@ export async function drainPendingWorkerJobs(): Promise<number> {
         await executeBroadcastJob(job.payload);
       } else if (job.queueName === "acrio:staff_note_answer") {
         await runStaffNoteAnswerJob(job.payload);
+      } else if (job.queueName === "webhook:status_receipts") {
+        const statuses = Array.isArray(job.payload.statuses)
+          ? job.payload.statuses
+          : [];
+        await processWhatsAppStatusReceiptsBatch(statuses);
       }
       await completeJob(job.id);
       processed++;
@@ -261,6 +287,22 @@ export function ensureBackgroundWorkersRunning(): void {
     void pruneOldJobs();
   }, 6 * 60 * 60 * 1000);
   pruneTimer.unref();
+
+  // Cross-process worker wakeup bridge via Redis Pub/Sub socketHub
+  if (!globalWorkerRunner.__ccWakeBridgeAttached) {
+    globalWorkerRunner.__ccWakeBridgeAttached = true;
+    socketHub.subscribe((evt) => {
+      if (evt.type !== "queue:updated") return;
+      const reason = String(
+        (evt.payload as { reason?: unknown } | undefined)?.reason || ""
+      );
+      if (reason === "broadcast_wake") {
+        scheduleNextBroadcastTick(10);
+      } else if (reason === "queue_wake") {
+        void drainPendingWorkerJobs().catch(() => {});
+      }
+    });
+  }
 
   // Real-time mobile push notification bridge (Expo FCM / APNs)
   if (!globalWorkerRunner.__ccPushBridgeAttached) {

@@ -1,5 +1,7 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { getSetupStatus } from "@cc/auth";
 import { resolveEnvMetaWhatsAppConfig, resolveMonorepoRoot } from "@cc/database";
@@ -12,6 +14,46 @@ import {
 
 const MAX_DISK_CACHE_BYTES = 64 * 1024 * 1024;
 const PRIVATE_CACHE_CONTROL = "private, max-age=86400, stale-while-revalidate=3600";
+
+type ParsedByteRange =
+  | { invalid: true }
+  | { invalid: false; start: number; end: number };
+
+function parseByteRange(rangeHeader: string | null, total: number): ParsedByteRange | null {
+  if (!rangeHeader) return null;
+  if (total <= 0) return { invalid: true };
+
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match || (match[1] === "" && match[2] === "")) {
+    return { invalid: true };
+  }
+
+  let start = 0;
+  let end = total - 1;
+  if (match[1] === "" && match[2] !== "") {
+    const suffixLen = Number(match[2]);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+      return { invalid: true };
+    }
+    start = Math.max(0, total - suffixLen);
+    end = total - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] !== "" ? Number(match[2]) : total - 1;
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      start >= total ||
+      end < start
+    ) {
+      return { invalid: true };
+    }
+    end = Math.min(total - 1, end);
+  }
+
+  return { invalid: false, start, end };
+}
 
 function buildBufferMediaResponse(params: {
   req: Request;
@@ -31,10 +73,9 @@ function buildBufferMediaResponse(params: {
     "Content-Disposition": disposition,
   };
 
-  const rangeHeader = req.headers.get("range");
-  if (rangeHeader) {
-    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-    if (!match || (match[1] === "" && match[2] === "")) {
+  const parsedRange = parseByteRange(req.headers.get("range"), total);
+  if (parsedRange) {
+    if (parsedRange.invalid) {
       return new Response(null, {
         status: 416,
         headers: {
@@ -44,48 +85,114 @@ function buildBufferMediaResponse(params: {
       });
     }
 
-    let start = 0;
-    let end = total - 1;
-    if (match[1] === "" && match[2] !== "") {
-      const suffixLen = Number(match[2]);
-      if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
-        return new Response(null, {
-          status: 416,
-          headers: { ...baseHeaders, "Content-Range": `bytes */${total}` },
-        });
+    const { start, end } = parsedRange;
+    const slice = buf.subarray(start, end + 1);
+    return new Response(
+      new Uint8Array(slice.buffer as ArrayBuffer, slice.byteOffset, slice.byteLength),
+      {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes ${start}-${end}/${total}`,
+          "Content-Length": String(slice.length),
+        },
       }
-      start = Math.max(0, total - suffixLen);
-      end = total - 1;
-    } else {
-      start = Number(match[1]);
-      end = match[2] !== "" ? Number(match[2]) : total - 1;
-      if (
-        !Number.isFinite(start) ||
-        !Number.isFinite(end) ||
-        start < 0 ||
-        start >= total ||
-        end < start
-      ) {
-        return new Response(null, {
-          status: 416,
-          headers: { ...baseHeaders, "Content-Range": `bytes */${total}` },
-        });
-      }
-      end = Math.min(total - 1, end);
+    );
+  }
+
+  return new Response(
+    new Uint8Array(buf.buffer as ArrayBuffer, buf.byteOffset, buf.byteLength),
+    {
+      status: 200,
+      headers: {
+        ...baseHeaders,
+        "Content-Length": String(total),
+      },
+    }
+  );
+}
+
+function buildFileStreamMediaResponse(params: {
+  req: Request;
+  binPath: string;
+  total: number;
+  contentType: string;
+  cacheControl: string;
+  etag: string;
+  disposition: string;
+}): Response {
+  const { req, binPath, total, contentType, cacheControl, etag, disposition } = params;
+  const baseHeaders: Record<string, string> = {
+    "Content-Type": contentType,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    "Content-Disposition": disposition,
+  };
+
+  const parsedRange = parseByteRange(req.headers.get("range"), total);
+  if (parsedRange) {
+    if (parsedRange.invalid) {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes */${total}`,
+        },
+      });
     }
 
-    const slice = buf.subarray(start, end + 1);
-    return new Response(new Uint8Array(slice), {
+    const { start, end } = parsedRange;
+    const nodeStream = fsSync.createReadStream(/*turbopackIgnore: true*/ binPath, {
+      start,
+      end,
+    });
+    req.signal?.addEventListener(
+      "abort",
+      () => {
+        try {
+          nodeStream.destroy();
+        } catch {
+          // Ignore stream cleanup error
+        }
+      },
+      { once: true }
+    );
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+    return new Response(webStream, {
       status: 206,
       headers: {
         ...baseHeaders,
         "Content-Range": `bytes ${start}-${end}/${total}`,
-        "Content-Length": String(slice.length),
+        "Content-Length": String(end - start + 1),
       },
     });
   }
 
-  return new Response(new Uint8Array(buf), {
+  if (total <= 0) {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        ...baseHeaders,
+        "Content-Length": "0",
+      },
+    });
+  }
+
+  const nodeStream = fsSync.createReadStream(/*turbopackIgnore: true*/ binPath);
+  req.signal?.addEventListener(
+    "abort",
+    () => {
+      try {
+        nodeStream.destroy();
+      } catch {
+        // Ignore stream cleanup error
+      }
+    },
+    { once: true }
+  );
+  const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+  return new Response(webStream, {
     status: 200,
     headers: {
       ...baseHeaders,
@@ -153,16 +260,16 @@ export async function serveLocalUploadedMedia(params: {
       return buildNotModifiedResponse(etag, "private, max-age=86400");
     }
 
-    const buf = await fs.readFile(/*turbopackIgnore: true*/ binPath);
     const contentType = meta.mimeType || "application/octet-stream";
     const fileName = (requestedFilename || meta.fileName || mediaId).replace(/"/g, "");
     const disposition = forceDownload
       ? `attachment; filename="${fileName}"`
       : `inline; filename="${fileName}"`;
 
-    return buildBufferMediaResponse({
+    return buildFileStreamMediaResponse({
       req,
-      buf,
+      binPath,
+      total: stat.size,
       contentType,
       cacheControl: "private, max-age=86400",
       etag,

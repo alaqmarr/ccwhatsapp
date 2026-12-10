@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { verifyMetaWebhookSignature } from "@cc/connections";
 import { ensureDatabasesBootstrapped } from "@cc/database";
+import { enqueueJob } from "@cc/queue";
+import { triggerWorkerQueueDrain } from "@cc/workers";
 import { getCachedWebhookSecrets } from "@/lib/api/whatsapp-webhook/config-cache";
 import { handleInboundMessage } from "@/lib/api/whatsapp-webhook/inbound-message";
 import {
@@ -63,7 +65,16 @@ export async function POST(req: Request) {
         await handleInboundMessage(msg, contacts, nowIso);
       }
 
-      await handleStatusReceipts(val?.statuses || []);
+      if (Array.isArray(val?.statuses) && val.statuses.length > 0) {
+        if (process.env.WEBHOOK_ASYNC_RECEIPTS === "1") {
+          await enqueueJob("webhook:status_receipts", {
+            statuses: val.statuses,
+          });
+          triggerWorkerQueueDrain();
+        } else {
+          await handleStatusReceipts(val.statuses);
+        }
+      }
     }
   }
 

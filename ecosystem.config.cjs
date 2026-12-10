@@ -52,6 +52,19 @@ const redisUrl =
   dotEnv.REDIS_URL || process.env.REDIS_URL || "redis://127.0.0.1:6379/1";
 const redisMaxBytes =
   dotEnv.REDIS_MAXMEMORY_BYTES || process.env.REDIS_MAXMEMORY_BYTES || "104857600";
+const webInstances = Math.max(
+  1,
+  Number(dotEnv.WEB_INSTANCES || process.env.WEB_INSTANCES) || 1
+);
+
+const sharedAppUrl =
+  !dotEnv.APP_URL || dotEnv.APP_URL === "https://whatsapp.ccapl.cc"
+    ? "https://chat.ccapl.cc"
+    : dotEnv.APP_URL;
+const sharedPublicAppUrl =
+  !dotEnv.NEXT_PUBLIC_APP_URL || dotEnv.NEXT_PUBLIC_APP_URL === "https://whatsapp.ccapl.cc"
+    ? "https://chat.ccapl.cc"
+    : dotEnv.NEXT_PUBLIC_APP_URL;
 
 module.exports = {
   apps: [
@@ -60,8 +73,8 @@ module.exports = {
       cwd: path.join(__dirname, "apps", "web"),
       script: path.join(__dirname, "node_modules", "next", "dist", "bin", "next"),
       args: `start -p ${port}`,
-      instances: 1,
-      exec_mode: "fork",
+      instances: webInstances,
+      exec_mode: webInstances > 1 ? "cluster" : "fork",
       // Proactive V8 heap ceiling & graceful auto-restart to prevent Linux OOM 502s
       node_args: "--max-old-space-size=768",
       max_memory_restart: "900M",
@@ -77,23 +90,46 @@ module.exports = {
         NODE_ENV: "production",
         PORT: String(port),
         CCWHATSAPP_ROOT: __dirname,
-        APP_URL:
-          !dotEnv.APP_URL || dotEnv.APP_URL === "https://whatsapp.ccapl.cc"
-            ? "https://chat.ccapl.cc"
-            : dotEnv.APP_URL,
-        NEXT_PUBLIC_APP_URL:
-          !dotEnv.NEXT_PUBLIC_APP_URL || dotEnv.NEXT_PUBLIC_APP_URL === "https://whatsapp.ccapl.cc"
-            ? "https://chat.ccapl.cc"
-            : dotEnv.NEXT_PUBLIC_APP_URL,
+        APP_URL: sharedAppUrl,
+        NEXT_PUBLIC_APP_URL: sharedPublicAppUrl,
         TRACKING_PUBLIC_ORIGIN: dotEnv.TRACKING_PUBLIC_ORIGIN || "https://track.ccapl.cc",
         SEED_DEMO_DATA: dotEnv.SEED_DEMO_DATA || "0",
         REDIS_URL: redisUrl,
         REDIS_MAXMEMORY_BYTES: String(redisMaxBytes),
-        // Multi-worker PM2 guard: if scaling `instances > 1`, set WORKER_ROLE=web and
-        // DISABLE_IN_PROCESS_WORKERS=1 on web processes and run one dedicated WORKER_ROLE=runner process
-        // so background broadcast, escalation, and job loops run on a single leader worker.
-        WORKER_ROLE: dotEnv.WORKER_ROLE || "all",
-        DISABLE_IN_PROCESS_WORKERS: dotEnv.DISABLE_IN_PROCESS_WORKERS || "0",
+        // Split architecture: web handles HTTP/SSE while ccwhatsapp-worker handles background loops
+        WORKER_ROLE: dotEnv.WORKER_ROLE || "web",
+        DISABLE_IN_PROCESS_WORKERS: dotEnv.DISABLE_IN_PROCESS_WORKERS || "1",
+        WEBHOOK_ASYNC_RECEIPTS: dotEnv.WEBHOOK_ASYNC_RECEIPTS || "1",
+      },
+    },
+    {
+      name: "ccwhatsapp-worker",
+      cwd: __dirname,
+      script: path.join(__dirname, "node_modules", "tsx", "dist", "cli.mjs"),
+      args: path.join(__dirname, "scripts", "worker-runner.ts"),
+      instances: 1,
+      exec_mode: "fork",
+      node_args: "--max-old-space-size=512",
+      max_memory_restart: "640M",
+      exp_backoff_restart_delay: 200,
+      kill_timeout: 5000,
+      autorestart: true,
+      out_file: path.join(__dirname, "logs", "ccwhatsapp-worker-out.log"),
+      error_file: path.join(__dirname, "logs", "ccwhatsapp-worker-error.log"),
+      merge_logs: true,
+      time: true,
+      env: {
+        ...dotEnv,
+        NODE_ENV: "production",
+        CCWHATSAPP_ROOT: __dirname,
+        APP_URL: sharedAppUrl,
+        NEXT_PUBLIC_APP_URL: sharedPublicAppUrl,
+        TRACKING_PUBLIC_ORIGIN: dotEnv.TRACKING_PUBLIC_ORIGIN || "https://track.ccapl.cc",
+        SEED_DEMO_DATA: dotEnv.SEED_DEMO_DATA || "0",
+        REDIS_URL: redisUrl,
+        REDIS_MAXMEMORY_BYTES: String(redisMaxBytes),
+        WORKER_ROLE: "runner",
+        DISABLE_IN_PROCESS_WORKERS: "0",
       },
     },
   ],
