@@ -23,6 +23,7 @@ import (
 
 type stubSessionStore struct {
 	users map[string]*auth.AuthenticatedUser
+	full  []auth.FullUser
 }
 
 func (s *stubSessionStore) GetSessionUserByToken(_ context.Context, token string) (*auth.AuthenticatedUser, error) {
@@ -30,6 +31,56 @@ func (s *stubSessionStore) GetSessionUserByToken(_ context.Context, token string
 		return u, nil
 	}
 	return nil, nil
+}
+
+func (s *stubSessionStore) GetFullUserByID(_ context.Context, userID string) (*auth.FullUser, error) {
+	for i := range s.full {
+		if s.full[i].ID == userID {
+			cp := s.full[i]
+			return &cp, nil
+		}
+	}
+	for _, u := range s.users {
+		if u.ID == userID {
+			return &auth.FullUser{
+				ID:                 u.ID,
+				Name:               u.Name,
+				Email:              u.Email,
+				WhatsAppNumber:     u.WhatsAppNumber,
+				Role:               u.Role,
+				Status:             u.Status,
+				Department:         u.Department,
+				OnboardingSteps:    []string{},
+				AssignmentsEnabled: u.AssignmentsEnabled,
+				ChatFilterEnabled:  u.ChatFilterEnabled,
+			}, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *stubSessionStore) ListAllStaffAccounts(_ context.Context) ([]auth.FullUser, error) {
+	if len(s.full) > 0 {
+		out := make([]auth.FullUser, len(s.full))
+		copy(out, s.full)
+		return out, nil
+	}
+	out := make([]auth.FullUser, 0, len(s.users))
+	for _, u := range s.users {
+		out = append(out, auth.FullUser{
+			ID:                 u.ID,
+			Name:               u.Name,
+			Email:              u.Email,
+			WhatsAppNumber:     u.WhatsAppNumber,
+			Role:               u.Role,
+			Status:             u.Status,
+			Department:         u.Department,
+			OnboardingSteps:    []string{},
+			AssignmentsEnabled: u.AssignmentsEnabled,
+			ChatFilterEnabled:  u.ChatFilterEnabled,
+		})
+	}
+	return out, nil
 }
 
 func newTestApp(t *testing.T, upstream http.Handler) (*App, string) {

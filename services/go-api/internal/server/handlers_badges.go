@@ -9,6 +9,16 @@ import (
 
 var istLocation = time.FixedZone("Asia/Kolkata", 5*3600+30*60)
 
+func parseISOAny(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, nil
+	}
+	return time.Parse("2006-01-02 15:04:05", raw)
+}
+
 func endOfTodayIstUtcIso(now time.Time) string {
 	local := now.In(istLocation)
 	endLocal := time.Date(local.Year(), local.Month(), local.Day(), 23, 59, 59, 999_000_000, istLocation)

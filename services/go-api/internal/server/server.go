@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -56,6 +57,20 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client, sessions aut
 		}
 		rp := httputil.NewSingleHostReverseProxy(target)
 		rp.FlushInterval = -1
+		rp.Transport = &http.Transport{
+			DialContext: (&net.Dialer{
+				Timeout:   5 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			MaxIdleConns:          128,
+			MaxIdleConnsPerHost:   64,
+			IdleConnTimeout:       90 * time.Second,
+			ResponseHeaderTimeout: 120 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+			DisableCompression:    true,
+			WriteBufferSize:       32 * 1024,
+			ReadBufferSize:        32 * 1024,
+		}
 		defaultDirector := rp.Director
 		rp.Director = func(req *http.Request) {
 			origHost := req.Host
@@ -100,6 +115,24 @@ func (a *App) Router() http.Handler {
 	mux.HandleFunc("/api/conversations/", a.handleConversationItem)
 	mux.HandleFunc("/api/webhooks/whatsapp", a.handleWhatsAppWebhook)
 	mux.HandleFunc("/api/utm-analytics/collect", a.handleUtmCollect)
+
+	// Tier 2 & Tier 3 high-frequency routes served natively in Go (with fallback proxy where needed)
+	mux.HandleFunc("/api/search", a.handleSearch)
+	mux.HandleFunc("/api/notifications", a.handleNotifications)
+	mux.HandleFunc("/api/quick-replies", a.handleQuickReplies)
+	mux.HandleFunc("/api/profile", a.handleProfile)
+	mux.HandleFunc("/api/profile/availability", a.handleProfileAvailability)
+	mux.HandleFunc("/api/auth/logout", a.handleAuthLogout)
+	mux.HandleFunc("/api/onboarding", a.handleOnboarding)
+	mux.HandleFunc("/api/mobile/push-token", a.handleMobilePushToken)
+	mux.HandleFunc("/api/callback-requests", a.handleCallbackRequests)
+	mux.HandleFunc("/api/staff", a.handleStaff)
+	mux.HandleFunc("/api/tasks", a.handleTasks)
+	mux.HandleFunc("/api/automations", a.handleAutomations)
+	mux.HandleFunc("/api/leads/mine", a.handleLeadsMine)
+	mux.HandleFunc("/api/tracking", a.handleTracking)
+	mux.HandleFunc("/api/tracking/lookup", a.handleTrackingLookup)
+
 	mux.HandleFunc("/", a.proxyToNext)
 	return mux
 }

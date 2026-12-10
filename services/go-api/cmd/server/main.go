@@ -31,8 +31,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("[go-api] Invalid DATABASE_URL: %v", err)
 		}
-		poolCfg.MaxConns = 16
-		poolCfg.MinConns = 2
+		poolCfg.MaxConns = 20
+		poolCfg.MinConns = 4
 		poolCfg.MaxConnLifetime = 30 * time.Minute
 		poolCfg.HealthCheckPeriod = 30 * time.Second
 		p, err := pgxpool.NewWithConfig(ctx, poolCfg)

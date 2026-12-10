@@ -87,7 +87,7 @@ if ! sudo nginx -t; then
 fi
 
 sudo systemctl reload nginx
-echo "SUCCESS: Fail-safe Nginx Tier 1 routing enabled (Go 3070 primary, Next.js 3007 backup) in:"
+echo "SUCCESS: Fail-safe Nginx Tier 1/2/3 routing enabled (/api/* & /l/* -> Go 3070 primary, Next.js 3007 backup) in:"
 for site in "${MODIFIED_SITES[@]}"; do
   echo "  - ${site}"
 done

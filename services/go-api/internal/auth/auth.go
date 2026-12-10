@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -26,8 +27,29 @@ type AuthenticatedUser struct {
 	OnboardingStepsCount int
 }
 
+type FullUser struct {
+	ID                    string   `json:"id"`
+	Name                  string   `json:"name"`
+	Email                 string   `json:"email"`
+	WhatsAppNumber        string   `json:"whatsappNumber"`
+	Role                  string   `json:"role"`
+	Status                string   `json:"status"`
+	Department            string   `json:"department"`
+	EmailVerifiedAt       *string  `json:"emailVerifiedAt"`
+	OnboardingCompletedAt *string  `json:"onboardingCompletedAt"`
+	OnboardingSteps       []string `json:"onboardingSteps"`
+	ApprovedByName        *string  `json:"approvedByName"`
+	ApprovedAt            *string  `json:"approvedAt"`
+	RejectionReason       *string  `json:"rejectionReason"`
+	AssignmentsEnabled    bool     `json:"assignmentsEnabled"`
+	ChatFilterEnabled     bool     `json:"chatFilterEnabled"`
+	CreatedAt             string   `json:"createdAt"`
+}
+
 type SessionStore interface {
 	GetSessionUserByToken(ctx context.Context, token string) (*AuthenticatedUser, error)
+	GetFullUserByID(ctx context.Context, userID string) (*FullUser, error)
+	ListAllStaffAccounts(ctx context.Context) ([]FullUser, error)
 }
 
 type PGSessionStore struct {
@@ -56,6 +78,16 @@ func ExtractSessionToken(r *http.Request, allowQueryParam bool) string {
 		}
 	}
 	return ""
+}
+
+func resolveChatFilterFlag(role string, raw *int64) bool {
+	if role == "DEV" || role == "SUPERADMIN" {
+		return true
+	}
+	if raw != nil {
+		return *raw != 0
+	}
+	return role == "ADMIN"
 }
 
 func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string) (*AuthenticatedUser, error) {
@@ -96,15 +128,6 @@ func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string
 	var steps []string
 	_ = json.Unmarshal([]byte(onboardingJSON), &steps)
 
-	chatFilter := role == "DEV" || role == "SUPERADMIN"
-	if !chatFilter {
-		if chatFilterRaw != nil {
-			chatFilter = *chatFilterRaw != 0
-		} else {
-			chatFilter = role == "ADMIN"
-		}
-	}
-
 	return &AuthenticatedUser{
 		ID:                   id,
 		Name:                 name,
@@ -114,23 +137,177 @@ func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string
 		Status:               status,
 		Department:           dept,
 		AssignmentsEnabled:   assignmentsEnabled != 0,
-		ChatFilterEnabled:    chatFilter,
+		ChatFilterEnabled:    resolveChatFilterFlag(role, chatFilterRaw),
 		OnboardingStepsCount: len(steps),
 	}, nil
 }
 
-// HasPermission mirrors @cc/rbac hasPermission for Tier 1 routes.
+func scanFullUser(scan func(dest ...any) error) (*FullUser, error) {
+	var (
+		u                     FullUser
+		onboardingJSON        string
+		emailVerifiedAt       *string
+		onboardingCompletedAt *string
+		approvedByName        *string
+		approvedAt            *string
+		rejectionReason       *string
+		assignmentsEnabled    int64
+		chatFilterRaw         *int64
+	)
+	err := scan(
+		&u.ID, &u.Name, &u.Email, &u.WhatsAppNumber, &u.Role, &u.Status,
+		&u.Department, &emailVerifiedAt, &onboardingCompletedAt, &onboardingJSON,
+		&approvedByName, &approvedAt, &rejectionReason, &assignmentsEnabled, &chatFilterRaw, &u.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var steps []string
+	if err := json.Unmarshal([]byte(onboardingJSON), &steps); err != nil || steps == nil {
+		steps = []string{}
+	}
+	u.OnboardingSteps = steps
+	u.EmailVerifiedAt = emailVerifiedAt
+	u.OnboardingCompletedAt = onboardingCompletedAt
+	u.ApprovedByName = approvedByName
+	u.ApprovedAt = approvedAt
+	u.RejectionReason = rejectionReason
+	u.AssignmentsEnabled = assignmentsEnabled != 0
+	u.ChatFilterEnabled = resolveChatFilterFlag(u.Role, chatFilterRaw)
+	return &u, nil
+}
+
+func (s *PGSessionStore) GetFullUserByID(ctx context.Context, userID string) (*FullUser, error) {
+	if s == nil || s.pool == nil || strings.TrimSpace(userID) == "" {
+		return nil, nil
+	}
+	row := s.pool.QueryRow(ctx, `
+		SELECT id, name, email, COALESCE(whatsapp_number, ''), role, status,
+		       COALESCE(department, 'Sales & Support'),
+		       email_verified_at, onboarding_completed_at, COALESCE(onboarding_progress_json, '[]'),
+		       approved_by_name, approved_at, rejection_reason,
+		       COALESCE(assignments_enabled, 1), chat_filter_enabled, COALESCE(created_at, '')
+		FROM core_auth.users
+		WHERE id = $1
+		LIMIT 1
+	`, userID)
+	u, err := scanFullUser(row.Scan)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return u, nil
+}
+
+func (s *PGSessionStore) ListAllStaffAccounts(ctx context.Context) ([]FullUser, error) {
+	if s == nil || s.pool == nil {
+		return []FullUser{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, email, COALESCE(whatsapp_number, ''), role, status,
+		       COALESCE(department, 'Sales & Support'),
+		       email_verified_at, onboarding_completed_at, COALESCE(onboarding_progress_json, '[]'),
+		       approved_by_name, approved_at, rejection_reason,
+		       COALESCE(assignments_enabled, 1), chat_filter_enabled, COALESCE(created_at, '')
+		FROM core_auth.users
+		ORDER BY CASE status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END, created_at DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]FullUser, 0)
+	for rows.Next() {
+		u, err := scanFullUser(rows.Scan)
+		if err != nil {
+			continue
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+// HasPermission mirrors @cc/rbac hasPermission for Tier 1, Tier 2, and Tier 3 routes.
 func HasPermission(role string, perm string, status string) bool {
-	if status != "ACTIVE" {
-		return false
-	}
 	upperRole := strings.ToUpper(strings.TrimSpace(role))
-	switch perm {
-	case "inbox:view":
-		return upperRole == "STAFF" || upperRole == "ADMIN" || upperRole == "MANAGER" || upperRole == "SUPERADMIN" || upperRole == "DEV"
-	case "inbox:reply":
-		return upperRole == "STAFF" || upperRole == "ADMIN" || upperRole == "MANAGER" || upperRole == "SUPERADMIN" || upperRole == "DEV"
-	default:
+	if upperRole == "" {
 		return false
 	}
+	if status != "ACTIVE" {
+		return perm == "onboarding:view"
+	}
+	switch upperRole {
+	case "STAFF":
+		switch perm {
+		case "onboarding:view", "inbox:view", "inbox:reply", "inbox:smart_resolve",
+			"enquiries:view", "enquiries:reply", "call_queue:view", "call_queue:manage",
+			"analytics:view", "acrio:use_chat_copilot", "crm:view_customer_360",
+			"crm:manage_orders_notes", "contacts:view", "contacts:manage", "links:use_custom_links":
+			return true
+		}
+	case "ADMIN":
+		if HasPermission("STAFF", perm, status) {
+			return true
+		}
+		switch perm {
+		case "contacts:delete", "inbox:assign_chats", "links:manage_custom_links",
+			"marketing:manage_lists", "marketing:send_broadcasts", "automations:manage",
+			"acrio:manage_training", "templates:manage":
+			return true
+		}
+	case "MANAGER":
+		return HasPermission("ADMIN", perm, status) || perm == "settings:organization"
+	case "SUPERADMIN":
+		if HasPermission("ADMIN", perm, status) {
+			return true
+		}
+		switch perm {
+		case "billing:view_client_pricing", "staff:approve_accounts", "staff:manage_roles",
+			"templates:manage", "settings:organization":
+			return true
+		}
+	case "DEV":
+		if HasPermission("SUPERADMIN", perm, status) {
+			return true
+		}
+		switch perm {
+		case "billing:view_actual_meta_cost", "billing:configure_set_pricing",
+			"dev:setup_facebook_api", "dev:configure_gdrive_backup", "dev:inspect_databases_queues":
+			return true
+		}
+	case "CLIENT":
+		return perm == "onboarding:view" || perm == "analytics:view"
+	}
+	return false
+}
+
+func IsDevRole(role string) bool {
+	return strings.ToUpper(strings.TrimSpace(role)) == "DEV"
+}
+
+func IsSuperAdminCapable(role string) bool {
+	r := strings.ToUpper(strings.TrimSpace(role))
+	return r == "SUPERADMIN" || r == "DEV"
+}
+
+func CanAssignToDev(role string) bool {
+	r := strings.ToUpper(strings.TrimSpace(role))
+	return r == "DEV" || r == "SUPERADMIN" || r == "MANAGER"
+}
+
+var nonDigitsRe = regexp.MustCompile(`\D`)
+var tenDigitIndiaRe = regexp.MustCompile(`^[6-9]\d{9}$`)
+
+func NormalizeWhatsAppNumber(raw string) (valid bool, e164 string, digits string, errMsg string) {
+	digitsOnly := nonDigitsRe.ReplaceAllString(raw, "")
+	if len(digitsOnly) == 10 && tenDigitIndiaRe.MatchString(digitsOnly) {
+		return true, "+91" + digitsOnly, "91" + digitsOnly, ""
+	}
+	if len(digitsOnly) >= 11 && len(digitsOnly) <= 15 {
+		return true, "+" + digitsOnly, digitsOnly, ""
+	}
+	return false, "", "", "Enter a valid WhatsApp number with country code (for example +91 98765 43210)."
 }

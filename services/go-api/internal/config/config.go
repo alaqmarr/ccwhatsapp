@@ -21,6 +21,7 @@ type Config struct {
 	UploadsDir           string
 	WebhookAsyncReceipts bool
 	OwnerWhatsAppRaw     string
+	TrackingPublicOrigin string
 }
 
 func resolveRepoRoot() string {
@@ -123,6 +124,11 @@ func Load() *Config {
 		uploadsDir = filepath.Join(root, "data", "uploads")
 	}
 
+	trackingOrigin := strings.TrimSpace(os.Getenv("TRACKING_PUBLIC_ORIGIN"))
+	if trackingOrigin == "" {
+		trackingOrigin = "https://track.ccapl.cc"
+	}
+
 	return &Config{
 		Host:                 host,
 		Port:                 port,
@@ -134,6 +140,7 @@ func Load() *Config {
 		UploadsDir:           uploadsDir,
 		WebhookAsyncReceipts: strings.TrimSpace(os.Getenv("WEBHOOK_ASYNC_RECEIPTS")) == "1",
 		OwnerWhatsAppRaw:     strings.TrimSpace(os.Getenv("OWNER_WHATSAPP_NUMBERS")),
+		TrackingPublicOrigin: strings.TrimRight(trackingOrigin, "/"),
 	}
 }
 
