@@ -433,6 +433,7 @@ export async function lookupCustomerOrdersAcrossEcosystem(params: {
   orderInput?: string;
   customerPhone?: string;
   customerEmail?: string;
+  restrictToCustomerPhone?: boolean;
 }): Promise<{
   exactMatch: OrderTrackingRecord | null;
   phoneOrders: OrderTrackingRecord[];
@@ -440,17 +441,21 @@ export async function lookupCustomerOrdersAcrossEcosystem(params: {
   await ensureOrderTrackingTableExists();
   const crm = getRawLibSqlClient("crm_orders");
 
+  const last10 = String(params.customerPhone || "")
+    .replace(/\D/g, "")
+    .slice(-10);
+
+  if (params.restrictToCustomerPhone && last10.length < 10) {
+    return { exactMatch: null, phoneOrders: [] };
+  }
+
   let exactMatch: OrderTrackingRecord | null = null;
-  if (params.orderInput?.trim()) {
+  if (!params.restrictToCustomerPhone && params.orderInput?.trim()) {
     exactMatch = await lookupOrderTracking({
       orderInput: params.orderInput.trim(),
       incrementCounter: true,
     });
   }
-
-  const last10 = String(params.customerPhone || "")
-    .replace(/\D/g, "")
-    .slice(-10);
 
   const byOrderKey = new Map<string, OrderTrackingRecord>();
   if (exactMatch) {
@@ -482,24 +487,25 @@ export async function lookupCustomerOrdersAcrossEcosystem(params: {
         sql: `SELECT o.*, c.name as customer_name
               FROM customer_orders o
               LEFT JOIN customers c ON c.id = o.customer_id
-              WHERE o.customer_phone LIKE ?
+              WHERE o.customer_phone LIKE ? OR COALESCE(o.custmobile, '') LIKE ?
               ORDER BY o.ordered_at DESC
               LIMIT 5`,
-        args: [`%${last10}%`],
+        args: [`%${last10}%`, `%${last10}%`],
       });
       for (const r of crmRes.rows) {
-        const orderNum = String(r.order_number || "");
+        const orderNum = String(r.orderno || r.order_number || "");
         const key = normalizeOrderLookupKey(orderNum);
         if (key && !byOrderKey.has(key)) {
           const up = await upsertOrderTracking({
             orderId: orderNum,
-            brand: inferOrderBrand(orderNum, null, String(r.items_summary || "")),
-            customerName: String(r.customer_name || ""),
-            customerPhone: String(r.customer_phone || ""),
-            itemsSummary: String(r.items_summary || ""),
+            brand: inferOrderBrand(orderNum, null, String(r.items_summary || r.itemname || "")),
+            customerName: String(r.custname || r.customer_name || ""),
+            customerPhone: String(r.custmobile || r.customer_phone || ""),
+            itemsSummary: String(r.itemname || r.items_summary || ""),
             providerCode: "WORKSHOP",
-            providerName: "Workshop Fulfillment",
-            shipmentStatus: mapWebsiteBridgeStatusToShipment(String(r.fulfillment_status || "IN_PRODUCTION")),
+            providerName: String(r.courier_name || "Workshop Fulfillment"),
+            awbNumber: String(r.awb_no || ""),
+            shipmentStatus: mapWebsiteBridgeStatusToShipment(String(r.fulfillment_status || r.orderstatus || "IN_PRODUCTION")),
             createdByName: "CRM Sync",
           });
           if (up.ok && up.tracking) {
@@ -510,8 +516,41 @@ export async function lookupCustomerOrdersAcrossEcosystem(params: {
     }
   }
 
+  const phoneOrders = Array.from(byOrderKey.values()).slice(0, 6);
+
+  if (params.restrictToCustomerPhone && params.orderInput?.trim()) {
+    const rawIn = params.orderInput.trim();
+    const inKey = normalizeOrderLookupKey(rawIn);
+    const inAlnum = stripOrderAlnum(rawIn);
+    exactMatch =
+      phoneOrders.find((o) => {
+        const oAlnum = stripOrderAlnum(o.orderId);
+        const awbAlnum = stripOrderAlnum(o.awbNumber || "");
+        return (
+          o.lookupKey === inKey ||
+          (inAlnum.length >= 4 &&
+            (oAlnum === inAlnum ||
+              `cc${oAlnum}` === inAlnum ||
+              `ce53${oAlnum}` === inAlnum ||
+              oAlnum === `cc${inAlnum}` ||
+              oAlnum === `ce53${inAlnum}` ||
+              (awbAlnum.length >= 5 && awbAlnum === inAlnum)))
+        );
+      }) || null;
+
+    if (exactMatch) {
+      const nowIso = new Date().toISOString();
+      await crm
+        .execute({
+          sql: `UPDATE order_trackings SET lookups_count = lookups_count + 1, last_looked_up_at = ? WHERE id = ?`,
+          args: [nowIso, exactMatch.id],
+        })
+        .catch(() => {});
+    }
+  }
+
   return {
     exactMatch,
-    phoneOrders: Array.from(byOrderKey.values()).slice(0, 6),
+    phoneOrders,
   };
 }

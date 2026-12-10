@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  extractExplicitProductOrModelCodes,
   getRawLibSqlClient,
   lookupCustomerOrdersAcrossEcosystem,
   resolvePublicTrackingOrigin,
@@ -53,34 +54,68 @@ export function formatOrderStatusWhatsAppMessage(order: OrderTrackingRecord): st
 export function extractOrderLookupCandidate(rawText: string): {
   explicitOrderId: string | null;
   asksAboutOrder: boolean;
+  hasExplicitOrderKeyword: boolean;
 } {
   const trimmed = rawText.trim();
-  const lower = trimmed.toLowerCase();
+  const textWithoutUrls = trimmed.replace(/https?:\/\/\S+/gi, " ").trim();
+  const lower = textWithoutUrls.toLowerCase();
+
+  const hasExplicitOrderKeyword =
+    /\b(order|orders|track|tracking|dispatch|dispatched|delivery|delivered|shipment|shipped|courier|awb|docket|lr\s*no|invoice)\b/i.test(
+      lower
+    );
+
+  // Never let bare product/model codes (e.g. CCP054, CCP-054, CE53-JW300) trigger Order Tracker
+  // unless the customer also used an explicit order/tracking keyword.
+  const productModelCodes = extractExplicitProductOrModelCodes(textWithoutUrls);
+  if (!hasExplicitOrderKeyword && productModelCodes.length > 0) {
+    return {
+      explicitOrderId: null,
+      asksAboutOrder: false,
+      hasExplicitOrderKeyword: false,
+    };
+  }
 
   // Match branded order numbers like CC-1089, CC-ABC123, CE53-401, CE-202, ORD-991, or #CC1089
-  const brandedMatch = trimmed.match(
+  const brandedMatch = textWithoutUrls.match(
     /\b((?:CC|CE53|CE|ORD)-[A-Z0-9-]{3,18})\b/i
   );
-  if (brandedMatch?.[1]) {
-    return { explicitOrderId: brandedMatch[1].toUpperCase(), asksAboutOrder: true };
+  if (brandedMatch?.[1] && (hasExplicitOrderKeyword || !productModelCodes.length)) {
+    const codeNorm = brandedMatch[1].toLowerCase().replace(/[^a-z0-9]/g, "");
+    const isAlsoProductModel = productModelCodes.some((c) => c === codeNorm);
+    if (!isAlsoProductModel || hasExplicitOrderKeyword) {
+      return {
+        explicitOrderId: brandedMatch[1].toUpperCase(),
+        asksAboutOrder: true,
+        hasExplicitOrderKeyword,
+      };
+    }
   }
 
   // Match "order #12345" or "order id: ABC123"
-  const labeledMatch = trimmed.match(
+  const labeledMatch = textWithoutUrls.match(
     /\b(?:order\s*(?:id|no|number|#)|awb|docket|lr\s*no)\s*[:#-]?\s*([A-Z0-9-]{4,22})\b/i
   );
   if (labeledMatch?.[1] && /\d/.test(labeledMatch[1])) {
-    return { explicitOrderId: labeledMatch[1].toUpperCase(), asksAboutOrder: true };
+    return {
+      explicitOrderId: labeledMatch[1].toUpperCase(),
+      asksAboutOrder: true,
+      hasExplicitOrderKeyword: true,
+    };
   }
 
-  // Match standalone "#10482" or standalone short code if user only typed an order token
-  const hashMatch = trimmed.match(/^#?([A-Z]{0,4}-?\d{4,14}|[A-Z0-9]{6,10})$/i);
+  // Match standalone "#10482" or standalone short code if user only typed an order/model token
+  const hashMatch = textWithoutUrls.match(/^#?([A-Z]{0,4}-?\d{4,14}|[A-Z0-9]{6,10})$/i);
   if (
     hashMatch?.[1] &&
     /\d/.test(hashMatch[1]) &&
     !/^\d{10}$/.test(hashMatch[1]) // don't confuse a 10-digit Indian mobile number with an order ID
   ) {
-    return { explicitOrderId: hashMatch[1].toUpperCase(), asksAboutOrder: true };
+    return {
+      explicitOrderId: hashMatch[1].toUpperCase(),
+      asksAboutOrder: true,
+      hasExplicitOrderKeyword: false,
+    };
   }
 
   const asksAboutOrder =
@@ -88,12 +123,18 @@ export function extractOrderLookupCandidate(rawText: string): {
       lower
     );
 
-  return { explicitOrderId: null, asksAboutOrder };
+  return {
+    explicitOrderId: null,
+    asksAboutOrder,
+    hasExplicitOrderKeyword: asksAboutOrder || hasExplicitOrderKeyword,
+  };
 }
 
 /**
  * Direct Order ID and Order Status Ecosystem Lookup (:3002, :3003, :3007).
- * Runs BEFORE ACRIO with 0 AI credits whenever customer asks order status.
+ * Strictly scoped to orders belonging to the customer's own mobile number.
+ * Runs BEFORE ACRIO with 0 AI credits when a matching order or explicit order query applies,
+ * and seamlessly yields back to ACRIO product search if a bare token has no matching order on this phone.
  */
 export async function handleDirectOrderLookupIfApplicable(params: {
   conversationId: string;
@@ -113,11 +154,18 @@ export async function handleDirectOrderLookupIfApplicable(params: {
   const ecosystemLookup = await lookupCustomerOrdersAcrossEcosystem({
     orderInput: orderDetection.explicitOrderId || undefined,
     customerPhone: params.customerPhone,
+    restrictToCustomerPhone: true,
   });
 
   const primaryOrder =
     ecosystemLookup.exactMatch ||
     (!orderDetection.explicitOrderId ? ecosystemLookup.phoneOrders[0] : null);
+
+  if (!primaryOrder && !orderDetection.hasExplicitOrderKeyword) {
+    // Bare model/SKU/product ID (such as CCP054 or XYZ123) that matched no order under this customer's phone:
+    // hand back to ACRIO / product catalog search instead of claiming an order does not exist.
+    return false;
+  }
 
   let orderReply = "";
   let ctaButton: { label: string; url: string; footerText?: string } | undefined;
@@ -154,7 +202,7 @@ export async function handleDirectOrderLookupIfApplicable(params: {
             .join("\n")}`
         : "";
     orderReply = formatWhatsAppOutboundText(
-      `I checked Classic Concepts and Classic Edge 53 for order *#${orderDetection.explicitOrderId}*, and could not find a matching dispatch record under that ID yet.${otherOrdersHint}\n\nPlease double-check the Order ID on your invoice/confirmation email, or reply *"talk to team"* and our dispatch desk will verify it for you right away.`
+      `I checked Classic Concepts and Classic Edge 53 for order *#${orderDetection.explicitOrderId}* under your WhatsApp number, and could not find a matching dispatch record yet.${otherOrdersHint}\n\nPlease double-check the Order ID on your invoice/confirmation email, or reply *"talk to team"* and our dispatch desk will verify it for you right away.`
     );
     ctaButton = {
       label: "Track Order",

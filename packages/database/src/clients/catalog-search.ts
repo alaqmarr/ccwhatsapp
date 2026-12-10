@@ -250,7 +250,20 @@ export function searchEcosystemItems(
 
   const scored: { item: MainWebsiteProduct; score: number }[] = [];
 
+  const compactIdCandidates = Array.from(
+    new Set(
+      searchQuery
+        .toLowerCase()
+        .split(/\s+/)
+        .map((t) => t.replace(/^#+/, "").replace(/[^a-z0-9]/g, ""))
+        .filter((t) => t.length >= 3 && /\d/.test(t))
+    )
+  );
+  const directCodes = Array.from(new Set([...explicitCodes, ...compactIdCandidates]));
+
   for (const item of cleanItems) {
+    const idLower = (item.id || "").toLowerCase();
+    const idCompact = idLower.replace(/[-_\s]+/g, "");
     const skuLower = (item.sku || "").toLowerCase();
     const skuCompact = skuLower.replace(/[-_\s]+/g, "").replace(/^ccpo(\d)/, "ccp0$1");
     const slugCompact = (item.slug || "").toLowerCase().replace(/[-_\s]+/g, "");
@@ -262,9 +275,10 @@ export function searchEcosystemItems(
     const modelCompact = modelLower.replace(/[-_\s]+/g, "");
 
     const isExplicitCodeHit =
-      explicitCodes.length > 0 &&
-      explicitCodes.some(
+      directCodes.length > 0 &&
+      directCodes.some(
         (code) =>
+          (idCompact !== "" && (idCompact === code || (code.length >= 4 && idCompact.includes(code)))) ||
           skuCompact === code ||
           skuCompact.includes(code) ||
           slugCompact.includes(code) ||
@@ -363,15 +377,16 @@ export function searchEcosystemItems(
 
     let matchScore = 0;
 
-    if (explicitCodes.length > 0) {
-      for (const code of explicitCodes) {
+    if (directCodes.length > 0) {
+      for (const code of directCodes) {
         if (
+          (idCompact !== "" && (idCompact === code || (code.length >= 4 && idCompact.includes(code)))) ||
           skuCompact === code ||
           skuCompact.includes(code) ||
           slugCompact.includes(code) ||
           modelCompact.includes(code)
         ) {
-          matchScore += skuCompact === code || slugCompact.endsWith(code) ? 520 : 320;
+          matchScore += idCompact === code || skuCompact === code || slugCompact.endsWith(code) ? 520 : 320;
         }
       }
     }

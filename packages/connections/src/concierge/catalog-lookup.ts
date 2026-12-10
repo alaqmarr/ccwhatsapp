@@ -35,6 +35,99 @@ import type {
   AcrioTurnParams,
 } from "@cc/connections/interactive.acrio.ai";
 
+export interface SharedCatalogLinkInfo {
+  hasOwnCatalogLink: boolean;
+  sharedUrl: string | null;
+  slugs: string[];
+  inferredTitle: string | null;
+}
+
+export const ACRYLIC_ENQUIRY_RE =
+  /\b(acrylic|perspex|pmma|display\s*stand|perfume|cosmetic|makeup|jewellery|jewelry|stand|box|case|enclosure|cover|rack|holder|signage|sign|name\s*plate|podium|lectern|pulpit|trophy|award|memento|tray|cabinet|locker|furniture|chair|table|stool|riser|shelf|organizer|organiser|frame|shield|partition|vitrine|showcase)\b/i;
+
+export function hasNegativeProductWording(text: string): boolean {
+  return /\b(?:don'?t|do\s+not|did\s+not|didn'?t|could\s+not|couldn'?t|cannot|can'?t)\s+(?:have|find)\s+(?:verified|confirm(?:ed)?|exact|the|any)?\s*(?:specs|details|price|figures|information|matching\s+product|this\s+product)|\bdo\s+not\s+know\s+about\s+this\s+product|\bdon'?t\s+know\s+about\s+this\s+product|\bnot\s+available\s+in\s+(?:our|the)\s+catalog/i.test(
+    String(text || "")
+  );
+}
+
+export function extractSharedCatalogLinkInfo(rawText: string): SharedCatalogLinkInfo {
+  const urls = Array.from(
+    String(rawText || "").matchAll(
+      /https?:\/\/(?:www\.)?(classicconcepts\.in|classicedge53\.com|classicedge\.in)\/([^\s)\]>]+)/gi
+    )
+  );
+  if (urls.length === 0) {
+    return { hasOwnCatalogLink: false, sharedUrl: null, slugs: [], inferredTitle: null };
+  }
+  const slugs = new Set<string>();
+  for (const m of urls) {
+    const pathPart = String(m[2] || "").split(/[?#]/)[0];
+    const segMatch = pathPart.match(/(?:^|\/)(?:shop\/p|p|products?|consumables)\/([^/?#]+)/i);
+    const candidate = (segMatch?.[1] || pathPart.split("/").filter(Boolean).pop() || "").trim().toLowerCase();
+    if (candidate && candidate !== "shop" && candidate !== "products" && candidate !== "consumables") {
+      slugs.add(candidate);
+    }
+  }
+  const prodLineMatch = String(rawText || "").match(
+    /product\s*:\s*([^\n()]+?)(?:\s*\(\s*sku\/link|$|\n)/i
+  );
+  let inferredTitle = prodLineMatch?.[1]?.trim() || null;
+  const slugArr = Array.from(slugs);
+  if (!inferredTitle && slugArr.length > 0) {
+    inferredTitle = slugArr[0]
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+  }
+  return {
+    hasOwnCatalogLink: true,
+    sharedUrl: urls[0][0],
+    slugs: slugArr,
+    inferredTitle,
+  };
+}
+
+function resolveProductBySharedSlugs(
+  slugs: string[],
+  allItems: MainWebsiteProduct[]
+): MainWebsiteProduct | null {
+  if (slugs.length === 0) return null;
+  for (const rawSlug of slugs) {
+    const lowerSlug = rawSlug.toLowerCase();
+    const compactSlug = lowerSlug.replace(/[^a-z0-9]/g, "");
+    const exact = allItems.find((it) => (it.slug || "").toLowerCase() === lowerSlug);
+    if (exact) return exact;
+    const compactHit = allItems.find((it) => {
+      const s = (it.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const idc = (it.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      return s === compactSlug || idc === compactSlug || (compactSlug.length >= 10 && s.startsWith(compactSlug));
+    });
+    if (compactHit) return compactHit;
+
+    const slugTokens = lowerSlug.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+    if (slugTokens.length >= 2) {
+      let best: MainWebsiteProduct | null = null;
+      let bestRatio = 0;
+      for (const it of allItems) {
+        const hay = `${it.slug || ""} ${it.name || ""}`.toLowerCase();
+        let hits = 0;
+        for (const tok of slugTokens) {
+          if (hay.includes(tok)) hits++;
+        }
+        const ratio = hits / slugTokens.length;
+        if (ratio >= 0.65 && ratio > bestRatio) {
+          bestRatio = ratio;
+          best = it;
+        }
+      }
+      if (best) return best;
+    }
+  }
+  return null;
+}
+
 export interface ConciergeCatalogLookupResult {
   cacheMeta: CatalogCacheMeta;
   budgetLabel: string | null;
@@ -45,6 +138,7 @@ export interface ConciergeCatalogLookupResult {
   top: MainWebsiteProduct | undefined;
   budgetFallbackLowestPrice: number | null;
   budgetFallbackLowestItem: MainWebsiteProduct | null;
+  sharedLinkInfo: SharedCatalogLinkInfo;
   smartCategory: string;
   priority: "URGENT" | "HIGH" | "NORMAL";
 }
@@ -102,6 +196,7 @@ export async function executeConciergeCatalogLookup(ctx: {
   let top: MainWebsiteProduct | undefined;
   let budgetFallbackLowestPrice: number | null = null;
   let budgetFallbackLowestItem: MainWebsiteProduct | null = null;
+  const sharedLinkInfo = extractSharedCatalogLinkInfo(rawText);
 
   if (intentInfo.intent === "MENU_SELECTION") {
     const lastOutbound = [...history].reverse().find((m) => m.direction === "OUTBOUND")?.body || "";
@@ -229,10 +324,19 @@ export async function executeConciergeCatalogLookup(ctx: {
           })()
         : null);
     const forcedItem = findItemBySlug(params.forcedFocusSlug);
+    const sharedLinkItem =
+      !forcedItem && sharedLinkInfo.hasOwnCatalogLink
+        ? resolveProductBySharedSlugs(sharedLinkInfo.slugs, allItems)
+        : null;
     if (forcedItem) {
       pinnedFocusItem = forcedItem;
       contextMatches = [forcedItem];
       addStep("Opened product from list", `Customer tapped "${forcedItem.name}" in View options`);
+    } else if (sharedLinkItem) {
+      pinnedFocusItem = sharedLinkItem;
+      contextMatches = [sharedLinkItem];
+      convState.focusProductSlug = sharedLinkItem.slug;
+      addStep("Matched shared catalog link directly", `urlSlug=${sharedLinkItem.slug}`);
     } else if (aggregateResult && !projectPlan.isMultiItemOrTotalling) {
       contextMatches = aggregateResult.items;
     } else if (listPickItem && !projectPlan.isMultiItemOrTotalling) {
@@ -573,6 +677,7 @@ export async function executeConciergeCatalogLookup(ctx: {
     top,
     budgetFallbackLowestPrice,
     budgetFallbackLowestItem,
+    sharedLinkInfo,
     smartCategory,
     priority,
   };

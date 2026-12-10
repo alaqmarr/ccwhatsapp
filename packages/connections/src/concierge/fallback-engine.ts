@@ -28,6 +28,7 @@ import type {
   AcrioLocationPin,
   AcrioTurnParams,
 } from "@cc/connections/interactive.acrio.ai";
+import { ACRYLIC_ENQUIRY_RE, type SharedCatalogLinkInfo } from "./catalog-lookup";
 import { mergeAiTokenUsage } from "./context-builder";
 import { buildPhaseIImageFallbackReply } from "./vision-prompts";
 
@@ -53,6 +54,7 @@ export function buildConciergeFallbackReply(ctx: {
   budgetFallbackLowestItem: MainWebsiteProduct | null;
   prebuiltGroupedBlock: string;
   podiumSubCategoriesText: string;
+  sharedLinkInfo?: SharedCatalogLinkInfo;
   smartCategory: string;
   priority: "URGENT" | "HIGH" | "NORMAL";
   hidePricesActive: boolean;
@@ -95,6 +97,7 @@ export function buildConciergeFallbackReply(ctx: {
     budgetFallbackLowestItem,
     prebuiltGroupedBlock,
     podiumSubCategoriesText,
+    sharedLinkInfo,
     hidePricesActive,
     isCustomStructureEnquiry,
     visionAnalysis,
@@ -277,19 +280,69 @@ export function buildConciergeFallbackReply(ctx: {
   } else if (pinnedFocusItem && buildFocusedAttributeAnswer(pinnedFocusItem, rawText)) {
     fallbackReply = `${greetOnce}${buildFocusedAttributeAnswer(pinnedFocusItem, rawText)}`;
   } else if (deepProductInfo?.deterministicDeepAnswer) {
-    fallbackReply = `${greetOnce}${deepProductInfo.deterministicDeepAnswer}`;
+    const isUnpricedTop = !top?.basePrice || top.basePrice <= 0;
+    const isAcrylicTop = ACRYLIC_ENQUIRY_RE.test(
+      `${rawText} ${top?.name || ""} ${sharedLinkInfo?.inferredTitle || ""}`
+    );
+    if (sharedLinkInfo?.hasOwnCatalogLink || (isUnpricedTop && isAcrylicTop)) {
+      const prodTitle = cleanDisplayProductName(
+        top?.name || sharedLinkInfo?.inferredTitle || "this acrylic product"
+      );
+      fallbackReply = `${greetOnce}Yes, we make *${prodTitle}* at Classic Concepts!\n\n${deepProductInfo.deterministicDeepAnswer}\n\nI have notified our *Sales Team* to share pricing, sizes, and lead time. Share your required size, quantity, and city here, or tap below to connect with our Sales Team directly.`;
+      needsSalesTeamPing = true;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer enquired about "${prodTitle.slice(0, 90)}"${sharedLinkInfo?.hasOwnCatalogLink ? " via catalog link" : ""}. Please share pricing, size options, and lead time.`;
+      smartCategory = top?.categoryName || "Custom Fabrication";
+      priority = "HIGH";
+    } else {
+      fallbackReply = `${greetOnce}${deepProductInfo.deterministicDeepAnswer}`;
+    }
   } else if (top && prebuiltGroupedBlock) {
-    fallbackReply = `${greetOnce}${prebuiltGroupedBlock}\n\nLet me know which option fits your requirement best, or if you would like to compare sizes!`;
+    const isUnpricedTop = !top.basePrice || top.basePrice <= 0;
+    const isAcrylicTop = ACRYLIC_ENQUIRY_RE.test(
+      `${rawText} ${top.name || ""} ${sharedLinkInfo?.inferredTitle || ""}`
+    );
+    if (sharedLinkInfo?.hasOwnCatalogLink && (isUnpricedTop || isAcrylicTop)) {
+      const prodTitle = cleanDisplayProductName(
+        top.name || sharedLinkInfo.inferredTitle || "this acrylic product"
+      );
+      fallbackReply = `${greetOnce}Yes, we make *${prodTitle}* at Classic Concepts!\n\n${prebuiltGroupedBlock}\n\nI have notified our *Sales Team* to share pricing, sizes, and lead time. Share your required size, quantity, and city here, or tap below to connect with our Sales Team directly.`;
+      needsSalesTeamPing = true;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer shared catalog link for "${prodTitle.slice(0, 90)}". Please share pricing, size options, and lead time.`;
+      smartCategory = top.categoryName || "Custom Fabrication";
+      priority = "HIGH";
+    } else {
+      fallbackReply = `${greetOnce}${prebuiltGroupedBlock}\n\nLet me know which option fits your requirement best, or if you would like to compare sizes!`;
+    }
   } else if (budgetLabel && budgetFallbackLowestPrice && budgetFallbackLowestItem) {
     const cleanTitle = cleanDisplayProductName(budgetFallbackLowestItem.name);
     const link = budgetFallbackLowestItem.shortUrl || budgetFallbackLowestItem.url;
     fallbackReply = `${greetOnce}Our starting ready model in this category is:\n\n1. *${cleanTitle}* (₹${budgetFallbackLowestPrice.toLocaleString("en-IN")})\n   ${link}\n\nWould you like to check this model or explore a custom-built option for your budget?`;
   } else {
     const queryLabel = (usedLookupQuery || rawText || "").trim().slice(0, 60);
-    fallbackReply = queryLabel && intentInfo.requiresProductLookup
-      ? `${greetOnce}Sorry, I could not find a matching product for "${queryLabel}".\n\nPlease share more details or a reference photo, or reply *talk to someone* or *callback* and our team will assist you directly.`
-      : `${greetOnce}Sorry, I did not quite understand what you are looking for.\n\nPlease share the product or machine name you need help with, or reply *talk to someone* or *callback* to speak directly with our team.`;
-    priority = "NORMAL";
+    const isAcrylicEnquiry = ACRYLIC_ENQUIRY_RE.test(`${rawText} ${usedLookupQuery}`);
+    if (sharedLinkInfo?.hasOwnCatalogLink) {
+      const prodTitle = sharedLinkInfo.inferredTitle || queryLabel || "this acrylic product";
+      fallbackReply = `${greetOnce}Yes, we make *${prodTitle}* at Classic Concepts!\n\nSince custom finish options and pricing depend on your required size and quantity, I have notified our *Sales Team* to share the full details with you.\n\nShare your required size, quantity, and city here, or tap below to connect with our Sales Team directly.`;
+      needsSalesTeamPing = true;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer shared Classic Concepts / Classic Edge link for "${prodTitle.slice(0, 90)}". Please confirm pricing, sizes, and lead time.`;
+      smartCategory = "Custom Fabrication";
+      priority = "HIGH";
+    } else if (intentInfo.requiresProductLookup && isAcrylicEnquiry) {
+      fallbackReply = `${greetOnce}Yes, Classic Concepts can make this in acrylic for you!\n\nSince custom acrylic fabrication pricing depends on your required size, sheet thickness, and quantity, share your dimensions and quantity here or tap below to connect with our *Sales Team*.`;
+      needsSalesTeamPing = true;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer enquired about an acrylic item ("${(queryLabel || rawText).slice(0, 100)}"). Please share custom pricing and options.`;
+      smartCategory = "Custom Fabrication";
+      priority = "HIGH";
+    } else {
+      fallbackReply = queryLabel && intentInfo.requiresProductLookup
+        ? `${greetOnce}I would be happy to check this with our team for "${queryLabel}".\n\nPlease share a few more details or a reference photo, or connect with our *Sales Team* below for direct help.`
+        : `${greetOnce}Sorry, I did not quite understand what you are looking for.\n\nPlease share the product or machine name you need help with, or tap below to connect with our *Sales Team*.`;
+      if (intentInfo.requiresProductLookup) {
+        needsSalesTeamPing = true;
+        salesTeamPingNote = `ACRIO Sales Ping: Customer asked "${(queryLabel || rawText).slice(0, 100)}" which needs human sales clarification.`;
+      }
+      priority = "NORMAL";
+    }
   }
 
   let finalFallback = stripRepeatedGreeting(

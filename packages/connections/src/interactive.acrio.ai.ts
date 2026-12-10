@@ -134,16 +134,23 @@ export interface AcrioTurnParams {
   mediaFetchImpl?: typeof fetch;
 }
 
-export const ACRIO_TEAM_ASK_TEXT = "How would you like to connect with our team?";
+export const ACRIO_TEAM_ASK_TEXT = "Would you like to connect with our team?";
+
+export function buildSalesTeamConnectButton(): AcrioInteractive {
+  return {
+    kind: "buttons",
+    promptText: "Need exact pricing, sizing, or lead time?",
+    buttons: [{ id: "acrio:team:chat", title: "Connect with sales" }],
+  };
+}
 
 export function buildTeamConnectInteractive(): AcrioInteractive {
   return {
     kind: "buttons",
     promptText: ACRIO_TEAM_ASK_TEXT,
     buttons: [
-      { id: "acrio:team:chat", title: "Chat with team" },
+      { id: "acrio:team:chat", title: "Connect with sales" },
       { id: "acrio:team:callback", title: "Request a callback" },
-      { id: "acrio:menu:keep", title: "Keep browsing" },
     ],
   };
 }
@@ -202,9 +209,9 @@ export function decorateAcrioReplyWithInteractive(
 ): Partial<AcrioAutonomousTurnResult> | null {
   const hindi = /HIND/i.test(sink.languageMode || "");
 
-  // Bulk / project quote already pinged to the team: offer the two ways to reach them.
+  // Bulk / project quote / custom acrylic item pinged to Sales: single clean connect button.
   if (res.needsSalesTeamPing) {
-    return { interactive: buildTeamConnectInteractive() };
+    return { interactive: buildSalesTeamConnectButton() };
   }
 
   if (

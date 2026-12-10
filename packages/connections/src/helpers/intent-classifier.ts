@@ -1,3 +1,4 @@
+import { extractExplicitProductOrModelCodes } from "@cc/database";
 import type { AcrioCustomerProfileInfo, AcrioIntentClassification } from "./types";
 
 export const ACRIO_DOMAIN_PRODUCT_NOUN_RE =
@@ -169,7 +170,12 @@ export function classifyAcrioInboundIntent(
     };
   }
 
-  const hasDomainProductNoun = ACRIO_DOMAIN_PRODUCT_NOUN_RE.test(lower);
+  const textWithoutUrls = trimmed.replace(/https?:\/\/\S+/gi, " ").trim();
+  const hasOwnCatalogUrl = /https?:\/\/(?:www\.)?(classicconcepts\.in|classicedge53\.com|classicedge\.in)\/\S+/i.test(
+    trimmed
+  );
+  const hasDomainProductNoun =
+    ACRIO_DOMAIN_PRODUCT_NOUN_RE.test(lower) || hasOwnCatalogUrl;
 
   if (
     /\b(chairperson|chairman|chairwoman|director|directors|founder|ceo|owner|proprietor|managing\s*director|president|marketing\s*(?:head|person|team|manager|contact|department|number|email|executive)|sales\s*(?:head|manager|person|contact|number|email|department)|department\s*(?:wise|contact|contacts|head|heads|people|number|numbers|email|emails|list)|(?:staff|team)\s*(?:details|contacts?|numbers?|emails?|list)|(?:share|send|give)\s*(?:me\s*)?(?:your\s*)?(?:staff|team)\s*(?:details|contacts?|info|numbers?)|contact\s*(?:person|details|number|email)\s*(?:for|of)\s*(?:marketing|sales|machines|dispatch|fabrication|management|chairperson|director)|who\s+(?:is|are)\s+(?:the|your)\s+(?:chairperson|chairman|director|founder|ceo|owner|marketing\s*head|sales\s*head|department\s*heads?))\b/i.test(
@@ -244,10 +250,16 @@ export function classifyAcrioInboundIntent(
     };
   }
 
+  const hasExplicitOrderKeyword =
+    /\b(order|orders|track|tracking|dispatch|dispatched|delivery|delivered|shipment|shipped|courier|awb|docket|lr\s*no|invoice)\b/i.test(
+      textWithoutUrls
+    );
+  const explicitModelCodesInText = extractExplicitProductOrModelCodes(textWithoutUrls);
   if (
-    /\b(?:order\s*(?:id|no|number|#)?\s*[:#-]?\s*[a-z0-9-]*\d{3,}|cc-\d+|ce-\d+|track\s+my\s+order|where\s+is\s+my\s+order|order\s+status|status\s+(?:on|of)\s+my\s+order|check\s+my\s+order|update\s+on\s+my\s+order|dispatch\s+status)\b/i.test(
-      lower
-    )
+    (/\b(?:order\s*(?:id|no|number|#)?\s*[:#-]?\s*[a-z0-9-]*\d{3,}|cc-\d+|ce-\d+|track\s+my\s+order|where\s+is\s+my\s+order|order\s+status|status\s+(?:on|of)\s+my\s+order|check\s+my\s+order|update\s+on\s+my\s+order|dispatch\s+status)\b/i.test(
+      textWithoutUrls.toLowerCase()
+    ) &&
+      (hasExplicitOrderKeyword || explicitModelCodesInText.length === 0))
   ) {
     return {
       intent: "ORDER_STATUS",
@@ -489,6 +501,7 @@ export function classifyAcrioInboundIntent(
 
   if (
     hasDomainProductNoun ||
+    /\bacrylic\b/i.test(lower) ||
     /\b(stage|auditorium|church|school|classroom|college|university|conference|seminar|hotel|restaurant|cafe|banquet|hospital|clinic|retail|shop|showroom|exhibition|event|ceremony|convocation|wedding|office|reception|counter|cloudy|rough\s*edge|white\s*edge|bubble|crack|warping|scratch|yellow)\b/i.test(
       lower
     )

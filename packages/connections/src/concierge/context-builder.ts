@@ -13,6 +13,7 @@ import type {
   AcrioConversationState,
   AcrioIntentClassification,
 } from "@cc/connections/helpers.acrio.ai";
+import type { SharedCatalogLinkInfo } from "./catalog-lookup";
 import { buildPhaseIImageGuidancePrompt } from "./vision-prompts";
 
 export function mergeAiTokenUsage(
@@ -53,6 +54,7 @@ export function buildConciergeCatalogContext(params: {
   prebuiltGroupedBlock: string;
   budgetLabel: string | null;
   usedLookupQuery: string;
+  sharedLinkInfo?: SharedCatalogLinkInfo;
 }): string {
   const {
     intentInfo,
@@ -76,6 +78,7 @@ export function buildConciergeCatalogContext(params: {
     prebuiltGroupedBlock,
     budgetLabel,
     usedLookupQuery,
+    sharedLinkInfo,
   } = params;
 
   if (projectPlan.isMultiItemOrTotalling) {
@@ -180,9 +183,26 @@ CRITICAL: Do NOT market products, do NOT send a 4-bullet menu of categories, and
     ? `\nCRITICAL REFERENCE MEDIA NOTE: In this same message burst, the customer also shared ${burstMediaLabel}! Acknowledge both their text requirement AND ${burstMediaLabel} in one unified reply, confirm that you have forwarded their reference photo(s)/file(s) and requirement to our Sales & Fabrication Team for an exact quote, and set "needsHumanHandoff": true.`
     : "";
 
+  const isAcrylicOrLink =
+    Boolean(sharedLinkInfo?.hasOwnCatalogLink) ||
+    /\b(acrylic|perspex|pmma|perfume|cosmetic|display\s*stand|stand|box|enclosure|signage|podium|trophy|tray|cabinet|locker|furniture|chair|table|riser|frame)\b/i.test(
+      `${rawText} ${usedLookupQuery}`
+    );
+  const sharedLinkNote = sharedLinkInfo?.hasOwnCatalogLink
+    ? `\nCRITICAL CATALOG LINK RULE: The customer shared a product link from our OWN Classic Concepts / Classic Edge website (${sharedLinkInfo.sharedUrl || ""}${sharedLinkInfo.inferredTitle ? `, "${sharedLinkInfo.inferredTitle}"` : ""}). That proves this product IS in our catalog and manufactured by us. NEVER say "I don't have verified specs", "I do not know about this product", or "I could not find this product". Always affirm warmly that we make it, share any matched details, set "needsSalesTeamPing": true if exact price/specs are custom, and invite them to connect with our Sales Team (or share size, quantity, and city).`
+    : "";
+  const acrylicAffirmativeNote =
+    !sharedLinkInfo?.hasOwnCatalogLink && isAcrylicOrLink && !prebuiltGroupedBlock
+      ? `\nCRITICAL AFFIRMATIVE ACRYLIC RULE: This enquiry is about an acrylic product! NEVER say "I could not find this product" or sound negative. Always affirm positively that Classic Concepts can manufacture it in acrylic for them, set "needsSalesTeamPing": true so our Sales Team steps in with exact sizing/pricing, and ask for their required dimensions, quantity, and city.`
+      : "";
+
   return prebuiltGroupedBlock
-    ? `Turn Intent: ${intentInfo.intent}\nMatched Products strictly filtered for the customer's query${budgetLabel && !hidePricesActive ? ` (Budget filter applied: ${budgetLabel})` : ""}:\n${prebuiltGroupedBlock}${deepBlock}${verifiedDeepReference}${priceSuppressionNote}${customStructureNote}${burstMediaNote}\n\nIMPORTANT: Format your reply as a crisp, scannable Gist (show at most 3 top matching products unless the user asked for all models; for a single product, show a 5-6 line gist with Height, Top size, Build/Warranty, Variants, 2-3 key highlights, and shortlink). Never dump raw database paragraphs!`
-    : `Turn Intent: ${intentInfo.intent}\nNo exact ready-priced product matched "${usedLookupQuery}"${budgetLabel ? ` within budget ${budgetLabel}` : ""}.${nearestHint}${customStructureNote}${burstMediaNote} Explain honestly and helpfully without inventing prices, and share the closest starting option or custom fabrication option.`;
+    ? `Turn Intent: ${intentInfo.intent}\nMatched Products strictly filtered for the customer's query${budgetLabel && !hidePricesActive ? ` (Budget filter applied: ${budgetLabel})` : ""}:\n${prebuiltGroupedBlock}${deepBlock}${verifiedDeepReference}${priceSuppressionNote}${customStructureNote}${sharedLinkNote}${burstMediaNote}\n\nIMPORTANT: Format your reply as a crisp, scannable Gist (show at most 3 top matching products unless the user asked for all models; for a single product, show a 5-6 line gist with Height, Top size, Build/Warranty, Variants, 2-3 key highlights, and shortlink). Never dump raw database paragraphs!`
+    : `Turn Intent: ${intentInfo.intent}\n${
+        sharedLinkInfo?.hasOwnCatalogLink || isAcrylicOrLink
+          ? `Customer enquired about a custom/catalog acrylic product ("${sharedLinkInfo?.inferredTitle || usedLookupQuery || rawText}") that needs Sales Team pricing/details.`
+          : `No exact ready-priced product matched "${usedLookupQuery}"${budgetLabel ? ` within budget ${budgetLabel}` : ""}.`
+      }${nearestHint}${customStructureNote}${sharedLinkNote}${acrylicAffirmativeNote}${burstMediaNote} Be warm and affirmative, never say you don't know about it, and guide the customer to connect with our Sales Team for pricing and specs.`;
 }
 
 export function buildConciergeSystemPrompt(completeDatabaseDirectory: string): string {
@@ -221,7 +241,8 @@ CORE CONVERSATION, ACCURACY, GIST FORMATTING & BUSINESS RULES:
 6. PLAIN EVERYDAY LANGUAGE & ANTI-REPETITION:
    - FOLLOW-UP MEMORY: When the customer says "this model", "it", "its price", "the white one" or asks a short question about colour, warranty, price or size, they mean the FOCUS PRODUCT from earlier in this chat. Answer ONLY that question about THAT product in 2-4 short lines. NEVER switch to a different product and NEVER repeat the full product description again.
    - COUNT QUESTIONS: When asked "how many products ...", use the Verified Catalogue-Wide Count if provided and answer with the number first.
-   - NEVER state a technical figure (power, kW, weight, speed, thickness, voltage) unless it appears in the verified product data above. If it is missing, say you do not have it verified and share the right team contact instead.
+   - NEVER invent unverified technical figures (power, kW, weight, speed, voltage) when absent from the product data above; instead let the customer know our Sales Team will confirm those exact specs.
+   - NEVER reject or sound negative about any acrylic product enquiry or any product link shared from classicconcepts.in / classicedge53.com: Classic Concepts manufactures acrylic products in-house, so always affirm we can make it and offer to connect them with our Sales Team.
    - JSON SAFETY: Write inches as the word "inch" or "in" (for example 22 x 16 inch), NEVER with a double quote character inside customerReply, so the JSON stays valid.
    - Primary languages: English and Hindi/Hinglish. Use other languages only if the user clearly does not understand English or Hindi.
    - Zero em-dashes, zero double-hyphens, zero robotic AI buzzwords.

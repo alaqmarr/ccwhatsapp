@@ -40,6 +40,11 @@ import type {
   AcrioTurnParams,
 } from "@cc/connections/interactive.acrio.ai";
 import {
+  ACRYLIC_ENQUIRY_RE,
+  hasNegativeProductWording,
+  type SharedCatalogLinkInfo,
+} from "./catalog-lookup";
+import {
   buildConciergeCatalogContext,
   buildConciergeSystemPrompt,
   mergeAiTokenUsage,
@@ -73,6 +78,7 @@ export async function runConciergeClaudeTurn(ctx: {
   budgetFallbackLowestItem: MainWebsiteProduct | null;
   prebuiltGroupedBlock: string;
   podiumSubCategoriesText: string;
+  sharedLinkInfo?: SharedCatalogLinkInfo;
   smartCategory: string;
   priority: "URGENT" | "HIGH" | "NORMAL";
   hidePricesActive: boolean;
@@ -121,6 +127,7 @@ export async function runConciergeClaudeTurn(ctx: {
     budgetFallbackLowestItem,
     prebuiltGroupedBlock,
     podiumSubCategoriesText,
+    sharedLinkInfo,
     smartCategory,
     priority,
     hidePricesActive,
@@ -232,6 +239,7 @@ export async function runConciergeClaudeTurn(ctx: {
       prebuiltGroupedBlock,
       budgetLabel,
       usedLookupQuery,
+      sharedLinkInfo,
     });
 
     const stateSummaryLine = `Active Conversation Memory: product="${convState.primaryProductQuery || "unspecified"}", family="${convState.productFamily || "open"}", category="${smartCategory}", budget="${hidePricesActive ? "HIDE_PRICES_ACTIVE" : budgetLabel || "open"}", preferCheapest=${Boolean(convState.preferCheapest)}, switchedProductThisTurn=${Boolean(convState.switchedThisTurn)}, customerProfile="${customerProfileInfo.customerProfile}", languageMode="${customerProfileInfo.languageMode}"`;
@@ -402,6 +410,15 @@ ${rawText}`;
           alreadyGreeted,
           params.customerName
         );
+        if (
+          (sharedLinkInfo?.hasOwnCatalogLink ||
+            ACRYLIC_ENQUIRY_RE.test(`${rawText} ${usedLookupQuery}`)) &&
+          hasNegativeProductWording(rawFormatted)
+        ) {
+          lastAiError = "Blocked negative wording on catalog link or acrylic enquiry.";
+          addStep("Blocked negative AI wording and used affirmative reply", lastAiError, "WARN");
+          return { ok: false, lastAiError, lastUsage };
+        }
         if (hidePricesActive) {
           rawFormatted = rawFormatted
             .replace(/\s*\((?:₹|Rs\.?|INR)\s*[\d,]+(?:\s*,\s*MRP\s*₹[\d,]+)?\)/gi, "")

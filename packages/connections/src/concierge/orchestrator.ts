@@ -29,7 +29,10 @@ import {
   buildCallbackSlotInteractive,
   decorateAcrioReplyWithInteractive,
 } from "@cc/connections/interactive.acrio.ai";
-import { executeConciergeCatalogLookup } from "./catalog-lookup";
+import {
+  ACRYLIC_ENQUIRY_RE,
+  executeConciergeCatalogLookup,
+} from "./catalog-lookup";
 import { buildConciergeFallbackReply } from "./fallback-engine";
 import {
   handleImmediateHandoffTurn,
@@ -505,6 +508,16 @@ async function runAcrioAutonomousTurnCore(
     needsSalesTeamPing = true;
     salesTeamPingNote = `ACRIO Consultative Ping: Customer asked about bulk/custom pricing or discount ("${rawText.slice(0, 140)}"). ACRIO stays assigned; drop a single reply if special pricing applies.`;
   }
+  if (
+    !needsSalesTeamPing &&
+    lookup.sharedLinkInfo.hasOwnCatalogLink &&
+    !(lookup.top?.basePrice && lookup.top.basePrice > 0)
+  ) {
+    const prodTitle =
+      lookup.top?.name || lookup.sharedLinkInfo.inferredTitle || "this product";
+    needsSalesTeamPing = true;
+    salesTeamPingNote = `ACRIO Sales Ping: Customer shared Classic Concepts / Classic Edge link for "${prodTitle.slice(0, 90)}". Please confirm pricing, sizes, and lead time.`;
+  }
 
   const ZERO_AI_DETERMINISTIC_INTENTS = new Set<string>([
     "GREETING",
@@ -529,7 +542,14 @@ async function runAcrioAutonomousTurnCore(
     !visionAnalysis &&
     !hasBurstReferenceMedia &&
     !(lookup.budgetFallbackLowestPrice && lookup.budgetFallbackLowestItem);
-  if ((intentInfo.intent === "UNKNOWN_QUERY" || isZeroMatchLookup) && params.uiSink) {
+  const isAffirmativeFallbackEligible =
+    lookup.sharedLinkInfo.hasOwnCatalogLink ||
+    ACRYLIC_ENQUIRY_RE.test(`${rawText} ${lookup.usedLookupQuery}`);
+  if (
+    (intentInfo.intent === "UNKNOWN_QUERY" ||
+      (isZeroMatchLookup && !isAffirmativeFallbackEligible)) &&
+    params.uiSink
+  ) {
     (params.uiSink as AcrioUiSink & { skipInteractiveOverride?: boolean }).skipInteractiveOverride = true;
   }
   const canResolveZeroCostDeterministically =
@@ -565,6 +585,7 @@ async function runAcrioAutonomousTurnCore(
       budgetFallbackLowestItem: lookup.budgetFallbackLowestItem,
       prebuiltGroupedBlock,
       podiumSubCategoriesText,
+      sharedLinkInfo: lookup.sharedLinkInfo,
       smartCategory: lookup.smartCategory,
       priority: lookup.priority,
       hidePricesActive,
@@ -611,6 +632,7 @@ async function runAcrioAutonomousTurnCore(
     budgetFallbackLowestItem: lookup.budgetFallbackLowestItem,
     prebuiltGroupedBlock,
     podiumSubCategoriesText,
+    sharedLinkInfo: lookup.sharedLinkInfo,
     smartCategory: lookup.smartCategory,
     priority: lookup.priority,
     hidePricesActive,
@@ -659,6 +681,7 @@ async function runAcrioAutonomousTurnCore(
     budgetFallbackLowestItem: lookup.budgetFallbackLowestItem,
     prebuiltGroupedBlock,
     podiumSubCategoriesText,
+    sharedLinkInfo: lookup.sharedLinkInfo,
     smartCategory: lookup.smartCategory,
     priority: lookup.priority,
     hidePricesActive,
