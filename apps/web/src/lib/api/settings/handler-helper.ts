@@ -11,8 +11,6 @@ import { socketHub } from "@cc/sockets";
 import { RATING_PUBLIC_ORIGIN } from "@cc/ui";
 import { getCurrentUser } from "@/lib/session";
 
-export const dynamic = "force-dynamic";
-
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user.role, "settings:organization", user.status)) {

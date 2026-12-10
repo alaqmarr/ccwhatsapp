@@ -3,9 +3,15 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +220,316 @@ func TestNotificationsAndProfileAuthGuards(t *testing.T) {
 	past := time.Now().Add(-10 * time.Minute).UTC().Format(time.RFC3339Nano)
 	if got := resolveEffectiveAvailabilityStatus("LUNCH", &past, time.Now()); got != "ONLINE" {
 		t.Fatalf("expected expired LUNCH to resolve to ONLINE, got %s", got)
+	}
+}
+
+func TestRateHandlerAndValidation(t *testing.T) {
+	if got, ok := validateRatingRedirectURL("g.page/r/classic-concepts/review"); !ok || got != "https://g.page/r/classic-concepts/review" {
+		t.Fatalf("expected normalized https review URL, got ok=%v url=%q", ok, got)
+	}
+	if _, ok := validateRatingRedirectURL("javascript:alert(1)"); ok {
+		t.Fatal("expected javascript: URL to be rejected")
+	}
+	if _, ok := validateRatingRedirectURL("https://rate.ccapl.cc/loop"); ok {
+		t.Fatal("expected self-redirect rate.ccapl.cc to be rejected")
+	}
+
+	app := newStubApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/rate", nil)
+	rec := httptest.NewRecorder()
+	HandleRateGET(app, rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 HTML when unconfigured, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "text/html") || !strings.Contains(rec.Body.String(), "classicconcepts.in") {
+		t.Fatalf("unexpected fallback /rate HTML headers/body: %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestTrackingLookupValidation(t *testing.T) {
+	app := newStubApp(t)
+
+	reqEmpty := httptest.NewRequest(http.MethodGet, "/api/tracking/lookup", nil)
+	recEmpty := httptest.NewRecorder()
+	HandleTrackingLookupGET(app, recEmpty, reqEmpty)
+	if recEmpty.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty GET order, got %d", recEmpty.Code)
+	}
+
+	reqPostEmpty := httptest.NewRequest(http.MethodPost, "/api/tracking/lookup", bytes.NewBufferString(`{"order":""}`))
+	recPostEmpty := httptest.NewRecorder()
+	HandleTrackingLookupPOST(app, recPostEmpty, reqPostEmpty)
+	if recPostEmpty.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty POST order, got %d", recPostEmpty.Code)
+	}
+
+	reqMiss := httptest.NewRequest(http.MethodGet, "/api/tracking/lookup?order=CC-MISSING-1", nil)
+	recMiss := httptest.NewRecorder()
+	HandleTrackingLookupGET(app, recMiss, reqMiss)
+	if recMiss.Code != http.StatusOK || !strings.Contains(recMiss.Body.String(), `"found":false`) {
+		t.Fatalf("expected 200 found:false when pool is nil, got %d %s", recMiss.Code, recMiss.Body.String())
+	}
+}
+
+func TestMediaHandlerGuardsAndLocalStream(t *testing.T) {
+	app := newStubApp(t)
+	uploadsDir := t.TempDir()
+	app.Cfg.UploadsDir = uploadsDir
+
+	// 400 on path traversal
+	for _, bad := range []string{"../../etc/passwd", "a%2Fb", "..\\win.ini"} {
+		req := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/bad", nil), "staff-tok")
+		rec := httptest.NewRecorder()
+		HandleMediaGET(app, rec, req, bad)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for traversal ID %q, got %d", bad, rec.Code)
+		}
+	}
+
+	// 401 unauthenticated
+	unauthRec := httptest.NewRecorder()
+	HandleMediaGET(app, unauthRec, httptest.NewRequest(http.MethodGet, "/api/media/sim_1", nil), "sim_1")
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthenticated, got %d", unauthRec.Code)
+	}
+
+	// 403 pending approval
+	pendRec := httptest.NewRecorder()
+	HandleMediaGET(app, pendRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/media/sim_1", nil), "pending-tok"), "sim_1")
+	if pendRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for pending account, got %d", pendRec.Code)
+	}
+
+	// 200 on sim_ SVG + 304 on ETag match
+	simReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/sim_test_1", nil), "staff-tok")
+	simRec := httptest.NewRecorder()
+	HandleMediaGET(app, simRec, simReq, "sim_test_1")
+	if simRec.Code != http.StatusOK || !strings.Contains(simRec.Header().Get("Content-Type"), "image/svg+xml") {
+		t.Fatalf("expected 200 SVG for sim_test_1, got %d %q", simRec.Code, simRec.Header().Get("Content-Type"))
+	}
+	simEtag := simRec.Header().Get("ETag")
+	sim304Req := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/sim_test_1", nil), "staff-tok")
+	sim304Req.Header.Set("If-None-Match", simEtag)
+	sim304Rec := httptest.NewRecorder()
+	HandleMediaGET(app, sim304Rec, sim304Req, "sim_test_1")
+	if sim304Rec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 on matching ETag, got %d", sim304Rec.Code)
+	}
+
+	// Local disk upload streaming: 200, 206, suffix 206, 416, 304, download disposition, HEAD
+	mediaID := "local_unit_test_1"
+	payload := []byte("0123456789ABCDEF")
+	storedName := mediaID + "_sample.bin"
+	if err := os.WriteFile(filepath.Join(uploadsDir, storedName), payload, 0o644); err != nil {
+		t.Fatalf("failed to write test binary: %v", err)
+	}
+	metaBytes, _ := json.Marshal(localMediaMeta{
+		FileName:       "sample.bin",
+		StoredFileName: storedName,
+		MimeType:       "application/octet-stream",
+	})
+	if err := os.WriteFile(filepath.Join(uploadsDir, mediaID+".json"), metaBytes, 0o644); err != nil {
+		t.Fatalf("failed to write test meta: %v", err)
+	}
+
+	fullRec := httptest.NewRecorder()
+	HandleMediaGET(app, fullRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID+"?download=1&filename=Specs.pdf", nil), "staff-tok"), mediaID)
+	if fullRec.Code != http.StatusOK || fullRec.Body.String() != string(payload) {
+		t.Fatalf("expected 200 full payload, got %d %q", fullRec.Code, fullRec.Body.String())
+	}
+	if !strings.Contains(fullRec.Header().Get("Content-Disposition"), `attachment; filename="Specs.pdf"`) {
+		t.Fatalf("unexpected Content-Disposition: %q", fullRec.Header().Get("Content-Disposition"))
+	}
+	localEtag := fullRec.Header().Get("ETag")
+
+	partReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), "staff-tok")
+	partReq.Header.Set("Range", "bytes=0-4")
+	partRec := httptest.NewRecorder()
+	HandleMediaGET(app, partRec, partReq, mediaID)
+	if partRec.Code != http.StatusPartialContent || partRec.Body.String() != "01234" {
+		t.Fatalf("expected 206 01234, got %d %q", partRec.Code, partRec.Body.String())
+	}
+
+	sufReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), "staff-tok")
+	sufReq.Header.Set("Range", "bytes=-4")
+	sufRec := httptest.NewRecorder()
+	HandleMediaGET(app, sufRec, sufReq, mediaID)
+	if sufRec.Code != http.StatusPartialContent || sufRec.Body.String() != "CDEF" {
+		t.Fatalf("expected 206 CDEF, got %d %q", sufRec.Code, sufRec.Body.String())
+	}
+
+	badRangeReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), "staff-tok")
+	badRangeReq.Header.Set("Range", "bytes=999-1000")
+	badRangeRec := httptest.NewRecorder()
+	HandleMediaGET(app, badRangeRec, badRangeReq, mediaID)
+	if badRangeRec.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("expected 416 for invalid range, got %d", badRangeRec.Code)
+	}
+
+	etagReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), "staff-tok")
+	etagReq.Header.Set("If-None-Match", localEtag)
+	etagRec := httptest.NewRecorder()
+	HandleMediaGET(app, etagRec, etagReq, mediaID)
+	if etagRec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified, got %d", etagRec.Code)
+	}
+
+	headReq := withCookie(httptest.NewRequest(http.MethodHead, "/api/media/"+mediaID, nil), "staff-tok")
+	headRec := httptest.NewRecorder()
+	HandleMediaGET(app, headRec, headReq, mediaID)
+	if headRec.Code != http.StatusOK || headRec.Body.Len() != 0 || headRec.Header().Get("Content-Length") != "16" {
+		t.Fatalf("expected HEAD 200 with Content-Length=16 and empty body, got %d len=%d cl=%q", headRec.Code, headRec.Body.Len(), headRec.Header().Get("Content-Length"))
+	}
+}
+
+func TestWebhookHandlerVerificationAndSignature(t *testing.T) {
+	app := newStubApp(t)
+	app.Cfg.WebhookVerifyToken = "unit_verify_tok"
+	app.Cfg.MetaAppSecret = "unit_app_secret"
+
+	// GET bad token -> 403
+	badVerifyRec := httptest.NewRecorder()
+	HandleWebhookGET(app, badVerifyRec, httptest.NewRequest(http.MethodGet, "/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=abc", nil))
+	if badVerifyRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on bad verify token, got %d", badVerifyRec.Code)
+	}
+
+	// GET valid token -> 200 challenge
+	okVerifyRec := httptest.NewRecorder()
+	HandleWebhookGET(app, okVerifyRec, httptest.NewRequest(http.MethodGet, "/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=unit_verify_tok&hub.challenge=ch_123", nil))
+	if okVerifyRec.Code != http.StatusOK || okVerifyRec.Body.String() != "ch_123" {
+		t.Fatalf("expected 200 ch_123, got %d %q", okVerifyRec.Code, okVerifyRec.Body.String())
+	}
+
+	sign := func(raw []byte) string {
+		mac := hmac.New(sha256.New, []byte("unit_app_secret"))
+		mac.Write(raw)
+		return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	}
+
+	// POST forged signature -> 401
+	forgedReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewBufferString(`{"entry":[]}`))
+	forgedReq.Header.Set("X-Hub-Signature-256", "sha256=deadbeef")
+	forgedRec := httptest.NewRecorder()
+	HandleWebhookPOST(app, forgedRec, forgedReq)
+	if forgedRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on invalid HMAC, got %d", forgedRec.Code)
+	}
+
+	// POST invalid JSON with valid HMAC -> 400
+	badJSON := []byte(`{"entry": [bad`)
+	badJSONReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewReader(badJSON))
+	badJSONReq.Header.Set("X-Hub-Signature-256", sign(badJSON))
+	badJSONRec := httptest.NewRecorder()
+	HandleWebhookPOST(app, badJSONRec, badJSONReq)
+	if badJSONRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad JSON, got %d", badJSONRec.Code)
+	}
+
+	// POST valid JSON + valid HMAC -> 200
+	validJSON := []byte(`{"object":"whatsapp_business_account","entry":[]}`)
+	validReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewReader(validJSON))
+	validReq.Header.Set("X-Hub-Signature-256", sign(validJSON))
+	validRec := httptest.NewRecorder()
+	HandleWebhookPOST(app, validRec, validReq)
+	if validRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on valid webhook POST, got %d %s", validRec.Code, validRec.Body.String())
+	}
+}
+
+func TestSettingsAuthAndValidation(t *testing.T) {
+	app := newStubApp(t)
+
+	// STAFF cannot open Settings (403)
+	sReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/settings", nil), "staff-tok")
+	sRec := httptest.NewRecorder()
+	HandleSettingsGET(app, sRec, sReq)
+	if sRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on /api/settings, got %d", sRec.Code)
+	}
+
+	if got := maskProviderKey(""); got != "" {
+		t.Fatalf("expected empty mask, got %q", got)
+	}
+	if got := maskProviderKey("gsk_1234567890abcdefgh"); got != "gsk_1234...efgh" {
+		t.Fatalf("unexpected key mask: %q", got)
+	}
+
+	if _, errMsg := validateVoiceSttInput(storedVoiceSttRow{}, false, false, "bad-openai", "", "Admin"); errMsg == "" {
+		t.Fatal("expected invalid OpenAI prefix to return validation error")
+	}
+	if _, errMsg := validateVoiceSttInput(storedVoiceSttRow{}, false, false, "", "bad-groq", "Admin"); errMsg == "" {
+		t.Fatal("expected invalid Groq prefix to return validation error")
+	}
+	validRow, errMsg := validateVoiceSttInput(storedVoiceSttRow{}, false, false, "sk-validtestkey1234567890", "gsk_validtestkey123456789", "Admin")
+	if errMsg != "" || validRow.OpenAiApiKey == "" || validRow.GroqApiKey == "" {
+		t.Fatalf("expected valid STT keys, got err=%q", errMsg)
+	}
+}
+
+func TestProfilePasswordValidation(t *testing.T) {
+	app := newStubApp(t)
+
+	// Unauthenticated blocked with 401
+	unauthRec := httptest.NewRecorder()
+	HandleProfilePasswordPOST(app, unauthRec, httptest.NewRequest(http.MethodPost, "/api/profile/password", bytes.NewBufferString(`{"currentPassword":"old","newPassword":"newpassword1"}`)))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth, got %d", unauthRec.Code)
+	}
+
+	// Too short password rejected 400
+	shortReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/password", bytes.NewBufferString(`{"currentPassword":"old","newPassword":"123"}`)), "staff-tok")
+	shortRec := httptest.NewRecorder()
+	HandleProfilePasswordPOST(app, shortRec, shortReq)
+	if shortRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on short password, got %d", shortRec.Code)
+	}
+
+	// Same password rejected 400
+	sameReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/password", bytes.NewBufferString(`{"currentPassword":"SamePass123","newPassword":"SamePass123"}`)), "staff-tok")
+	sameRec := httptest.NewRecorder()
+	HandleProfilePasswordPOST(app, sameRec, sameReq)
+	if sameRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on identical password, got %d", sameRec.Code)
+	}
+}
+
+func TestAiLogsAuthGuardsAndFormatter(t *testing.T) {
+	app := newStubApp(t)
+	app.Cfg.EcosystemBridgeKey = "unit_bridge_key"
+	app.Cfg.NodeEnv = "production"
+	app.Cfg.AiLogsFilePath = filepath.Join(t.TempDir(), "ai.logs")
+
+	// Missing/invalid bridge key in production -> 401
+	unauthRec := httptest.NewRecorder()
+	HandleInternalAiLogsPOST(app, unauthRec, httptest.NewRequest(http.MethodPost, "/api/internal/ai-logs", bytes.NewBufferString(`{"feature":"Test"}`)))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without bridge key in production, got %d", unauthRec.Code)
+	}
+
+	// Valid bridge key -> 200
+	validReq := httptest.NewRequest(http.MethodPost, "/api/internal/ai-logs", bytes.NewBufferString(`{"feature":"UnitTest","question":"Hi","response":"Hello","tokenUsage":{"inputTokens":12,"outputTokens":4}}`))
+	validReq.Header.Set("x-cc-bridge-key", "unit_bridge_key")
+	validRec := httptest.NewRecorder()
+	HandleInternalAiLogsPOST(app, validRec, validReq)
+	if validRec.Code != http.StatusOK || !strings.Contains(validRec.Body.String(), `"count":1`) {
+		t.Fatalf("expected 200 count:1 with valid bridge key, got %d %s", validRec.Code, validRec.Body.String())
+	}
+
+	// STAFF cannot read or delete /api/dev/ai-logs (403)
+	getRec := httptest.NewRecorder()
+	HandleDevAiLogsGET(app, getRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/ai-logs", nil), "staff-tok"))
+	if getRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on /api/dev/ai-logs GET, got %d", getRec.Code)
+	}
+
+	delRec := httptest.NewRecorder()
+	HandleDevAiLogsDELETE(app, delRec, withCookie(httptest.NewRequest(http.MethodDelete, "/api/dev/ai-logs", nil), "staff-tok"))
+	if delRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on /api/dev/ai-logs DELETE, got %d", delRec.Code)
+	}
+
+	if got := formatUtcToIstLogTimestamp("2025-11-15T09:20:00.000Z"); got != "2025-11-15 14:50:00 IST" {
+		t.Fatalf("unexpected IST log timestamp: %q", got)
 	}
 }

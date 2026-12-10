@@ -13,8 +13,6 @@ import {
   serveLocalUploadedMedia,
 } from "@/lib/api/media/storage";
 
-export const dynamic = "force-dynamic";
-
 interface RouteContext {
   params: Promise<{ id: string }>;
 }

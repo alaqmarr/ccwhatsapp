@@ -17,6 +17,7 @@ import {
   processMarketingBroadcastQueue,
 } from "./broadcast-processor";
 import { processWhatsAppStatusReceiptsBatch } from "./message-receipts";
+import { processWhatsAppWebhookPayload } from "../webhook";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
 import { checkAndSendDueTaskReminders } from "./task-reminders";
 import { checkAndSendDailyShiftDigest } from "./shift-digest";
@@ -126,33 +127,45 @@ export function triggerWorkerQueueDrain(): void {
  */
 export async function drainPendingWorkerJobs(): Promise<number> {
   await requeueStaleStaffNoteJobs();
-  const jobs = await claimPendingJobs(undefined, 8);
   let processed = 0;
 
-  for (const job of jobs) {
-    try {
-      if (job.queueName === "backup:midnight_gdrive") {
-        const source =
-          job.payload.triggerSource === "MANUAL_DEV"
-            ? "MANUAL_DEV"
-            : "MIDNIGHT_CRON";
-        const res = await executeMultiDatabaseBackup(source);
-        if (!res.ok) throw new Error(res.detailsMessage);
-      } else if (job.queueName === "whatsapp:broadcast") {
-        await executeBroadcastJob(job.payload);
-      } else if (job.queueName === "acrio:staff_note_answer") {
-        await runStaffNoteAnswerJob(job.payload);
-      } else if (job.queueName === "webhook:status_receipts") {
-        const statuses = Array.isArray(job.payload.statuses)
-          ? job.payload.statuses
-          : [];
-        await processWhatsAppStatusReceiptsBatch(statuses);
+  for (let pass = 0; pass < 5; pass++) {
+    const jobs = await claimPendingJobs(undefined, 10);
+    if (jobs.length === 0) break;
+
+    for (const job of jobs) {
+      try {
+        if (job.queueName === "backup:midnight_gdrive") {
+          const source =
+            job.payload.triggerSource === "MANUAL_DEV"
+              ? "MANUAL_DEV"
+              : "MIDNIGHT_CRON";
+          const res = await executeMultiDatabaseBackup(source);
+          if (!res.ok) throw new Error(res.detailsMessage);
+        } else if (job.queueName === "whatsapp:broadcast") {
+          await executeBroadcastJob(job.payload);
+        } else if (job.queueName === "acrio:staff_note_answer") {
+          await runStaffNoteAnswerJob(job.payload);
+        } else if (job.queueName === "webhook:status_receipts") {
+          const statuses = Array.isArray(job.payload.statuses)
+            ? job.payload.statuses
+            : [];
+          await processWhatsAppStatusReceiptsBatch(statuses);
+        } else if (job.queueName === "webhook:events") {
+          await processWhatsAppWebhookPayload(
+            job.payload.payload,
+            String(job.payload.receivedAt || new Date().toISOString()),
+            { asyncStatusReceipts: false }
+          );
+        }
+        await completeJob(job.id);
+        processed++;
+      } catch (err: any) {
+        await failJob(job, err?.message || "Worker job error");
       }
-      await completeJob(job.id);
-      processed++;
-    } catch (err: any) {
-      await failJob(job, err?.message || "Worker job error");
     }
+
+    if (jobs.length < 10) break;
   }
 
   await recordWorkerHeartbeat("cc-primary-worker", "ONLINE", processed, {

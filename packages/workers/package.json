@@ -12,6 +12,7 @@
     "@cc/connections": "*",
     "@cc/database": "*",
     "@cc/queue": "*",
-    "@cc/sockets": "*"
+    "@cc/sockets": "*",
+    "@cc/storage": "*"
   }
 }

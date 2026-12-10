@@ -34,6 +34,12 @@ type InternalTeamPhoneEntry struct {
 	PhoneKey   string
 }
 
+type FacebookConfig struct {
+	SystemUserAccessToken string
+	MetaAppSecret         string
+	WebhookVerifyToken    string
+}
+
 type App struct {
 	Cfg           *config.Config
 	Pool          *pgxpool.Pool
@@ -49,6 +55,10 @@ type App struct {
 	TeamMapMu      sync.RWMutex
 	TeamMapCached  map[string]InternalTeamPhoneEntry
 	TeamMapExpires time.Time
+
+	FacebookCfgMu      sync.RWMutex
+	FacebookCfgCached  FacebookConfig
+	FacebookCfgExpires time.Time
 }
 
 var (
@@ -159,6 +169,68 @@ func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken 
 		return nil
 	}
 	return u
+}
+
+func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
+	a.FacebookCfgMu.RLock()
+	if time.Now().Before(a.FacebookCfgExpires) {
+		cached := a.FacebookCfgCached
+		a.FacebookCfgMu.RUnlock()
+		return cached
+	}
+	a.FacebookCfgMu.RUnlock()
+
+	cfg := FacebookConfig{}
+	if a.Cfg != nil {
+		cfg.SystemUserAccessToken = strings.TrimSpace(a.Cfg.MetaAccessToken)
+		cfg.MetaAppSecret = strings.TrimSpace(a.Cfg.MetaAppSecret)
+		cfg.WebhookVerifyToken = strings.TrimSpace(a.Cfg.WebhookVerifyToken)
+	}
+	if cfg.WebhookVerifyToken == "" {
+		cfg.WebhookVerifyToken = "cc_whatsapp_verify_2026"
+	}
+
+	if a.Pool != nil {
+		var rawJSON string
+		err := a.Pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'facebook_config' LIMIT 1`).Scan(&rawJSON)
+		if err == nil && strings.TrimSpace(rawJSON) != "" {
+			var dbCfg struct {
+				SystemUserAccessToken string `json:"systemUserAccessToken"`
+				MetaAppSecret         string `json:"metaAppSecret"`
+				WebhookVerifyToken    string `json:"webhookVerifyToken"`
+			}
+			if json.Unmarshal([]byte(rawJSON), &dbCfg) == nil {
+				if tok := strings.TrimSpace(dbCfg.SystemUserAccessToken); tok != "" && (cfg.SystemUserAccessToken == "" || isValidProductionToken(tok)) {
+					cfg.SystemUserAccessToken = tok
+				}
+				if sec := strings.TrimSpace(dbCfg.MetaAppSecret); sec != "" {
+					cfg.MetaAppSecret = sec
+				}
+				if vt := strings.TrimSpace(dbCfg.WebhookVerifyToken); vt != "" {
+					cfg.WebhookVerifyToken = vt
+				}
+			}
+		}
+	}
+
+	a.FacebookCfgMu.Lock()
+	a.FacebookCfgCached = cfg
+	a.FacebookCfgExpires = time.Now().Add(30 * time.Second)
+	a.FacebookCfgMu.Unlock()
+	return cfg
+}
+
+func isValidProductionToken(s string) bool {
+	if len(s) < 40 {
+		return false
+	}
+	lower := strings.ToLower(s)
+	for _, bad := range []string{"stress", "dummy", "mock", "_test", "placeholder"} {
+		if strings.Contains(lower, bad) {
+			return false
+		}
+	}
+	return true
 }
 
 func WriteJSON(w http.ResponseWriter, status int, payload any) {

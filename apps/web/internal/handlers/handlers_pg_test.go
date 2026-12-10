@@ -3,15 +3,20 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 
 	"ccwhatsapp-web/internal/config"
 	"ccwhatsapp-web/internal/runtime"
@@ -38,6 +43,7 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 
 	cfg := &config.Config{
 		RepoRoot:             ".",
+		UploadsDir:           t.TempDir(),
 		DatabaseURL:          dsn,
 		RedisDisabled:        true,
 		TrackingPublicOrigin: "https://track.ccapl.cc",
@@ -253,6 +259,405 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleUtmCampaignsDELETE(app, cDelRec, cDel)
 		if cDelRec.Code != http.StatusOK {
 			t.Fatalf("campaigns DELETE expected 200, got %d: %s", cDelRec.Code, cDelRec.Body.String())
+		}
+	}
+
+	// 8. /rate (unconfigured HTML -> configured 307 + click increment -> ?preview=1 no increment)
+	{
+		_, _ = pool.Exec(ctx, `DELETE FROM core_auth.setup_state WHERE key = 'platform_settings'`)
+		rUnconfRec := httptest.NewRecorder()
+		HandleRateGET(app, rUnconfRec, httptest.NewRequest(http.MethodGet, "/rate", nil))
+		if rUnconfRec.Code != http.StatusOK || !strings.Contains(rUnconfRec.Body.String(), "classicconcepts.in") {
+			t.Fatalf("/rate unconfigured expected 200 fallback HTML, got %d", rUnconfRec.Code)
+		}
+
+		_, err := pool.Exec(ctx, `
+			INSERT INTO core_auth.setup_state (key, value_json, updated_at)
+			VALUES ('platform_settings', $1, $2)
+			ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = EXCLUDED.updated_at
+		`, `{"ratingRedirectUrl":"https://g.page/r/cc-s48/review","ratingClickCount":0}`, time.Now().UTC().Format(time.RFC3339Nano))
+		if err != nil {
+			t.Fatalf("failed to seed platform_settings: %v", err)
+		}
+
+		rRedirRec := httptest.NewRecorder()
+		HandleRateGET(app, rRedirRec, httptest.NewRequest(http.MethodGet, "/rate", nil))
+		if rRedirRec.Code != http.StatusTemporaryRedirect || rRedirRec.Header().Get("Location") != "https://g.page/r/cc-s48/review" {
+			t.Fatalf("/rate configured expected 307 to g.page, got %d %q", rRedirRec.Code, rRedirRec.Header().Get("Location"))
+		}
+
+		rPrevRec := httptest.NewRecorder()
+		HandleRateGET(app, rPrevRec, httptest.NewRequest(http.MethodGet, "/rate?preview=1", nil))
+		if rPrevRec.Code != http.StatusTemporaryRedirect {
+			t.Fatalf("/rate?preview=1 expected 307, got %d", rPrevRec.Code)
+		}
+
+		var rawPlatform string
+		if err := pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' LIMIT 1`).Scan(&rawPlatform); err != nil {
+			t.Fatalf("failed to query platform_settings: %v", err)
+		}
+		var ps platformSettingsRecord
+		_ = json.Unmarshal([]byte(rawPlatform), &ps)
+		if ps.RatingClickCount != 1 {
+			t.Fatalf("expected ratingClickCount=1 (preview must not increment), got %d", ps.RatingClickCount)
+		}
+	}
+
+	// 9. /api/tracking/lookup (order_trackings + customer_orders auto-upsert + ?redirect=1 + miss)
+	{
+		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+		_, err := pool.Exec(ctx, `
+			INSERT INTO crm_orders.order_trackings (
+				id, order_id, lookup_key, brand, customer_name, items_summary,
+				provider_code, provider_name, awb_number, provider_tracking_url, shipment_status,
+				created_at, updated_at
+			) VALUES (
+				'trk_s48_9001', 'CC-GO-9001', 'cc-go-9001', 'CLASSIC_CONCEPTS', 'S48 Track Client', 'Acrylic Podium',
+				'DELHIVERY', 'Delhivery', 'DEL9001', 'https://www.delhivery.com/track/package/DEL9001', 'DISPATCHED',
+				$1, $1
+			)
+		`, nowISO)
+		if err != nil {
+			t.Fatalf("failed to seed order_trackings: %v", err)
+		}
+
+		_, err = pool.Exec(ctx, `
+			INSERT INTO crm_orders.customer_orders (
+				id, customer_id, customer_phone, order_number, custname, custmobile, itemname, items_summary,
+				quantity, total_amount_inr, courier_name, awb_no, orderstatus, ordered_at
+			) VALUES (
+				'ord_s48_9002', 'cust_s48_9002', '+919800990022', 'CC-GO-9002', 'S48 Order Client', '9800990022', 'Acrylic Stand', 'Acrylic Stand',
+				2, 5000, 'DTDC', 'DTDC22', 'shipped', $1
+			)
+		`, nowISO)
+		if err != nil {
+			t.Fatalf("failed to seed customer_orders: %v", err)
+		}
+
+		tGetRec := httptest.NewRecorder()
+		HandleTrackingLookupGET(app, tGetRec, httptest.NewRequest(http.MethodGet, "/api/tracking/lookup?order=CC-GO-9001", nil))
+		if tGetRec.Code != http.StatusOK || !strings.Contains(tGetRec.Body.String(), `"found":true`) || !strings.Contains(tGetRec.Body.String(), `"action":"REDIRECT"`) {
+			t.Fatalf("tracking GET CC-GO-9001 failed: %d %s", tGetRec.Code, tGetRec.Body.String())
+		}
+
+		tRedirRec := httptest.NewRecorder()
+		HandleTrackingLookupGET(app, tRedirRec, httptest.NewRequest(http.MethodGet, "/api/tracking/lookup?order=CC-GO-9001&redirect=1", nil))
+		if tRedirRec.Code != http.StatusTemporaryRedirect || !strings.Contains(tRedirRec.Header().Get("Location"), "delhivery.com") {
+			t.Fatalf("tracking redirect expected 307 to delhivery, got %d %q", tRedirRec.Code, tRedirRec.Header().Get("Location"))
+		}
+
+		tPostRec := httptest.NewRecorder()
+		HandleTrackingLookupPOST(app, tPostRec, httptest.NewRequest(http.MethodPost, "/api/tracking/lookup", bytes.NewBufferString(`{"order":"CC-GO-9002"}`)))
+		if tPostRec.Code != http.StatusOK || !strings.Contains(tPostRec.Body.String(), `"found":true`) || !strings.Contains(tPostRec.Body.String(), `"providerName":"DTDC"`) {
+			t.Fatalf("tracking POST CC-GO-9002 auto-upsert failed: %d %s", tPostRec.Code, tPostRec.Body.String())
+		}
+
+		tMissRec := httptest.NewRecorder()
+		HandleTrackingLookupGET(app, tMissRec, httptest.NewRequest(http.MethodGet, "/api/tracking/lookup?order=NONEXISTENT_9999", nil))
+		if tMissRec.Code != http.StatusOK || !strings.Contains(tMissRec.Body.String(), `"found":false`) {
+			t.Fatalf("tracking miss expected 200 found:false, got %d %s", tMissRec.Code, tMissRec.Body.String())
+		}
+	}
+
+	// 10. /api/media/[id] (unauth 401 -> auth local file 200 -> 206 byte range)
+	{
+		mediaID := "local_s48_pg_1"
+		binPayload := []byte("HELLO_PG_MEDIA_STREAM")
+		storedName := mediaID + "_clip.txt"
+		if err := os.WriteFile(filepath.Join(app.Cfg.UploadsDir, storedName), binPayload, 0o644); err != nil {
+			t.Fatalf("failed to write test upload: %v", err)
+		}
+		mMeta, _ := json.Marshal(localMediaMeta{
+			FileName:       "clip.txt",
+			StoredFileName: storedName,
+			MimeType:       "text/plain",
+		})
+		if err := os.WriteFile(filepath.Join(app.Cfg.UploadsDir, mediaID+".json"), mMeta, 0o644); err != nil {
+			t.Fatalf("failed to write test upload meta: %v", err)
+		}
+
+		unauthRec := httptest.NewRecorder()
+		HandleMediaGET(app, unauthRec, httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), mediaID)
+		if unauthRec.Code != http.StatusUnauthorized {
+			t.Fatalf("media unauth expected 401, got %d", unauthRec.Code)
+		}
+
+		authRec := httptest.NewRecorder()
+		HandleMediaGET(app, authRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), staffTok), mediaID)
+		if authRec.Code != http.StatusOK || authRec.Body.String() != string(binPayload) {
+			t.Fatalf("media auth expected 200 exact bytes, got %d %q", authRec.Code, authRec.Body.String())
+		}
+
+		rngReq := withCookie(httptest.NewRequest(http.MethodGet, "/api/media/"+mediaID, nil), staffTok)
+		rngReq.Header.Set("Range", "bytes=0-3")
+		rngRec := httptest.NewRecorder()
+		HandleMediaGET(app, rngRec, rngReq, mediaID)
+		if rngRec.Code != http.StatusPartialContent || rngRec.Body.String() != "HELL" {
+			t.Fatalf("media range expected 206 HELL, got %d %q", rngRec.Code, rngRec.Body.String())
+		}
+	}
+
+	// 11. /api/webhooks/whatsapp (GET subscribe + POST HMAC -> status_receipts + webhook:events in queue_jobs.jobs)
+	{
+		whCfg := &config.Config{
+			RepoRoot:           ".",
+			DatabaseURL:        dsn,
+			RedisDisabled:      true,
+			MetaAppSecret:      "s48_test_secret",
+			WebhookVerifyToken: "s48_verify_tok",
+		}
+		whApp := runtime.NewForTest(whCfg, pool, nil, nil, sse.NewHub(nil))
+		whApp.FacebookCfgCached = runtime.FacebookConfig{
+			MetaAppSecret:      "s48_test_secret",
+			WebhookVerifyToken: "s48_verify_tok",
+		}
+		whApp.FacebookCfgExpires = time.Now().Add(time.Minute)
+
+		gOkRec := httptest.NewRecorder()
+		HandleWebhookGET(whApp, gOkRec, httptest.NewRequest(http.MethodGet, "/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=s48_verify_tok&hub.challenge=chal_s48", nil))
+		if gOkRec.Code != http.StatusOK || gOkRec.Body.String() != "chal_s48" {
+			t.Fatalf("webhook GET expected 200 chal_s48, got %d %q", gOkRec.Code, gOkRec.Body.String())
+		}
+
+		gBadRec := httptest.NewRecorder()
+		HandleWebhookGET(whApp, gBadRec, httptest.NewRequest(http.MethodGet, "/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=nope", nil))
+		if gBadRec.Code != http.StatusForbidden {
+			t.Fatalf("webhook GET bad token expected 403, got %d", gBadRec.Code)
+		}
+
+		signS48 := func(b []byte) string {
+			mac := hmac.New(sha256.New, []byte("s48_test_secret"))
+			mac.Write(b)
+			return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		}
+
+		statusPayload := []byte(`{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":"wamid.s48.st1","status":"delivered","timestamp":"1763198400"}]}}]}]}`)
+		stReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewReader(statusPayload))
+		stReq.Header.Set("X-Hub-Signature-256", signS48(statusPayload))
+		stRec := httptest.NewRecorder()
+		HandleWebhookPOST(whApp, stRec, stReq)
+		if stRec.Code != http.StatusOK {
+			t.Fatalf("webhook POST status expected 200, got %d %s", stRec.Code, stRec.Body.String())
+		}
+
+		var stQueueName string
+		if err := pool.QueryRow(ctx, `SELECT queue_name FROM queue_jobs.jobs WHERE queue_name = 'webhook:status_receipts' AND payload_json LIKE '%wamid.s48.st1%' LIMIT 1`).Scan(&stQueueName); err != nil || stQueueName != "webhook:status_receipts" {
+			t.Fatalf("expected queued webhook:status_receipts job in PG, err=%v q=%q", err, stQueueName)
+		}
+
+		eventPayload := []byte(`{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"contacts":[{"profile":{"name":"S48 Inbound"}}],"messages":[{"id":"wamid.s48.in1","from":"919876543210","timestamp":"1763198400","type":"text","text":{"body":"Hello Go webhook"}}]}}]}]}`)
+		evReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewReader(eventPayload))
+		evReq.Header.Set("X-Hub-Signature-256", signS48(eventPayload))
+		evRec := httptest.NewRecorder()
+		HandleWebhookPOST(whApp, evRec, evReq)
+		if evRec.Code != http.StatusOK {
+			t.Fatalf("webhook POST inbound expected 200, got %d %s", evRec.Code, evRec.Body.String())
+		}
+
+		var evQueueName string
+		if err := pool.QueryRow(ctx, `SELECT queue_name FROM queue_jobs.jobs WHERE queue_name = 'webhook:events' AND payload_json LIKE '%wamid.s48.in1%' LIMIT 1`).Scan(&evQueueName); err != nil || evQueueName != "webhook:events" {
+			t.Fatalf("expected queued webhook:events job in PG, err=%v q=%q", err, evQueueName)
+		}
+	}
+
+	// 12. /api/auth/login + /api/profile/password (bcrypt hash, session cookie, password rotation)
+	{
+		var staffEmail string
+		if err := pool.QueryRow(ctx, `
+			SELECT email FROM core_auth.users WHERE whatsapp_number = '+919800112233' LIMIT 1
+		`).Scan(&staffEmail); err != nil || staffEmail == "" {
+			t.Fatalf("failed to find seeded s48 staff user: %v", err)
+		}
+		initHash, err := bcrypt.GenerateFromPassword([]byte("InitialPass123"), 10)
+		if err != nil {
+			t.Fatalf("bcrypt hash failed: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE core_auth.users SET password_hash = $1 WHERE email = $2`, string(initHash), staffEmail); err != nil {
+			t.Fatalf("failed to set bcrypt hash on staff user: %v", err)
+		}
+
+		badLoginRec := httptest.NewRecorder()
+		HandleAuthLoginPOST(app, badLoginRec, httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"`+staffEmail+`","password":"WrongPass999"}`)))
+		if badLoginRec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on wrong password, got %d", badLoginRec.Code)
+		}
+
+		okLoginRec := httptest.NewRecorder()
+		HandleAuthLoginPOST(app, okLoginRec, httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"`+staffEmail+`","password":"InitialPass123","includeToken":true}`)))
+		if okLoginRec.Code != http.StatusOK || !strings.Contains(okLoginRec.Body.String(), `"sessionToken":"ccsess_`) {
+			t.Fatalf("expected 200 with ccsess_ token, got %d %s", okLoginRec.Code, okLoginRec.Body.String())
+		}
+		var loginJson struct {
+			Ok           bool   `json:"ok"`
+			SessionToken string `json:"sessionToken"`
+		}
+		_ = json.Unmarshal(okLoginRec.Body.Bytes(), &loginJson)
+		if len(okLoginRec.Result().Cookies()) == 0 || loginJson.SessionToken == "" {
+			t.Fatalf("expected Set-Cookie and sessionToken on login")
+		}
+
+		wrongPwRec := httptest.NewRecorder()
+		HandleProfilePasswordPOST(app, wrongPwRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/password", bytes.NewBufferString(`{"currentPassword":"NotRight","newPassword":"NewPass123!"}`)), loginJson.SessionToken))
+		if wrongPwRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 on wrong currentPassword, got %d", wrongPwRec.Code)
+		}
+
+		chgPwRec := httptest.NewRecorder()
+		HandleProfilePasswordPOST(app, chgPwRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/profile/password", bytes.NewBufferString(`{"currentPassword":"InitialPass123","newPassword":"NewPass123!"}`)), loginJson.SessionToken))
+		if chgPwRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on password change, got %d %s", chgPwRec.Code, chgPwRec.Body.String())
+		}
+
+		reLoginRec := httptest.NewRecorder()
+		HandleAuthLoginPOST(app, reLoginRec, httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"`+staffEmail+`","password":"NewPass123!"}`)))
+		if reLoginRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 login with updated password, got %d %s", reLoginRec.Code, reLoginRec.Body.String())
+		}
+	}
+
+	// 13. /api/auth/app-handoff (one-time code exchange + replay block)
+	{
+		var devID string
+		if err := pool.QueryRow(ctx, `SELECT id FROM core_auth.users WHERE whatsapp_number = '+919800112244' LIMIT 1`).Scan(&devID); err != nil {
+			t.Fatalf("failed to query dev user id: %v", err)
+		}
+		handoffCode := "handoff_s48_code_0123456789abcdef"
+		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+		expISO := time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339Nano)
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO core_auth.app_handoff_codes (code, user_id, client, expires_at, created_at)
+			VALUES ($1, $2, 'desktop', $3, $4)
+			ON CONFLICT (code) DO UPDATE SET consumed_at = NULL, expires_at = EXCLUDED.expires_at
+		`, handoffCode, devID, expISO, nowISO); err != nil {
+			t.Fatalf("failed to seed app_handoff_codes: %v", err)
+		}
+
+		hRec := httptest.NewRecorder()
+		HandleAuthAppHandoffPOST(app, hRec, httptest.NewRequest(http.MethodPost, "/api/auth/app-handoff", bytes.NewBufferString(`{"code":"`+handoffCode+`"}`)))
+		if hRec.Code != http.StatusOK || !strings.Contains(hRec.Body.String(), `"sessionToken":"ccsess_`) {
+			t.Fatalf("app-handoff expected 200 with sessionToken, got %d %s", hRec.Code, hRec.Body.String())
+		}
+
+		replayRec := httptest.NewRecorder()
+		HandleAuthAppHandoffPOST(app, replayRec, httptest.NewRequest(http.MethodPost, "/api/auth/app-handoff", bytes.NewBufferString(`{"code":"`+handoffCode+`"}`)))
+		if replayRec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected replayed handoff code to return 401, got %d", replayRec.Code)
+		}
+	}
+
+	// 14. /api/auth/verify-email (OTP verify + promote UNVERIFIED_EMAIL -> PENDING_APPROVAL)
+	{
+		unverID := "usr_s48_unver"
+		unverEmail := "s48unver@ccapl.cc"
+		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+		expISO := time.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339Nano)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO core_auth.users (id, name, email, whatsapp_number, password_hash, role, status, created_at)
+			VALUES ($1, 'S48 Unverified', $2, '+919800112255', 'hash', 'STAFF', 'UNVERIFIED_EMAIL', $3)
+			ON CONFLICT (id) DO NOTHING
+		`, unverID, unverEmail, nowISO)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO core_auth.email_verifications (id, user_id, email, otp_code, expires_at, created_at)
+			VALUES ('otp_s48_1', $1, $2, '654321', $3, $4)
+			ON CONFLICT (id) DO UPDATE SET verified_at = NULL, expires_at = EXCLUDED.expires_at
+		`, unverID, unverEmail, expISO, nowISO)
+
+		badOtpRec := httptest.NewRecorder()
+		HandleAuthVerifyEmailPOST(app, badOtpRec, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email", bytes.NewBufferString(`{"email":"`+unverEmail+`","otpCode":"000000"}`)))
+		if badOtpRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 on bad OTP, got %d", badOtpRec.Code)
+		}
+
+		okOtpRec := httptest.NewRecorder()
+		HandleAuthVerifyEmailPOST(app, okOtpRec, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email", bytes.NewBufferString(`{"email":"`+unverEmail+`","otpCode":"654321"}`)))
+		if okOtpRec.Code != http.StatusOK || !strings.Contains(okOtpRec.Body.String(), `"PENDING_APPROVAL"`) {
+			t.Fatalf("expected 200 PENDING_APPROVAL on verify-email, got %d %s", okOtpRec.Code, okOtpRec.Body.String())
+		}
+		if len(okOtpRec.Result().Cookies()) == 0 {
+			t.Fatal("expected Set-Cookie on verify-email")
+		}
+	}
+
+	// 15. /api/settings (STAFF 403 -> DEV invalid key 400 -> DEV POST/PATCH masked keys & URL -> GET)
+	{
+		sGetRec := httptest.NewRecorder()
+		HandleSettingsGET(app, sGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/settings", nil), staffTok))
+		if sGetRec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF on /api/settings, got %d", sGetRec.Code)
+		}
+
+		badSttRec := httptest.NewRecorder()
+		HandleSettingsSave(app, badSttRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/settings", bytes.NewBufferString(`{"voiceStt":{"groqApiKey":"bad-key"}}`)), devTok))
+		if badSttRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 on malformed groqApiKey, got %d", badSttRec.Code)
+		}
+
+		rawGroq := "gsk_s48testsyntheticgroqkey123456"
+		rawOpenAi := "sk-s48testsyntheticopenaikey123456"
+		saveRec := httptest.NewRecorder()
+		HandleSettingsSave(app, saveRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/settings", bytes.NewBufferString(`{"ratingRedirectUrl":"g.page/r/cc-settings-s48/review","voiceStt":{"groqApiKey":"`+rawGroq+`","openaiApiKey":"`+rawOpenAi+`"}}`)), devTok))
+		if saveRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on DEV /api/settings POST, got %d %s", saveRec.Code, saveRec.Body.String())
+		}
+		saveBody := saveRec.Body.String()
+		if strings.Contains(saveBody, rawGroq) || strings.Contains(saveBody, rawOpenAi) || !strings.Contains(saveBody, `"groqConnected":true`) || !strings.Contains(saveBody, `"openaiConnected":true`) {
+			t.Fatalf("expected masked keys in /api/settings response, got: %s", saveBody)
+		}
+
+		patchRec := httptest.NewRecorder()
+		HandleSettingsSave(app, patchRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/settings", bytes.NewBufferString(`{"ratingRedirectUrl":"https://search.google.com/local/writereview?placeid=s48"}`)), devTok))
+		if patchRec.Code != http.StatusOK || !strings.Contains(patchRec.Body.String(), "placeid=s48") {
+			t.Fatalf("expected PATCH /api/settings to update ratingRedirectUrl, got %d %s", patchRec.Code, patchRec.Body.String())
+		}
+	}
+
+	// 16. /api/internal/ai-logs + /api/dev/ai-logs (bridge auth, DB insert/query, raw tail, clear)
+	{
+		aiApp := runtime.NewForTest(&config.Config{
+			RepoRoot:           ".",
+			DatabaseURL:        dsn,
+			RedisDisabled:      true,
+			EcosystemBridgeKey: "s48_bridge_key",
+			NodeEnv:            "production",
+			AiLogsFilePath:     filepath.Join(t.TempDir(), "ai.logs"),
+		}, pool, nil, nil, sse.NewHub(nil))
+
+		unauthLogRec := httptest.NewRecorder()
+		HandleInternalAiLogsPOST(aiApp, unauthLogRec, httptest.NewRequest(http.MethodPost, "/api/internal/ai-logs", bytes.NewBufferString(`{"feature":"Test"}`)))
+		if unauthLogRec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 without bridge key, got %d", unauthLogRec.Code)
+		}
+
+		logReq := httptest.NewRequest(http.MethodPost, "/api/internal/ai-logs", bytes.NewBufferString(`{"id":"ail_s48_1","website":"WHATSAPP_HUB","feature":"S48 Go Test","question":"Quote?","response":"Clean reply","outcomeSource":"LIVE_AI","tokenUsage":{"inputTokens":150,"outputTokens":40}}`))
+		logReq.Header.Set("x-cc-bridge-key", "s48_bridge_key")
+		logRec := httptest.NewRecorder()
+		HandleInternalAiLogsPOST(aiApp, logRec, logReq)
+		if logRec.Code != http.StatusOK || !strings.Contains(logRec.Body.String(), `"count":1`) {
+			t.Fatalf("expected 200 count:1 from /api/internal/ai-logs, got %d %s", logRec.Code, logRec.Body.String())
+		}
+
+		staffLogRec := httptest.NewRecorder()
+		HandleDevAiLogsGET(aiApp, staffLogRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/ai-logs", nil), staffTok))
+		if staffLogRec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for STAFF on /api/dev/ai-logs, got %d", staffLogRec.Code)
+		}
+
+		devLogRec := httptest.NewRecorder()
+		HandleDevAiLogsGET(aiApp, devLogRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/ai-logs?limit=25", nil), devTok))
+		if devLogRec.Code != http.StatusOK || !strings.Contains(devLogRec.Body.String(), "ail_s48_1") {
+			t.Fatalf("expected DEV /api/dev/ai-logs GET to include ail_s48_1, got %d %s", devLogRec.Code, devLogRec.Body.String())
+		}
+
+		rawLogRec := httptest.NewRecorder()
+		HandleDevAiLogsGET(aiApp, rawLogRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/ai-logs?format=raw", nil), devTok))
+		if rawLogRec.Code != http.StatusOK || !strings.Contains(rawLogRec.Header().Get("Content-Type"), "text/plain") {
+			t.Fatalf("expected 200 text/plain on ?format=raw, got %d %q", rawLogRec.Code, rawLogRec.Header().Get("Content-Type"))
+		}
+
+		delLogRec := httptest.NewRecorder()
+		HandleDevAiLogsDELETE(aiApp, delLogRec, withCookie(httptest.NewRequest(http.MethodDelete, "/api/dev/ai-logs", nil), devTok))
+		if delLogRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on DEV /api/dev/ai-logs DELETE, got %d %s", delLogRec.Code, delLogRec.Body.String())
 		}
 	}
 }

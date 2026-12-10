@@ -99,5 +99,20 @@ export {
   triggerWorkerQueueDrain,
 } from "./core/worker-daemon";
 
+export {
+  extractQuotedMediaFromMessageRow,
+  handleInboundMessage,
+  handleSmbMessageEchoes,
+  handleStatusReceipts,
+  handleTemplateStatusUpdate,
+  loadVoiceConversationContext,
+  parseInboundMessageContent,
+  processWhatsAppWebhookPayload,
+  type ExtractedQuotedMedia,
+  type InboundLocationPin,
+  type InboundMediaMeta,
+  type QuotedMediaKind,
+} from "./webhook";
+
 export * from "./staff-notes";
 export * from "./owner-desk";

@@ -11,17 +11,29 @@ import (
 )
 
 type Config struct {
-	Host                 string
-	Port                 string
-	DatabaseURL          string
-	RedisURL             string
-	RedisDisabled        bool
-	NextUpstreamURL      string
-	RepoRoot             string
-	UploadsDir           string
-	WebhookAsyncReceipts bool
-	OwnerWhatsAppRaw     string
-	TrackingPublicOrigin string
+	Host                       string
+	Port                       string
+	DatabaseURL                string
+	RedisURL                   string
+	RedisDisabled              bool
+	NextUpstreamURL            string
+	RepoRoot                   string
+	DataDir                    string
+	UploadsDir                 string
+	WebhookAsyncReceipts       bool
+	OwnerWhatsAppRaw           string
+	TrackingPublicOrigin       string
+	ClassicConceptsInternalURL string
+	ClassicEdgeInternalURL     string
+	EcosystemBridgeKey         string
+	MetaAccessToken            string
+	MetaAppSecret              string
+	WebhookVerifyToken         string
+	RatingPublicOrigin         string
+	AiLogsFilePath             string
+	OpenAiApiKey               string
+	GroqApiKey                 string
+	NodeEnv                    string
 }
 
 func resolveRepoRoot() string {
@@ -111,36 +123,89 @@ func Load() *Config {
 		redisURL = "redis://127.0.0.1:6379/1"
 	}
 
-	dataDir := strings.TrimSpace(os.Getenv("DATABASE_DATA_DIR"))
-	var uploadsDir string
-	if dataDir != "" {
-		abs, err := filepath.Abs(dataDir)
-		if err == nil {
-			uploadsDir = filepath.Join(abs, "uploads")
+	rawDataDir := strings.TrimSpace(os.Getenv("DATABASE_DATA_DIR"))
+	var dataDir string
+	if rawDataDir != "" {
+		if abs, err := filepath.Abs(rawDataDir); err == nil {
+			dataDir = abs
 		} else {
-			uploadsDir = filepath.Join(dataDir, "uploads")
+			dataDir = rawDataDir
 		}
 	} else {
-		uploadsDir = filepath.Join(root, "data", "uploads")
+		dataDir = filepath.Join(root, "data")
 	}
+	uploadsDir := filepath.Join(dataDir, "uploads")
 
 	trackingOrigin := strings.TrimSpace(os.Getenv("TRACKING_PUBLIC_ORIGIN"))
 	if trackingOrigin == "" {
 		trackingOrigin = "https://track.ccapl.cc"
 	}
 
+	ccURL := strings.TrimRight(strings.TrimSpace(os.Getenv("CLASSICCONCEPTS_API_URL")), "/")
+	if ccURL == "" {
+		ccURL = "http://127.0.0.1:3003"
+	}
+	ceURL := strings.TrimRight(strings.TrimSpace(os.Getenv("CLASSICEDGE_API_URL")), "/")
+	if ceURL == "" {
+		ceURL = "http://127.0.0.1:3002"
+	}
+	bridgeKey := strings.TrimSpace(os.Getenv("CC_BRIDGE_KEY"))
+	if bridgeKey == "" {
+		bridgeKey = strings.TrimSpace(os.Getenv("CC_ECOSYSTEM_BRIDGE_KEY"))
+	}
+	if bridgeKey == "" {
+		bridgeKey = strings.TrimSpace(os.Getenv("INTERNAL_BRIDGE_SECRET"))
+	}
+	if bridgeKey == "" {
+		bridgeKey = "cc_internal_ecosystem_bridge_2026"
+	}
+	metaToken := strings.TrimSpace(os.Getenv("WHATSAPP_SYSTEM_ACCESS_TOKEN"))
+	if metaToken == "" {
+		metaToken = strings.TrimSpace(os.Getenv("FACEBOOK_SYSTEM_ACCESS_TOKEN"))
+	}
+	metaSecret := strings.TrimSpace(os.Getenv("META_APP_SECRET"))
+	verifyTok := strings.TrimSpace(os.Getenv("WHATSAPP_VERIFY_TOKEN"))
+	if verifyTok == "" {
+		verifyTok = "cc_whatsapp_verify_2026"
+	}
+
+	ratingOrigin := strings.TrimSpace(os.Getenv("RATING_PUBLIC_ORIGIN"))
+	if ratingOrigin == "" {
+		ratingOrigin = "https://rate.ccapl.cc"
+	}
+	aiLogsPath := strings.TrimSpace(os.Getenv("AI_LOGS_FILE_PATH"))
+	if aiLogsPath != "" {
+		if abs, err := filepath.Abs(aiLogsPath); err == nil {
+			aiLogsPath = abs
+		}
+	} else {
+		aiLogsPath = filepath.Join(root, "ai.logs")
+	}
+
 	return &Config{
-		Host:                 host,
-		Port:                 port,
-		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		RedisURL:             redisURL,
-		RedisDisabled:        redisDisabled,
-		NextUpstreamURL:      strings.TrimRight(nextUpstream, "/"),
-		RepoRoot:             root,
-		UploadsDir:           uploadsDir,
-		WebhookAsyncReceipts: strings.TrimSpace(os.Getenv("WEBHOOK_ASYNC_RECEIPTS")) == "1",
-		OwnerWhatsAppRaw:     strings.TrimSpace(os.Getenv("OWNER_WHATSAPP_NUMBERS")),
-		TrackingPublicOrigin: strings.TrimRight(trackingOrigin, "/"),
+		Host:                       host,
+		Port:                       port,
+		DatabaseURL:                strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		RedisURL:                   redisURL,
+		RedisDisabled:              redisDisabled,
+		NextUpstreamURL:            strings.TrimRight(nextUpstream, "/"),
+		RepoRoot:                   root,
+		DataDir:                    dataDir,
+		UploadsDir:                 uploadsDir,
+		WebhookAsyncReceipts:       strings.TrimSpace(os.Getenv("WEBHOOK_ASYNC_RECEIPTS")) == "1",
+		OwnerWhatsAppRaw:           strings.TrimSpace(os.Getenv("OWNER_WHATSAPP_NUMBERS")),
+		TrackingPublicOrigin:       strings.TrimRight(trackingOrigin, "/"),
+		ClassicConceptsInternalURL: ccURL,
+		ClassicEdgeInternalURL:     ceURL,
+		EcosystemBridgeKey:         bridgeKey,
+		MetaAccessToken:            metaToken,
+		MetaAppSecret:              metaSecret,
+		WebhookVerifyToken:         verifyTok,
+		RatingPublicOrigin:         strings.TrimRight(ratingOrigin, "/"),
+		AiLogsFilePath:             aiLogsPath,
+		OpenAiApiKey:               strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+		GroqApiKey:                 strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
+		NodeEnv:                    strings.TrimSpace(os.Getenv("NODE_ENV")),
 	}
 }
 

@@ -68,6 +68,15 @@ export async function createCoreAuthTables(): Promise<void> {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS app_handoff_codes (
+        code TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        client TEXT NOT NULL DEFAULT 'desktop',
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_app_handoff_expires ON app_handoff_codes(expires_at)`,
     ],
     "write"
   );
