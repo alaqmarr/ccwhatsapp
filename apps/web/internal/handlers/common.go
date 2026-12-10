@@ -64,3 +64,20 @@ func randomHexID(prefix string, numBytes int) string {
 	_, _ = rand.Read(b)
 	return prefix + hex.EncodeToString(b)
 }
+
+func anyToStrSlice(v any) []string {
+	raw, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if item == nil {
+			continue
+		}
+		if s := strings.TrimSpace(anyToStr(item)); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}

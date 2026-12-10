@@ -9,8 +9,6 @@ import {
 } from "@/lib/api/conversations-list/bulk-actions";
 import { handleCreateOrSendConversation } from "@/lib/api/conversations-list/create-or-send";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user.role, "inbox:view", user.status)) {

@@ -45,8 +45,6 @@ import {
 } from "@/lib/api/conversation-detail/media-intelligence";
 import type { ConversationActionContext } from "@/lib/api/conversation-detail/shared";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }
@@ -128,7 +126,7 @@ export async function POST(
     case "confirm_acrio_note_action":
       return handleConfirmAcrioNoteAction(ctx);
     case "attach_company_doc_to_acrio_note":
-      return handleAttachCompanyDocToAcrioNote(ctx);
+      return handleAttachCompanyDocToNoteSafe(ctx);
     case "claim_assignment":
     case "take_over_from_acrio":
     case "take_over_chat":
@@ -172,4 +170,8 @@ export async function POST(
         { status: 400 }
       );
   }
+}
+
+function handleAttachCompanyDocToNoteSafe(ctx: ConversationActionContext) {
+  return handleAttachCompanyDocToAcrioNote(ctx);
 }

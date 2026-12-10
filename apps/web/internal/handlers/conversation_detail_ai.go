@@ -1,0 +1,972 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"ccwhatsapp-web/internal/runtime"
+)
+
+type convLangHint struct {
+	IsNonEnglish bool
+	LanguageCode string
+	LanguageName string
+	Script       string // NATIVE | ROMANIZED | ENGLISH
+}
+
+var (
+	reAiURLToken          = regexp.MustCompile(`https?://\S+`)
+	reAiNumberToken       = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
+	reAiRomanHindiMarkers = regexp.MustCompile(`(?i)\b(?:namaste|mujhe|chahiye|chahie|banwana|bataiye|batao|kitna|kitne|kitni|kimat|keemat|kya|bhej|bhejo|bhaiya|karna|karega|karenge|milega|milegi|aap|aapka|aapko|hamara|mein|hain|nahi|nahin|jayega|hoga|hogi|lagta|chalega|pata|pura|kyunki|kyun|woh|uske|abhi|bahut|sirf|bhi|toh|kuch|raha|rahi|diya|dega|denge|liye|wala|wali|wale|lekin|agar|yaha|waha|kaha|kaise|sakta|sakti|sakte|ji)\b`)
+	reAiCleanSpaces       = regexp.MustCompile(`\s+`)
+)
+
+func detectLangHintGo(raw string) convLangHint {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return convLangHint{LanguageCode: "en", LanguageName: "English", Script: "ENGLISH"}
+	}
+	var devanagari, telugu, tamil, kannada, malayalam, gujarati, bengali, gurmukhi, arabic int
+	for _, r := range text {
+		switch {
+		case r >= 0x0900 && r <= 0x097F:
+			devanagari++
+		case r >= 0x0C00 && r <= 0x0C7F:
+			telugu++
+		case r >= 0x0B80 && r <= 0x0BFF:
+			tamil++
+		case r >= 0x0C80 && r <= 0x0CFF:
+			kannada++
+		case r >= 0x0D00 && r <= 0x0D7F:
+			malayalam++
+		case r >= 0x0A80 && r <= 0x0AFF:
+			gujarati++
+		case r >= 0x0980 && r <= 0x09FF:
+			bengali++
+		case r >= 0x0A00 && r <= 0x0A7F:
+			gurmukhi++
+		case r >= 0x0600 && r <= 0x06FF:
+			arabic++
+		}
+	}
+	bestName, bestCode, bestCount := "", "", 0
+	checks := []struct {
+		cnt  int
+		code string
+		name string
+	}{
+		{devanagari, "hi", "Hindi"},
+		{telugu, "te", "Telugu"},
+		{tamil, "ta", "Tamil"},
+		{kannada, "kn", "Kannada"},
+		{malayalam, "ml", "Malayalam"},
+		{gujarati, "gu", "Gujarati"},
+		{bengali, "bn", "Bengali"},
+		{gurmukhi, "pa", "Punjabi"},
+		{arabic, "ur", "Urdu"},
+	}
+	for _, ch := range checks {
+		if ch.cnt > bestCount {
+			bestCount = ch.cnt
+			bestCode = ch.code
+			bestName = ch.name
+		}
+	}
+	if bestCount > 0 {
+		return convLangHint{IsNonEnglish: true, LanguageCode: bestCode, LanguageName: bestName, Script: "NATIVE"}
+	}
+	if matches := reAiRomanHindiMarkers.FindAllString(text, -1); len(matches) >= 2 {
+		return convLangHint{IsNonEnglish: true, LanguageCode: "hi", LanguageName: "Hindi (Hinglish)", Script: "ROMANIZED"}
+	}
+	return convLangHint{IsNonEnglish: false, LanguageCode: "en", LanguageName: "English", Script: "ENGLISH"}
+}
+
+func isGenuineEnglishCandidateGo(sourceText, englishText string) bool {
+	en := strings.TrimSpace(englishText)
+	if en == "" {
+		return false
+	}
+	for _, r := range en {
+		if (r >= 0x0900 && r <= 0x0D7F) || (r >= 0x0600 && r <= 0x06FF) {
+			return false
+		}
+	}
+	if len(reAiRomanHindiMarkers.FindAllString(en, -1)) >= 2 {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(sourceText), en) {
+		return !detectLangHintGo(sourceText).IsNonEnglish
+	}
+	return true
+}
+
+func detectConversationCustomerLangPG(ctx context.Context, a *runtime.App, convID string) *convLangHint {
+	if a == nil || a.Pool == nil {
+		return nil
+	}
+	rows, err := a.Pool.Query(ctx, `
+		SELECT COALESCE(body, ''), metadata_json
+		FROM conversations.messages
+		WHERE conversation_id = $1
+		  AND direction IN ('INBOUND', 'INTERNAL')
+		  AND sender_name != 'ACRIO'
+		ORDER BY CASE WHEN direction = 'INBOUND' THEN 0 ELSE 1 END ASC, created_at DESC
+		LIMIT 20
+	`, convID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var body string
+		var metaRaw *string
+		if rows.Scan(&body, &metaRaw) != nil {
+			continue
+		}
+		meta := map[string]any{}
+		if metaRaw != nil && strings.TrimSpace(*metaRaw) != "" {
+			_ = json.Unmarshal([]byte(*metaRaw), &meta)
+		}
+		if tr, ok := meta["aiTranslation"].(map[string]any); ok {
+			srcCode := strings.ToLower(strings.TrimSpace(anyToStr(tr["sourceLanguageCode"])))
+			srcName := strings.TrimSpace(anyToStr(tr["sourceLanguage"]))
+			if srcName != "" && srcCode != "" && srcCode != "en" {
+				h := detectLangHintGo(body)
+				scr := "NATIVE"
+				if h.IsNonEnglish {
+					scr = h.Script
+				}
+				return &convLangHint{IsNonEnglish: true, LanguageCode: srcCode, LanguageName: srcName, Script: scr}
+			}
+		}
+		if body != "" {
+			h := detectLangHintGo(body)
+			if h.IsNonEnglish {
+				return &h
+			}
+		}
+	}
+	return nil
+}
+
+func deterministicPolishStaffDraftGo(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var urls []string
+	masked := reAiURLToken.ReplaceAllStringFunc(trimmed, func(m string) string {
+		idx := len(urls)
+		urls = append(urls, m)
+		return fmt.Sprintf("__URL_%d__", idx)
+	})
+	reps := []struct {
+		re   *regexp.Regexp
+		repl string
+	}{
+		{regexp.MustCompile(`(?i)\bgud\b`), "good"},
+		{regexp.MustCompile(`(?i)\bgm\b`), "Good morning"},
+		{regexp.MustCompile(`(?i)\bga\b`), "Good afternoon"},
+		{regexp.MustCompile(`(?i)\bge\b`), "Good evening"},
+		{regexp.MustCompile(`(?i)\bu\b`), "you"},
+		{regexp.MustCompile(`(?i)\bur\b`), "your"},
+		{regexp.MustCompile(`(?i)\br\b`), "are"},
+		{regexp.MustCompile(`(?i)\b(?:plz|pls)\b`), "please"},
+		{regexp.MustCompile(`(?i)\b(?:thx|thnx|tq)\b`), "thank you"},
+		{regexp.MustCompile(`(?i)\bchk\b`), "check"},
+		{regexp.MustCompile(`(?i)\bmsg\b`), "message"},
+		{regexp.MustCompile(`(?i)\b(?:wtsp|whatup|whatsap)\b`), "WhatsApp"},
+		{regexp.MustCompile(`(?i)\b(?:deitlas|detilas|dtls)\b`), "details"},
+		{regexp.MustCompile(`(?i)\b(?:requried|reqrd|reqd)\b`), "required"},
+		{regexp.MustCompile(`(?i)\bqty\b`), "quantity"},
+		{regexp.MustCompile(`(?i)\bqtn\b`), "quotation"},
+		{regexp.MustCompile(`(?i)\b(?:delvry|delvery)\b`), "delivery"},
+		{regexp.MustCompile(`(?i)\bcatalog\b`), "catalogue"},
+		{regexp.MustCompile(`\bi\b`), "I"},
+		{regexp.MustCompile(`(?i)\bok\b`), "Okay"},
+	}
+	for _, rp := range reps {
+		masked = rp.re.ReplaceAllString(masked, rp.repl)
+	}
+	masked = sanitizePlainEnglishGo(masked)
+	if len(masked) > 0 && masked[0] >= 'a' && masked[0] <= 'z' {
+		masked = strings.ToUpper(masked[:1]) + masked[1:]
+	}
+	if len(masked) > 0 {
+		last := masked[len(masked)-1]
+		if last != '.' && last != '!' && last != '?' && !strings.HasSuffix(masked, "__") {
+			masked += "."
+		}
+	}
+	for i, u := range urls {
+		masked = strings.ReplaceAll(masked, fmt.Sprintf("__URL_%d__", i), u)
+	}
+	return formatWhatsAppOutboundTextGo(masked)
+}
+
+func preservesURLsAndNumbersGo(orig, cand string) bool {
+	for _, u := range reAiURLToken.FindAllString(orig, -1) {
+		if !strings.Contains(cand, u) {
+			return false
+		}
+	}
+	for _, n := range reAiNumberToken.FindAllString(orig, -1) {
+		if !strings.Contains(cand, n) {
+			return false
+		}
+	}
+	return true
+}
+
+func translateToEnglishClaudeGo(ctx context.Context, a *runtime.App, text string, hint convLangHint) map[string]any {
+	cleanText := strings.TrimSpace(text)
+	if cleanText == "" {
+		return nil
+	}
+	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
+	if apiKey == "" {
+		return nil
+	}
+	sys := "Translate the customer's WhatsApp message accurately into simple everyday business English. Keep every number, thickness, SKU, rupee amount, and URL untouched. Never return Romanized transliteration. Return ONLY JSON: {\"sourceLanguage\":\"LanguageName\",\"sourceLanguageCode\":\"iso\",\"englishText\":\"English translation\"}"
+	prompt := fmt.Sprintf("Hint: %s (%s)\nMessage:\n%s", hint.LanguageName, hint.LanguageCode, cleanText)
+	res := callClaudeHaikuMessagesGo(ctx, claudeCallParams{
+		APIKey:          apiKey,
+		System:          sys,
+		Messages:        []claudeMessageInput{{Role: "user", Content: prompt}},
+		MaxTokens:       512,
+		DisableThinking: true,
+		TimeoutMs:       18000,
+	})
+	if !res.Ok {
+		return nil
+	}
+	var out struct {
+		SourceLanguage     string `json:"sourceLanguage"`
+		SourceLanguageCode string `json:"sourceLanguageCode"`
+		EnglishText        string `json:"englishText"`
+	}
+	if !parseClaudeJSONGo(res.Text, &out) || strings.TrimSpace(out.EnglishText) == "" {
+		return nil
+	}
+	en := formatWhatsAppOutboundTextGo(sanitizePlainEnglishGo(out.EnglishText))
+	if !isGenuineEnglishCandidateGo(cleanText, en) {
+		return nil
+	}
+	return map[string]any{
+		"sourceLanguage":     firstNonEmptyStr(strings.TrimSpace(out.SourceLanguage), hint.LanguageName, "Customer Language"),
+		"sourceLanguageCode": strings.ToLower(firstNonEmptyStr(strings.TrimSpace(out.SourceLanguageCode), hint.LanguageCode, "und")),
+		"englishText":        en,
+		"translatedAt":       time.Now().UTC().Format(time.RFC3339Nano),
+	}
+}
+
+func translateReplyToLangClaudeGo(ctx context.Context, a *runtime.App, text, targetLang, targetCode, script, custName string) (translated string, source string, durationMs int64) {
+	cleanText := strings.TrimSpace(text)
+	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
+	if apiKey == "" || cleanText == "" {
+		return cleanText, "FALLBACK", 0
+	}
+	sys := "Translate this WhatsApp customer support reply politely and naturally into the target language. Keep all product SKUs, numbers, dimensions, rupee amounts, and https:// URLs completely intact. Preserve *single-asterisk* bold. Zero em-dashes. Return ONLY JSON: {\"translatedText\":\"...\"}"
+	msg := fmt.Sprintf("Target Language: %s (%s, script=%s)\nCustomer: %s\nStaff Reply:\n%s", targetLang, targetCode, script, custName, cleanText)
+	res := callClaudeHaikuMessagesGo(ctx, claudeCallParams{
+		APIKey:          apiKey,
+		System:          sys,
+		Messages:        []claudeMessageInput{{Role: "user", Content: msg}},
+		MaxTokens:       700,
+		DisableThinking: true,
+		TimeoutMs:       18000,
+	})
+	if !res.Ok {
+		return cleanText, "FALLBACK", res.DurationMs
+	}
+	var out struct {
+		TranslatedText string `json:"translatedText"`
+	}
+	if !parseClaudeJSONGo(res.Text, &out) || strings.TrimSpace(out.TranslatedText) == "" {
+		return cleanText, "FALLBACK", res.DurationMs
+	}
+	tr := formatWhatsAppOutboundTextGo(sanitizePlainEnglishGo(out.TranslatedText))
+	if !preservesURLsAndNumbersGo(cleanText, tr) {
+		tr = formatWhatsAppOutboundTextGo(sanitizePlainEnglishGo(out.TranslatedText))
+	}
+	return tr, "CLAUDE_CACHED", res.DurationMs
+}
+
+func handleConvPolishMessagePG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	started := time.Now()
+	rawText := strings.TrimSpace(anyToStr(ac.Body["text"]))
+	if rawText == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Message text cannot be empty."})
+		return
+	}
+
+	inputHint := detectLangHintGo(rawText)
+	custName := strings.TrimSpace(ac.Conv.CustomerName)
+	enhancedText := deterministicPolishStaffDraftGo(rawText)
+	source := "LOCAL_FALLBACK"
+
+	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
+	if apiKey != "" {
+		sys := "You are a fast WhatsApp proofreader for Classic Concepts. Fix spelling, shorthand, and punctuation in simple everyday English without adding unstated facts or altering any numbers or URLs. Zero em-dashes or buzzwords. Return ONLY JSON: {\"polished\":\"...\"}"
+		res := callClaudeHaikuMessagesGo(ctx, claudeCallParams{
+			APIKey:          apiKey,
+			System:          sys,
+			Messages:        []claudeMessageInput{{Role: "user", Content: rawText}},
+			MaxTokens:       512,
+			DisableThinking: true,
+			TimeoutMs:       15000,
+		})
+		if res.Ok {
+			var parsed struct {
+				Polished string `json:"polished"`
+			}
+			if parseClaudeJSONGo(res.Text, &parsed) && strings.TrimSpace(parsed.Polished) != "" {
+				cand := formatWhatsAppOutboundTextGo(sanitizePlainEnglishGo(parsed.Polished))
+				if preservesURLsAndNumbersGo(rawText, cand) {
+					enhancedText = cand
+					source = "CLAUDE_CACHED"
+				}
+			}
+		}
+	}
+
+	reqLang := strings.TrimSpace(anyToStr(ac.Body["targetLanguage"]))
+	reqCode := strings.ToLower(strings.TrimSpace(anyToStr(ac.Body["targetLanguageCode"])))
+	var customerLang map[string]any
+	var langObj *convLangHint
+	if reqLang != "" && reqCode != "" && reqCode != "en" {
+		langObj = &convLangHint{IsNonEnglish: true, LanguageName: reqLang, LanguageCode: reqCode, Script: "NATIVE"}
+	} else if det := detectConversationCustomerLangPG(ctx, a, ac.ID); det != nil {
+		langObj = det
+	} else if inputHint.IsNonEnglish {
+		langObj = &inputHint
+	}
+	if langObj != nil {
+		customerLang = map[string]any{
+			"languageName": langObj.LanguageName,
+			"languageCode": langObj.LanguageCode,
+			"script":       langObj.Script,
+		}
+	}
+
+	var nativeText *string
+	if inputHint.IsNonEnglish {
+		nt := firstNonEmptyStr(enhancedText, rawText)
+		if inputHint.Script == "ROMANIZED" && langObj != nil && langObj.LanguageCode != "en" && langObj.Script == "NATIVE" {
+			trNat, _, _ := translateReplyToLangClaudeGo(ctx, a, rawText, langObj.LanguageName, langObj.LanguageCode, "NATIVE", custName)
+			if strings.TrimSpace(trNat) != "" {
+				nt = strings.TrimSpace(trNat)
+			}
+		}
+		nativeText = &nt
+		trEn := translateToEnglishClaudeGo(ctx, a, rawText, inputHint)
+		enCand := strings.TrimSpace(anyToStr(trEn["englishText"]))
+		if isGenuineEnglishCandidateGo(nt, enCand) {
+			enhancedText = enCand
+		} else {
+			enhancedText = ""
+		}
+	} else if langObj != nil && langObj.LanguageCode != "en" {
+		trNat, _, _ := translateReplyToLangClaudeGo(ctx, a, enhancedText, langObj.LanguageName, langObj.LanguageCode, langObj.Script, custName)
+		if strings.TrimSpace(trNat) != "" {
+			nt := strings.TrimSpace(trNat)
+			nativeText = &nt
+		}
+	}
+
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"originalText":     rawText,
+		"enhancedText":     enhancedText,
+		"changed":          enhancedText != rawText,
+		"customerLanguage": customerLang,
+		"nativeText":       nativeText,
+		"source":           source,
+		"durationMs":       time.Since(started).Milliseconds(),
+	})
+}
+
+func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	force, _ := ac.Body["force"].(bool)
+	reqIDs := anyToStrSlice(ac.Body["messageIds"])
+	if len(reqIDs) > 10 {
+		reqIDs = reqIDs[:10]
+	}
+
+	type msgRow struct {
+		id      string
+		body    string
+		dir     string
+		metaRaw *string
+	}
+	var msgRows []msgRow
+	if len(reqIDs) > 0 {
+		rows, err := a.Pool.Query(ctx, `
+			SELECT id, COALESCE(body, ''), direction, metadata_json
+			FROM conversations.messages
+			WHERE conversation_id = $1 AND id = ANY($2)
+		`, ac.ID, reqIDs)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var r msgRow
+				if rows.Scan(&r.id, &r.body, &r.dir, &r.metaRaw) == nil {
+					msgRows = append(msgRows, r)
+				}
+			}
+		}
+	} else {
+		rows, err := a.Pool.Query(ctx, `
+			SELECT id, COALESCE(body, ''), direction, metadata_json
+			FROM conversations.messages
+			WHERE conversation_id = $1
+			  AND direction IN ('INBOUND', 'INTERNAL')
+			  AND sender_name != 'ACRIO'
+			ORDER BY created_at DESC
+			LIMIT 12
+		`, ac.ID)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var r msgRow
+				if rows.Scan(&r.id, &r.body, &r.dir, &r.metaRaw) == nil {
+					msgRows = append(msgRows, r)
+				}
+			}
+		}
+	}
+
+	translations := map[string]any{}
+	attTransByMsgID := map[string]map[string]any{}
+	failedIDs := make([]string, 0)
+	reqSet := map[string]bool{}
+	for _, rid := range reqIDs {
+		reqSet[rid] = true
+	}
+
+	translatedCount := 0
+	for _, r := range msgRows {
+		meta := map[string]any{}
+		if r.metaRaw != nil && strings.TrimSpace(*r.metaRaw) != "" {
+			_ = json.Unmarshal([]byte(*r.metaRaw), &meta)
+		}
+		if existing, ok := meta["aiTranslation"].(map[string]any); ok && !force {
+			en := anyToStr(existing["englishText"])
+			if isGenuineEnglishCandidateGo(r.body, en) {
+				translations[r.id] = existing
+				continue
+			}
+		}
+		hint := detectLangHintGo(r.body)
+		shouldTr := hint.IsNonEnglish || reqSet[r.id] || force
+		if !shouldTr || len(strings.TrimSpace(r.body)) < 2 || translatedCount >= 6 {
+			continue
+		}
+		tr := translateToEnglishClaudeGo(ctx, a, r.body, hint)
+		translatedCount++
+		if tr == nil {
+			failedIDs = append(failedIDs, r.id)
+			continue
+		}
+		dirTag := "INBOUND_TO_EN"
+		if r.dir == "OUTBOUND" {
+			dirTag = "OUTBOUND_NATIVE"
+		}
+		tr["direction"] = dirTag
+		translations[r.id] = tr
+		meta["aiTranslation"] = tr
+		mb, _ := json.Marshal(meta)
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2 AND conversation_id = $3`, string(mb), r.id, ac.ID)
+	}
+
+	var customerLang any
+	if det := detectConversationCustomerLangPG(ctx, a, ac.ID); det != nil {
+		customerLang = map[string]any{
+			"languageCode": det.LanguageCode,
+			"languageName": det.LanguageName,
+			"script":       det.Script,
+		}
+	}
+
+	resp := map[string]any{
+		"ok":                            true,
+		"translations":                  translations,
+		"attachmentTranslationsByMsgId": attTransByMsgID,
+		"customerLanguage":              customerLang,
+		"failedIds":                     failedIDs,
+	}
+	if force && len(reqIDs) > 0 && len(translations) == 0 {
+		resp["error"] = "Translation service is busy or unavailable right now. Please try again."
+	}
+	runtime.WriteJSON(w, http.StatusOK, resp)
+}
+
+func handleConvTranslateDraftPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	rawText := strings.TrimSpace(anyToStr(ac.Body["text"]))
+	if rawText == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Reply text cannot be empty."})
+		return
+	}
+
+	targetLang := strings.TrimSpace(anyToStr(ac.Body["targetLanguage"]))
+	targetCode := strings.ToLower(strings.TrimSpace(anyToStr(ac.Body["targetLanguageCode"])))
+	script := strings.ToUpper(strings.TrimSpace(anyToStr(ac.Body["script"])))
+	if targetLang == "" || targetCode == "" {
+		if det := detectConversationCustomerLangPG(ctx, a, ac.ID); det != nil {
+			targetLang = firstNonEmptyStr(targetLang, det.LanguageName)
+			targetCode = firstNonEmptyStr(targetCode, det.LanguageCode)
+			script = firstNonEmptyStr(script, det.Script)
+		}
+	}
+	targetLang = firstNonEmptyStr(targetLang, "Hindi")
+	targetCode = firstNonEmptyStr(targetCode, "hi")
+	if script != "ROMANIZED" {
+		script = "NATIVE"
+	}
+
+	if targetCode == "en" {
+		tr := translateToEnglishClaudeGo(ctx, a, rawText, detectLangHintGo(rawText))
+		enText := rawText
+		src := "FALLBACK"
+		if tr != nil && anyToStr(tr["englishText"]) != "" {
+			enText = anyToStr(tr["englishText"])
+			src = "CLAUDE_CACHED"
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":                 true,
+			"translatedText":     enText,
+			"targetLanguage":     "English",
+			"targetLanguageCode": "en",
+			"source":             src,
+		})
+		return
+	}
+
+	trText, src, durMs := translateReplyToLangClaudeGo(ctx, a, rawText, targetLang, targetCode, script, ac.Conv.CustomerName)
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"translatedText":     trText,
+		"targetLanguage":     targetLang,
+		"targetLanguageCode": targetCode,
+		"source":             src,
+		"durationMs":         durMs,
+	})
+}
+
+func resolveMessageMediaBytesGo(ctx context.Context, a *runtime.App, meta map[string]any) (data []byte, fileName string, mimeType string, caption string, ok bool) {
+	nested, _ := meta["media"].(map[string]any)
+	rawURL := firstNonEmptyStr(anyToStr(nested["downloadUrl"]), anyToStr(nested["download_url"]), anyToStr(nested["url"]))
+	mediaID := firstNonEmptyStr(anyToStr(nested["mediaId"]), anyToStr(nested["media_id"]), anyToStr(meta["mediaId"]), anyToStr(meta["media_id"]))
+	if mediaID == "" && strings.Contains(rawURL, "/api/media/") {
+		idx := strings.Index(strings.ToLower(rawURL), "/api/media/")
+		part := rawURL[idx+len("/api/media/"):]
+		if q := strings.IndexAny(part, "?#/"); q >= 0 {
+			part = part[:q]
+		}
+		if dec, err := url.PathUnescape(part); err == nil {
+			mediaID = strings.TrimSpace(dec)
+		} else {
+			mediaID = strings.TrimSpace(part)
+		}
+	}
+	fileName = firstNonEmptyStr(anyToStr(nested["filename"]), anyToStr(nested["fileName"]), anyToStr(meta["filename"]), anyToStr(meta["fileName"]), mediaID, "attachment")
+	mimeType = firstNonEmptyStr(anyToStr(nested["mimeType"]), anyToStr(nested["mime_type"]), anyToStr(meta["mimeType"]), anyToStr(meta["mime_type"]), "application/octet-stream")
+	caption = firstNonEmptyStr(anyToStr(nested["caption"]), anyToStr(meta["caption"]))
+	if mediaID == "" {
+		return nil, fileName, mimeType, caption, false
+	}
+
+	safeID := reSafeFilenameChars.ReplaceAllString(mediaID, "_")
+	if a.Cfg != nil && a.Cfg.UploadsDir != "" {
+		for _, candidate := range []string{mediaID, safeID} {
+			metaPath := filepath.Join(a.Cfg.UploadsDir, candidate+".json")
+			if rawMeta, err := os.ReadFile(metaPath); err == nil {
+				var lm localMediaMeta
+				if json.Unmarshal(rawMeta, &lm) == nil && lm.StoredFileName != "" {
+					if bin, err := os.ReadFile(filepath.Join(a.Cfg.UploadsDir, filepath.Base(lm.StoredFileName))); err == nil {
+						return bin, firstNonEmptyStr(lm.FileName, fileName), firstNonEmptyStr(lm.MimeType, mimeType), caption, true
+					}
+				}
+			}
+		}
+	}
+
+	if !strings.HasPrefix(mediaID, "local_") && !strings.HasPrefix(mediaID, "sim_") {
+		fb := a.GetFacebookConfig(ctx)
+		token := strings.TrimSpace(fb.SystemUserAccessToken)
+		if token != "" {
+			reqCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+			defer cancel()
+			infoReq, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://graph.facebook.com/v21.0/"+url.PathEscape(mediaID), nil)
+			if infoReq != nil {
+				infoReq.Header.Set("Authorization", "Bearer "+token)
+				client := &http.Client{Timeout: 18 * time.Second}
+				if infoResp, err := client.Do(infoReq); err == nil {
+					var info struct {
+						URL      string `json:"url"`
+						MimeType string `json:"mime_type"`
+					}
+					_ = json.NewDecoder(io.LimitReader(infoResp.Body, 256*1024)).Decode(&info)
+					_ = infoResp.Body.Close()
+					if info.URL != "" {
+						dlReq, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, info.URL, nil)
+						if dlReq != nil {
+							dlReq.Header.Set("Authorization", "Bearer "+token)
+							if dlResp, err := client.Do(dlReq); err == nil && dlResp.StatusCode >= 200 && dlResp.StatusCode < 300 {
+								bin, err := io.ReadAll(io.LimitReader(dlResp.Body, 32<<20))
+								_ = dlResp.Body.Close()
+								if err == nil && len(bin) > 0 {
+									mm := firstNonEmptyStr(info.MimeType, mimeType)
+									persistMediaAsync(a.Cfg.UploadsDir, safeID, fileName, mm, bin)
+									return bin, fileName, mm, caption, true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return nil, fileName, mimeType, caption, false
+}
+
+func resolveVoiceSttKeysPG(ctx context.Context, a *runtime.App) (groqKey, openAiKey string) {
+	if a != nil && a.Pool != nil {
+		var rawJSON string
+		if a.Pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'voice_stt_config' LIMIT 1`).Scan(&rawJSON) == nil && rawJSON != "" {
+			var parsed struct {
+				OpenAIKey string `json:"openaiApiKey"`
+				GroqKey   string `json:"groqApiKey"`
+			}
+			if json.Unmarshal([]byte(rawJSON), &parsed) == nil {
+				groqKey = strings.TrimSpace(parsed.GroqKey)
+				openAiKey = strings.TrimSpace(parsed.OpenAIKey)
+			}
+		}
+	}
+	if a != nil && a.Cfg != nil {
+		if groqKey == "" {
+			groqKey = strings.TrimSpace(a.Cfg.GroqApiKey)
+		}
+		if openAiKey == "" {
+			openAiKey = strings.TrimSpace(a.Cfg.OpenAiApiKey)
+		}
+	}
+	return groqKey, openAiKey
+}
+
+func callWhisperSttGo(ctx context.Context, endpoint, apiKey, model string, audioBytes []byte, fileName, mimeType string) (string, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("model", model)
+	_ = mw.WriteField("prompt", "Classic Concepts Acrylic, Classic Edge 53. Acrylic sheet, PMMA, thickness in mm, podium, display stand, quotation, Hyderabad.")
+	h := make(textproto.MIMEHeader)
+	cleanFN := filepath.Base(firstNonEmptyStr(fileName, "voice.ogg"))
+	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(cleanFN, `"`, "")))
+	h.Set("Content-Type", firstNonEmptyStr(strings.Split(mimeType, ";")[0], "audio/ogg"))
+	part, err := mw.CreatePart(h)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(audioBytes); err != nil {
+		return "", err
+	}
+	_ = mw.Close()
+
+	reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, &buf)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	client := &http.Client{Timeout: 45 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	_ = resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("STT HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+	var parsed struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(respBytes, &parsed) != nil || strings.TrimSpace(parsed.Text) == "" {
+		return "", fmt.Errorf("Empty STT transcript returned")
+	}
+	return strings.TrimSpace(parsed.Text), nil
+}
+
+func handleConvTranscribeVoiceNotePG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	msgID := strings.TrimSpace(anyToStr(ac.Body["messageId"]))
+	if msgID == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "messageId is required."})
+		return
+	}
+	var metaRaw *string
+	if a.Pool.QueryRow(ctx, `SELECT metadata_json FROM conversations.messages WHERE id = $1 AND conversation_id = $2 LIMIT 1`, msgID, ac.ID).Scan(&metaRaw) != nil {
+		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Message not found."})
+		return
+	}
+	meta := map[string]any{}
+	if metaRaw != nil && strings.TrimSpace(*metaRaw) != "" {
+		_ = json.Unmarshal([]byte(*metaRaw), &meta)
+	}
+
+	audioBytes, fileName, mimeType, _, foundBytes := resolveMessageMediaBytesGo(ctx, a, meta)
+	existingVT, _ := meta["voiceTranscript"].(map[string]any)
+	rawTranscript := strings.TrimSpace(anyToStr(existingVT["transcript"]))
+	sttModel := firstNonEmptyStr(anyToStr(existingVT["model"]), lockedClaudeModel)
+
+	if foundBytes {
+		groqKey, openAiKey := resolveVoiceSttKeysPG(ctx, a)
+		if groqKey == "" && openAiKey == "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":               false,
+				"needsProviderKey": true,
+				"error":            "Add a Groq or OpenAI voice key in Settings to transcribe voice notes.",
+			})
+			return
+		}
+		var sttErr error
+		if groqKey != "" {
+			rawTranscript, sttErr = callWhisperSttGo(ctx, "https://api.groq.com/openai/v1/audio/transcriptions", groqKey, "whisper-large-v3-turbo", audioBytes, fileName, mimeType)
+			sttModel = "whisper-large-v3-turbo"
+		}
+		if (rawTranscript == "" || sttErr != nil) && openAiKey != "" {
+			rawTranscript, sttErr = callWhisperSttGo(ctx, "https://api.openai.com/v1/audio/transcriptions", openAiKey, "gpt-4o-mini-transcribe", audioBytes, fileName, mimeType)
+			sttModel = "gpt-4o-mini-transcribe"
+		}
+		if sttErr != nil && rawTranscript == "" {
+			runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
+				"ok":    false,
+				"error": sttErr.Error(),
+			})
+			return
+		}
+	} else if rawTranscript == "" {
+		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{
+			"ok":    false,
+			"error": "Voice note audio file is not available locally.",
+		})
+		return
+	}
+
+	hint := detectLangHintGo(rawTranscript)
+	engSummary := sanitizePlainEnglishGo(rawTranscript)
+	engTranslation := engSummary
+	detectedLang := hint.LanguageName
+	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
+	if apiKey != "" {
+		sys := "Clean and translate this voice note transcript into simple everyday English for Classic Concepts staff. Fix phonetic errors on acrylic specs carefully without inventing numbers. Zero em-dashes or AI buzzwords. Return ONLY JSON: {\"detectedLanguage\":\"...\",\"englishSummary\":\"2 crisp sentences\",\"englishTranslation\":\"Complete English translation\",\"keySpecs\":[]}"
+		res := callClaudeHaikuMessagesGo(ctx, claudeCallParams{
+			APIKey:          apiKey,
+			System:          sys,
+			Messages:        []claudeMessageInput{{Role: "user", Content: rawTranscript}},
+			MaxTokens:       1024,
+			DisableThinking: true,
+			TimeoutMs:       24000,
+		})
+		if res.Ok {
+			var parsed struct {
+				DetectedLanguage   string   `json:"detectedLanguage"`
+				EnglishSummary     string   `json:"englishSummary"`
+				EnglishTranslation string   `json:"englishTranslation"`
+				KeySpecs           []string `json:"keySpecs"`
+			}
+			if parseClaudeJSONGo(res.Text, &parsed) {
+				detectedLang = firstNonEmptyStr(strings.TrimSpace(parsed.DetectedLanguage), detectedLang)
+				engSummary = firstNonEmptyStr(sanitizePlainEnglishGo(parsed.EnglishSummary), engSummary)
+				engTranslation = firstNonEmptyStr(sanitizePlainEnglishGo(parsed.EnglishTranslation), engSummary)
+			}
+		}
+	}
+
+	nextVT := map[string]any{
+		"transcript":         rawTranscript,
+		"englishSummary":     engSummary,
+		"requirementSummary": engSummary,
+		"englishTranslation": engTranslation,
+		"detectedLanguage":   detectedLang,
+		"needsTranslation":   hint.IsNonEnglish,
+		"transcribedAt":      time.Now().UTC().Format(time.RFC3339Nano),
+		"model":              sttModel,
+	}
+	meta["voiceTranscript"] = nextVT
+	mb, _ := json.Marshal(meta)
+	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), msgID)
+	if a.Hub != nil {
+		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID})
+	}
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":              true,
+		"voiceTranscript": nextVT,
+	})
+}
+
+func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	msgID := strings.TrimSpace(anyToStr(ac.Body["messageId"]))
+	if msgID == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "messageId is required."})
+		return
+	}
+	var body string
+	var metaRaw *string
+	if a.Pool.QueryRow(ctx, `SELECT COALESCE(body, ''), metadata_json FROM conversations.messages WHERE id = $1 AND conversation_id = $2 LIMIT 1`, msgID, ac.ID).Scan(&body, &metaRaw) != nil {
+		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Message not found."})
+		return
+	}
+	meta := map[string]any{}
+	if metaRaw != nil && strings.TrimSpace(*metaRaw) != "" {
+		_ = json.Unmarshal([]byte(*metaRaw), &meta)
+	}
+	bin, fileName, mimeType, caption, found := resolveMessageMediaBytesGo(ctx, a, meta)
+	if !found {
+		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Attachment file is not available locally."})
+		return
+	}
+
+	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
+	if apiKey == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Anthropic API key is not configured."})
+		return
+	}
+
+	baseMime := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	blockType := "image"
+	switch baseMime {
+	case "application/pdf":
+		blockType = "document"
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+	default:
+		if strings.HasSuffix(strings.ToLower(fileName), ".pdf") {
+			baseMime = "application/pdf"
+			blockType = "document"
+		} else {
+			baseMime = "image/jpeg"
+		}
+	}
+
+	payload := map[string]any{
+		"model":      lockedClaudeModel,
+		"max_tokens": 900,
+		"system":     "Extract acrylic fabrication specs from this customer sketch/photo/PDF in simple everyday English. Leave blank for missing details. Return ONLY JSON: {\"productType\":\"\",\"material\":\"\",\"thickness\":\"\",\"dimensions\":\"\",\"quantity\":\"\",\"finishOrColor\":\"\",\"deliveryCity\":\"\",\"customNotes\":\"\",\"missingDetails\":[]}",
+		"messages": []map[string]any{
+			{
+				"role": "user",
+				"content": []map[string]any{
+					{
+						"type": blockType,
+						"source": map[string]any{
+							"type":       "base64",
+							"media_type": baseMime,
+							"data":       base64.StdEncoding.EncodeToString(bin),
+						},
+					},
+					{
+						"type": "text",
+						"text": fmt.Sprintf("Filename: %s\nCaption: %s", fileName, firstNonEmptyStr(caption, body)),
+					},
+				},
+			},
+		},
+	}
+	rawBody, _ := json.Marshal(payload)
+	reqCtx, cancel := context.WithTimeout(ctx, 28*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(rawBody))
+	if err != nil {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-key", apiKey)
+	req.Header.Set("anthropic-version", "2023-06-01")
+
+	client := &http.Client{Timeout: 28 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("Spec extraction failed (HTTP %d).", resp.StatusCode)})
+		return
+	}
+
+	var parsed struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	_ = json.Unmarshal(respBytes, &parsed)
+	combinedText := ""
+	for _, c := range parsed.Content {
+		if c.Type == "text" {
+			combinedText += c.Text
+		}
+	}
+	specs := map[string]any{
+		"productType":    "",
+		"material":       "",
+		"thickness":      "",
+		"dimensions":     "",
+		"quantity":       "",
+		"finishOrColor":  "",
+		"deliveryCity":   "",
+		"customNotes":    "",
+		"missingDetails": []string{},
+		"extractedAt":    time.Now().UTC().Format(time.RFC3339Nano),
+		"model":          lockedClaudeModel,
+	}
+	var parsedSpecs map[string]any
+	if parseClaudeJSONGo(combinedText, &parsedSpecs) {
+		for _, k := range []string{"productType", "material", "thickness", "dimensions", "quantity", "finishOrColor", "deliveryCity", "customNotes"} {
+			if s := sanitizePlainEnglishGo(anyToStr(parsedSpecs[k])); s != "" {
+				specs[k] = s
+			}
+		}
+		if md := anyToStrSlice(parsedSpecs["missingDetails"]); len(md) > 0 {
+			cleanMd := make([]string, 0, len(md))
+			for _, item := range md {
+				if s := sanitizePlainEnglishGo(item); s != "" {
+					cleanMd = append(cleanMd, s)
+				}
+			}
+			specs["missingDetails"] = cleanMd
+		}
+	}
+
+	meta["extractedSpecs"] = specs
+	mb, _ := json.Marshal(meta)
+	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), msgID)
+	if a.Hub != nil {
+		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID})
+	}
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"extractedSpecs": specs,
+	})
+}

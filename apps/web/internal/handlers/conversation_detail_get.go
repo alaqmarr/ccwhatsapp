@@ -1,0 +1,707 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"golang.org/x/sync/errgroup"
+
+	"ccwhatsapp-web/internal/auth"
+	"ccwhatsapp-web/internal/runtime"
+)
+
+type detailMessageDTO struct {
+	ID              string         `json:"id"`
+	Direction       string         `json:"direction"`
+	SenderType      string         `json:"senderType"`
+	SenderName      string         `json:"senderName"`
+	MessageType     string         `json:"messageType"`
+	BillingCategory string         `json:"billingCategory"`
+	Body            string         `json:"body"`
+	TemplateName    *string        `json:"templateName"`
+	WaMessageID     *string        `json:"waMessageId"`
+	DeliveryStatus  string         `json:"deliveryStatus"`
+	CreatedAt       string         `json:"createdAt"`
+	Metadata        map[string]any `json:"metadata"`
+}
+
+func scanDetailMessageRows(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Close()
+}) []detailMessageDTO {
+	out := make([]detailMessageDTO, 0)
+	if rows == nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			m       detailMessageDTO
+			metaRaw *string
+		)
+		if rows.Scan(
+			&m.ID, &m.Direction, &m.SenderType, &m.SenderName,
+			&m.MessageType, &m.BillingCategory, &m.Body,
+			&m.TemplateName, &m.WaMessageID, &m.DeliveryStatus,
+			&m.CreatedAt, &metaRaw,
+		) != nil {
+			continue
+		}
+		if metaRaw != nil && strings.TrimSpace(*metaRaw) != "" {
+			var metaMap map[string]any
+			if json.Unmarshal([]byte(*metaRaw), &metaMap) == nil && metaMap != nil {
+				m.Metadata = metaMap
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func loadSharedMediaVaultPG(ctx context.Context, a *runtime.App, customerPhone, conversationID string) []map[string]any {
+	out := make([]map[string]any, 0)
+	if a == nil || a.Pool == nil {
+		return out
+	}
+	sfx := phoneSuffix10(customerPhone)
+	var (
+		rows interface {
+			Next() bool
+			Scan(dest ...any) error
+			Close()
+		}
+		err error
+	)
+	if len(sfx) >= 10 {
+		rows, err = a.Pool.Query(ctx, `
+			SELECT id, customer_phone, conversation_id, message_id, wa_media_id, local_media_id,
+			       item_kind, COALESCE(title, ''), COALESCE(caption, ''), COALESCE(mime_type, ''),
+			       file_size_bytes, latitude, longitude, COALESCE(location_address, ''),
+			       COALESCE(maps_url, ''), COALESCE(source_type, 'CLIENT_DIRECT'),
+			       COALESCE(source_label, ''), COALESCE(received_via_phone, ''),
+			       COALESCE(received_via_name, ''), assigned_staff_id, assigned_staff_name,
+			       COALESCE(lead_context, ''), created_at
+			FROM conversations.customer_shared_media
+			WHERE customer_phone = $1 OR customer_phone LIKE $2 OR conversation_id = $3
+			ORDER BY created_at DESC
+			LIMIT 200
+		`, customerPhone, "%"+sfx, conversationID)
+	} else {
+		rows, err = a.Pool.Query(ctx, `
+			SELECT id, customer_phone, conversation_id, message_id, wa_media_id, local_media_id,
+			       item_kind, COALESCE(title, ''), COALESCE(caption, ''), COALESCE(mime_type, ''),
+			       file_size_bytes, latitude, longitude, COALESCE(location_address, ''),
+			       COALESCE(maps_url, ''), COALESCE(source_type, 'CLIENT_DIRECT'),
+			       COALESCE(source_label, ''), COALESCE(received_via_phone, ''),
+			       COALESCE(received_via_name, ''), assigned_staff_id, assigned_staff_name,
+			       COALESCE(lead_context, ''), created_at
+			FROM conversations.customer_shared_media
+			WHERE customer_phone = $1 OR conversation_id = $2
+			ORDER BY created_at DESC
+			LIMIT 200
+		`, customerPhone, conversationID)
+	}
+	if err != nil || rows == nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id, cPhone, itemKind, title, caption, mimeType, locAddr, mapsURL string
+			srcType, srcLabel, recPhone, recName, leadCtx, createdAt         string
+			convID, msgID, waMediaID, localMediaID, asgStaffID, asgStaffName *string
+			fileSize                                                         *int64
+			lat, lng                                                         *float64
+		)
+		if rows.Scan(
+			&id, &cPhone, &convID, &msgID, &waMediaID, &localMediaID,
+			&itemKind, &title, &caption, &mimeType,
+			&fileSize, &lat, &lng, &locAddr,
+			&mapsURL, &srcType, &srcLabel, &recPhone, &recName,
+			&asgStaffID, &asgStaffName, &leadCtx, &createdAt,
+		) != nil {
+			continue
+		}
+		var downloadURL *string
+		if localMediaID != nil && strings.TrimSpace(*localMediaID) != "" {
+			u := "/api/media/" + url.PathEscape(strings.TrimSpace(*localMediaID))
+			downloadURL = &u
+		} else if waMediaID != nil && strings.TrimSpace(*waMediaID) != "" {
+			u := "/api/media/" + url.PathEscape(strings.TrimSpace(*waMediaID))
+			downloadURL = &u
+		}
+		out = append(out, map[string]any{
+			"id":                id,
+			"customerPhone":     cPhone,
+			"conversationId":    convID,
+			"messageId":         msgID,
+			"waMediaId":         waMediaID,
+			"localMediaId":      localMediaID,
+			"mediaUrl":          downloadURL,
+			"downloadUrl":       downloadURL,
+			"itemKind":          itemKind,
+			"title":             title,
+			"caption":           caption,
+			"mimeType":          mimeType,
+			"fileSizeBytes":     fileSize,
+			"latitude":          lat,
+			"longitude":         lng,
+			"locationAddress":   locAddr,
+			"mapsUrl":           mapsURL,
+			"sourceType":        srcType,
+			"sourceLabel":       srcLabel,
+			"receivedViaPhone":  recPhone,
+			"receivedViaName":   recName,
+			"assignedStaffId":   asgStaffID,
+			"assignedStaffName": asgStaffName,
+			"leadContext":       leadCtx,
+			"createdAt":         createdAt,
+		})
+	}
+	return out
+}
+
+func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Request, customerPhone, conversationID string) map[string]any {
+	var (
+		customerDTO      map[string]any
+		customerEmail    string
+		orders           = make([]map[string]any, 0)
+		relations        = make([]map[string]any, 0)
+		orderTrackings   = make([]map[string]any, 0)
+		websiteEnquiries = make([]map[string]any, 0)
+		customLinks      = make([]map[string]any, 0)
+		sharedMediaVault = make([]map[string]any, 0)
+	)
+
+	g, gCtx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		var (
+			cID, phone, name, orgType, acrioSeg, notes string
+			email, compName, city, gst, prefID, prefNm *string
+			tagsJSON                                   *string
+			ltv                                        float64
+			ordCount                                   int64
+		)
+		err := a.Pool.QueryRow(gCtx, `
+			SELECT id, phone, name, email, company_name, COALESCE(organization_type, 'Business'),
+			       city, gst_number, COALESCE(acrio_segment, 'Active Lead'),
+			       COALESCE(lifetime_value_inr, 0), COALESCE(total_orders_count, 0),
+			       COALESCE(notes, ''), preferred_staff_id, preferred_staff_name, tags_json
+			FROM crm_orders.customers WHERE phone = $1 LIMIT 1
+		`, customerPhone).Scan(
+			&cID, &phone, &name, &email, &compName, &orgType,
+			&city, &gst, &acrioSeg, &ltv, &ordCount,
+			&notes, &prefID, &prefNm, &tagsJSON,
+		)
+		if err == nil && cID != "" {
+			if email != nil {
+				customerEmail = strings.TrimSpace(*email)
+			}
+			customerDTO = map[string]any{
+				"id":                 cID,
+				"phone":              phone,
+				"name":               name,
+				"email":              email,
+				"companyName":        compName,
+				"organizationType":   orgType,
+				"city":               city,
+				"gstNumber":          gst,
+				"acrioSegment":       acrioSeg,
+				"lifetimeValueInr":   ltv,
+				"totalOrdersCount":   ordCount,
+				"notes":              notes,
+				"preferredStaffId":   prefID,
+				"preferredStaffName": prefNm,
+				"tags":               parseConvTagsJSON(tagsJSON),
+			}
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		rows, err := a.Pool.Query(gCtx, `
+			SELECT id, order_number, COALESCE(items_summary, ''), COALESCE(quantity, 1),
+			       COALESCE(total_amount_inr, 0), COALESCE(payment_status, 'PAID'),
+			       COALESCE(fulfillment_status, 'PENDING'), invoice_url, ordered_at
+			FROM crm_orders.customer_orders
+			WHERE customer_phone = $1
+			ORDER BY ordered_at DESC
+		`, customerPhone)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				id, ordNum, items, paySt, fulSt, orderedAt string
+				qty                                        int64
+				totAmt                                     float64
+				invURL                                     *string
+			)
+			if rows.Scan(&id, &ordNum, &items, &qty, &totAmt, &paySt, &fulSt, &invURL, &orderedAt) == nil {
+				orders = append(orders, map[string]any{
+					"id":                id,
+					"orderNumber":       ordNum,
+					"itemsSummary":      items,
+					"quantity":          qty,
+					"totalAmountInr":    totAmt,
+					"paymentStatus":     paySt,
+					"fulfillmentStatus": fulSt,
+					"invoiceUrl":        invURL,
+					"orderedAt":         orderedAt,
+				})
+			}
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		rows, err := a.Pool.Query(gCtx, `
+			SELECT id, relation_type, summary, handled_by, occurred_at
+			FROM crm_orders.customer_relations
+			WHERE customer_phone = $1
+			ORDER BY occurred_at DESC
+		`, customerPhone)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, rType, summary, handledBy, occurredAt string
+			if rows.Scan(&id, &rType, &summary, &handledBy, &occurredAt) == nil {
+				relations = append(relations, map[string]any{
+					"id":           id,
+					"relationType": rType,
+					"summary":      summary,
+					"handledBy":    handledBy,
+					"occurredAt":   occurredAt,
+				})
+			}
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		rows, err := a.Pool.Query(gCtx, `
+			SELECT `+orderTrackingSelectCols+`
+			FROM crm_orders.order_trackings
+			WHERE customer_phone = $1
+			ORDER BY updated_at DESC
+			LIMIT 50
+		`, customerPhone)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			rec, scanErr := scanTrackingRow(a, rows.Scan)
+			if scanErr == nil {
+				orderTrackings = append(orderTrackings, toPublicTrackingMap(rec))
+			}
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		customLinks = listCustomLinksSlicePG(a, r)
+		return nil
+	})
+
+	g.Go(func() error {
+		sharedMediaVault = loadSharedMediaVaultPG(gCtx, a, customerPhone, conversationID)
+		return nil
+	})
+
+	_ = g.Wait()
+
+	lookupSFX := phoneSuffix10(customerPhone)
+	enqQuery := `
+		SELECT id, external_id, brand, brand_label, customer_name, customer_email, customer_phone,
+		       COALESCE(product_name, ''), COALESCE(source, 'Website Form'), message,
+		       COALESCE(status, 'New'), COALESCE(ai_suggested_reply, ''), COALESCE(last_reply_text, ''),
+		       COALESCE(last_reply_channel, ''), COALESCE(replied_by_name, ''), replied_at,
+		       conversation_id, created_at, updated_at
+		FROM crm_orders.ecosystem_enquiries
+		WHERE customer_phone = $1
+	`
+	var enqArgs []any
+	enqArgs = append(enqArgs, customerPhone)
+	if len(lookupSFX) >= 10 {
+		enqQuery += ` OR customer_phone LIKE $2`
+		enqArgs = append(enqArgs, "%"+lookupSFX)
+	}
+	if customerEmail != "" {
+		if len(enqArgs) == 2 {
+			enqQuery += ` OR LOWER(customer_email) = LOWER($3)`
+		} else {
+			enqQuery += ` OR LOWER(customer_email) = LOWER($2)`
+		}
+		enqArgs = append(enqArgs, customerEmail)
+	}
+	enqQuery += ` ORDER BY created_at DESC LIMIT 30`
+	if enqRows, err := a.Pool.Query(ctx, enqQuery, enqArgs...); err == nil {
+		defer enqRows.Close()
+		for enqRows.Next() {
+			var (
+				id, extID, br, brLbl, cName, cEmail, cPhone, prodNm, src, msg, st, aiSug, lastRep, lastCh, repBy, cAt, uAt string
+				repAt, cID                                                                                                 *string
+			)
+			if enqRows.Scan(&id, &extID, &br, &brLbl, &cName, &cEmail, &cPhone, &prodNm, &src, &msg, &st, &aiSug, &lastRep, &lastCh, &repBy, &repAt, &cID, &cAt, &uAt) == nil {
+				websiteEnquiries = append(websiteEnquiries, map[string]any{
+					"id":               id,
+					"externalId":       extID,
+					"brand":            br,
+					"brandLabel":       brLbl,
+					"customerName":     cName,
+					"customerEmail":    cEmail,
+					"customerPhone":    cPhone,
+					"productName":      prodNm,
+					"source":           src,
+					"message":          msg,
+					"status":           st,
+					"aiSuggestedReply": aiSug,
+					"lastReplyText":    lastRep,
+					"lastReplyChannel": lastCh,
+					"repliedByName":    repBy,
+					"repliedAt":        repAt,
+					"conversationId":   cID,
+					"createdAt":        cAt,
+					"updatedAt":        uAt,
+				})
+			}
+		}
+	}
+
+	return map[string]any{
+		"customer":         customerDTO,
+		"orders":           orders,
+		"orderTrackings":   orderTrackings,
+		"relations":        relations,
+		"websiteEnquiries": websiteEnquiries,
+		"customLinks":      customLinks,
+		"sharedMediaVault": sharedMediaVault,
+		"verifiedLocation": map[string]any{
+			"placeName":     "Classic Concepts Acrylic Private Limited",
+			"address":       "1-6-44/2 Muthyam Reddy Estate, Yadamma Nagar, Kanajiguda, Alwal, Secunderabad, Telangana 500015",
+			"businessHours": "Monday - Saturday: 10:00 AM to 7:00 PM (Sunday: Closed)",
+			"phone":         "+91 79016 50662",
+			"mapsUrl":       "https://maps.google.com/?q=17.4947378,78.496725",
+			"latitude":      17.4947378,
+			"longitude":     78.496725,
+		},
+	}
+}
+
+func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.Request, id string) {
+	ctx := r.Context()
+	user := a.CurrentUser(ctx, r, false)
+	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+		return
+	}
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Conversation not found."})
+		return
+	}
+
+	q := r.URL.Query()
+	modeParam := q.Get("mode")
+	beforeCursor := strings.TrimSpace(q.Get("before"))
+	isPrefetch := q.Get("prefetch") == "1"
+	includeDrawer := q.Get("includeDrawer") != "0"
+
+	if modeParam == "older" && beforeCursor != "" {
+		rows, err := a.Pool.Query(ctx, `
+			SELECT id, direction, sender_type, sender_name, message_type, billing_category,
+			       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
+			FROM (
+				SELECT id, direction, sender_type, sender_name, message_type, billing_category,
+				       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
+				FROM conversations.messages
+				WHERE conversation_id = $1 AND created_at < $2
+				ORDER BY created_at DESC
+				LIMIT 151
+			) sub
+			ORDER BY created_at ASC
+		`, id, beforeCursor)
+		if err != nil {
+			runtime.WriteJSON(w, http.StatusOK, map[string]any{
+				"ok":                  true,
+				"messages":            []detailMessageDTO{},
+				"hasOlderMessages":    false,
+				"oldestMessageCursor": nil,
+			})
+			return
+		}
+		msgs := scanDetailMessageRows(rows)
+		hasOlder := len(msgs) > 150
+		if hasOlder {
+			msgs = msgs[len(msgs)-150:]
+		}
+		var oldestCursor *string
+		if len(msgs) > 0 {
+			c := msgs[0].CreatedAt
+			oldestCursor = &c
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":                  true,
+			"messages":            msgs,
+			"hasOlderMessages":    hasOlder,
+			"oldestMessageCursor": oldestCursor,
+		})
+		return
+	}
+
+	var (
+		cID, custPhone, custName, status, priority, smartCat, escLevel string
+		asgStaffID, asgStaffName, asgTeamID, asgTeamName               *string
+		waitingSince, escalatedAt, resSummary, resByName               *string
+		winExpiresAt, collabsJSON, pinnedAt                            *string
+		lastRespSecs                                                   *int64
+		unreadCount                                                    int64
+	)
+	err := a.Pool.QueryRow(ctx, `
+		SELECT id, customer_phone, customer_name, COALESCE(status, 'OPEN'), COALESCE(priority, 'NORMAL'),
+		       COALESCE(smart_category, 'General Enquiry'),
+		       assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
+		       COALESCE(escalation_level, 'P0'), waiting_since, last_response_seconds, escalated_at,
+		       resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
+		       COALESCE(unread_count, 0), pinned_at
+		FROM conversations.conversations
+		WHERE id = $1
+		LIMIT 1
+	`, id).Scan(
+		&cID, &custPhone, &custName, &status, &priority, &smartCat,
+		&asgStaffID, &asgStaffName, &asgTeamID, &asgTeamName,
+		&escLevel, &waitingSince, &lastRespSecs, &escalatedAt,
+		&resSummary, &resByName, &winExpiresAt, &collabsJSON,
+		&unreadCount, &pinnedAt,
+	)
+	if err != nil || cID == "" {
+		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{
+			"ok":    false,
+			"error": "Conversation not found.",
+		})
+		return
+	}
+
+	if modeParam == "drawer" {
+		drawer := loadConversationDrawerPG(ctx, a, r, custPhone, id)
+		resp := map[string]any{
+			"ok":             true,
+			"drawerHydrated": true,
+		}
+		for k, v := range drawer {
+			resp[k] = v
+		}
+		runtime.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	shouldClearUnread := !isPrefetch && unreadCount > 0
+
+	var (
+		messages       = make([]detailMessageDTO, 0)
+		assignments    = make([]map[string]any, 0)
+		teams          = make([]map[string]any, 0)
+		drawerData     map[string]any
+		fastMediaVault = make([]map[string]any, 0)
+	)
+
+	g, gCtx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		rows, qErr := a.Pool.Query(gCtx, `
+			SELECT id, direction, sender_type, sender_name, message_type, billing_category,
+			       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
+			FROM (
+				SELECT id, direction, sender_type, sender_name, message_type, billing_category,
+				       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
+				FROM conversations.messages
+				WHERE conversation_id = $1
+				ORDER BY created_at DESC
+				LIMIT 251
+			) sub
+			ORDER BY created_at ASC
+		`, id)
+		if qErr == nil {
+			messages = scanDetailMessageRows(rows)
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		rows, qErr := a.Pool.Query(gCtx, `
+			SELECT id, conversation_id, from_staff_id, from_staff_name, from_team_name,
+			       to_staff_id, COALESCE(to_staff_name, ''), to_team_id, COALESCE(to_team_name, ''),
+			       COALESCE(escalation_level, 'P0'), COALESCE(assignment_source, 'MANUAL_ASSIGN'),
+			       COALESCE(assigned_by_name, 'System'), COALESCE(reason, ''), assigned_at,
+			       first_response_at, first_response_seconds, first_response_message_id,
+			       ended_at, COALESCE(outcome, 'ACTIVE')
+			FROM conversations.conversation_assignments
+			WHERE conversation_id = $1
+			ORDER BY assigned_at DESC
+		`, id)
+		if qErr != nil {
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				aID, aConvID, toName, toTeamNm, aEsc, aSrc, aByNm, aReason, aAt, outcome string
+				fStaffID, fStaffNm, fTeamNm, tStaffID, tTeamID, frAt, frMsgID, endedAt    *string
+				frSecs                                                                   *int64
+			)
+			if rows.Scan(
+				&aID, &aConvID, &fStaffID, &fStaffNm, &fTeamNm,
+				&tStaffID, &toName, &tTeamID, &toTeamNm,
+				&aEsc, &aSrc, &aByNm, &aReason, &aAt,
+				&frAt, &frSecs, &frMsgID, &endedAt, &outcome,
+			) == nil {
+				assignments = append(assignments, map[string]any{
+					"id":                     aID,
+					"conversationId":         aConvID,
+					"fromStaffId":            fStaffID,
+					"fromStaffName":          fStaffNm,
+					"fromTeamName":           fTeamNm,
+					"toStaffId":              tStaffID,
+					"toStaffName":            toName,
+					"toTeamId":               tTeamID,
+					"toTeamName":             toTeamNm,
+					"escalationLevel":        aEsc,
+					"assignmentSource":       aSrc,
+					"assignedByName":         aByNm,
+					"reason":                 aReason,
+					"assignedAt":             aAt,
+					"firstResponseAt":        frAt,
+					"firstResponseSeconds":   frSecs,
+					"firstResponseMessageId": frMsgID,
+					"endedAt":                endedAt,
+					"outcome":                outcome,
+				})
+			}
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		rows, qErr := a.Pool.Query(gCtx, `
+			SELECT id, name, COALESCE(brand_scope, 'ALL'),
+			       COALESCE(p0_wait_minutes, 5), COALESCE(p1_wait_minutes, 12)
+			FROM conversations.teams
+			ORDER BY priority_rank ASC, name ASC
+		`)
+		if qErr != nil {
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var tID, tName, bScope string
+			var p0, p1 int64
+			if rows.Scan(&tID, &tName, &bScope, &p0, &p1) == nil {
+				teams = append(teams, map[string]any{
+					"id":            tID,
+					"name":          tName,
+					"brandScope":    bScope,
+					"p0WaitMinutes": p0,
+					"p1WaitMinutes": p1,
+				})
+			}
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		if includeDrawer {
+			drawerData = loadConversationDrawerPG(gCtx, a, r, custPhone, id)
+		} else {
+			fastMediaVault = loadSharedMediaVaultPG(gCtx, a, custPhone, id)
+		}
+		return nil
+	})
+
+	if shouldClearUnread {
+		g.Go(func() error {
+			_, _ = a.Pool.Exec(gCtx, `UPDATE conversations.conversations SET unread_count = 0 WHERE id = $1`, id)
+			return nil
+		})
+	}
+
+	_ = g.Wait()
+
+	hasOlderMessages := len(messages) > 250
+	if hasOlderMessages {
+		messages = messages[len(messages)-250:]
+	}
+	var oldestCursor *string
+	if len(messages) > 0 {
+		c := messages[0].CreatedAt
+		oldestCursor = &c
+	}
+
+	var (
+		customerVal    any
+		ordersVal      any = []map[string]any{}
+		trackingsVal   any = []map[string]any{}
+		relationsVal   any = []map[string]any{}
+		enquiriesVal   any = []map[string]any{}
+		customLinksVal any = []map[string]any{}
+		sharedVaultVal any = fastMediaVault
+		verifiedLocVal any
+	)
+	if drawerData != nil {
+		customerVal = drawerData["customer"]
+		ordersVal = drawerData["orders"]
+		trackingsVal = drawerData["orderTrackings"]
+		relationsVal = drawerData["relations"]
+		enquiriesVal = drawerData["websiteEnquiries"]
+		customLinksVal = drawerData["customLinks"]
+		sharedVaultVal = drawerData["sharedMediaVault"]
+		verifiedLocVal = drawerData["verifiedLocation"]
+	}
+
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"drawerHydrated": drawerData != nil,
+		"conversation": map[string]any{
+			"id":                  cID,
+			"customerPhone":       custPhone,
+			"customerName":        custName,
+			"status":              status,
+			"priority":            priority,
+			"smartCategory":       smartCat,
+			"assignedStaffId":     asgStaffID,
+			"assignedStaffName":   asgStaffName,
+			"assignedTeamId":      asgTeamID,
+			"assignedTeamName":    asgTeamName,
+			"escalationLevel":     escLevel,
+			"waitingSince":        waitingSince,
+			"lastResponseSeconds": lastRespSecs,
+			"escalatedAt":         escalatedAt,
+			"resolutionSummary":   resSummary,
+			"resolvedByName":      resByName,
+			"windowExpiresAt":     winExpiresAt,
+			"pinnedAt":            pinnedAt,
+			"collaborators":       parseConvCollaboratorsJSON(collabsJSON),
+		},
+		"messages":            messages,
+		"hasOlderMessages":    hasOlderMessages,
+		"oldestMessageCursor": oldestCursor,
+		"assignments":         assignments,
+		"teams":               teams,
+		"customer":            customerVal,
+		"orders":              ordersVal,
+		"orderTrackings":      trackingsVal,
+		"relations":           relationsVal,
+		"websiteEnquiries":    enquiriesVal,
+		"acrio":               nil,
+		"customLinks":         customLinksVal,
+		"sharedMediaVault":    sharedVaultVal,
+		"verifiedLocation":    verifiedLocVal,
+	})
+}

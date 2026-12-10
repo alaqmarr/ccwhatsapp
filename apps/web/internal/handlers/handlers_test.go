@@ -1126,3 +1126,55 @@ func TestStage8ATasksEnquiriesIssuesHelpers(t *testing.T) {
 	HandleDevIssuesIdentifierGET(app, issStaffRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/issues-identifier", nil), "staff-tok"))
 	checkCode("staff /api/dev/issues-identifier", issStaffRec.Code, http.StatusForbidden)
 }
+
+func TestStage8BConversationsHelpers(t *testing.T) {
+	if !resolveAudioContainerSupportsWhatsAppGo("audio/ogg; codecs=opus", "note.ogg") {
+		t.Fatal("expected OGG opus to be supported native WhatsApp audio")
+	}
+	if resolveAudioContainerSupportsWhatsAppGo("audio/webm; codecs=opus", "clip.webm") {
+		t.Fatal("expected WebM to downgrade from native WhatsApp audio")
+	}
+	if resolveAudioContainerSupportsWhatsAppGo("audio/mp4", "voice.m4a") {
+		t.Fatal("expected M4A to downgrade to DOCUMENT to avoid Meta error 131053")
+	}
+
+	if normalizeInboxAudienceTabGo("staff_admin") != "STAFF_ADMIN" || normalizeInboxAudienceTabGo("customers") != "CUSTOMERS" {
+		t.Fatal("audience tab normalization mismatch")
+	}
+
+	teamMap := map[string]convInternalPhoneEntry{
+		"9849050752": {Role: "SUPERADMIN", Label: "Owner / Admin", Name: "Owner Desk"},
+	}
+	isInt, roleLbl := classifyConvAudienceGo("+919849050752", nil, "General Enquiry", teamMap)
+	if !isInt || roleLbl == nil || *roleLbl != "Owner / Admin" {
+		t.Fatalf("expected internal owner team classification, got %v %v", isInt, roleLbl)
+	}
+	isCust, custLbl := classifyConvAudienceGo("+919848099999", nil, "General Enquiry", teamMap)
+	if isCust || custLbl != nil {
+		t.Fatalf("expected normal customer classification, got %v %v", isCust, custLbl)
+	}
+
+	if h := detectLangHintGo("मुझे 10 पीस चाहिए"); !h.IsNonEnglish || h.LanguageCode != "hi" || h.Script != "NATIVE" {
+		t.Fatalf("expected Devanagari Hindi detection, got %+v", h)
+	}
+	if h := detectLangHintGo("bhaiya mujhe podium ka rate batao"); !h.IsNonEnglish || h.Script != "ROMANIZED" {
+		t.Fatalf("expected Hinglish detection, got %+v", h)
+	}
+
+	polished := deterministicPolishStaffDraftGo("pls share ur qty and dtls")
+	if !strings.Contains(polished, "Please") || !strings.Contains(polished, "quantity") || !strings.Contains(polished, "details") {
+		t.Fatalf("unexpected polished text: %q", polished)
+	}
+
+	app := newStubApp(t)
+	convUnauth := httptest.NewRecorder()
+	HandleConversationsGET(app, convUnauth, httptest.NewRequest(http.MethodGet, "/api/conversations", nil))
+	if convUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth /api/conversations, got %d", convUnauth.Code)
+	}
+	detUnauth := httptest.NewRecorder()
+	HandleConversationDetailGET(app, detUnauth, httptest.NewRequest(http.MethodGet, "/api/conversations/c1", nil), "c1")
+	if detUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth /api/conversations/[id], got %d", detUnauth.Code)
+	}
+}

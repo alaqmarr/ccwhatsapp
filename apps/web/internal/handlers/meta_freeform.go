@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,17 +22,25 @@ type sendWhatsAppLocationInput struct {
 	Longitude float64
 }
 
+type sendWhatsAppCTAButtonInput struct {
+	DisplayText string
+	URL         string
+	HeaderText  string
+	FooterText  string
+}
+
 type sendWhatsAppCloudMessageInput struct {
-	ToPhone          string
-	BodyText         string
-	MediaType        string // IMAGE | DOCUMENT | VIDEO | AUDIO
-	MediaID          string
-	MediaURL         string
-	FileName         string
-	MimeType         string
-	ReplyToWaMsgID   string
-	Location         *sendWhatsAppLocationInput
-	ForceSandbox     bool
+	ToPhone        string
+	BodyText       string
+	MediaType      string // IMAGE | DOCUMENT | VIDEO | AUDIO
+	MediaID        string
+	MediaURL       string
+	FileName       string
+	MimeType       string
+	ReplyToWaMsgID string
+	Location       *sendWhatsAppLocationInput
+	CTAButton      *sendWhatsAppCTAButtonInput
+	ForceSandbox   bool
 }
 
 type sendWhatsAppCloudMessageResult struct {
@@ -89,15 +98,25 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 			"recipient_type":    "individual",
 			"to":                recipientDigits,
 		}
-		if strings.TrimSpace(in.ReplyToWaMsgID) != "" {
+		replyWa := strings.TrimSpace(in.ReplyToWaMsgID)
+		if replyWa != "" &&
+			!strings.HasPrefix(replyWa, "wamid.sandbox") &&
+			!strings.HasPrefix(replyWa, "wamid.sim_") &&
+			!strings.HasPrefix(replyWa, "sim_") {
 			payload["context"] = map[string]any{
-				"message_id": strings.TrimSpace(in.ReplyToWaMsgID),
+				"message_id": replyWa,
 			}
 		}
 
 		mt := strings.ToUpper(strings.TrimSpace(in.MediaType))
 		cleanMediaID := strings.TrimSpace(in.MediaID)
+		if strings.HasPrefix(cleanMediaID, "sim_") || strings.HasPrefix(cleanMediaID, "local_") {
+			cleanMediaID = ""
+		}
 		cleanMediaURL := strings.TrimSpace(in.MediaURL)
+		lowURL := strings.ToLower(cleanMediaURL)
+		hasPublicURL := (strings.HasPrefix(lowURL, "https://") || strings.HasPrefix(lowURL, "http://")) &&
+			!strings.Contains(lowURL, "localhost") && !strings.Contains(lowURL, "127.0.0.1")
 
 		switch {
 		case in.Location != nil:
@@ -108,22 +127,70 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 				"name":      firstNonEmptyStr(strings.TrimSpace(in.Location.Name), "Shared Location"),
 				"address":   strings.TrimSpace(in.Location.Address),
 			}
-		case mt != "" && (cleanMediaID != "" || strings.HasPrefix(strings.ToLower(cleanMediaURL), "https://")):
+		case mt != "" && (cleanMediaID != "" || hasPublicURL):
+			if mt == "AUDIO" && !resolveAudioContainerSupportsWhatsAppGo(in.MimeType, in.FileName) {
+				mt = "DOCUMENT"
+			}
 			mediaField := strings.ToLower(mt)
 			mediaObj := map[string]any{}
-			if cleanMediaID != "" && !strings.HasPrefix(cleanMediaID, "local_") {
+			if cleanMediaID != "" {
 				mediaObj["id"] = cleanMediaID
-			} else if strings.HasPrefix(strings.ToLower(cleanMediaURL), "https://") {
+			} else if hasPublicURL {
 				mediaObj["link"] = cleanMediaURL
 			}
 			if mt != "AUDIO" && strings.TrimSpace(in.BodyText) != "" {
-				mediaObj["caption"] = strings.TrimSpace(in.BodyText)
+				capText := strings.TrimSpace(in.BodyText)
+				if len(capText) > 1024 {
+					capText = capText[:1024]
+				}
+				mediaObj["caption"] = capText
 			}
-			if mt == "DOCUMENT" && strings.TrimSpace(in.FileName) != "" {
-				mediaObj["filename"] = strings.TrimSpace(in.FileName)
+			if mt == "DOCUMENT" {
+				fn := firstNonEmptyStr(strings.TrimSpace(in.FileName), "attachment")
+				if len(fn) > 240 {
+					fn = fn[:240]
+				}
+				mediaObj["filename"] = fn
 			}
 			payload["type"] = mediaField
 			payload[mediaField] = mediaObj
+		case in.CTAButton != nil && strings.TrimSpace(in.CTAButton.URL) != "":
+			ctaLabel := firstNonEmptyStr(strings.TrimSpace(in.CTAButton.DisplayText), "Track Order")
+			if len(ctaLabel) > 20 {
+				ctaLabel = ctaLabel[:20]
+			}
+			interactiveObj := map[string]any{
+				"type": "cta_url",
+				"body": map[string]any{
+					"text": firstNonEmptyStr(strings.TrimSpace(in.BodyText), "Hello"),
+				},
+				"action": map[string]any{
+					"name": "cta_url",
+					"parameters": map[string]any{
+						"display_text": ctaLabel,
+						"url":          strings.TrimSpace(in.CTAButton.URL),
+					},
+				},
+			}
+			if hdr := strings.TrimSpace(in.CTAButton.HeaderText); hdr != "" {
+				if len(hdr) > 60 {
+					hdr = hdr[:60]
+				}
+				interactiveObj["header"] = map[string]any{
+					"type": "text",
+					"text": hdr,
+				}
+			}
+			if ftr := strings.TrimSpace(in.CTAButton.FooterText); ftr != "" {
+				if len(ftr) > 60 {
+					ftr = ftr[:60]
+				}
+				interactiveObj["footer"] = map[string]any{
+					"text": ftr,
+				}
+			}
+			payload["type"] = "interactive"
+			payload["interactive"] = interactiveObj
 		default:
 			payload["type"] = "text"
 			payload["text"] = map[string]any{
@@ -307,4 +374,124 @@ func sendStaffClientAssignmentTemplatePG(ctx context.Context, a *runtime.App, to
 		BodyText:           bodyText,
 		SkipAutoChatRecord: true,
 	})
+}
+
+// resolveAudioContainerSupportsWhatsAppGo checks whether an audio file uses a container Meta reliably
+// accepts via type="audio" (excluding .webm, .wav, and .m4a/audio/mp4 which Meta routinely rejects with 131053).
+func resolveAudioContainerSupportsWhatsAppGo(mimeType, fileName string) bool {
+	base := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(strings.TrimSpace(fileName)), "."))
+
+	if base == "audio/webm" || base == "video/webm" || base == "audio/wav" || base == "audio/x-wav" || base == "audio/mp4" || base == "audio/x-m4a" {
+		return false
+	}
+	if ext == "webm" || ext == "wav" || ext == "m4a" {
+		return false
+	}
+	switch base {
+	case "audio/ogg", "audio/opus", "audio/mpeg", "audio/mp3", "audio/amr", "audio/aac":
+		return true
+	}
+	switch ext {
+	case "ogg", "opus", "mp3", "amr", "aac":
+		return true
+	}
+	// If MIME is missing or ambiguous, only trust known safe audio extensions above.
+	return false
+}
+
+func hasExistingChatOrCustomerHistoryPG(ctx context.Context, a *runtime.App, conversationID, customerPhone string) bool {
+	if a == nil || a.Pool == nil {
+		return false
+	}
+	convID := strings.TrimSpace(conversationID)
+	if convID != "" {
+		var cnt int64
+		if a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM conversations.messages WHERE conversation_id = $1 AND message_type != 'INTERNAL_NOTE'`, convID).Scan(&cnt) == nil && cnt > 0 {
+			return true
+		}
+	}
+	rawPhone := strings.TrimSpace(customerPhone)
+	if rawPhone != "" {
+		digits := digitsOnlyGo(rawPhone)
+		suffix := phoneSuffix10(rawPhone)
+		variants := make([]string, 0, 3)
+		seen := map[string]bool{}
+		for _, v := range []string{rawPhone, func() string {
+			if digits != "" {
+				return "+" + digits
+			}
+			return ""
+		}(), digits} {
+			if v != "" && !seen[v] {
+				seen[v] = true
+				variants = append(variants, v)
+			}
+		}
+		if len(variants) > 0 {
+			var ordCnt int64
+			if a.Pool.QueryRow(ctx, `SELECT COALESCE(MAX(total_orders_count), 0) FROM crm_orders.customers WHERE phone = ANY($1)`, variants).Scan(&ordCnt) == nil && ordCnt > 0 {
+				return true
+			}
+			var msgCnt int64
+			if len(suffix) == 10 {
+				_ = a.Pool.QueryRow(ctx, `
+					SELECT COUNT(*)
+					FROM conversations.messages m
+					INNER JOIN conversations.conversations c ON c.id = m.conversation_id
+					WHERE (c.customer_phone = ANY($1) OR c.customer_phone LIKE $2)
+					  AND m.message_type != 'INTERNAL_NOTE'
+				`, variants, "%"+suffix).Scan(&msgCnt)
+			} else {
+				_ = a.Pool.QueryRow(ctx, `
+					SELECT COUNT(*)
+					FROM conversations.messages m
+					INNER JOIN conversations.conversations c ON c.id = m.conversation_id
+					WHERE c.customer_phone = ANY($1)
+					  AND m.message_type != 'INTERNAL_NOTE'
+				`, variants).Scan(&msgCnt)
+			}
+			if msgCnt > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func explainMetaWhatsAppErrorGo(metaCode int, rawMsg string) (summary, suggestion string) {
+	low := strings.ToLower(strings.TrimSpace(rawMsg))
+	switch {
+	case metaCode == 131049 || strings.Contains(low, "healthy ecosystem engagement"):
+		return "WhatsApp blocked this Marketing template on the customer's phone (too many promotional messages recently).", "Send a Utility template instead, or call the customer directly."
+	case metaCode == 131048:
+		return "WhatsApp paused promotional templates for this customer temporarily.", "Send a Utility template instead, or wait before retrying."
+	case metaCode == 131050:
+		return "This customer stopped promotional WhatsApp messages on their phone.", "Use a Utility update template only if needed, or contact them by phone."
+	case metaCode == 131047:
+		return "The 24-hour free chat window expired before this message went out.", "Choose an approved WhatsApp template to restart the chat."
+	case metaCode == 131026:
+		return "This number could not receive the WhatsApp message (not on WhatsApp, outdated app, or blocked).", "Verify the phone number or reach out via phone call."
+	case metaCode == 131053 || strings.Contains(low, "media upload error") || strings.Contains(low, "on processing it is of type"):
+		return "WhatsApp could not process this media file format as an inline voice note, photo, or video.", "Send it as a regular File / Document attachment, or re-save the audio as MP3 or OGG."
+	case metaCode == 132000:
+		return "Template fields did not match the approved WhatsApp template layout.", "Check that every {{1}} variable, header image/file, or button link is filled, then re-sync templates."
+	case metaCode == 132001:
+		return "This template or language is not active on Meta right now.", "Open Templates and click Sync from Meta, then try another approved template."
+	case metaCode == 132005:
+		return "The filled message was too long for this WhatsApp template.", "Shorten the filled values and try sending again."
+	case metaCode == 132012 || metaCode == 132018 || metaCode == 132007:
+		return "One of the filled values or header links has an invalid format for WhatsApp.", "Remove line breaks, tabs, or 4+ spaces from filled fields and make sure any header file link is public HTTPS."
+	case metaCode == 132015 || metaCode == 132016:
+		return "Meta temporarily paused or disabled this template due to customer feedback.", "Pick a different approved Utility or greeting template."
+	case metaCode == 131008 || metaCode == 131009:
+		return "A required template value or header photo/PDF link is missing or invalid.", "Fill all required fields and verify the template header link before resending."
+	case metaCode == 130429 || metaCode == 80007 || metaCode == 4:
+		return "WhatsApp messaging limit reached briefly.", "Wait a few seconds and send again."
+	default:
+		if strings.TrimSpace(rawMsg) != "" {
+			return strings.TrimSpace(rawMsg), ""
+		}
+		return "WhatsApp could not deliver this message.", ""
+	}
 }

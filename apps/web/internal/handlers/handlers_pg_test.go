@@ -1547,6 +1547,83 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 200 POST /api/dev/issues-identifier auto_fix, got %d %s", issFix.Code, issFix.Body.String())
 		}
 	}
+
+	// 50. /api/conversations (POST inbound create_or_send -> GET list + audience filter -> POST bulk_assign -> bulk_resolve)
+	// 51. /api/conversations/[id] (GET detail, mode=older, mode=drawer, reopen, claim_assignment, pin/unpin, mark_unread/read, add_internal_note, update_customer_profile, add_order, save_order_tracking, send_message, smart_resolve)
+	{
+		cCreate := httptest.NewRecorder()
+		HandleConversationsPOST(app, cCreate, withCookie(httptest.NewRequest(http.MethodPost, "/api/conversations", bytes.NewBufferString(`{"customerPhone":"9848088010","customerName":"S48 Conv Client","messageText":"Hi, need 2 acrylic podiums"}`)), staffTok))
+		if cCreate.Code != http.StatusOK || !strings.Contains(cCreate.Body.String(), `"conversationId":"conv_`) {
+			t.Fatalf("expected 200 POST /api/conversations create_or_send, got %d %s", cCreate.Code, cCreate.Body.String())
+		}
+		var createResp struct {
+			ConversationID string `json:"conversationId"`
+		}
+		_ = json.Unmarshal(cCreate.Body.Bytes(), &createResp)
+		convID := createResp.ConversationID
+
+		cList := httptest.NewRecorder()
+		HandleConversationsGET(app, cList, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations?audience=customers", nil), staffTok))
+		if cList.Code != http.StatusOK || !strings.Contains(cList.Body.String(), convID) {
+			t.Fatalf("expected 200 GET /api/conversations containing %s, got %d %s", convID, cList.Code, cList.Body.String())
+		}
+
+		// Detail GET
+		dGet := httptest.NewRecorder()
+		HandleConversationDetailGET(app, dGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations/"+convID, nil), staffTok), convID)
+		if dGet.Code != http.StatusOK || !strings.Contains(dGet.Body.String(), `"S48 Conv Client"`) || !strings.Contains(dGet.Body.String(), `"verifiedLocation"`) {
+			t.Fatalf("expected 200 GET detail, got %d %s", dGet.Code, dGet.Body.String())
+		}
+
+		dDrawer := httptest.NewRecorder()
+		HandleConversationDetailGET(app, dDrawer, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations/"+convID+"?mode=drawer", nil), staffTok), convID)
+		if dDrawer.Code != http.StatusOK || !strings.Contains(dDrawer.Body.String(), `"drawerHydrated":true`) {
+			t.Fatalf("expected 200 GET mode=drawer, got %d %s", dDrawer.Code, dDrawer.Body.String())
+		}
+
+		dOlder := httptest.NewRecorder()
+		HandleConversationDetailGET(app, dOlder, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations/"+convID+"?mode=older&before=2099-01-01T00:00:00Z", nil), staffTok), convID)
+		if dOlder.Code != http.StatusOK || !strings.Contains(dOlder.Body.String(), `"Hi, need 2 acrylic podiums"`) {
+			t.Fatalf("expected 200 GET mode=older, got %d %s", dOlder.Code, dOlder.Body.String())
+		}
+
+		// Claim, pin, unread/read, internal note, profile update, add order, save tracking, send outbound message, resolve, reopen
+		for _, payload := range []string{
+			`{"action":"claim_assignment"}`,
+			`{"action":"pin_chat"}`,
+			`{"action":"mark_unread"}`,
+			`{"action":"mark_read"}`,
+			`{"action":"add_internal_note","noteText":"Customer wants quote by 5pm @ACRIO"}`,
+			`{"action":"update_customer_profile","city":"Hyderabad","notes":"VIP Stage 8B"}`,
+			`{"action":"add_order","orderNumber":"CC-S48-8801","itemsSummary":"Acrylic Podium x2","quantity":2,"totalAmountInr":42000}`,
+			`{"action":"save_order_tracking","orderId":"CC-S48-8801","providerCode":"DELHIVERY","awbNumber":"AWB8801"}`,
+			`{"action":"send_message","text":"Thank you, we will share quotation today.","forceSandbox":true}`,
+			`{"action":"polish_message","text":"pls share ur qty"}`,
+			`{"action":"simulate_customer_read"}`,
+			`{"action":"unpin_chat"}`,
+			`{"action":"smart_resolve","resolutionSummary":"Quoted and closed in Stage 8B"}`,
+			`{"action":"reopen"}`,
+		} {
+			pRec := httptest.NewRecorder()
+			HandleConversationDetailPOST(app, pRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/conversations/"+convID, bytes.NewBufferString(payload)), staffTok), convID)
+			if pRec.Code != http.StatusOK || !strings.Contains(pRec.Body.String(), `"ok":true`) {
+				t.Fatalf("detail POST %s failed: %d %s", payload, pRec.Code, pRec.Body.String())
+			}
+		}
+
+		// Bulk assign to ACRIO & bulk resolve
+		bAsg := httptest.NewRecorder()
+		HandleConversationsPOST(app, bAsg, withCookie(httptest.NewRequest(http.MethodPost, "/api/conversations", bytes.NewBufferString(`{"action":"bulk_assign","conversationIds":["`+convID+`"],"staffId":"ACRIO"}`)), staffTok))
+		if bAsg.Code != http.StatusOK || !strings.Contains(bAsg.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 bulk_assign, got %d %s", bAsg.Code, bAsg.Body.String())
+		}
+
+		bRes := httptest.NewRecorder()
+		HandleConversationsPOST(app, bRes, withCookie(httptest.NewRequest(http.MethodPost, "/api/conversations", bytes.NewBufferString(`{"action":"bulk_resolve","conversationIds":["`+convID+`"]}`)), staffTok))
+		if bRes.Code != http.StatusOK || !strings.Contains(bRes.Body.String(), `"ok":true`) {
+			t.Fatalf("expected 200 bulk_resolve, got %d %s", bRes.Code, bRes.Body.String())
+		}
+	}
 }
 
 func strconvQuote(s string) string {
