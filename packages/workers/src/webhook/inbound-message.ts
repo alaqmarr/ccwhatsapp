@@ -14,10 +14,10 @@ import {
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 import { invalidateWhatsAppCacheTags } from "@cc/storage";
-import { logConversationAssignment } from "../core/assignment-tracking";
-import { processInboundAutomations } from "../core/inbound-ai-orchestrator";
-import { claimInboundWaMessageId } from "../core/webhook-idempotency";
-import { isOwnerWhatsAppPhone } from "../owner-desk";
+import { logConversationAssignment } from "@cc/workers/core/assignment-tracking";
+import { processInboundAutomations } from "@cc/workers/core/inbound-ai-orchestrator";
+import { claimInboundWaMessageId } from "@cc/workers/core/webhook-idempotency";
+import { isOwnerWhatsAppPhone } from "@cc/workers/owner-desk";
 import { parseInboundMessageContent } from "./parse-inbound";
 import { extractQuotedMediaFromMessageRow } from "./quoted-media";
 import { loadVoiceConversationContext } from "./voice-context";

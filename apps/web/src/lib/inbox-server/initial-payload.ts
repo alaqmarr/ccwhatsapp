@@ -18,7 +18,7 @@ import {
   pickInitialConversationId,
   type InboxAudienceTab,
   type InboxQuickFilter,
-} from "../inbox-filter-helpers";
+} from "@/lib/inbox-filter-helpers";
 import type {
   ApprovedTemplateOption,
   ConversationSummary,

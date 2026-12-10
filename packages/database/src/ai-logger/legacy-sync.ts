@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolvePostgresDatabaseUrl } from "../clients/env-config";
+import { resolvePostgresDatabaseUrl } from "@cc/database/clients/env-config";
 import {
   batchInsertAiTraceEntriesPg,
   getSyncStateOffsetPg,

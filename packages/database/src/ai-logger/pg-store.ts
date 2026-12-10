@@ -1,4 +1,4 @@
-import { getRawLibSqlClient } from "../clients/handles";
+import { getRawLibSqlClient } from "@cc/database/clients/handles";
 import {
   formatUtcToIstServer,
   type AiLogsQuerySummary,

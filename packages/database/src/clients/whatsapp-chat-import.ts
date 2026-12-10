@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import zlib from "node:zlib";
-import { ensureDatabasesBootstrapped } from "../bootstrap";
+import { ensureDatabasesBootstrapped } from "@cc/database/bootstrap";
 import { normalizeWhatsAppPhone, upsertSyncedContact } from "./contacts-sync";
 import { getRawLibSqlClient } from "./handles";
 

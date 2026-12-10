@@ -377,6 +377,25 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS company_documents (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'COMPLIANCE',
+        doc_number TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        media_id TEXT NOT NULL DEFAULT '',
+        wa_media_id TEXT NOT NULL DEFAULT '',
+        media_url TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'DOCUMENT',
+        file_name TEXT NOT NULL DEFAULT '',
+        mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+        keywords TEXT NOT NULL DEFAULT '',
+        is_enabled INTEGER NOT NULL DEFAULT 1,
+        uploaded_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
     ],
     "write"
   );

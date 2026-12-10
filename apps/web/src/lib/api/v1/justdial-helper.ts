@@ -7,8 +7,6 @@ import {
 import { socketHub } from "@cc/sockets";
 import { enforcePublicRateLimit } from "@/lib/rate-limit";
 
-export const dynamic = "force-dynamic";
-
 function plainText(body: string, status = 200, headers?: Record<string, string>) {
   return new NextResponse(body, {
     status,
@@ -64,7 +62,6 @@ async function ingestJustdialLead(
     status: saved.lead.status,
   });
 
-  // Justdial requires plain-text single word: RECEIVED or SUCCESS
   return plainText("RECEIVED", 200);
 }
 
@@ -125,7 +122,6 @@ export async function POST(req: Request) {
     }
   }
 
-  // Fallback to URL query parameters if POST body had none (common in some Justdial setups)
   if (Object.keys(raw).length === 0) {
     const url = new URL(req.url);
     raw = searchParamsToRecord(url.searchParams);

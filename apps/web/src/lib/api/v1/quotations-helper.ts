@@ -6,8 +6,6 @@ import {
   methodNotAllowedResponse,
 } from "@/lib/api/v1-external";
 
-export const dynamic = "force-dynamic";
-
 export async function POST(req: Request) {
   const guard = await authorizeAndParseExternalPost(req, "v1_quotations_insert");
   if (!guard.ok) return guard.response;

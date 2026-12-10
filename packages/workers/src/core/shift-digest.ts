@@ -6,7 +6,7 @@ import {
   getRawLibSqlClient,
   listActiveNonClientStaff,
 } from "@cc/database";
-import { createNotification } from "../staff-notes/notifications";
+import { createNotification } from "@cc/workers/staff-notes/notifications";
 import { getCurrentIstDateAndTime } from "./time-ist";
 
 const TZ = "Asia/Kolkata";

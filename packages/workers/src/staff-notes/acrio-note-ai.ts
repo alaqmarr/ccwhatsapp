@@ -23,9 +23,9 @@ import { socketHub } from "@cc/sockets";
 import {
   closeActiveAssignmentOnResolve,
   logConversationAssignment,
-} from "../core/assignment-tracking";
-import { smartAssignConversation } from "../core/routing-and-escalation";
-import { assignLeadFromOwner } from "../owner-desk/lead-assign";
+} from "@cc/workers/core/assignment-tracking";
+import { smartAssignConversation } from "@cc/workers/core/routing-and-escalation";
+import { assignLeadFromOwner } from "@cc/workers/owner-desk/lead-assign";
 import { createNotification } from "./notifications";
 import {
   dispatchStaffCustomerReply,

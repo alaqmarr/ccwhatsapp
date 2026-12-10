@@ -1,7 +1,7 @@
 import {
   processWhatsAppStatusReceiptsBatch,
   recordExternalOutboundEcho,
-} from "../core/message-receipts";
+} from "@cc/workers/core/message-receipts";
 
 export async function handleStatusReceipts(statuses: any[]): Promise<void> {
   await processWhatsAppStatusReceiptsBatch(statuses);

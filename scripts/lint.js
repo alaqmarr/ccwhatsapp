@@ -37,6 +37,28 @@ function checkFile(filePath) {
       errorCount++;
     }
   }
+
+  // Check 3: Standardize imports to @/ or @cc/* aliases (no parent ../ imports in TS/TSX modules)
+  const relPosix = relPath.split(path.sep).join("/");
+  if (
+    /\.(ts|tsx)$/.test(filePath) &&
+    (relPosix.startsWith("apps/") ||
+      relPosix.startsWith("packages/") ||
+      relPosix.startsWith("local-tests/")) &&
+    !content.includes("@generated")
+  ) {
+    const parentImportRe =
+      /(?:^|[\r\n])\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["'](\.\.\/[^"']+)["']|\bimport\(\s*["'](\.\.\/[^"']+)["']\s*\)/g;
+    let match;
+    while ((match = parentImportRe.exec(content)) !== null) {
+      const spec = match[1] || match[2];
+      const lineNo = content.slice(0, match.index + 1).split("\n").length;
+      console.error(
+        `[LINT ERROR] Relative parent import "${spec}" found in ${relPosix}:${lineNo}. Use "@/..." or "@cc/..." aliases instead.`
+      );
+      errorCount++;
+    }
+  }
 }
 
 function walk(dir) {

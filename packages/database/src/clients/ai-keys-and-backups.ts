@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ensureDatabasesBootstrapped } from "../bootstrap";
+import { ensureDatabasesBootstrapped } from "@cc/database/bootstrap";
 import {
   DATABASE_DESCRIPTIONS,
   DATABASE_FILES,

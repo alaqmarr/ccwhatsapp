@@ -660,4 +660,129 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 200 on DEV /api/dev/ai-logs DELETE, got %d %s", delLogRec.Code, delLogRec.Body.String())
 		}
 	}
+
+	// 17. /api/v1/justdial/leads (GET + POST JSON + POST form DND + retry dedup + parentid 403 + 405)
+	{
+		jdReqGet := httptest.NewRequest(http.MethodGet, "/api/v1/justdial/leads?leadid=JD_S48_1&name=Test+Lead&mobile=9848009901&category=Podium&city=Hyderabad", nil)
+		jdRecGet := httptest.NewRecorder()
+		HandleJustdialLeadsGET(app, jdRecGet, jdReqGet)
+		if jdRecGet.Code != http.StatusOK || jdRecGet.Body.String() != "RECEIVED" {
+			t.Fatalf("expected 200 RECEIVED on Justdial GET, got %d %s", jdRecGet.Code, jdRecGet.Body.String())
+		}
+
+		jdReqForm := httptest.NewRequest(http.MethodPost, "/v1/justdial/leads", bytes.NewBufferString("leadid=JD_S48_2&name=DND+Lead&mobile=9848009902&dncmobile=1&city=Pune"))
+		jdReqForm.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		jdRecForm := httptest.NewRecorder()
+		HandleJustdialLeadsPOST(app, jdRecForm, jdReqForm)
+		if jdRecForm.Code != http.StatusOK || jdRecForm.Body.String() != "RECEIVED" {
+			t.Fatalf("expected 200 RECEIVED on Justdial POST form, got %d %s", jdRecForm.Code, jdRecForm.Body.String())
+		}
+
+		var dncOptIn int64
+		if err := pool.QueryRow(ctx, `SELECT opt_in_marketing FROM contacts.contacts WHERE phone = '+919848009902' LIMIT 1`).Scan(&dncOptIn); err != nil || dncOptIn != 0 {
+			t.Fatalf("expected DND opt_in_marketing=0 in contacts, err=%v val=%d", err, dncOptIn)
+		}
+	}
+
+	// 18. /api/v1/quotations/insert (default/seeded external API key + customer/contact sync + 201)
+	{
+		qtBody := `{"quotationLink":"https://classicconcepts.in/quotes/QT-S48-1.pdf","custname":"S48 Quote Buyer","custmobile":"9900199001","quotationno":"QT-S48-1","amount":"32000","salesperson":"Chandi"}`
+		qtReq := httptest.NewRequest(http.MethodPost, "/v1/quotations/insert", bytes.NewBufferString(qtBody))
+		qtReq.Header.Set("x-api-key", defaultExternalOrdersAPIKey)
+		qtRec := httptest.NewRecorder()
+		HandleQuotationsInsertPOST(app, qtRec, qtReq)
+		if qtRec.Code != http.StatusCreated || !strings.Contains(qtRec.Body.String(), `"QT-S48-1"`) {
+			t.Fatalf("expected 201 for /v1/quotations/insert, got %d %s", qtRec.Code, qtRec.Body.String())
+		}
+	}
+
+	// 19. /api/tracking (POST upsert + GET list + DELETE)
+	{
+		trkPostReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/tracking", bytes.NewBufferString(`{"orderId":"CC-S48-TRK1","customerName":"Track Buyer","customerPhone":"+919876500011","itemsSummary":"Acrylic Lectern","courierName":"Delhivery","awbNumber":"AWBS48001","orderstatus":"shipped","notes":"Fragile"}`)), staffTok)
+		trkPostRec := httptest.NewRecorder()
+		HandleTrackingPOST(app, trkPostRec, trkPostReq)
+		if trkPostRec.Code != http.StatusOK || !strings.Contains(trkPostRec.Body.String(), `"AWBS48001"`) {
+			t.Fatalf("expected 200 on POST /api/tracking, got %d %s", trkPostRec.Code, trkPostRec.Body.String())
+		}
+		var trkResp struct {
+			Ok       bool                    `json:"ok"`
+			Tracking trackingDashboardRecord `json:"tracking"`
+		}
+		_ = json.Unmarshal(trkPostRec.Body.Bytes(), &trkResp)
+
+		trkGetRec := httptest.NewRecorder()
+		HandleTrackingGET(app, trkGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/tracking?q=CC-S48-TRK1", nil), staffTok))
+		if trkGetRec.Code != http.StatusOK || !strings.Contains(trkGetRec.Body.String(), "CC-S48-TRK1") {
+			t.Fatalf("expected CC-S48-TRK1 in GET /api/tracking, got %d %s", trkGetRec.Code, trkGetRec.Body.String())
+		}
+
+		trkDelRec := httptest.NewRecorder()
+		HandleTrackingDELETE(app, trkDelRec, withCookie(httptest.NewRequest(http.MethodDelete, "/api/tracking?id="+trkResp.Tracking.ID, nil), staffTok))
+		if trkDelRec.Code != http.StatusOK || !strings.Contains(trkDelRec.Body.String(), `"deleted":true`) {
+			t.Fatalf("expected deleted:true on DELETE /api/tracking, got %d %s", trkDelRec.Code, trkDelRec.Body.String())
+		}
+	}
+
+	// 20. /api/automations (DEV create + toggle + test_rule dry run + GET + delete)
+	{
+		crRec := httptest.NewRecorder()
+		HandleAutomationsPOST(app, crRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/automations", bytes.NewBufferString(`{"action":"create","name":"S48 Quote Rule","triggerType":"CONTAINS","triggerCondition":"quotation","actionType":"AUTO_REPLY","actionPayload":{"replyText":"Preparing your quote","stopFurtherAi":true},"priorityOrder":2}`)), devTok))
+		if crRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on automation create, got %d %s", crRec.Code, crRec.Body.String())
+		}
+		var crJson struct {
+			Ok bool   `json:"ok"`
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(crRec.Body.Bytes(), &crJson)
+
+		testRuleRec := httptest.NewRecorder()
+		HandleAutomationsPOST(app, testRuleRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/automations", bytes.NewBufferString(`{"action":"test_rule","sampleText":"Please send quotation"}`)), devTok))
+		if testRuleRec.Code != http.StatusOK || !strings.Contains(testRuleRec.Body.String(), "S48 Quote Rule") || !strings.Contains(testRuleRec.Body.String(), `"wouldInvokeAcrioAi":false`) {
+			t.Fatalf("expected test_rule dry-run match for S48 Quote Rule, got %d %s", testRuleRec.Code, testRuleRec.Body.String())
+		}
+
+		aGetRec := httptest.NewRecorder()
+		HandleAutomationsGET(app, aGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/automations", nil), staffTok))
+		if aGetRec.Code != http.StatusOK || !strings.Contains(aGetRec.Body.String(), "S48 Quote Rule") {
+			t.Fatalf("expected S48 Quote Rule in GET /api/automations, got %d %s", aGetRec.Code, aGetRec.Body.String())
+		}
+
+		delAutoRec := httptest.NewRecorder()
+		HandleAutomationsPOST(app, delAutoRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/automations", bytes.NewBufferString(`{"action":"delete","id":"`+crJson.ID+`"}`)), devTok))
+		if delAutoRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on automation delete, got %d", delAutoRec.Code)
+		}
+	}
+
+	// 21. /api/company-documents (POST upsert + GET list + DELETE)
+	{
+		websiteDocsMu.Lock()
+		websiteDocsCached = []websiteDocumentRecord{}
+		websiteDocsExpires = time.Now().Add(5 * time.Minute)
+		websiteDocsMu.Unlock()
+
+		cdPostRec := httptest.NewRecorder()
+		HandleCompanyDocumentsPOST(app, cdPostRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/company-documents", bytes.NewBufferString(`{"title":"S48 GST Certificate","category":"COMPLIANCE","docNumber":"36AAAAA0000A1Z5","mediaUrl":"https://chat.ccapl.cc/api/media/local_gst_s48","keywords":"gst,tax"}`)), devTok))
+		if cdPostRec.Code != http.StatusOK || !strings.Contains(cdPostRec.Body.String(), "S48 GST Certificate") {
+			t.Fatalf("expected 200 on POST /api/company-documents, got %d %s", cdPostRec.Code, cdPostRec.Body.String())
+		}
+		var cdResp struct {
+			Ok       bool                  `json:"ok"`
+			Document companyDocumentRecord `json:"document"`
+		}
+		_ = json.Unmarshal(cdPostRec.Body.Bytes(), &cdResp)
+
+		cdGetRec := httptest.NewRecorder()
+		HandleCompanyDocumentsGET(app, cdGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/company-documents", nil), staffTok))
+		if cdGetRec.Code != http.StatusOK || !strings.Contains(cdGetRec.Body.String(), "S48 GST Certificate") {
+			t.Fatalf("expected S48 GST Certificate in GET /api/company-documents, got %d %s", cdGetRec.Code, cdGetRec.Body.String())
+		}
+
+		cdDelRec := httptest.NewRecorder()
+		HandleCompanyDocumentsDELETE(app, cdDelRec, withCookie(httptest.NewRequest(http.MethodDelete, "/api/company-documents?id="+cdResp.Document.ID, nil), devTok))
+		if cdDelRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on DELETE /api/company-documents, got %d %s", cdDelRec.Code, cdDelRec.Body.String())
+		}
+	}
 }

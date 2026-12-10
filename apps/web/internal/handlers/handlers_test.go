@@ -533,3 +533,114 @@ func TestAiLogsAuthGuardsAndFormatter(t *testing.T) {
 		t.Fatalf("unexpected IST log timestamp: %q", got)
 	}
 }
+
+func TestJustdialParsingAndMethodGuards(t *testing.T) {
+	if _, ok := parseJustdialLeadPayload(map[string]any{}); ok {
+		t.Fatal("expected empty Justdial payload to fail validation")
+	}
+
+	p, ok := parseJustdialLeadPayload(map[string]any{
+		"name":     "Ravi Kumar",
+		"mobile":   "9876543210",
+		"date":     "2026-12-10",
+		"time":     "11:00:00",
+		"category": "Acrylic Podium",
+		"dncmobile": "1",
+		"parentid": "PXX11",
+	})
+	if !ok || !strings.HasPrefix(p.LeadID, "JD_AUTO_") || p.DncMobile != 1 || p.LeadDate != "2026-12-10" {
+		t.Fatalf("unexpected parsed Justdial payload: ok=%v %+v", ok, p)
+	}
+
+	app := newStubApp(t)
+	app.Cfg.JustdialAllowedParentIDs = "ALLOW_ONE,ALLOW_TWO"
+	if !isAllowedJustdialParentID(app, "ALLOW_ONE") || isAllowedJustdialParentID(app, "DENY_THREE") {
+		t.Fatal("Justdial parentid allowlist check failed")
+	}
+
+	mRec := httptest.NewRecorder()
+	HandleJustdialLeadsMethodNotAllowed(mRec)
+	if mRec.Code != http.StatusMethodNotAllowed || mRec.Header().Get("Allow") != "GET, POST" || mRec.Body.String() != "METHOD_NOT_ALLOWED" {
+		t.Fatalf("unexpected Justdial 405 response: %d allow=%q body=%q", mRec.Code, mRec.Header().Get("Allow"), mRec.Body.String())
+	}
+}
+
+func TestQuotationsAndTrackingValidationGuards(t *testing.T) {
+	app := newStubApp(t)
+	app.Cfg.ExternalOrdersAPIKey = "cc_unit_ext_key"
+
+	mRec := httptest.NewRecorder()
+	HandleExternalPostOnlyMethodNotAllowed(mRec)
+	if mRec.Code != http.StatusMethodNotAllowed || mRec.Header().Get("Allow") != "POST" {
+		t.Fatalf("expected 405 Allow: POST, got %d allow=%q", mRec.Code, mRec.Header().Get("Allow"))
+	}
+
+	unauthRec := httptest.NewRecorder()
+	HandleQuotationsInsertPOST(app, unauthRec, httptest.NewRequest(http.MethodPost, "/api/v1/quotations/insert", bytes.NewBufferString(`{}`)))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without x-api-key, got %d", unauthRec.Code)
+	}
+
+	badLinkReq := httptest.NewRequest(http.MethodPost, "/v1/quotations/insert", bytes.NewBufferString(`{"quotationLink":"ftp://invalid.local/q.pdf","custname":"Test","custmobile":"9848001101"}`))
+	badLinkReq.Header.Set("x-api-key", "cc_unit_ext_key")
+	badLinkRec := httptest.NewRecorder()
+	HandleQuotationsInsertPOST(app, badLinkRec, badLinkReq)
+	if badLinkRec.Code != http.StatusBadRequest || !strings.Contains(badLinkRec.Body.String(), "http:// or https://") {
+		t.Fatalf("expected 400 invalid scheme, got %d %s", badLinkRec.Code, badLinkRec.Body.String())
+	}
+
+	// Tracking DELETE requires active auth & id
+	tGetUnauth := httptest.NewRecorder()
+	HandleTrackingGET(app, tGetUnauth, httptest.NewRequest(http.MethodGet, "/api/tracking", nil))
+	if tGetUnauth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth tracking GET, got %d", tGetUnauth.Code)
+	}
+	tDelBad := httptest.NewRecorder()
+	HandleTrackingDELETE(app, tDelBad, withCookie(httptest.NewRequest(http.MethodDelete, "/api/tracking", nil), "staff-tok"))
+	if tDelBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 missing tracking id, got %d", tDelBad.Code)
+	}
+}
+
+func TestAutomationsTriggerAndCompanyDocsGuards(t *testing.T) {
+	detModel := extractOrderLookupCandidateGo("Send price for CCP054")
+	if detModel.ExplicitOrderID != nil || detModel.AsksAboutOrder {
+		t.Fatalf("expected bare product model CCP054 not to trigger order lookup: %+v", detModel)
+	}
+	detOrder := extractOrderLookupCandidateGo("Track my order #CC-2026-1089")
+	if detOrder.ExplicitOrderID == nil || *detOrder.ExplicitOrderID != "CC-2026-1089" || !detOrder.AsksAboutOrder {
+		t.Fatalf("expected order ID CC-2026-1089 detection, got %+v", detOrder)
+	}
+	if !matchAutomationTriggerGo("KEYWORD", "quote, price", "Need a quick quote", false, "") {
+		t.Fatal("expected KEYWORD automation trigger match")
+	}
+	if !matchAutomationTriggerGo("REGEX", "podium|lectern", "Acrylic Lectern price", false, "") {
+		t.Fatal("expected REGEX automation trigger match")
+	}
+	if !matchAutomationTriggerGo("FIRST_CONTACT", "", "Hello", true, "") {
+		t.Fatal("expected FIRST_CONTACT automation trigger match")
+	}
+
+	app := newStubApp(t)
+	// STAFF cannot manage automations (403)
+	aPostRec := httptest.NewRecorder()
+	HandleAutomationsPOST(app, aPostRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/automations", bytes.NewBufferString(`{"action":"create"}`)), "staff-tok"))
+	if aPostRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on /api/automations POST, got %d", aPostRec.Code)
+	}
+
+	// Unauthenticated blocked on /api/company-documents GET/POST/DELETE
+	cGetRec := httptest.NewRecorder()
+	HandleCompanyDocumentsGET(app, cGetRec, httptest.NewRequest(http.MethodGet, "/api/company-documents", nil))
+	if cGetRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth GET /api/company-documents, got %d", cGetRec.Code)
+	}
+	cDelRec := httptest.NewRecorder()
+	HandleCompanyDocumentsDELETE(app, cDelRec, httptest.NewRequest(http.MethodDelete, "/api/company-documents?id=1", nil))
+	if cDelRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 unauth DELETE /api/company-documents, got %d", cDelRec.Code)
+	}
+	if slug := makeDocSlug("ISO 9001:2015 Certificate!", "fallback"); slug != "iso-9001-2015-certificate" {
+		t.Fatalf("unexpected doc slug: %q", slug)
+	}
+}

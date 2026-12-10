@@ -12,8 +12,8 @@ import {
   type StaffTaskRecord,
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
-import { createNotification } from "../staff-notes/notifications";
-import type { ScheduledTaskNoteMetadata } from "../staff-notes/types";
+import { createNotification } from "@cc/workers/staff-notes/notifications";
+import type { ScheduledTaskNoteMetadata } from "@cc/workers/staff-notes/types";
 import { computeNextWorkingHoursSlotIst } from "./time-ist";
 
 export interface LoadedAcrioChatContext {

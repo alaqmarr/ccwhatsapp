@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { resolvePostgresDatabaseUrl } from "../clients/env-config";
+import { resolvePostgresDatabaseUrl } from "@cc/database/clients/env-config";
 import {
   enqueueAsyncLogBlockAppend,
   ensureLogFileInitializedSync,

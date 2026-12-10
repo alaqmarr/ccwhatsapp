@@ -7,7 +7,7 @@ import type { UserRole } from "@cc/rbac";
 import type {
   InboxAudienceTab,
   InboxQuickFilter,
-} from "../inbox-filter-helpers";
+} from "@/lib/inbox-filter-helpers";
 
 export type { CustomerSharedMediaRecord };
 

@@ -11,7 +11,7 @@ import {
   parseClaudeJson,
   recordAndBroadcastAiLog,
   sanitizePlainEnglish,
-} from "../initialise.acrio.ai";
+} from "@cc/connections/initialise.acrio.ai";
 import {
   detectMessageLanguageHint,
   translateInboundMessageToEnglish,
@@ -19,7 +19,7 @@ import {
 import type {
   AnthropicContentBlock,
   SupportedVisionMimeType,
-} from "../image-intelligence/types";
+} from "@cc/connections/image-intelligence/types";
 
 export type VoiceParticipantRole = "CLASSIC_CONCEPTS" | "CUSTOMER" | "OTHER";
 

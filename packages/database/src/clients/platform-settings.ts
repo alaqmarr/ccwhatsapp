@@ -1,4 +1,4 @@
-import { ensureDatabasesBootstrapped } from "../bootstrap";
+import { ensureDatabasesBootstrapped } from "@cc/database/bootstrap";
 import { getRawLibSqlClient } from "./handles";
 
 export const PLATFORM_SETTINGS_KEY = "platform_settings";

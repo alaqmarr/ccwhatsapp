@@ -7,7 +7,7 @@ import {
   parseConversationCollaborators,
 } from "@cc/database";
 import { listCustomAdminLinks, rememberWhatsAppCache } from "@cc/storage";
-import { extractQuotedMediaFromMessageRow } from "../api/conversation-detail/shared";
+import { extractQuotedMediaFromMessageRow } from "@/lib/api/conversation-detail/shared";
 import type {
   AcrioCopilot,
   ChatMessage,

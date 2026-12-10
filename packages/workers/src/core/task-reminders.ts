@@ -23,11 +23,11 @@ import {
 import {
   alertStaffOutsideApp,
   createNotification,
-} from "../staff-notes/notifications";
+} from "@cc/workers/staff-notes/notifications";
 import {
   dispatchStaffCustomerReply,
   syncScheduledTaskNoteState,
-} from "../staff-notes/pending-actions";
+} from "@cc/workers/staff-notes/pending-actions";
 
 let reminderCheckRunning = false;
 

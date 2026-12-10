@@ -34,6 +34,8 @@ type Config struct {
 	OpenAiApiKey               string
 	GroqApiKey                 string
 	NodeEnv                    string
+	ExternalOrdersAPIKey       string
+	JustdialAllowedParentIDs   string
 }
 
 func resolveRepoRoot() string {
@@ -182,6 +184,11 @@ func Load() *Config {
 		aiLogsPath = filepath.Join(root, "ai.logs")
 	}
 
+	extOrdersKey := strings.TrimSpace(os.Getenv("CC_EXTERNAL_API_KEY"))
+	if extOrdersKey == "" {
+		extOrdersKey = strings.TrimSpace(os.Getenv("EXTERNAL_ORDERS_API_KEY"))
+	}
+
 	return &Config{
 		Host:                       host,
 		Port:                       port,
@@ -206,6 +213,8 @@ func Load() *Config {
 		OpenAiApiKey:               strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
 		GroqApiKey:                 strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
 		NodeEnv:                    strings.TrimSpace(os.Getenv("NODE_ENV")),
+		ExternalOrdersAPIKey:       extOrdersKey,
+		JustdialAllowedParentIDs:   strings.TrimSpace(os.Getenv("JUSTDIAL_ALLOWED_PARENT_IDS")),
 	}
 }
 

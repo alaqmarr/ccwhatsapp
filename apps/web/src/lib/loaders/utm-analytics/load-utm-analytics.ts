@@ -15,7 +15,7 @@ import {
   formatHourLabel,
   toIstDateKey,
   toIstHour,
-} from "../analytics/time-utils";
+} from "@/lib/loaders/analytics/time-utils";
 import type {
   UtmAnalyticsPayload,
   UtmAnalyticsQuery,

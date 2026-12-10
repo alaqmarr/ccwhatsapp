@@ -17,7 +17,7 @@ import {
   processMarketingBroadcastQueue,
 } from "./broadcast-processor";
 import { processWhatsAppStatusReceiptsBatch } from "./message-receipts";
-import { processWhatsAppWebhookPayload } from "../webhook";
+import { processWhatsAppWebhookPayload } from "@cc/workers/webhook/index";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
 import { checkAndSendDueTaskReminders } from "./task-reminders";
 import { checkAndSendDailyShiftDigest } from "./shift-digest";
