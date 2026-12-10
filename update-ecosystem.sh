@@ -786,8 +786,10 @@ update_classicedge() {
       cd "$repo_dir"
       pm2 flush "$app_name" >/dev/null 2>&1 || true
       pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
+      pm2 flush "$go_app_name" >/dev/null 2>&1 || true
       pm2 delete "$app_name" >/dev/null 2>&1 || true
       pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      pm2 delete "$go_app_name" >/dev/null 2>&1 || true
       pm2 start "$pm2_cfg" --update-env
     ) || phase_b_ok=0
     app_port="$(read_pm2_port "${repo_dir}/${pm2_cfg}" "$default_port")"
@@ -817,7 +819,15 @@ update_classicedge() {
   log "WARNING [${app_name}]: Swap or health check failed. Rolling back automatically..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
   pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  pm2 stop "$go_app_name" >/dev/null 2>&1 || true
   git -C "$repo_dir" reset --hard "$prev_sha" >/dev/null 2>&1 || true
+  if [ "$go_bin_swapped" -eq 1 ]; then
+    if [ -f "$rollback_go_bin" ]; then
+      mv "$rollback_go_bin" "${repo_dir}/bin/ccwhatsapp-go-api"
+    else
+      rm -f "${repo_dir}/bin/ccwhatsapp-go-api"
+    fi
+  fi
   if [ -d "$rollback_next" ] && [ -f "${rollback_next}/BUILD_ID" ]; then
     rm -rf "${repo_dir}/.next"
     mv "$rollback_next" "${repo_dir}/.next"
@@ -837,6 +847,7 @@ update_classicedge() {
     cd "$repo_dir"
     pm2 delete "$app_name" >/dev/null 2>&1 || true
     pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    pm2 delete "$go_app_name" >/dev/null 2>&1 || true
     pm2 start "$pm2_cfg" --update-env >/dev/null 2>&1 || true
   )
   rm -rf "$staging_dir"
@@ -1041,8 +1052,10 @@ update_classicconcepts() {
       cd "$repo_dir"
       pm2 flush "$app_name" >/dev/null 2>&1 || true
       pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
+      pm2 flush "$go_app_name" >/dev/null 2>&1 || true
       pm2 delete "$app_name" >/dev/null 2>&1 || true
       pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      pm2 delete "$go_app_name" >/dev/null 2>&1 || true
       pm2 start "$pm2_cfg" --update-env
     ) || phase_b_ok=0
     app_port="$(read_pm2_port "${repo_dir}/${pm2_cfg}" "$default_port")"
@@ -1074,7 +1087,15 @@ update_classicconcepts() {
   log "WARNING [${app_name}]: Swap or health check failed. Rolling back automatically..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
   pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  pm2 stop "$go_app_name" >/dev/null 2>&1 || true
   git -C "$repo_dir" reset --hard "$prev_sha" >/dev/null 2>&1 || true
+  if [ "$go_bin_swapped" -eq 1 ]; then
+    if [ -f "$rollback_go_bin" ]; then
+      mv "$rollback_go_bin" "${repo_dir}/bin/ccwhatsapp-go-api"
+    else
+      rm -f "${repo_dir}/bin/ccwhatsapp-go-api"
+    fi
+  fi
   if [ -d "$rollback_next" ] && [ -f "${rollback_next}/BUILD_ID" ]; then
     rm -rf "${repo_dir}/.next"
     mv "$rollback_next" "${repo_dir}/.next"
@@ -1094,6 +1115,7 @@ update_classicconcepts() {
     cd "$repo_dir"
     pm2 delete "$app_name" >/dev/null 2>&1 || true
     pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    pm2 delete "$go_app_name" >/dev/null 2>&1 || true
     pm2 start "$pm2_cfg" --update-env >/dev/null 2>&1 || true
   )
   rm -rf "$staging_dir"
@@ -1110,12 +1132,15 @@ update_ccwhatsapp() {
   local repo_dir="$CCWA_DIR"
   local app_name="ccwhatsapp"
   local worker_app_name="ccwhatsapp-worker"
+  local go_app_name="ccwhatsapp-go-api"
   local default_port="3007"
+  local default_go_port="3070"
   local pm2_cfg="ecosystem.config.cjs"
   local staging_dir="${repo_dir}/.deploy-staging"
   local rollback_next="${repo_dir}/apps/web/.next.rollback"
   local rollback_modules="${repo_dir}/.node_modules.rollback"
   local rollback_submodules="${repo_dir}/.submodules.rollback"
+  local rollback_go_bin="${repo_dir}/bin/.ccwhatsapp-go-api.rollback"
   local ts
   ts="$(date +%Y%m%d_%H%M%S)"
 
@@ -1262,6 +1287,65 @@ update_ccwhatsapp() {
     phase_a_ok=0
   fi
 
+  if [ "$phase_a_ok" -eq 1 ] && [ -f "${staging_dir}/services/go-api/go.mod" ]; then
+    log "[${app_name} 4/6] Building & testing Tier 1 Go API sidecar in staging..."
+    export PATH="/usr/local/go/bin:${HOME}/.local/go/bin:${PATH}"
+    local go_req_ver="1.26.0"
+    local parsed_go_ver
+    parsed_go_ver="$(grep -E '^go[[:space:]]+[0-9]+\.[0-9]+' "${staging_dir}/services/go-api/go.mod" | head -n 1 | awk '{print $2}' || true)"
+    if [ -n "$parsed_go_ver" ]; then
+      go_req_ver="$parsed_go_ver"
+    fi
+    local cur_go_ver=""
+    if command -v go >/dev/null 2>&1; then
+      cur_go_ver="$(go version 2>/dev/null | sed -n 's/.*go\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+    fi
+    if [ -z "$cur_go_ver" ] || [ "$(printf '%s\n%s\n' "$go_req_ver" "$cur_go_ver" | sort -V | head -n 1)" != "$go_req_ver" ]; then
+      local go_arch=""
+      case "$(uname -m)" in
+        aarch64|arm64) go_arch="arm64" ;;
+        x86_64|amd64) go_arch="amd64" ;;
+      esac
+      if [ -n "$go_arch" ]; then
+        local go_tag
+        go_tag="$(curl -fsSL --max-time 10 "https://go.dev/VERSION?m=text" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
+        if [ -z "$go_tag" ] || [[ ! "$go_tag" =~ ^go[0-9]+\.[0-9]+ ]]; then
+          go_tag="go${go_req_ver}"
+        fi
+        local tmp_tgz="/tmp/${go_tag}.linux-${go_arch}.tar.gz"
+        if curl -fsSL "https://go.dev/dl/${go_tag}.linux-${go_arch}.tar.gz" -o "$tmp_tgz"; then
+          if [ -w "/usr/local" ]; then
+            rm -rf /usr/local/go && tar -C /usr/local -xzf "$tmp_tgz"
+            export PATH="/usr/local/go/bin:${PATH}"
+          elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf "$tmp_tgz"
+            export PATH="/usr/local/go/bin:${PATH}"
+          else
+            mkdir -p "${HOME}/.local" && rm -rf "${HOME}/.local/go" && tar -C "${HOME}/.local" -xzf "$tmp_tgz"
+            export PATH="${HOME}/.local/go/bin:${PATH}"
+          fi
+          rm -f "$tmp_tgz"
+        else
+          phase_a_ok=0
+        fi
+      else
+        phase_a_ok=0
+      fi
+    fi
+    if [ "$phase_a_ok" -eq 1 ]; then
+      if (
+        cd "${staging_dir}/services/go-api"
+        go test ./...
+        mkdir -p "${staging_dir}/bin"
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${staging_DIR_BIN:-${staging_dir}/bin/ccwhatsapp-go-api}" ./cmd/server
+      ); then
+        :
+      else
+        phase_a_ok=0
+      fi
+    fi
+  fi
+
   if [ "$phase_a_ok" -ne 1 ] || [ ! -f "${staging_dir}/apps/web/.next/BUILD_ID" ]; then
     log "ERROR [${app_name}]: Staging checks or build failed. Live '${app_name}' was NOT stopped."
     rm -rf "$staging_dir"
@@ -1281,17 +1365,18 @@ update_ccwhatsapp() {
     fi
   fi
 
-  local down_start phase_b_ok=1 modules_swapped=0
+  local down_start phase_b_ok=1 modules_swapped=0 go_bin_swapped=0
   down_start="$(date +%s)"
 
-  log "[${app_name} 5/6] Pausing '${app_name}' & '${worker_app_name}' briefly for atomic swap..."
+  log "[${app_name} 5/6] Pausing '${app_name}', '${worker_app_name}' & '${go_app_name}' briefly for atomic swap..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
   pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  pm2 stop "$go_app_name" >/dev/null 2>&1 || true
 
   if ! git -C "$repo_dir" merge --ff-only "$target_ref" >/dev/null 2>&1; then
     git -C "$repo_dir" reset --hard "$target_ref" >/dev/null 2>&1 || phase_b_ok=0
   fi
-  chmod +x "${repo_dir}/setup.sh" "${repo_dir}/update.sh" "${repo_dir}/update-ecosystem.sh" "${repo_dir}/reset-db.sh" 2>/dev/null || true
+  chmod +x "${repo_dir}/setup.sh" "${repo_dir}/update.sh" "${repo_dir}/update-ecosystem.sh" "${repo_dir}/reset-db.sh" "${repo_dir}/scripts/configure-nginx-go-tier1.sh" 2>/dev/null || true
 
   if [ "$phase_b_ok" -eq 1 ]; then
     rm -rf "$rollback_next"
@@ -1300,6 +1385,17 @@ update_ccwhatsapp() {
     fi
     if [ "$phase_b_ok" -eq 1 ]; then
       mv "${staging_dir}/apps/web/.next" "${repo_dir}/apps/web/.next" || phase_b_ok=0
+    fi
+  fi
+
+  if [ "$phase_b_ok" -eq 1 ] && [ -f "${staging_dir}/bin/ccwhatsapp-go-api" ]; then
+    mkdir -p "${repo_dir}/bin"
+    rm -f "$rollback_go_bin"
+    if [ -f "${repo_dir}/bin/ccwhatsapp-go-api" ]; then
+      mv "${repo_dir}/bin/ccwhatsapp-go-api" "$rollback_go_bin" || phase_b_ok=0
+    fi
+    if [ "$phase_b_ok" -eq 1 ]; then
+      mv "${staging_dir}/bin/ccwhatsapp-go-api" "${repo_dir}/bin/ccwhatsapp-go-api" && chmod +x "${repo_dir}/bin/ccwhatsapp-go-api" && go_bin_swapped=1 || phase_b_ok=0
     fi
   fi
 
@@ -1356,8 +1452,10 @@ update_ccwhatsapp() {
       cd "$repo_dir"
       pm2 flush "$app_name" >/dev/null 2>&1 || true
       pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
+      pm2 flush "$go_app_name" >/dev/null 2>&1 || true
       pm2 delete "$app_name" >/dev/null 2>&1 || true
       pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      pm2 delete "$go_app_name" >/dev/null 2>&1 || true
       pm2 start "$pm2_cfg" --update-env
     ) || phase_b_ok=0
     app_port="$(read_pm2_port "${repo_dir}/${pm2_cfg}" "$default_port")"
@@ -1370,6 +1468,15 @@ update_ccwhatsapp() {
       webhook_code="$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:${app_port}/api/webhooks/whatsapp" || echo "000")"
       case "$webhook_code" in
         200|400|403)
+          if pm2 describe "$go_app_name" >/dev/null 2>&1; then
+            local go_port
+            go_port="$(node -e "const c=require('${repo_dir}/${pm2_cfg}'); const a=(c.apps||[]).find(x=>x.name==='${go_app_name}'); console.log((a&&a.env&&a.env.GO_API_PORT)||'${default_go_port}')" 2>/dev/null || echo "$default_go_port")"
+            if ! wait_for_http_health "$go_port" "/healthz" 15; then
+              log "ERROR [${app_name}]: '${go_app_name}' failed /healthz on port ${go_port}."
+              pm2 logs "$go_app_name" --lines 30 --nostream || true
+              phase_b_ok=0
+            fi
+          fi
           ;;
         *)
           log "ERROR [${app_name}]: Webhook endpoint returned HTTP ${webhook_code}."
@@ -1388,7 +1495,7 @@ update_ccwhatsapp() {
     local down_end down_secs
     down_end="$(date +%s)"
     down_secs=$((down_end - down_start))
-    rm -rf "$rollback_next" "$rollback_modules" "$rollback_submodules" "$staging_dir"
+    rm -rf "$rollback_next" "$rollback_modules" "$rollback_submodules" "$rollback_go_bin" "$staging_dir"
     ACTIVE_STAGING_DIR=""
     log "SUCCESS [${app_name}]: LIVE on port ${app_port} (${prev_short} -> ${target_short}, swap pause ~${down_secs}s)."
     record_summary "$app_name" "LIVE" "$app_port" "$prev_short -> $target_short" "${down_secs}s"
@@ -1399,7 +1506,15 @@ update_ccwhatsapp() {
   log "WARNING [${app_name}]: Swap or health check failed. Rolling back automatically..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
   pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  pm2 stop "$go_app_name" >/dev/null 2>&1 || true
   git -C "$repo_dir" reset --hard "$prev_sha" >/dev/null 2>&1 || true
+  if [ "$go_bin_swapped" -eq 1 ]; then
+    if [ -f "$rollback_go_bin" ]; then
+      mv "$rollback_go_bin" "${repo_dir}/bin/ccwhatsapp-go-api"
+    else
+      rm -f "${repo_dir}/bin/ccwhatsapp-go-api"
+    fi
+  fi
   if [ -d "$rollback_next" ] && [ -f "${rollback_next}/BUILD_ID" ]; then
     rm -rf "${repo_dir}/apps/web/.next"
     mv "$rollback_next" "${repo_dir}/apps/web/.next"
@@ -1428,6 +1543,7 @@ update_ccwhatsapp() {
     cd "$repo_dir"
     pm2 delete "$app_name" >/dev/null 2>&1 || true
     pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    pm2 delete "$go_app_name" >/dev/null 2>&1 || true
     pm2 start "$pm2_cfg" --update-env >/dev/null 2>&1 || true
   )
   rm -rf "$staging_dir"

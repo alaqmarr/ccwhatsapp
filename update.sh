@@ -4,7 +4,9 @@ set -Eeuo pipefail
 
 APP_NAME="ccwhatsapp"
 WORKER_APP_NAME="ccwhatsapp-worker"
+GO_APP_NAME="ccwhatsapp-go-api"
 DEFAULT_PORT="3007"
+DEFAULT_GO_PORT="3070"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -14,12 +16,14 @@ STAGING_DIR="${SCRIPT_DIR}/.deploy-staging"
 ROLLBACK_NEXT="${SCRIPT_DIR}/apps/web/.next.rollback"
 ROLLBACK_MODULES="${SCRIPT_DIR}/.node_modules.rollback"
 ROLLBACK_SUBMODULES="${SCRIPT_DIR}/.submodules.rollback"
+ROLLBACK_GO_BIN="${SCRIPT_DIR}/bin/.ccwhatsapp-go-api.rollback"
 
 LOCK_ACQUIRED=0
 SWAP_STARTED=0
 STASH_CREATED=0
 DEPS_CHANGED=0
 MODULES_SWAPPED=0
+GO_BIN_SWAPPED=0
 PREV_GIT_SHA=""
 DOWN_START_EPOCH=0
 
@@ -111,6 +115,7 @@ rollback_live() {
 
   pm2 stop "${APP_NAME}" >/dev/null 2>&1 || true
   pm2 stop "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
+  pm2 stop "${GO_APP_NAME}" >/dev/null 2>&1 || true
 
   if [ -n "$PREV_GIT_SHA" ]; then
     git reset --hard "$PREV_GIT_SHA" >/dev/null 2>&1 || true
@@ -140,8 +145,17 @@ rollback_live() {
     rm -rf "${ROLLBACK_SUBMODULES}"
   fi
 
+  if [ "$GO_BIN_SWAPPED" -eq 1 ]; then
+    if [ -f "${ROLLBACK_GO_BIN}" ]; then
+      mv "${ROLLBACK_GO_BIN}" "${SCRIPT_DIR}/bin/ccwhatsapp-go-api"
+    else
+      rm -f "${SCRIPT_DIR}/bin/ccwhatsapp-go-api"
+    fi
+  fi
+
   pm2 delete "${APP_NAME}" >/dev/null 2>&1 || true
   pm2 delete "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
+  pm2 delete "${GO_APP_NAME}" >/dev/null 2>&1 || true
   if pm2 start ecosystem.config.cjs --update-env >/dev/null 2>&1; then
     pm2 save >/dev/null 2>&1 || true
     log "Rollback complete: previous '${APP_NAME}' build is running again."
@@ -348,6 +362,88 @@ wait_for_port_health() {
   return 1
 }
 
+wait_for_go_health() {
+  local port="$1"
+  local attempt=0
+  local max_attempts=15
+  while [ "$attempt" -lt "$max_attempts" ]; do
+    local code
+    code="$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:${port}/healthz" || echo "000")"
+    if [ "$code" = "200" ]; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+  return 1
+}
+
+ensure_go_toolchain() {
+  local base_dir="$1"
+  export PATH="/usr/local/go/bin:${HOME}/.local/go/bin:${PATH}"
+
+  local req_ver="1.26.0"
+  if [ -f "${base_dir}/services/go-api/go.mod" ]; then
+    local parsed_ver
+    parsed_ver="$(grep -E '^go[[:space:]]+[0-9]+\.[0-9]+' "${base_dir}/services/go-api/go.mod" | head -n 1 | awk '{print $2}' || true)"
+    if [ -n "$parsed_ver" ]; then
+      req_ver="$parsed_ver"
+    fi
+  fi
+
+  local cur_ver=""
+  if command -v go >/dev/null 2>&1; then
+    cur_ver="$(go version 2>/dev/null | sed -n 's/.*go\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+    if [ -n "$cur_ver" ] && [ "$(printf '%s\n%s\n' "$req_ver" "$cur_ver" | sort -V | head -n 1)" = "$req_ver" ]; then
+      return 0
+    fi
+  fi
+
+  if [ "$(uname -s)" != "Linux" ]; then
+    log "ERROR: Go >= ${req_ver} is required to build services/go-api."
+    return 1
+  fi
+
+  local go_arch=""
+  case "$(uname -m)" in
+    aarch64|arm64) go_arch="arm64" ;;
+    x86_64|amd64) go_arch="amd64" ;;
+    *)
+      log "ERROR: Unsupported architecture for auto Go install: $(uname -m)"
+      return 1
+      ;;
+  esac
+
+  local go_tag=""
+  go_tag="$(curl -fsSL --max-time 10 "https://go.dev/VERSION?m=text" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
+  if [ -z "$go_tag" ] || [[ ! "$go_tag" =~ ^go[0-9]+\.[0-9]+ ]]; then
+    go_tag="go${req_ver}"
+  fi
+
+  local dl_url="https://go.dev/dl/${go_tag}.linux-${go_arch}.tar.gz"
+  local tmp_tgz="/tmp/${go_tag}.linux-${go_arch}.tar.gz"
+  log "      -> Installing Go toolchain (${go_tag}, linux-${go_arch}) automatically..."
+  curl -fsSL "$dl_url" -o "$tmp_tgz"
+
+  if [ -w "/usr/local" ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; then
+    if [ -w "/usr/local" ]; then
+      rm -rf /usr/local/go
+      tar -C /usr/local -xzf "$tmp_tgz"
+    else
+      sudo rm -rf /usr/local/go
+      sudo tar -C /usr/local -xzf "$tmp_tgz"
+    fi
+    export PATH="/usr/local/go/bin:${PATH}"
+  else
+    mkdir -p "${HOME}/.local"
+    rm -rf "${HOME}/.local/go"
+    tar -C "${HOME}/.local" -xzf "$tmp_tgz"
+    export PATH="${HOME}/.local/go/bin:${PATH}"
+  fi
+  rm -f "$tmp_tgz"
+  log "      -> Go ready: $(go version)"
+}
+
 for cmd in git node npm pm2 curl tar; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     log "ERROR: Required command '${cmd}' not found in PATH."
@@ -425,6 +521,17 @@ log "[4/7] Running TypeScript check, lint & Next.js build in staging (live remai
   rm -rf "${STAGING_DIR}/.build-db"
 )
 
+if [ -f "${STAGING_DIR}/services/go-api/go.mod" ]; then
+  log "      -> Building & testing Tier 1 Go API sidecar in staging..."
+  ensure_go_toolchain "$STAGING_DIR"
+  (
+    cd "${STAGING_DIR}/services/go-api"
+    go test ./...
+    mkdir -p "${STAGING_DIR}/bin"
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${STAGING_DIR}/bin/ccwhatsapp-go-api" ./cmd/server
+  )
+fi
+
 if [ ! -f "${STAGING_DIR}/apps/web/.next/BUILD_ID" ]; then
   log "ERROR: Staging build completed without apps/web/.next/BUILD_ID."
   exit 1
@@ -448,25 +555,39 @@ fi
 trap rollback_live ERR
 
 DOWN_START_EPOCH="$(date +%s)"
-log "[5/7] Pausing '${APP_NAME}' & '${WORKER_APP_NAME}' briefly for final swap..."
+log "[5/7] Pausing '${APP_NAME}', '${WORKER_APP_NAME}' & '${GO_APP_NAME}' briefly for final swap..."
 if pm2 describe "${APP_NAME}" >/dev/null 2>&1; then
   pm2 stop "${APP_NAME}" || true
 fi
 if pm2 describe "${WORKER_APP_NAME}" >/dev/null 2>&1; then
   pm2 stop "${WORKER_APP_NAME}" || true
 fi
+if pm2 describe "${GO_APP_NAME}" >/dev/null 2>&1; then
+  pm2 stop "${GO_APP_NAME}" || true
+fi
 
 log "[6/7] Swapping verified build into place & starting '${APP_NAME}'..."
 if ! git merge --ff-only "$TARGET_REF" >/dev/null 2>&1; then
   git reset --hard "$TARGET_REF"
 fi
-chmod +x setup.sh update.sh reset-db.sh 2>/dev/null || true
+chmod +x setup.sh update.sh reset-db.sh scripts/configure-nginx-go-tier1.sh 2>/dev/null || true
 
 rm -rf "$ROLLBACK_NEXT"
 if [ -d "${SCRIPT_DIR}/apps/web/.next" ]; then
   mv "${SCRIPT_DIR}/apps/web/.next" "$ROLLBACK_NEXT"
 fi
 mv "${STAGING_DIR}/apps/web/.next" "${SCRIPT_DIR}/apps/web/.next"
+
+if [ -f "${STAGING_DIR}/bin/ccwhatsapp-go-api" ]; then
+  mkdir -p "${SCRIPT_DIR}/bin"
+  rm -f "$ROLLBACK_GO_BIN"
+  if [ -f "${SCRIPT_DIR}/bin/ccwhatsapp-go-api" ]; then
+    mv "${SCRIPT_DIR}/bin/ccwhatsapp-go-api" "$ROLLBACK_GO_BIN"
+  fi
+  mv "${STAGING_DIR}/bin/ccwhatsapp-go-api" "${SCRIPT_DIR}/bin/ccwhatsapp-go-api"
+  chmod +x "${SCRIPT_DIR}/bin/ccwhatsapp-go-api"
+  GO_BIN_SWAPPED=1
+fi
 
 if [ "$DEPS_CHANGED" -eq 1 ] && [ -d "${STAGING_DIR}/node_modules" ]; then
   rm -rf "$ROLLBACK_MODULES" "$ROLLBACK_SUBMODULES"
@@ -509,23 +630,37 @@ fi
 
 pm2 flush "${APP_NAME}" >/dev/null 2>&1 || true
 pm2 flush "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
+pm2 flush "${GO_APP_NAME}" >/dev/null 2>&1 || true
 if pm2 describe "${APP_NAME}" >/dev/null 2>&1; then
   pm2 delete "${APP_NAME}" >/dev/null 2>&1 || true
 fi
 if pm2 describe "${WORKER_APP_NAME}" >/dev/null 2>&1; then
   pm2 delete "${WORKER_APP_NAME}" >/dev/null 2>&1 || true
 fi
+if pm2 describe "${GO_APP_NAME}" >/dev/null 2>&1; then
+  pm2 delete "${GO_APP_NAME}" >/dev/null 2>&1 || true
+fi
 pm2 start ecosystem.config.cjs --update-env
 pm2 save >/dev/null 2>&1 || true
 
 APP_PORT="$(node -e "console.log(require('./ecosystem.config.cjs').apps[0].env.PORT || '${DEFAULT_PORT}')")"
+GO_PORT="$(read_repo_env_value "$SCRIPT_DIR" "GO_API_PORT" || echo "${DEFAULT_GO_PORT}")"
+[ -n "$GO_PORT" ] || GO_PORT="${DEFAULT_GO_PORT}"
 log "[7/7] Verifying '${APP_NAME}' health on http://127.0.0.1:${APP_PORT}..."
 
 if wait_for_port_health "$APP_PORT"; then
+  if pm2 describe "${GO_APP_NAME}" >/dev/null 2>&1; then
+    log "      -> Verifying '${GO_APP_NAME}' health on http://127.0.0.1:${GO_PORT}/healthz..."
+    if ! wait_for_go_health "$GO_PORT"; then
+      log "ERROR: '${GO_APP_NAME}' failed /healthz check on port ${GO_PORT}."
+      pm2 logs "${GO_APP_NAME}" --lines 30 --nostream || true
+      false
+    fi
+  fi
   trap - ERR
   DOWN_END_EPOCH="$(date +%s)"
   DOWN_SECS=$((DOWN_END_EPOCH - DOWN_START_EPOCH))
-  rm -rf "$ROLLBACK_NEXT" "$ROLLBACK_MODULES" "$ROLLBACK_SUBMODULES"
+  rm -rf "$ROLLBACK_NEXT" "$ROLLBACK_MODULES" "$ROLLBACK_SUBMODULES" "$ROLLBACK_GO_BIN"
   log "=================================================="
   log "SUCCESS: '${APP_NAME}' updated & LIVE on port ${APP_PORT}!"
   log "Total restart window: ~${DOWN_SECS}s (chats, contacts, templates & DB intact)."

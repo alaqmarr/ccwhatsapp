@@ -17,6 +17,7 @@ out/
 apps/*/out/
 dist/
 build/
+bin/
 coverage/
 .turbo/
 *.tsbuildinfo
