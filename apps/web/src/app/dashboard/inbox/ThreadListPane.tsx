@@ -35,7 +35,6 @@ interface ThreadRowProps {
   hasThreadCallback: boolean;
   hasThreadTask: boolean;
   hasUnreadMention: boolean;
-  draftText: string;
   nowMs: number;
   serverNowMs: number;
   onPrefetch: (id: string) => void;
@@ -70,7 +69,6 @@ const ThreadRow = React.memo(function ThreadRow({
   hasThreadCallback,
   hasThreadTask,
   hasUnreadMention,
-  draftText,
   nowMs,
   serverNowMs,
   onPrefetch,
@@ -79,6 +77,13 @@ const ThreadRow = React.memo(function ThreadRow({
   onTogglePin,
   onOptionKeyDown,
 }: ThreadRowProps) {
+  const draftText = useInboxStore((s) =>
+    (
+      s.draftsByKey[getDraftKey(t.id, "REPLY")] ||
+      s.draftsByKey[getDraftKey(t.id, "NOTE")] ||
+      ""
+    ).trim()
+  );
   const isAcrio = t.assignedStaffId === "ACRIO";
   const isActiveAcrio = isAcrio && t.status !== "RESOLVED";
   const isPinned = Boolean(t.pinnedAt);
@@ -353,7 +358,6 @@ export function ThreadListPane({
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
   onTogglePin: (id: string, nextPinned: boolean) => void;
 }) {
-  const draftsByKey = useInboxStore((s) => s.draftsByKey);
   const quickFilter = useInboxStore((s) => s.quickFilter);
   const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
   const teamFilter = useInboxStore((s) => s.teamFilter);
@@ -545,11 +549,6 @@ export function ThreadListPane({
                       hasThreadCallback={callbackSet.has(t.id)}
                       hasThreadTask={taskSet.has(t.id)}
                       hasUnreadMention={mentionSet.has(t.id)}
-                      draftText={(
-                        draftsByKey[getDraftKey(t.id, "REPLY")] ||
-                        draftsByKey[getDraftKey(t.id, "NOTE")] ||
-                        ""
-                      ).trim()}
                       nowMs={nowMs}
                       serverNowMs={serverNowMs}
                       onPrefetch={onPrefetch}

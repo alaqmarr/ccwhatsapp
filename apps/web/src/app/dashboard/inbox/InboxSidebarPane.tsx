@@ -18,7 +18,7 @@ import {
 import { InboxSidebarHeader } from "./InboxSidebarHeader";
 import { ThreadListPane } from "./ThreadListPane";
 
-export function InboxSidebarPane({
+export const InboxSidebarPane = React.memo(function InboxSidebarPane({
   mobilePane,
   audienceTab,
   customerThreadsCount,
@@ -253,4 +253,4 @@ export function InboxSidebarPane({
       />
     </div>
   );
-}
+});

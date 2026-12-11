@@ -14,7 +14,7 @@ import {
 import type {
   NormalizedMessageMedia,
   StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
 import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
 import type {
   ApprovedTemplateOption,
@@ -49,7 +49,7 @@ type TimelineRow =
   | { key: string; kind: "resolved_footer" }
   | { key: string; kind: "live_presence_bubble" };
 
-export function MessageTimeline({
+export const MessageTimeline = React.memo(function MessageTimeline({
   conversationId,
   messages,
   conversationStatus,
@@ -177,6 +177,17 @@ export function MessageTimeline({
       ),
     [messages]
   );
+
+  const messagesById = useMemo(() => {
+    const map = new Map<string, ChatMessage>();
+    for (const msg of messages) {
+      map.set(msg.id, msg);
+      if (msg.waMessageId) {
+        map.set(msg.waMessageId, msg);
+      }
+    }
+    return map;
+  }, [messages]);
 
   const rows = useMemo<TimelineRow[]>(() => {
     const out: TimelineRow[] = [{ key: "top_notice", kind: "top_notice" }];
@@ -535,6 +546,7 @@ export function MessageTimeline({
                   <InternalNoteBubble
                     message={row.message}
                     allMessages={messages}
+                    messagesById={messagesById}
                     sharedMediaVault={sharedMediaVault}
                     staffList={staffList}
                     teamPhotos={teamPhotos}
@@ -565,6 +577,7 @@ export function MessageTimeline({
                   <ChatMessageBubble
                     message={row.message}
                     allMessages={messages}
+                    messagesById={messagesById}
                     staffList={staffList}
                     teamPhotos={teamPhotos}
                     isHighlighted={highlightedMsgId === row.message.id}
@@ -613,4 +626,4 @@ export function MessageTimeline({
       )}
     </div>
   );
-}
+});

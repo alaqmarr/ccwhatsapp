@@ -32,7 +32,8 @@ const ORDER_GRID_CLASS =
 const QUOTATION_GRID_CLASS =
   "grid grid-cols-[minmax(155px,1.15fr)_minmax(215px,1.8fr)_minmax(155px,1.15fr)_110px_150px_185px] items-start";
 
-export function VirtualizedOrdersDesktopTable({
+export const VirtualizedOrdersDesktopTable = React.memo(
+  function VirtualizedOrdersDesktopTable({
   orders,
   canDownloadPdf,
   onOpenAddOrder,
@@ -238,9 +239,10 @@ export function VirtualizedOrdersDesktopTable({
       </div>
     </div>
   );
-}
+});
 
-export function VirtualizedQuotationsDesktopTable({
+export const VirtualizedQuotationsDesktopTable = React.memo(
+  function VirtualizedQuotationsDesktopTable({
   quotations,
   copiedKey,
   onCopy,
@@ -411,4 +413,4 @@ export function VirtualizedQuotationsDesktopTable({
       </div>
     </div>
   );
-}
+});

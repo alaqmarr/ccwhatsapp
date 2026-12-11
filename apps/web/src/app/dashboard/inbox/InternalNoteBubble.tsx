@@ -19,11 +19,11 @@ import {
   sanitizeLeakedAiJsonText,
   stripWhatsAppFormatting,
 } from "@cc/ui";
-import {
-  MessageMediaRenderer,
-  type NormalizedMessageMedia,
-  type StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+import { MessageMediaRenderer } from "@/components/media-tools/MessageMediaCard";
+import type {
+  NormalizedMessageMedia,
+  StagedComposerAttachment,
+} from "@/components/media-tools/types";
 import type {
   ChatMessage,
   CustomerSharedMediaRecord,
@@ -49,6 +49,7 @@ import { StaffAvatar } from "./StaffAvatar";
 export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   message: m,
   allMessages,
+  messagesById,
   sharedMediaVault,
   staffList,
   teamPhotos,
@@ -75,6 +76,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
 }: {
   message: ChatMessage;
   allMessages?: ChatMessage[];
+  messagesById?: ReadonlyMap<string, ChatMessage>;
   sharedMediaVault?: CustomerSharedMediaRecord[];
   staffList: StaffOption[];
   teamPhotos?: TeamMemberPhotoEntry[];
@@ -124,7 +126,7 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
     return Number.isFinite(createdMs) && Date.now() - createdMs < 12000;
   });
   const [bodyStreamDone, setBodyStreamDone] = useState<boolean>(() => !shouldStreamBody);
-  const quotedReply = extractQuotedReply(m, allMessages);
+  const quotedReply = extractQuotedReply(m, allMessages, messagesById);
   const noteAttachments = extractNoteAttachments(m, sharedMediaVault, allMessages);
   const attachableFiles = noteAttachments.filter(
     (att): att is Extract<typeof att, { kind: "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" }> =>

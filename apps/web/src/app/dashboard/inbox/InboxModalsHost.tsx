@@ -7,7 +7,8 @@ import type {
   NormalizedMessageMedia,
   PreSendFileConfirmationTarget,
   StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
+import { getDraftKey, useInboxStore } from "@/lib/inbox-store";
 import type { NewChatModalMode } from "@/components/NewChatTemplateModal";
 import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
 import type {
@@ -29,14 +30,14 @@ const MessagePolishModal = dynamic(
 
 const MediaPreviewLightbox = dynamic(
   () =>
-    import("@/components/MediaAttachmentTools").then(
+    import("@/components/media-tools/MediaPreviewModal").then(
       (m) => m.MediaPreviewLightbox
     ),
   { ssr: false }
 );
 const PreSendFileConfirmModal = dynamic(
   () =>
-    import("@/components/MediaAttachmentTools").then(
+    import("@/components/media-tools/MediaPreviewModal").then(
       (m) => m.PreSendFileConfirmModal
     ),
   { ssr: false }
@@ -67,7 +68,7 @@ const ResolveChatModal = dynamic(
   { ssr: false }
 );
 
-export function InboxModalsHost({
+export const InboxModalsHost = React.memo(function InboxModalsHost({
   detail,
   nowMs,
   composerMode,
@@ -80,7 +81,6 @@ export function InboxModalsHost({
   pendingSendConfirm,
   setPendingSendConfirm,
   stagedAttachment,
-  replyText,
   pendingPolish,
   onSendPolishedChoice,
   onCancelPolish,
@@ -131,7 +131,6 @@ export function InboxModalsHost({
   pendingSendConfirm: PreSendFileConfirmationTarget | null;
   setPendingSendConfirm: (t: PreSendFileConfirmationTarget | null) => void;
   stagedAttachment: StagedComposerAttachment | null;
-  replyText: string;
   pendingPolish: MessagePolishModalState | null;
   onSendPolishedChoice: (
     chosenText: string,
@@ -231,15 +230,19 @@ export function InboxModalsHost({
           onCancel={() => {
             if (!sendingComposer) setPendingSendConfirm(null);
           }}
-          onConfirmSend={() =>
+          onConfirmSend={() => {
+            const st = useInboxStore.getState();
+            const curDraft = (
+              st.draftsByKey[getDraftKey(activeConv?.id ?? st.selectedId, st.composerMode)] ?? ""
+            ).trim();
             void executeComposerSend({
               overrideAttachment:
                 pendingSendConfirm.staged || stagedAttachment,
               overrideCaption:
-                pendingSendConfirm.captionPreview ?? replyText.trim(),
+                pendingSendConfirm.captionPreview ?? curDraft,
               modeOverride: "REPLY",
-            })
-          }
+            });
+          }}
         />
       )}
 
@@ -300,4 +303,4 @@ export function InboxModalsHost({
       )}
     </>
   );
-}
+});

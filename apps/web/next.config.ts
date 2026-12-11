@@ -51,7 +51,7 @@ const nextConfig: NextConfig = {
   experimental: {
     goRoutes: true,
     proxyClientMaxBodySize: "70mb",
-    optimizePackageImports: ["lucide-react"],
+    optimizePackageImports: ["lucide-react", "@cc/ui"],
   },
   outputFileTracingRoot: monorepoRoot,
   allowedDevOrigins: [

@@ -38,7 +38,7 @@ export interface HeaderPresenceViewer {
   state: "VIEWING" | "TYPING";
 }
 
-export function InboxChatHeader({
+export const InboxChatHeader = React.memo(function InboxChatHeader({
   detail,
   messages,
   nowMs,
@@ -684,10 +684,12 @@ export function InboxChatHeader({
                     const blob = new Blob([lines.join("\n\n")], {
                       type: "text/plain;charset=utf-8",
                     });
+                    const url = URL.createObjectURL(blob);
                     const a = document.createElement("a");
-                    a.href = URL.createObjectURL(blob);
+                    a.href = url;
                     a.download = `chat_${activeConv.customerPhone.replace(/\D/g, "")}.txt`;
                     a.click();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-neutral-50 flex items-center gap-2 text-[#54656f] cursor-pointer"
                 >
@@ -718,4 +720,4 @@ export function InboxChatHeader({
       </div>
     </header>
   );
-}
+});

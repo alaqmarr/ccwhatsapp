@@ -2,10 +2,8 @@
 
 import React, { useEffect, useRef } from "react";
 import { Camera, CornerUpLeft, FileText, Film, Mic, X, Zap } from "lucide-react";
-import {
-  StagedAttachmentBar,
-  type StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+import { StagedAttachmentBar } from "@/components/media-tools/MessageMediaCard";
+import type { StagedComposerAttachment } from "@/components/media-tools/types";
 import type { QuotedMessageRef } from "@/lib/inbox-server-data";
 import type { CombinedQuickReplyItem } from "./InboxComposer";
 import {

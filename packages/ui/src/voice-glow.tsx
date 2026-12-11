@@ -21,7 +21,7 @@ export interface VoiceGlowFrameProps {
   className?: string;
 }
 
-export function VoiceGlowFrame({
+export const VoiceGlowFrame = React.memo(function VoiceGlowFrame({
   children,
   active = true,
   stream = null,
@@ -36,8 +36,10 @@ export function VoiceGlowFrame({
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (active) {
+      setMounted(true);
+    }
+  }, [active]);
 
   const processingMotion = useCallback(() => {
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -69,7 +71,7 @@ export function VoiceGlowFrame({
       {children}
     </VoiceBeam>
   );
-}
+});
 
 function isSameOriginAudioUrl(url: string): boolean {
   if (!url) return false;
@@ -121,7 +123,7 @@ export interface VoiceNotePlayerProps {
   className?: string;
 }
 
-export function VoiceNotePlayer({
+export const VoiceNotePlayer = React.memo(function VoiceNotePlayer({
   url,
   downloadUrl,
   fileName = "Voice note",
@@ -130,6 +132,10 @@ export function VoiceNotePlayer({
 }: VoiceNotePlayerProps) {
   const instanceId = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const thumbTrackRef = useRef<HTMLDivElement | null>(null);
+  const rangeRef = useRef<HTMLInputElement | null>(null);
+  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const mediaSourceBoundRef = useRef(false);
   const timeDomainBufRef = useRef<Float32Array<ArrayBuffer> | null>(null);
@@ -137,12 +143,30 @@ export function VoiceNotePlayer({
   const isSeekingRef = useRef(false);
   const durationDecodedUrlRef = useRef("");
   const activeUrlRef = useRef(url);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const lastDisplayedSecRef = useRef(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
   const [audioError, setAudioError] = useState(false);
+
+  const applyVisualProgress = useCallback((time: number, dur: number) => {
+    const safeDur = Number.isFinite(dur) && dur > 0 ? dur : 0;
+    const clamped = safeDur > 0 ? Math.max(0, Math.min(time, safeDur)) : Math.max(0, time);
+    const ratio = safeDur > 0 ? Math.max(0, Math.min(1, clamped / safeDur)) : 0;
+    if (fillRef.current) {
+      fillRef.current.style.transform = `scaleX(${ratio})`;
+    }
+    if (thumbTrackRef.current) {
+      thumbTrackRef.current.style.transform = `translate3d(${ratio * 100}%, 0, 0)`;
+    }
+    if (rangeRef.current && !isSeekingRef.current) {
+      rangeRef.current.value = safeDur > 0 ? String(clamped) : "0";
+    }
+  }, []);
 
   useEffect(() => {
     const onOtherPlay = (ev: Event) => {
@@ -152,8 +176,32 @@ export function VoiceNotePlayer({
       }
     };
     window.addEventListener(VOICE_PLAY_EVENT, onOtherPlay);
-    return () => window.removeEventListener(VOICE_PLAY_EVENT, onOtherPlay);
+    return () => {
+      window.removeEventListener(VOICE_PLAY_EVENT, onOtherPlay);
+    };
   }, [instanceId]);
+
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    return () => {
+      if (audioEl && !audioEl.paused) {
+        audioEl.pause();
+      }
+      try {
+        sourceRef.current?.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      try {
+        analyserRef.current?.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      sourceRef.current = null;
+      analyserRef.current = null;
+      mediaSourceBoundRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     activeUrlRef.current = url;
@@ -161,10 +209,14 @@ export function VoiceNotePlayer({
     durationDecodedUrlRef.current = "";
     setIsPlaying(false);
     isPlayingRef.current = false;
+    currentTimeRef.current = 0;
+    durationRef.current = 0;
+    lastDisplayedSecRef.current = 0;
     setCurrentTime(0);
     setDuration(0);
     setAudioError(false);
-  }, [url]);
+    applyVisualProgress(0, 0);
+  }, [applyVisualProgress, url]);
 
   const decodeFallbackDuration = useCallback(async (targetUrl: string) => {
     if (!targetUrl || !isSameOriginAudioUrl(targetUrl)) return;
@@ -180,28 +232,32 @@ export function VoiceNotePlayer({
       if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_DECODE_AUDIO_BYTES) return;
       const ctx = getAudioContext();
       if (!ctx) return;
-      const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+      const decoded = await ctx.decodeAudioData(arrayBuf);
       if (
         activeUrlRef.current === targetUrl &&
         Number.isFinite(decoded.duration) &&
         decoded.duration > 0
       ) {
+        durationRef.current = decoded.duration;
         setDuration((prev) =>
           Math.abs(prev - decoded.duration) > 0.05 ? decoded.duration : prev
         );
+        applyVisualProgress(currentTimeRef.current, decoded.duration);
       }
     } catch {
       // ignore decode fallback errors
     }
-  }, []);
+  }, [applyVisualProgress]);
 
   const syncDurationFromElement = useCallback(
     (audio: HTMLAudioElement, triggerDecodeIfMissing = false) => {
       const resolved = readElementDuration(audio);
       if (resolved > 0) {
+        durationRef.current = resolved;
         setDuration((prev) =>
           Math.abs(prev - resolved) > 0.05 ? resolved : prev
         );
+        applyVisualProgress(currentTimeRef.current, resolved);
         return resolved;
       }
       if (triggerDecodeIfMissing) {
@@ -209,7 +265,7 @@ export function VoiceNotePlayer({
       }
       return 0;
     },
-    [decodeFallbackDuration, url]
+    [applyVisualProgress, decodeFallbackDuration, url]
   );
 
   useEffect(() => {
@@ -220,12 +276,19 @@ export function VoiceNotePlayer({
       const audio = audioRef.current;
       if (audio && !isSeekingRef.current) {
         const nextTime = audio.currentTime || 0;
-        setCurrentTime(nextTime);
+        currentTimeRef.current = nextTime;
         const resolved = readElementDuration(audio);
         if (resolved > 0) {
+          durationRef.current = resolved;
           setDuration((prev) =>
             Math.abs(prev - resolved) > 0.05 ? resolved : prev
           );
+        }
+        applyVisualProgress(nextTime, resolved > 0 ? resolved : durationRef.current);
+        const wholeSec = Math.floor(nextTime);
+        if (wholeSec !== lastDisplayedSecRef.current) {
+          lastDisplayedSecRef.current = wholeSec;
+          setCurrentTime(wholeSec);
         }
       }
       if (isPlayingRef.current) {
@@ -237,7 +300,7 @@ export function VoiceNotePlayer({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying]);
+  }, [applyVisualProgress, isPlaying]);
 
   const getVoiceLevel = useCallback(() => {
     if (!isPlayingRef.current) return 0;
@@ -280,6 +343,7 @@ export function VoiceNotePlayer({
       analyser.smoothingTimeConstant = 0.72;
       source.connect(analyser);
       analyser.connect(ctx.destination);
+      sourceRef.current = source;
       analyserRef.current = analyser;
       mediaSourceBoundRef.current = true;
     } catch {
@@ -332,8 +396,8 @@ export function VoiceNotePlayer({
   const clampedCurrent = hasDuration
     ? Math.max(0, Math.min(currentTime, duration))
     : Math.max(0, currentTime);
-  const progressPct = hasDuration
-    ? Math.max(0, Math.min(100, (clampedCurrent / duration) * 100))
+  const progressRatio = hasDuration
+    ? Math.max(0, Math.min(1, clampedCurrent / duration))
     : 0;
 
   return (
@@ -341,9 +405,9 @@ export function VoiceNotePlayer({
       <audio
         ref={audioRef}
         src={url}
-        preload="metadata"
+        preload="none"
         onLoadedMetadata={(e) => {
-          syncDurationFromElement(e.currentTarget, true);
+          syncDurationFromElement(e.currentTarget, false);
         }}
         onDurationChange={(e) => {
           syncDurationFromElement(e.currentTarget, false);
@@ -352,14 +416,21 @@ export function VoiceNotePlayer({
           syncDurationFromElement(e.currentTarget, false);
         }}
         onCanPlay={(e) => {
-          syncDurationFromElement(e.currentTarget, true);
+          syncDurationFromElement(e.currentTarget, false);
         }}
         onProgress={(e) => {
           syncDurationFromElement(e.currentTarget, false);
         }}
         onTimeUpdate={(e) => {
-          if (!isSeekingRef.current) {
-            setCurrentTime(e.currentTarget.currentTime || 0);
+          if (!isPlayingRef.current && !isSeekingRef.current) {
+            const nextTime = e.currentTarget.currentTime || 0;
+            currentTimeRef.current = nextTime;
+            applyVisualProgress(nextTime, durationRef.current);
+            const wholeSec = Math.floor(nextTime);
+            if (wholeSec !== lastDisplayedSecRef.current) {
+              lastDisplayedSecRef.current = wholeSec;
+              setCurrentTime(wholeSec);
+            }
           }
           syncDurationFromElement(e.currentTarget, false);
         }}
@@ -376,7 +447,10 @@ export function VoiceNotePlayer({
         onEnded={() => {
           isPlayingRef.current = false;
           setIsPlaying(false);
+          currentTimeRef.current = 0;
+          lastDisplayedSecRef.current = 0;
           setCurrentTime(0);
+          applyVisualProgress(0, durationRef.current);
         }}
         onError={() => {
           isPlayingRef.current = false;
@@ -499,20 +573,25 @@ export function VoiceNotePlayer({
                 <div className="relative flex items-center h-9 sm:h-5 w-full select-none">
                   <div className="relative w-full h-1.5 rounded-full bg-neutral-200 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#008069]"
-                      style={{ width: `${progressPct}%` }}
+                      ref={fillRef}
+                      className="w-full h-full rounded-full bg-[#008069] origin-left will-change-transform"
+                      style={{ transform: `scaleX(${progressRatio})` }}
                     />
                   </div>
                   <div
-                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#008069] border-2 border-white shadow-xs"
-                    style={{ left: `${progressPct}%` }}
-                  />
+                    ref={thumbTrackRef}
+                    className="pointer-events-none absolute inset-0 flex items-center will-change-transform"
+                    style={{ transform: `translate3d(${progressRatio * 100}%, 0, 0)` }}
+                  >
+                    <div className="-ml-[7px] w-3.5 h-3.5 rounded-full bg-[#008069] border-2 border-white shadow-xs" />
+                  </div>
                   <input
+                    ref={rangeRef}
                     type="range"
                     min={0}
                     max={hasDuration ? duration : 0}
                     step="any"
-                    value={hasDuration ? clampedCurrent : 0}
+                    defaultValue={0}
                     disabled={!hasDuration}
                     onPointerDown={() => {
                       isSeekingRef.current = true;
@@ -534,7 +613,11 @@ export function VoiceNotePlayer({
                     }}
                     onChange={(e) => {
                       const nextVal = Number(e.target.value);
-                      setCurrentTime(nextVal);
+                      currentTimeRef.current = nextVal;
+                      applyVisualProgress(nextVal, durationRef.current);
+                      const wholeSec = Math.floor(nextVal);
+                      lastDisplayedSecRef.current = wholeSec;
+                      setCurrentTime(wholeSec);
                       if (audioRef.current && Number.isFinite(nextVal)) {
                         audioRef.current.currentTime = nextVal;
                       }
@@ -565,4 +648,4 @@ export function VoiceNotePlayer({
       </VoiceGlowFrame>
     </div>
   );
-}
+});

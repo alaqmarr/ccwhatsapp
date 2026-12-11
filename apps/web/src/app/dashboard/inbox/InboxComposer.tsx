@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import type {
   StaffTaskScheduledAction,
@@ -36,7 +36,8 @@ import {
   WhatsAppFormattedText,
 } from "@cc/ui";
 import { MentionTextarea } from "@/components/MentionTextarea";
-import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
+import type { StagedComposerAttachment } from "@/components/media-tools/types";
+import { getDraftKey, useInboxStore } from "@/lib/inbox-store";
 import type {
   ConversationDetailBundle,
   QuotedMessageRef,
@@ -71,7 +72,7 @@ export type CombinedQuickReplyItem = {
   staffName?: string;
 };
 
-export function InboxComposer({
+export const InboxComposer = React.memo(function InboxComposer({
   detail,
   staffList,
   isAssignedToCurrentUser,
@@ -79,7 +80,6 @@ export function InboxComposer({
   composerMode,
   setComposerMode,
   windowOpen,
-  replyText,
   setReplyText,
   replyingTo,
   setReplyingTo,
@@ -89,7 +89,7 @@ export function InboxComposer({
   onAddStagedAttachments,
   onRemoveStagedAttachmentAt,
   composerInputRef,
-  matchingQuickReplies,
+  allQuickReplies,
   showAttachmentPicker,
   showTrackPopover,
   showLocationPopover,
@@ -128,7 +128,6 @@ export function InboxComposer({
   composerMode: "REPLY" | "TEMPLATE" | "NOTE";
   setComposerMode: (m: "REPLY" | "TEMPLATE" | "NOTE") => void;
   windowOpen: boolean;
-  replyText: string;
   setReplyText: (next: string | ((prev: string) => string)) => void;
   replyingTo: QuotedMessageRef | null;
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
@@ -138,7 +137,7 @@ export function InboxComposer({
   onAddStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
   onRemoveStagedAttachmentAt?: (index: number) => void;
   composerInputRef: React.RefObject<HTMLTextAreaElement | null>;
-  matchingQuickReplies: CombinedQuickReplyItem[];
+  allQuickReplies: CombinedQuickReplyItem[];
   showAttachmentPicker: boolean;
   showTrackPopover: boolean;
   showLocationPopover: boolean;
@@ -254,6 +253,28 @@ export function InboxComposer({
   }, []);
 
   const activeConv = detail.conversation;
+  const replyText = useInboxStore(
+    (s) => s.draftsByKey[getDraftKey(activeConv.id, s.composerMode)] ?? ""
+  );
+  const mentionPeople = useMemo(
+    () =>
+      staffList.map((s) => ({
+        id: s.id,
+        name: s.name,
+        role: s.role,
+      })),
+    [staffList]
+  );
+
+  const matchingQuickReplies = useMemo(() => {
+    if (composerMode !== "REPLY" || !replyText.startsWith("/")) return [];
+    const q = replyText.trim().toLowerCase();
+    return allQuickReplies.filter(
+      (item) =>
+        item.cmd.toLowerCase().startsWith(q) ||
+        item.title.toLowerCase().includes(q.slice(1))
+    );
+  }, [composerMode, replyText, allQuickReplies]);
 
   const visibleQuickReplies =
     dismissedQuickReplyFor === replyText ? [] : matchingQuickReplies;
@@ -1324,11 +1345,7 @@ export function InboxComposer({
                       "Tagged with @, so this will save as a private team note."
                     );
                   }}
-                  people={staffList.map((s) => ({
-                    id: s.id,
-                    name: s.name,
-                    role: s.role,
-                  }))}
+                  people={mentionPeople}
                   value={replyText}
                   onChange={(v) => {
                     setReplyText(v);
@@ -1613,4 +1630,4 @@ export function InboxComposer({
       )}
     </>
   );
-}
+});

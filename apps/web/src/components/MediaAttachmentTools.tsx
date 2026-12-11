@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FolderOpen, Upload, X } from "lucide-react";
 import { CataloguePickerTab } from "@/components/media-tools/CataloguePickerTab";
 import { CustomUploadTab } from "@/components/media-tools/CustomUploadTab";
@@ -13,26 +13,6 @@ import {
   type PreSendFileConfirmationTarget,
   type StagedComposerAttachment,
 } from "@/components/media-tools/types";
-
-export type {
-  MediaAttachmentKind,
-  NormalizedMessageMedia,
-  PreSendFileConfirmationTarget,
-  StagedComposerAttachment,
-} from "@/components/media-tools/types";
-export {
-  describeAttachmentType,
-  extractMessageMedia,
-  inferKindFromMeta,
-} from "@/components/media-tools/types";
-export {
-  MediaPreviewLightbox,
-  PreSendFileConfirmModal,
-} from "@/components/media-tools/MediaPreviewModal";
-export {
-  MessageMediaRenderer,
-  StagedAttachmentBar,
-} from "@/components/media-tools/MessageMediaCard";
 
 export function AttachmentPickerPopover({
   open,
@@ -63,26 +43,44 @@ export function AttachmentPickerPopover({
   const [resources, setResources] = useState<CatalogMediaResource[]>([]);
   const [pendingConfirm, setPendingConfirm] =
     useState<PreSendFileConfirmationTarget | null>(null);
+  const activeBlobUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of activeBlobUrlsRef.current) {
+        if (u && u.startsWith("blob:")) {
+          URL.revokeObjectURL(u);
+        }
+      }
+      activeBlobUrlsRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     if (!open || tab !== "CATALOG") return;
-    let cancelled = false;
+    const controller = new AbortController();
     setCatalogLoading(true);
-    fetch(`/api/media/library?q=${encodeURIComponent(searchQuery.trim())}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (cancelled) return;
-        if (data?.ok) {
-          setProducts(Array.isArray(data.products) ? data.products : []);
-          setResources(Array.isArray(data.resources) ? data.resources : []);
-        }
+    const delay = searchQuery.trim() ? 200 : 0;
+    const timer = window.setTimeout(() => {
+      fetch(`/api/media/library?q=${encodeURIComponent(searchQuery.trim())}`, {
+        signal: controller.signal,
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setCatalogLoading(false);
-      });
+        .then((r) => r.json())
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          if (data?.ok) {
+            setProducts(Array.isArray(data.products) ? data.products : []);
+            setResources(Array.isArray(data.resources) ? data.resources : []);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setCatalogLoading(false);
+        });
+    }, delay);
     return () => {
-      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [open, tab, searchQuery]);
 
@@ -109,6 +107,9 @@ export function AttachmentPickerPopover({
         ? URL.createObjectURL(f)
         : null;
     });
+    for (const u of previewUrls) {
+      if (u && u.startsWith("blob:")) activeBlobUrlsRef.current.push(u);
+    }
     const totalBytes = pickedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
     setPendingConfirm({
       mode: "UPLOAD",
@@ -142,6 +143,7 @@ export function AttachmentPickerPopover({
     for (const u of pendingConfirm?.previewUrls || []) {
       if (u && u.startsWith("blob:")) URL.revokeObjectURL(u);
     }
+    activeBlobUrlsRef.current = [];
     setPendingConfirm(null);
   }
 

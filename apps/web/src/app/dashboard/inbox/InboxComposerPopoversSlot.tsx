@@ -2,7 +2,8 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
+import type { StagedComposerAttachment } from "@/components/media-tools/types";
+import { getDraftKey, useInboxStore } from "@/lib/inbox-store";
 import type { ConversationDetailBundle } from "@/lib/inbox-server-data";
 import type { VerifiedLocationInfo } from "./ComposerPopovers";
 
@@ -36,7 +37,6 @@ export function InboxComposerPopoversSlot({
   setShowLocationPopover,
   showShortLinksPicker,
   setShowShortLinksPicker,
-  replyText,
   setReplyText,
   setStagedAttachment,
   addStagedAttachments,
@@ -78,7 +78,6 @@ export function InboxComposerPopoversSlot({
   setShowLocationPopover: (v: boolean) => void;
   showShortLinksPicker: boolean;
   setShowShortLinksPicker: (v: boolean) => void;
-  replyText: string;
   setReplyText: (next: string | ((prev: string) => string)) => void;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
   addStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
@@ -146,7 +145,12 @@ export function InboxComposerPopoversSlot({
           onClose={() => setShowAttachmentPicker(false)}
           onStageAttachment={(att) => {
             setStagedAttachment(att);
-            if (att.suggestedCaption && !replyText.trim()) {
+            const curDraft = (
+              useInboxStore.getState().draftsByKey[
+                getDraftKey(activeConv.id, useInboxStore.getState().composerMode)
+              ] ?? ""
+            ).trim();
+            if (att.suggestedCaption && !curDraft) {
               setReplyText(att.suggestedCaption);
             }
             setComposerMode(effectiveAttachMode);
@@ -160,23 +164,38 @@ export function InboxComposerPopoversSlot({
               setStagedAttachment(atts[0]);
             }
             const firstCap = atts.find((a) => a.suggestedCaption)?.suggestedCaption;
-            if (firstCap && !replyText.trim()) {
+            const curDraft = (
+              useInboxStore.getState().draftsByKey[
+                getDraftKey(activeConv.id, useInboxStore.getState().composerMode)
+              ] ?? ""
+            ).trim();
+            if (firstCap && !curDraft) {
               setReplyText(firstCap);
             }
             setComposerMode(effectiveAttachMode);
             setTimeout(() => composerInputRef.current?.focus(), 20);
           }}
           onSendUploadedAttachment={async (att) => {
+            const curDraft = (
+              useInboxStore.getState().draftsByKey[
+                getDraftKey(activeConv.id, useInboxStore.getState().composerMode)
+              ] ?? ""
+            ).trim();
             await executeComposerSend({
               overrideAttachment: att,
-              overrideCaption: replyText.trim() || att.suggestedCaption || "",
+              overrideCaption: curDraft || att.suggestedCaption || "",
               modeOverride: effectiveAttachMode,
             });
           }}
           onSendUploadedAttachments={async (atts) => {
+            const curDraft = (
+              useInboxStore.getState().draftsByKey[
+                getDraftKey(activeConv.id, useInboxStore.getState().composerMode)
+              ] ?? ""
+            ).trim();
             await executeComposerSend({
               overrideAttachments: atts,
-              overrideCaption: replyText.trim() || atts[0]?.suggestedCaption || "",
+              overrideCaption: curDraft || atts[0]?.suggestedCaption || "",
               modeOverride: effectiveAttachMode,
             });
           }}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useSyncExternalStore } from "react";
 
 export interface LiveCountdownBadgeProps {
   targetIso: string | null | undefined;
@@ -9,6 +9,84 @@ export interface LiveCountdownBadgeProps {
   overduePrefix?: string;
   mode?: "sending" | "due";
   className?: string;
+}
+
+// Single shared 1-second clock store so 200+ mounted badges use 1 timer instead of 200.
+const listeners = new Set<() => void>();
+let sharedNowMs = 0;
+let intervalId: number | null = null;
+let visibilityBound = false;
+
+function emitClockTick() {
+  sharedNowMs = Date.now();
+  listeners.forEach((listener) => listener());
+}
+
+function handleVisibilityChange() {
+  if (typeof document === "undefined") return;
+  if (document.visibilityState === "hidden") {
+    if (intervalId !== null) {
+      window.clearInterval(intervalId);
+      intervalId = null;
+    }
+    return;
+  }
+  emitClockTick();
+  if (listeners.size > 0 && intervalId === null) {
+    intervalId = window.setInterval(emitClockTick, 1000);
+  }
+}
+
+function startClockIfNeeded() {
+  if (typeof window === "undefined") return;
+  if (sharedNowMs === 0) {
+    sharedNowMs = Date.now();
+  }
+  if (!visibilityBound && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    visibilityBound = true;
+  }
+  const hidden =
+    typeof document !== "undefined" && document.visibilityState === "hidden";
+  if (!hidden && intervalId === null && listeners.size > 0) {
+    intervalId = window.setInterval(emitClockTick, 1000);
+  }
+}
+
+function stopClockIfIdle() {
+  if (listeners.size > 0) return;
+  if (intervalId !== null) {
+    window.clearInterval(intervalId);
+    intervalId = null;
+  }
+  if (visibilityBound && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    visibilityBound = false;
+  }
+}
+
+function subscribeClock(listener: () => void): () => void {
+  listeners.add(listener);
+  startClockIfNeeded();
+  return () => {
+    listeners.delete(listener);
+    stopClockIfIdle();
+  };
+}
+
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
+function getClockSnapshot(): number {
+  if (sharedNowMs === 0 && typeof window !== "undefined") {
+    sharedNowMs = Date.now();
+  }
+  return sharedNowMs;
+}
+
+function getServerClockSnapshot(): number {
+  return 0;
 }
 
 function formatRemainingDuration(diffMs: number): string {
@@ -31,7 +109,7 @@ function formatRemainingDuration(diffMs: number): string {
   return `${secs}s`;
 }
 
-export function LiveCountdownBadge({
+export const LiveCountdownBadge = React.memo(function LiveCountdownBadge({
   targetIso,
   prefix = "Sends in",
   dueNowLabel = "Sending now...",
@@ -39,23 +117,32 @@ export function LiveCountdownBadge({
   mode = "sending",
   className = "",
 }: LiveCountdownBadgeProps) {
-  const [mounted, setMounted] = useState(false);
-  const [nowMs, setNowMs] = useState(0);
+  const targetMs = useMemo(() => {
+    if (!targetIso) return NaN;
+    return Date.parse(targetIso);
+  }, [targetIso]);
 
-  useEffect(() => {
-    setMounted(true);
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const hasValidTarget = !Number.isNaN(targetMs);
+  const expiredSending =
+    hasValidTarget &&
+    mode === "sending" &&
+    sharedNowMs > 0 &&
+    targetMs - sharedNowMs <= 0;
 
-  if (!targetIso) return null;
-  const targetMs = Date.parse(targetIso);
-  if (Number.isNaN(targetMs)) return null;
+  const subscribe = useMemo(
+    () => (hasValidTarget && !expiredSending ? subscribeClock : subscribeNoop),
+    [expiredSending, hasValidTarget]
+  );
 
-  if (!mounted) {
+  const nowMs = useSyncExternalStore(
+    subscribe,
+    getClockSnapshot,
+    getServerClockSnapshot
+  );
+
+  if (!hasValidTarget) return null;
+
+  if (nowMs === 0) {
     return (
       <span
         className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#e8f5f0] border border-emerald-200 text-[#008069] text-[11px] font-semibold tabular-nums ${className}`}
@@ -100,4 +187,4 @@ export function LiveCountdownBadge({
       </span>
     </span>
   );
-}
+});

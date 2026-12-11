@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { buildClientProviderTrackingUrl } from "@cc/ui";
-import { extractMessageMedia } from "@/components/MediaAttachmentTools";
+import { extractMessageMedia } from "@/components/media-tools/types";
 import type {
   ChatMessage,
   ConversationDetailBundle,
@@ -19,7 +19,6 @@ export function useInboxComposerHelpers({
   selectedId,
   composerMode,
   setComposerMode,
-  replyText,
   setReplyText,
   setReplyingTo,
   setHighlightedMsgId,
@@ -34,7 +33,6 @@ export function useInboxComposerHelpers({
   selectedId: string | null;
   composerMode: InboxComposerMode;
   setComposerMode: (m: InboxComposerMode) => void;
-  replyText: string;
   setReplyText: (next: string | ((prev: string) => string)) => void;
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   setHighlightedMsgId: (id: string | null) => void;
@@ -220,16 +218,6 @@ export function useInboxComposerHelpers({
     return merged;
   }, [customQuickReplies]);
 
-  const matchingQuickReplies = useMemo(() => {
-    if (composerMode !== "REPLY" || !replyText.startsWith("/")) return [];
-    const q = replyText.trim().toLowerCase();
-    return allQuickReplies.filter(
-      (item) =>
-        item.cmd.toLowerCase().startsWith(q) ||
-        item.title.toLowerCase().includes(q.slice(1))
-    );
-  }, [composerMode, replyText, allQuickReplies]);
-
   return {
     showShortLinksPicker,
     setShowShortLinksPicker,
@@ -257,6 +245,6 @@ export function useInboxComposerHelpers({
     moveDraftToNote,
     handleMoveNoteToReplyBox,
     appendToComposer,
-    matchingQuickReplies,
+    allQuickReplies,
   };
 }

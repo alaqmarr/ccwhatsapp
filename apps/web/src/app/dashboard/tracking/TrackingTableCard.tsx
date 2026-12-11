@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Copy, Edit3, ExternalLink, Search, Trash2, Truck, X } from "lucide-react";
 import {
   ClassicConceptsMark,
@@ -8,6 +9,7 @@ import {
   ElementErrorState,
   TableRowsSkeleton,
 } from "@cc/ui";
+import { useIsDesktopXl } from "@/lib/use-media-query";
 import {
   ORDER_TRACKING_STAGES,
   formatMsgStatusLabel,
@@ -17,7 +19,10 @@ import {
   type OrderTrackingRow,
 } from "./tracking-types";
 
-export function TrackingTableCard({
+const TRACKING_GRID_CLASS =
+  "grid grid-cols-[15%_15%_16%_12%_14%_13%_5%_10%] items-start";
+
+export const TrackingTableCard = React.memo(function TrackingTableCard({
   brandFilter,
   setBrandFilter,
   stageFilter,
@@ -54,6 +59,17 @@ export function TrackingTableCard({
   onEdit: (row: OrderTrackingRow) => void;
   onDelete: (row: OrderTrackingRow) => void;
 }) {
+  const isDesktopXl = useIsDesktopXl();
+  const scrollParentRef = useRef<HTMLDivElement | null>(null);
+
+  const rowVirtualizer = useVirtualizer({
+    count: filteredRows.length,
+    getScrollElement: () => scrollParentRef.current,
+    estimateSize: () => (isDesktopXl ? 88 : 162),
+    overscan: 8,
+    getItemKey: (idx) => filteredRows[idx]?.id ?? idx,
+  });
+
   return (
     <div className="rounded-2xl border border-neutral-200/85 bg-white cc-bubble-surface overflow-hidden">
       <div className="p-4 border-b border-neutral-200 space-y-3">
@@ -76,7 +92,9 @@ export function TrackingTableCard({
                     : "text-neutral-600 hover:text-neutral-900"
                 }`}
               >
-                {tb.key === "CLASSIC_CONCEPTS" && <ClassicConceptsMark size={13} />}
+                {tb.key === "CLASSIC_CONCEPTS" && (
+                  <ClassicConceptsMark size={13} />
+                )}
                 {tb.key === "CLASSIC_EDGE_53" && <ClassicEdgeMark size={13} />}
                 <span>{tb.label}</span>
               </button>
@@ -159,125 +177,54 @@ export function TrackingTableCard({
             No order tracking links found
           </p>
           <p className="text-xs text-neutral-600 max-w-md mx-auto">
-            Synced orders or tracking entries added above automatically get a live customer{" "}
-            <code className="font-mono">{trackingOrigin}/&#123;orderno&#125;</code> link here.
+            Synced orders or tracking entries added above automatically get a
+            live customer{" "}
+            <code className="font-mono">
+              {trackingOrigin}/&#123;orderno&#125;
+            </code>{" "}
+            link here.
           </p>
         </div>
-      ) : (
-        <>
-          <div className="xl:hidden divide-y divide-neutral-100">
-            {filteredRows.map((row) => {
+      ) : !isDesktopXl ? (
+        <div
+          ref={scrollParentRef}
+          className="max-h-[70vh] overflow-y-auto scroll-contain"
+        >
+          <div
+            style={{
+              height: `${rowVirtualizer.getTotalSize()}px`,
+              width: "100%",
+              position: "relative",
+            }}
+          >
+            {rowVirtualizer.getVirtualItems().map((vRow) => {
+              const row = filteredRows[vRow.index];
+              if (!row) return null;
               const displayOrderNo = row.orderno || row.orderId;
-              const publicLink = `${trackingOrigin}/${encodeURIComponent(displayOrderNo)}`;
-              const stageKey = normalizeTrackingStageKey(row.orderstatus || row.shipmentStatus);
+              const publicLink = `${trackingOrigin}/${encodeURIComponent(
+                displayOrderNo
+              )}`;
+              const stageKey = normalizeTrackingStageKey(
+                row.orderstatus || row.shipmentStatus
+              );
               const stageLabel = formatTrackingStageLabel(stageKey);
               const phone = row.custmobile || row.customerPhone || "";
               return (
-                <div key={row.id} className="p-3.5 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-mono font-bold text-neutral-900 min-w-0">
-                      {row.brand === "CLASSIC_EDGE_53" ? (
-                        <ClassicEdgeMark size={13} />
-                      ) : (
-                        <ClassicConceptsMark size={13} />
-                      )}
-                      <span className="truncate">{displayOrderNo}</span>
-                    </div>
-                    <span
-                      className={`inline-flex px-2 py-0.5 rounded-full border font-semibold text-[11px] shrink-0 ${trackingStageBadgeClass(
-                        stageKey
-                      )}`}
-                    >
-                      {stageLabel}
-                    </span>
-                  </div>
-                  <div className="text-neutral-900 font-semibold">
-                    {row.custname || row.customerName || "Direct Order"}
-                    {phone && (
-                      <a
-                        href={`tel:${phone}`}
-                        className="ml-2 font-mono font-normal text-[#008069] hover:underline"
-                      >
-                        {phone}
-                      </a>
-                    )}
-                  </div>
-                  <div className="text-neutral-600 truncate">
-                    {row.itemname || row.itemsSummary || "Acrylic Order"} • Qty {row.qty || "1"} • ₹{row.ordamt || "0"}
-                  </div>
-                  {(row.courierName || row.awbNo || row.awbNumber) && (
-                    <div className="text-[11px] text-neutral-500">
-                      {row.courierName || row.providerName}
-                      {(row.awbNo || row.awbNumber) ? ` • AWB ${row.awbNo || row.awbNumber}` : ""}
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onCopyLink(publicLink)}
-                      className="cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 cursor-pointer"
-                    >
-                      <Copy className="w-3 h-3" />
-                      <span>Copy Link</span>
-                    </button>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onEdit(row)}
-                        className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDelete(row)}
-                        className="cc-press min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
-                        aria-label={`Delete tracking record for ${displayOrderNo}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="hidden xl:block overflow-x-auto">
-          <table className="w-full table-fixed text-left text-xs min-w-[940px]">
-            <colgroup>
-              <col className="w-[15%]" />
-              <col className="w-[15%]" />
-              <col className="w-[16%]" />
-              <col className="w-[12%]" />
-              <col className="w-[14%]" />
-              <col className="w-[13%]" />
-              <col className="w-[5%]" />
-              <col className="w-[10%]" />
-            </colgroup>
-            <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600 text-xs">
-              <tr>
-                <th className="px-3.5 py-3 font-semibold">Order No &amp; Link</th>
-                <th className="px-3.5 py-3 font-semibold">Customer</th>
-                <th className="px-3.5 py-3 font-semibold">Item &amp; Qty</th>
-                <th className="px-3.5 py-3 font-semibold">Amounts (₹)</th>
-                <th className="px-3.5 py-3 font-semibold">Order &amp; Msg Status</th>
-                <th className="px-3.5 py-3 font-semibold">Courier &amp; AWB</th>
-                <th className="px-3 py-3 font-semibold text-right">Clicks</th>
-                <th className="px-3.5 py-3 font-semibold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {filteredRows.map((row) => {
-                const displayOrderNo = row.orderno || row.orderId;
-                const publicLink = `${trackingOrigin}/${encodeURIComponent(displayOrderNo)}`;
-                const stageKey = normalizeTrackingStageKey(row.orderstatus || row.shipmentStatus);
-                const stageLabel = formatTrackingStageLabel(stageKey);
-                return (
-                  <tr key={row.id} className="hover:bg-neutral-50/75 transition-colors align-top">
-                    <td className="px-3.5 py-3">
-                      <div className="flex items-center gap-1.5 font-mono font-bold text-neutral-900">
+                <div
+                  key={vRow.key}
+                  data-index={vRow.index}
+                  ref={rowVirtualizer.measureElement}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${vRow.start}px)`,
+                  }}
+                >
+                  <div className="p-3.5 space-y-2 text-xs border-b border-neutral-100">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-mono font-bold text-neutral-900 min-w-0">
                         {row.brand === "CLASSIC_EDGE_53" ? (
                           <ClassicEdgeMark size={13} />
                         ) : (
@@ -285,141 +232,274 @@ export function TrackingTableCard({
                         )}
                         <span className="truncate">{displayOrderNo}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="font-mono text-[11px] text-[#008069] truncate max-w-[180px]">
-                          {publicLink}
-                        </span>
-                      </div>
-                      {row.externalOrderId !== null && row.externalOrderId !== undefined && (
-                        <div className="text-[11px] font-mono text-neutral-500">
-                          ID #{row.externalOrderId}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-3">
-                      <div className="font-semibold text-neutral-900 truncate">
-                        {row.custname || row.customerName || "Direct Order"}
-                      </div>
-                      {(row.custmobile || row.customerPhone) && (
-                        <div className="font-mono text-[11px] text-neutral-500 truncate">
-                          {row.custmobile || row.customerPhone}
-                        </div>
-                      )}
-                      {row.salesperson && (
-                        <div className="text-[11px] text-neutral-500 truncate">
-                          By {row.salesperson}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-3 max-w-[200px]">
-                      <div
-                        className="text-neutral-900 font-medium truncate"
-                        title={row.itemname || row.itemsSummary}
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full border font-semibold text-[11px] shrink-0 ${trackingStageBadgeClass(
+                          stageKey
+                        )}`}
                       >
-                        {row.itemname || row.itemsSummary || "Acrylic Order"}
-                      </div>
-                      <div className="text-[11px] text-neutral-500 tabular-nums">
-                        Qty: {row.qty || "1"}
-                      </div>
-                    </td>
-                    <td className="px-3.5 py-3 font-mono text-[11.5px] tabular-nums">
-                      <div className="font-semibold text-neutral-900">
-                        ₹{row.ordamt || "0"}
-                      </div>
+                        {stageLabel}
+                      </span>
+                    </div>
+                    <div className="text-neutral-900 font-semibold">
+                      {row.custname || row.customerName || "Direct Order"}
+                      {phone && (
+                        <a
+                          href={`tel:${phone}`}
+                          className="ml-2 font-mono font-normal text-[#008069] hover:underline"
+                        >
+                          {phone}
+                        </a>
+                      )}
+                    </div>
+                    <div className="text-neutral-600 truncate">
+                      {row.itemname || row.itemsSummary || "Acrylic Order"} • Qty{" "}
+                      {row.qty || "1"} • ₹{row.ordamt || "0"}
+                    </div>
+                    {(row.courierName || row.awbNo || row.awbNumber) && (
                       <div className="text-[11px] text-neutral-500">
-                        Paid ₹{row.paidamt || "0"} | Due ₹{row.dueamt || "0"}
-                      </div>
-                    </td>
-                    <td className="px-3.5 py-3 space-y-1">
-                      <div>
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full border font-semibold text-[11px] ${trackingStageBadgeClass(
-                            stageKey
-                          )}`}
-                        >
-                          {stageLabel}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500">
-                        <span>Message: {formatMsgStatusLabel(row.msgstatus || "pending")}</span>
-                        {row.dispatchdate && (
-                          <span className="font-mono">• {row.dispatchdate}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3.5 py-3">
-                      <div className="font-semibold text-neutral-900 truncate">
                         {row.courierName || row.providerName}
+                        {row.awbNo || row.awbNumber
+                          ? ` • AWB ${row.awbNo || row.awbNumber}`
+                          : ""}
                       </div>
-                      {(row.awbNo || row.awbNumber) && (
-                        <div className="font-mono text-[11px] text-neutral-600 truncate">
-                          AWB: {row.awbNo || row.awbNumber}
-                        </div>
-                      )}
-                      {row.providerTrackingUrl && (
-                        <a
-                          href={row.providerTrackingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-blue-700 hover:underline mt-0.5"
-                        >
-                          <span>Courier URL</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-3 text-right font-mono font-semibold text-neutral-800 tabular-nums">
-                      {row.lookupsCount}
-                    </td>
-                    <td className="px-3.5 py-3">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => onCopyLink(publicLink)}
-                          title="Copy tracking link"
-                          aria-label={`Copy tracking link for ${displayOrderNo}`}
-                          className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <a
-                          href={`/tracking/${encodeURIComponent(displayOrderNo)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="Open dynamic tracking page"
-                          aria-label={`Open dynamic tracking page for ${displayOrderNo}`}
-                          className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-[#008069]"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onCopyLink(publicLink)}
+                        className="cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-[#e8f5f0] hover:bg-[#d8efe6] text-[#008069] border border-emerald-200 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Link</span>
+                      </button>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onEdit(row)}
-                          title="Edit order tracking"
-                          aria-label={`Edit tracking for ${displayOrderNo}`}
-                          className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                          className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3 h-3" />
+                          <span>Edit</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onDelete(row)}
-                          title="Delete tracking record"
+                          className="cc-press min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
                           aria-label={`Delete tracking record for ${displayOrderNo}`}
-                          className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-red-50 text-neutral-500 hover:text-red-600 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    </td>
-                  </tr>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div
+          ref={scrollParentRef}
+          className="overflow-auto max-h-[68vh] min-h-[300px]"
+        >
+          <div className="min-w-[940px]">
+            <div
+              className={`${TRACKING_GRID_CLASS} sticky top-0 z-10 bg-neutral-50 border-b border-neutral-200 text-neutral-600 text-xs font-semibold`}
+            >
+              <div className="px-3.5 py-3">Order No &amp; Link</div>
+              <div className="px-3.5 py-3">Customer</div>
+              <div className="px-3.5 py-3">Item &amp; Qty</div>
+              <div className="px-3.5 py-3">Amounts (₹)</div>
+              <div className="px-3.5 py-3">Order &amp; Msg Status</div>
+              <div className="px-3.5 py-3">Courier &amp; AWB</div>
+              <div className="px-3.5 py-3 text-right">Clicks</div>
+              <div className="px-3.5 py-3 text-right">Actions</div>
+            </div>
+
+            <div
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                width: "100%",
+                position: "relative",
+              }}
+            >
+              {rowVirtualizer.getVirtualItems().map((vRow) => {
+                const row = filteredRows[vRow.index];
+                if (!row) return null;
+                const displayOrderNo = row.orderno || row.orderId;
+                const publicLink = `${trackingOrigin}/${encodeURIComponent(
+                  displayOrderNo
+                )}`;
+                const stageKey = normalizeTrackingStageKey(
+                  row.orderstatus || row.shipmentStatus
+                );
+                const stageLabel = formatTrackingStageLabel(stageKey);
+                return (
+                  <div
+                    key={vRow.key}
+                    data-index={vRow.index}
+                    ref={rowVirtualizer.measureElement}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                  >
+                    <div
+                      className={`${TRACKING_GRID_CLASS} text-xs border-b border-neutral-100 hover:bg-neutral-50/75 transition-colors`}
+                    >
+                      <div className="px-3.5 py-3 min-w-0">
+                        <div className="flex items-center gap-1.5 font-mono font-bold text-neutral-900">
+                          {row.brand === "CLASSIC_EDGE_53" ? (
+                            <ClassicEdgeMark size={13} />
+                          ) : (
+                            <ClassicConceptsMark size={13} />
+                          )}
+                          <span className="truncate">{displayOrderNo}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="font-mono text-[11px] text-[#008069] truncate max-w-[180px]">
+                            {publicLink}
+                          </span>
+                        </div>
+                        {row.externalOrderId !== null &&
+                          row.externalOrderId !== undefined && (
+                            <div className="text-[11px] font-mono text-neutral-500">
+                              ID #{row.externalOrderId}
+                            </div>
+                          )}
+                      </div>
+                      <div className="px-3.5 py-3 min-w-0">
+                        <div className="font-semibold text-neutral-900 truncate">
+                          {row.custname || row.customerName || "Direct Order"}
+                        </div>
+                        {(row.custmobile || row.customerPhone) && (
+                          <div className="font-mono text-[11px] text-neutral-500 truncate">
+                            {row.custmobile || row.customerPhone}
+                          </div>
+                        )}
+                        {row.salesperson && (
+                          <div className="text-[11px] text-neutral-500 truncate">
+                            By {row.salesperson}
+                          </div>
+                        )}
+                      </div>
+                      <div className="px-3.5 py-3 min-w-0">
+                        <div
+                          className="text-neutral-900 font-medium truncate"
+                          title={row.itemname || row.itemsSummary}
+                        >
+                          {row.itemname || row.itemsSummary || "Acrylic Order"}
+                        </div>
+                        <div className="text-[11px] text-neutral-500 tabular-nums">
+                          Qty: {row.qty || "1"}
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-3 font-mono text-[11.5px] tabular-nums min-w-0">
+                        <div className="font-semibold text-neutral-900">
+                          ₹{row.ordamt || "0"}
+                        </div>
+                        <div className="text-[11px] text-neutral-500 truncate">
+                          Paid ₹{row.paidamt || "0"} | Due ₹{row.dueamt || "0"}
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-3 space-y-1 min-w-0">
+                        <div>
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full border font-semibold text-[11px] ${trackingStageBadgeClass(
+                              stageKey
+                            )}`}
+                          >
+                            {stageLabel}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500">
+                          <span>
+                            Message:{" "}
+                            {formatMsgStatusLabel(row.msgstatus || "pending")}
+                          </span>
+                          {row.dispatchdate && (
+                            <span className="font-mono">
+                              • {row.dispatchdate}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-3 min-w-0">
+                        <div className="font-semibold text-neutral-900 truncate">
+                          {row.courierName || row.providerName}
+                        </div>
+                        {(row.awbNo || row.awbNumber) && (
+                          <div className="font-mono text-[11px] text-neutral-600 truncate">
+                            AWB: {row.awbNo || row.awbNumber}
+                          </div>
+                        )}
+                        {row.providerTrackingUrl && (
+                          <a
+                            href={row.providerTrackingUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-blue-700 hover:underline mt-0.5"
+                          >
+                            <span>Courier URL</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <div className="px-3.5 py-3 text-right font-mono font-semibold text-neutral-800 tabular-nums">
+                        {row.lookupsCount}
+                      </div>
+                      <div className="px-3.5 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onCopyLink(publicLink)}
+                            title="Copy tracking link"
+                            aria-label={`Copy tracking link for ${displayOrderNo}`}
+                            className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <a
+                            href={`/tracking/${encodeURIComponent(displayOrderNo)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Open dynamic tracking page"
+                            aria-label={`Open dynamic tracking page for ${displayOrderNo}`}
+                            className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-[#008069]"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => onEdit(row)}
+                            title="Edit order tracking"
+                            aria-label={`Edit tracking for ${displayOrderNo}`}
+                            className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(row)}
+                            title="Delete tracking record"
+                            aria-label={`Delete tracking record for ${displayOrderNo}`}
+                            className="cc-press min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg hover:bg-red-50 text-neutral-500 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
+            </div>
+          </div>
         </div>
-        </>
       )}
     </div>
   );
-}
+});

@@ -2,9 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
-import {
-  type NormalizedMessageMedia,
-} from "@/components/MediaAttachmentTools";
+import type { NormalizedMessageMedia } from "@/components/media-tools/types";
 import type { NewChatModalMode } from "@/components/NewChatTemplateModal";
 import type {
   ApprovedTemplateOption,
@@ -88,10 +86,13 @@ export function InboxClient({
 
   const composerMode = useInboxStore((s) => s.composerMode);
   const setComposerMode = useInboxStore((s) => s.setComposerMode);
-  const draftsByKey = useInboxStore((s) => s.draftsByKey);
   const setDraft = useInboxStore((s) => s.setDraft);
   const moveReplyDraftToNote = useInboxStore((s) => s.moveReplyDraftToNote);
-  const replyText = draftsByKey[getDraftKey(selectedId, composerMode)] ?? "";
+  const getReplyText = useCallback(() => {
+    const st = useInboxStore.getState();
+    const targetId = st.selectedId ?? initialData.initialSelectedId;
+    return st.draftsByKey[getDraftKey(targetId, st.composerMode)] ?? "";
+  }, [initialData.initialSelectedId]);
   const setReplyText = useCallback(
     (next: string | ((prev: string) => string)) => {
       const targetId =
@@ -666,7 +667,6 @@ export function InboxClient({
     selectedId,
     composerMode,
     setComposerMode,
-    replyText,
     setReplyText,
     setReplyingTo,
     setHighlightedMsgId,
@@ -684,7 +684,7 @@ export function InboxClient({
     staffList,
     composerMode,
     setComposerMode,
-    replyText,
+    getReplyText,
     replyingTo,
     setReplyingTo,
     stagedAttachment,
@@ -717,6 +717,19 @@ export function InboxClient({
     moveDraftToNote: helpers.moveDraftToNote,
   });
 
+  const onAfterMarkUnreadCb = useCallback(
+    (convId: string) => {
+      void queryClient.cancelQueries({ queryKey: inboxKeys.detail(convId) });
+      if (rt.selectedIdRef.current === convId || selectedId === convId) {
+        setSelectedId(null);
+        rt.selectedIdRef.current = null;
+        setMobilePane("LIST");
+        syncUrlParams({ chat: null, pane: null }, "replace");
+      }
+    },
+    [queryClient, rt.selectedIdRef, selectedId, setMobilePane, setSelectedId]
+  );
+
   const wfActions = useInboxWorkflowActions({
     queryClient,
     selectedId,
@@ -740,17 +753,128 @@ export function InboxClient({
     patchOptimisticMessage: rt.patchOptimisticMessage,
     fetchAndCacheDetail: rt.fetchAndCacheDetail,
     refreshThreadsSilently: rt.refreshThreadsSilently,
-    onAfterMarkUnread: (convId: string) => {
-      void queryClient.cancelQueries({ queryKey: inboxKeys.detail(convId) });
-      if (rt.selectedIdRef.current === convId || selectedId === convId) {
-        setSelectedId(null);
-        rt.selectedIdRef.current = null;
-        setMobilePane("LIST");
-        syncUrlParams({ chat: null, pane: null }, "replace");
-      }
-    },
+    onAfterMarkUnread: onAfterMarkUnreadCb,
     showToast,
   });
+
+  const handleRefreshThreadsCb = useCallback(() => {
+    rt.refreshMyLeads();
+    void rt.refreshThreadsSilently(true);
+  }, [rt.refreshMyLeads, rt.refreshThreadsSilently]);
+
+  const handleOpenNewChatCb = useCallback(() => {
+    setSimPhone("");
+    setSimName("");
+    setNewChatInitialMode("TEMPLATE");
+    setShowNewChatModal(true);
+  }, []);
+
+  const handleSelectMyLeadsCb = useCallback(
+    () => handleSelectConversation(MY_LEADS_THREAD_ID),
+    [handleSelectConversation]
+  );
+
+  const handleToggleBulkCb = useCallback(
+    (convId: string, ev?: React.MouseEvent) => {
+      if (ev) ev.stopPropagation();
+      toggleBulkThreadId(convId);
+    },
+    [toggleBulkThreadId]
+  );
+
+  const handleTogglePinCb = useCallback(
+    (convId: string, nextPinned: boolean) => {
+      void wfActions.handleTogglePinChat(convId, nextPinned);
+    },
+    [wfActions.handleTogglePinChat]
+  );
+
+  const handleBulkAssignToMeCb = useCallback(() => {
+    void wfActions.handleBulkAssignToMe();
+  }, [wfActions.handleBulkAssignToMe]);
+
+  const handleOpenAssignModalCb = useCallback(() => {
+    if (!activeConv) return;
+    setAssignTeamId(activeConv.assignedTeamId || "team_sales");
+    setAssignStaffId(
+      activeConv.assignedStaffId && activeConv.assignedStaffId !== "ACRIO"
+        ? activeConv.assignedStaffId
+        : ""
+    );
+    setAssignTier(
+      activeConv.escalationLevel === "P1" || activeConv.escalationLevel === "P2"
+        ? activeConv.escalationLevel
+        : "P0"
+    );
+    setShowAssignModal(true);
+  }, [activeConv]);
+
+  const handleOpenResolveModalCb = useCallback(() => setShowResolveModal(true), []);
+
+  const pendingAcrioCard = useMemo(
+    () =>
+      msgActions.pendingAcrioNote &&
+      msgActions.pendingAcrioNote.conversationId === selectedId
+        ? {
+            mode: "NOTE_REPLY" as const,
+            prompt: msgActions.pendingAcrioNote.prompt,
+          }
+        : wfActions.summarizingChat && selectedId
+        ? { mode: "SUMMARY" as const, prompt: "" }
+        : null,
+    [msgActions.pendingAcrioNote, selectedId, wfActions.summarizingChat]
+  );
+
+  const handleRetryDetailCb = useCallback(() => {
+    if (selectedId) void rt.fetchAndCacheDetail(selectedId, true);
+  }, [rt.fetchAndCacheDetail, selectedId]);
+
+  const handleGenerateSummaryCb = useCallback(() => {
+    void wfActions.handleGenerateSummary();
+  }, [wfActions.handleGenerateSummary]);
+
+  const handleOpenTemplateDialogCb = useCallback(() => {
+    setComposerMode("TEMPLATE");
+    setTemplateDialogOpen(true);
+  }, [setComposerMode]);
+
+  const handleUseAiDraftCb = useCallback(
+    (reply: string) => {
+      setComposerMode("REPLY");
+      setReplyText(reply);
+      composerInputRef.current?.focus();
+    },
+    [setComposerMode, setReplyText]
+  );
+
+  const handleAttachMediaListCb = useCallback(
+    (atts: import("@/components/media-tools/types").StagedComposerAttachment[]) => {
+      addStagedAttachments(atts);
+      setComposerMode("REPLY");
+      setMobilePane("CHAT");
+      showToast(
+        atts.length > 1
+          ? `Attached ${atts.length} files to chat composer`
+          : `Attached ${atts[0]?.fileName || "file"}`
+      );
+      setTimeout(() => composerInputRef.current?.focus(), 20);
+    },
+    [addStagedAttachments, setComposerMode, setMobilePane, showToast]
+  );
+
+  const handleNewChatCompletedCb = useCallback(
+    async (convId: string, msg: string) => {
+      selectConversationInStore(convId);
+      rt.selectedIdRef.current = convId;
+      rt.lastSyncedProfileConvIdRef.current = null;
+      await Promise.all([
+        rt.refreshThreadsSilently(),
+        rt.fetchAndCacheDetail(convId, true),
+      ]);
+      showToast(msg);
+    },
+    [rt, selectConversationInStore, showToast]
+  );
 
   return (
     <div className="flex-1 min-h-0 h-full w-full flex overflow-hidden bg-[#f0f2f5] select-text relative">
@@ -779,16 +903,8 @@ export function InboxClient({
         canUseChatFilters={canUseChatFilters}
         staffList={staffList}
         teams={teams}
-        onRefreshThreads={() => {
-          rt.refreshMyLeads();
-          void rt.refreshThreadsSilently(true);
-        }}
-        onOpenNewChat={() => {
-          setSimPhone("");
-          setSimName("");
-          setNewChatInitialMode("TEMPLATE");
-          setShowNewChatModal(true);
-        }}
+        onRefreshThreads={handleRefreshThreadsCb}
+        onOpenNewChat={handleOpenNewChatCb}
         filteredThreads={rt.filteredThreads}
         selectedId={selectedId}
         bulkMode={bulkMode}
@@ -804,18 +920,13 @@ export function InboxClient({
         myLeadsPendingCount={rt.myLeadsPendingCount}
         myLeadsPreview={myLeadsPreview}
         myLeadsLatestAt={myLeadsLatestAt}
-        onSelectMyLeads={() => handleSelectConversation(MY_LEADS_THREAD_ID)}
+        onSelectMyLeads={handleSelectMyLeadsCb}
         onPrefetch={rt.prefetchDetail}
         onSelect={handleSelectConversation}
-        onToggleBulk={(convId, ev) => {
-          if (ev) ev.stopPropagation();
-          toggleBulkThreadId(convId);
-        }}
-        onTogglePin={(convId, nextPinned) =>
-          void wfActions.handleTogglePinChat(convId, nextPinned)
-        }
+        onToggleBulk={handleToggleBulkCb}
+        onTogglePin={handleTogglePinCb}
         bulkBusy={wfActions.bulkBusy}
-        onBulkAssignToMe={() => void wfActions.handleBulkAssignToMe()}
+        onBulkAssignToMe={handleBulkAssignToMeCb}
         onBulkResolveSelected={wfActions.handleBulkResolveSelected}
       />
 
@@ -841,24 +952,8 @@ export function InboxClient({
         handleGenerateSummary={wfActions.handleGenerateSummary}
         handleTakeOverChat={wfActions.handleTakeOverChat}
         handleSmartAssignSalesP0={wfActions.handleSmartAssignSalesP0}
-        onOpenAssignModal={() => {
-          if (!activeConv) return;
-          setAssignTeamId(activeConv.assignedTeamId || "team_sales");
-          setAssignStaffId(
-            activeConv.assignedStaffId &&
-              activeConv.assignedStaffId !== "ACRIO"
-              ? activeConv.assignedStaffId
-              : ""
-          );
-          setAssignTier(
-            activeConv.escalationLevel === "P1" ||
-              activeConv.escalationLevel === "P2"
-              ? activeConv.escalationLevel
-              : "P0"
-          );
-          setShowAssignModal(true);
-        }}
-        onOpenResolveModal={() => setShowResolveModal(true)}
+        onOpenAssignModal={handleOpenAssignModalCb}
+        onOpenResolveModal={handleOpenResolveModalCb}
         handleReopen={wfActions.handleReopen}
         handleReturnToAcrio={wfActions.handleReturnToAcrio}
         handleSimulateCustomerRead={msgActions.handleSimulateCustomerRead}
@@ -872,17 +967,7 @@ export function InboxClient({
         isAssignedToCurrentUser={isAssignedToCurrentUser}
         highlightedMsgId={highlightedMsgId}
         acrioActionBusyId={msgActions.acrioActionBusyId}
-        pendingAcrioCard={
-          msgActions.pendingAcrioNote &&
-          msgActions.pendingAcrioNote.conversationId === selectedId
-            ? {
-                mode: "NOTE_REPLY",
-                prompt: msgActions.pendingAcrioNote.prompt,
-              }
-            : wfActions.summarizingChat && selectedId
-            ? { mode: "SUMMARY", prompt: "" }
-            : null
-        }
+        pendingAcrioCard={pendingAcrioCard}
         startReplyToMessage={helpers.startReplyToMessage}
         setComposerMode={setComposerMode}
         composerInputRef={composerInputRef}
@@ -903,7 +988,6 @@ export function InboxClient({
         setShowLocationPopover={setShowLocationPopover}
         showShortLinksPicker={helpers.showShortLinksPicker}
         setShowShortLinksPicker={helpers.setShowShortLinksPicker}
-        replyText={replyText}
         setStagedAttachment={setStagedAttachment}
         stagedAttachments={stagedAttachments}
         setStagedAttachments={setStagedAttachments}
@@ -940,7 +1024,7 @@ export function InboxClient({
         replyingTo={replyingTo}
         setReplyingTo={setReplyingTo}
         stagedAttachment={stagedAttachment}
-        matchingQuickReplies={helpers.matchingQuickReplies}
+        allQuickReplies={helpers.allQuickReplies}
         showNoteForNonOwner={showNoteForNonOwner}
         setShowNoteForNonOwner={setShowNoteForNonOwner}
         pendingCallback={rt.pendingCallback}
@@ -982,41 +1066,20 @@ export function InboxClient({
         detailError={rt.detailError}
         isAssignedToCurrentUser={isAssignedToCurrentUser}
         summarizingChat={wfActions.summarizingChat}
-        onRetryDetail={() =>
-          selectedId && void rt.fetchAndCacheDetail(selectedId, true)
-        }
+        onRetryDetail={handleRetryDetailCb}
         onCopyToast={showToast}
-        onGenerateSummary={() => void wfActions.handleGenerateSummary()}
-        onOpenTemplateDialog={() => {
-          setComposerMode("TEMPLATE");
-          setTemplateDialogOpen(true);
-        }}
-        onUseAiDraft={(reply) => {
-          setComposerMode("REPLY");
-          setReplyText(reply);
-          composerInputRef.current?.focus();
-        }}
+        onGenerateSummary={handleGenerateSummaryCb}
+        onOpenTemplateDialog={handleOpenTemplateDialogCb}
+        onUseAiDraft={handleUseAiDraftCb}
         onSaveProfile={wfActions.handleSaveCustomerProfile}
         onAddCollaborator={wfActions.handleAddCollaborator}
         onRemoveCollaborator={wfActions.handleRemoveCollaborator}
         onAddOrder={wfActions.handleAddOrder}
-        onOpenTrackPopoverForOrder={(prefill) =>
-          helpers.openTrackPopoverForOrder(prefill)
-        }
+        onOpenTrackPopoverForOrder={helpers.openTrackPopoverForOrder}
         onSaveQuickNote={wfActions.handleQuickNoteSave}
         onOpenNewChatWithPhone={handleOpenNewChatWithPhone}
-        onOpenMediaPreview={(media) => setPreviewMedia(media)}
-        onAttachMediaList={(atts) => {
-          addStagedAttachments(atts);
-          setComposerMode("REPLY");
-          setMobilePane("CHAT");
-          showToast(
-            atts.length > 1
-              ? `Attached ${atts.length} files to chat composer`
-              : `Attached ${atts[0]?.fileName || "file"}`
-          );
-          setTimeout(() => composerInputRef.current?.focus(), 20);
-        }}
+        onOpenMediaPreview={setPreviewMedia}
+        onAttachMediaList={handleAttachMediaListCb}
       />
       )}
 
@@ -1045,7 +1108,6 @@ export function InboxClient({
         pendingSendConfirm={pendingSendConfirm}
         setPendingSendConfirm={setPendingSendConfirm}
         stagedAttachment={stagedAttachment}
-        replyText={replyText}
         pendingPolish={msgActions.pendingPolish}
         onSendPolishedChoice={msgActions.handleSendPolishedChoice}
         onCancelPolish={msgActions.handleCancelPolish}
@@ -1075,16 +1137,7 @@ export function InboxClient({
         simName={simName}
         newChatInitialMode={newChatInitialMode}
         handleSelectConversation={handleSelectConversation}
-        onNewChatCompleted={async (convId, msg) => {
-          selectConversationInStore(convId);
-          rt.selectedIdRef.current = convId;
-          rt.lastSyncedProfileConvIdRef.current = null;
-          await Promise.all([
-            rt.refreshThreadsSilently(),
-            rt.fetchAndCacheDetail(convId, true),
-          ]);
-          showToast(msg);
-        }}
+        onNewChatCompleted={handleNewChatCompletedCb}
         showQuickRepliesModal={showQuickRepliesModal}
         setShowQuickRepliesModal={setShowQuickRepliesModal}
         customQuickReplies={customQuickReplies}

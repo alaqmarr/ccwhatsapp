@@ -5,7 +5,7 @@ import {
   describeAttachmentType,
   type PreSendFileConfirmationTarget,
   type StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
 import type {
   ChatMessage,
   ConversationDetailBundle,
@@ -30,7 +30,7 @@ export interface UseInboxMessagingActionsParams {
   staffList: StaffOption[];
   composerMode: InboxComposerMode;
   setComposerMode: (mode: InboxComposerMode) => void;
-  replyText: string;
+  getReplyText: () => string;
   replyingTo: QuotedMessageRef | null;
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   stagedAttachment: StagedComposerAttachment | null;
@@ -135,9 +135,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   }): Promise<boolean> {
     const storeMode = useInboxStore.getState().composerMode;
     const prevComposerMode = p.composerMode;
-    const rawDraftToRestore = p.replyText;
+    const currentReplyText = p.getReplyText();
+    const rawDraftToRestore = currentReplyText;
     const rawCaptionText = (
-      opts?.overrideCaption !== undefined ? opts.overrideCaption : p.replyText
+      opts?.overrideCaption !== undefined ? opts.overrideCaption : currentReplyText
     ).trim();
     const isAtNote =
       prevComposerMode === "NOTE" ||
@@ -394,9 +395,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     const storeMode = useInboxStore.getState().composerMode;
     const requestedMode =
       modeOverride ?? (storeMode === "NOTE" ? "NOTE" : p.composerMode);
+    const currentReplyText = p.getReplyText();
     const isAtNote =
       requestedMode === "NOTE" ||
-      shouldRouteTextAsInternalNote(p.replyText, p.staffList);
+      shouldRouteTextAsInternalNote(currentReplyText, p.staffList);
     const queuedAtts =
       p.stagedAttachments && p.stagedAttachments.length > 0
         ? p.stagedAttachments
@@ -405,7 +407,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         : [];
     const hasStagedAtt =
       (requestedMode === "REPLY" || isAtNote) && queuedAtts.length > 0;
-    if (!p.selectedId || (!p.replyText.trim() && !hasStagedAtt) || !p.detail) {
+    if (!p.selectedId || (!currentReplyText.trim() && !hasStagedAtt) || !p.detail) {
       return false;
     }
 
@@ -457,12 +459,12 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
           activeConv?.customerPhone ||
           "Customer",
         recipientPhone: activeConv?.customerPhone || "",
-        captionPreview: p.replyText.trim() || undefined,
+        captionPreview: currentReplyText.trim() || undefined,
       });
       return true;
     }
 
-    const trimmedDraft = p.replyText.trim();
+    const trimmedDraft = currentReplyText.trim();
     const isUrlOnly = /^https?:\/\/\S+$/i.test(trimmedDraft);
     if (trimmedDraft.length > 0 && !isUrlOnly) {
       const convId = p.selectedId;

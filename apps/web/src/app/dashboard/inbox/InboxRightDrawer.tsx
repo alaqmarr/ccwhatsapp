@@ -3,7 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ChevronsRight, Copy, FileText, Plus } from "lucide-react";
 import { AiThinkingOrb, ElementErrorState, RightDrawerSkeleton } from "@cc/ui";
-import type { NormalizedMessageMedia } from "@/components/MediaAttachmentTools";
+import type {
+  NormalizedMessageMedia,
+  StagedComposerAttachment,
+} from "@/components/media-tools/types";
 import type {
   ChatMessage,
   ConversationDetailBundle,
@@ -22,7 +25,7 @@ import {
   RightDrawerOrdersTab,
 } from "./RightDrawerActivityTabs";
 
-export function InboxRightDrawer({
+export const InboxRightDrawer = React.memo(function InboxRightDrawer({
   selectedId,
   detail,
   internalNotes,
@@ -80,7 +83,7 @@ export function InboxRightDrawer({
   onSaveQuickNote: (noteText: string) => Promise<boolean | void>;
   onOpenNewChatWithPhone: (phone: string, rawDisplay: string) => void;
   onOpenMediaPreview: (media: NormalizedMessageMedia) => void;
-  onAttachMediaList?: (atts: import("@/components/MediaAttachmentTools").StagedComposerAttachment[]) => void;
+  onAttachMediaList?: (atts: StagedComposerAttachment[]) => void;
 }) {
   const mobilePane = useInboxStore((s) => s.mobilePane);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
@@ -366,4 +369,4 @@ export function InboxRightDrawer({
     </div>
     </>
   );
-}
+});

@@ -9,7 +9,7 @@ import {
   type MediaAttachmentKind,
   type NormalizedMessageMedia,
   type StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
 import type {
   ChatMessage,
   CustomerSharedMediaRecord,
@@ -153,7 +153,8 @@ export function extractLocationPin(m: ChatMessage): MessageLocationPin | null {
 
 export function extractQuotedReply(
   m: ChatMessage,
-  allMessages?: ChatMessage[]
+  allMessages?: ChatMessage[],
+  messagesById?: ReadonlyMap<string, ChatMessage>
 ): QuotedMessageRef | null {
   const raw = m.metadata?.replyTo;
   if (!raw || typeof raw !== "object") return null;
@@ -174,12 +175,18 @@ export function extractQuotedReply(
   let fileName = obj.fileName ? String(obj.fileName).trim() : null;
   let mimeType = obj.mimeType ? String(obj.mimeType).trim() : null;
 
-  if (!mediaUrl && allMessages && allMessages.length > 0) {
-    const orig = allMessages.find(
-      (cand) =>
-        (messageId && cand.id === messageId) ||
-        (waMessageId && cand.waMessageId && cand.waMessageId === waMessageId)
-    );
+  if (!mediaUrl && (messagesById || (allMessages && allMessages.length > 0))) {
+    const orig =
+      (messagesById &&
+        ((messageId && messagesById.get(messageId)) ||
+          (waMessageId && messagesById.get(waMessageId)))) ||
+      (allMessages
+        ? allMessages.find(
+            (cand) =>
+              (messageId && cand.id === messageId) ||
+              (waMessageId && cand.waMessageId && cand.waMessageId === waMessageId)
+          )
+        : undefined);
     if (orig) {
       const origMedia = extractMessageMedia(orig);
       if (origMedia) {

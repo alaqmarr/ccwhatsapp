@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bot } from "lucide-react";
 
 export interface MentionPerson {
@@ -28,7 +28,7 @@ function formatMentionRole(role: string, isAcrio?: boolean): string {
  * or "ACRIO" to ask ACRIO a question that it answers in a private note.
  * Supports auto-grow height and clipboard paste interception (Ctrl+V images/files).
  */
-export function MentionTextarea({
+export const MentionTextarea = React.memo(function MentionTextarea({
   value,
   onChange,
   people,
@@ -63,25 +63,51 @@ export function MentionTextarea({
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
-  const innerRef = React.useRef<HTMLTextAreaElement | null>(null);
-  const optionRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+  const innerRef = useRef<HTMLTextAreaElement | null>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const lastValueLenRef = useRef<number>(value.length);
+  const lastHeightRef = useRef<number>(0);
   const ref = textareaRef || innerRef;
+
+  const updateCaret = useCallback((next: number) => {
+    setCaret((prev) => (prev === next ? prev : next));
+  }, []);
 
   useEffect(() => {
     if (!autoGrow) return;
     const el = ref.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
-  }, [value, autoGrow, ref]);
+    const prevLen = lastValueLenRef.current;
+    const curLen = value.length;
+    lastValueLenRef.current = curLen;
 
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof document === "undefined" || document.activeElement !== el) {
+    if (curLen === 0) {
+      if (lastHeightRef.current !== 0) {
+        el.style.height = "";
+        lastHeightRef.current = 0;
+      }
       return;
     }
-    setCaret(el.selectionStart ?? value.length);
-  }, [value, ref]);
+
+    const rafId = window.requestAnimationFrame(() => {
+      const target = ref.current;
+      if (!target) return;
+      const mayShrink = curLen < prevLen;
+      // Avoid forcing synchronous layout reset on every forward single-line character.
+      if (!mayShrink && lastHeightRef.current >= 132) {
+        return;
+      }
+      if (mayShrink || lastHeightRef.current === 0) {
+        target.style.height = "auto";
+      }
+      const nextHeight = Math.min(target.scrollHeight, 132);
+      if (nextHeight !== lastHeightRef.current) {
+        target.style.height = `${nextHeight}px`;
+        lastHeightRef.current = nextHeight;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [value, autoGrow, ref]);
 
   const trigger = useMemo(() => {
     if (!enabled) return null;
@@ -131,7 +157,7 @@ export function MentionTextarea({
       if (el) {
         el.focus();
         el.setSelectionRange(pos, pos);
-        setCaret(pos);
+        updateCaret(pos);
       }
     });
   }
@@ -199,19 +225,19 @@ export function MentionTextarea({
         className={`block w-full ${className || ""}`}
         onPaste={onPaste}
         onFocus={(e) => {
-          setCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+          updateCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
           setDismissedAt(null);
         }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+        onSelect={(e) => updateCaret(e.currentTarget.selectionStart ?? 0)}
         onChange={(e) => {
           onChange(e.target.value);
-          setCaret(e.target.selectionStart ?? e.target.value.length);
+          updateCaret(e.currentTarget.selectionStart ?? e.target.value.length);
           setDismissedAt(null);
         }}
-        onClick={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+        onClick={(e) => updateCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
         onKeyUp={(e) => {
           if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
-            setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0);
+            updateCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0);
           }
         }}
         onKeyDown={(e) => {
@@ -243,4 +269,4 @@ export function MentionTextarea({
       />
     </div>
   );
-}
+});

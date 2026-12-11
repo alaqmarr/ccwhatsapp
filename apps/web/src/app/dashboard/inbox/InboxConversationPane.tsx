@@ -23,9 +23,9 @@ import {
 import type {
   NormalizedMessageMedia,
   StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
 import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
-import { useInboxStore, type InboxMobilePane } from "@/lib/inbox-store";
+import { getDraftKey, useInboxStore, type InboxMobilePane } from "@/lib/inbox-store";
 import type {
   ApprovedTemplateOption,
   ChatMessage,
@@ -58,7 +58,7 @@ import { MyLeadsChatWindow } from "./MyLeadsChatWindow";
 import type { MyLeadItem } from "@/lib/leads-types";
 import { inboxKeys } from "@/lib/inbox-queries";
 
-export function InboxConversationPane({
+export const InboxConversationPane = React.memo(function InboxConversationPane({
   mobilePane,
   selectedId,
   selectedThreadSummary,
@@ -116,7 +116,6 @@ export function InboxConversationPane({
   setShowLocationPopover,
   showShortLinksPicker,
   setShowShortLinksPicker,
-  replyText,
   setStagedAttachment,
   stagedAttachments,
   setStagedAttachments,
@@ -151,7 +150,7 @@ export function InboxConversationPane({
   replyingTo,
   setReplyingTo,
   stagedAttachment,
-  matchingQuickReplies,
+  allQuickReplies,
   showNoteForNonOwner,
   setShowNoteForNonOwner,
   pendingCallback,
@@ -256,7 +255,6 @@ export function InboxConversationPane({
   setShowLocationPopover: React.Dispatch<React.SetStateAction<boolean>>;
   showShortLinksPicker: boolean;
   setShowShortLinksPicker: React.Dispatch<React.SetStateAction<boolean>>;
-  replyText: string;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
   stagedAttachments?: StagedComposerAttachment[];
   setStagedAttachments?: (atts: StagedComposerAttachment[]) => void;
@@ -300,7 +298,7 @@ export function InboxConversationPane({
   replyingTo: QuotedMessageRef | null;
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   stagedAttachment: StagedComposerAttachment | null;
-  matchingQuickReplies: CombinedQuickReplyItem[];
+  allQuickReplies: CombinedQuickReplyItem[];
   showNoteForNonOwner: boolean;
   setShowNoteForNonOwner: React.Dispatch<React.SetStateAction<boolean>>;
   pendingCallback: {
@@ -1055,7 +1053,11 @@ export function InboxConversationPane({
   const effectiveTargetLanguage = manualTargetLanguage || customerDetectedLanguage;
 
   const handleTranslateDraftInComposer = useCallback(async () => {
-    if (!selectedId || !effectiveTargetLanguage || !replyText.trim() || translatingDraft) {
+    const st = useInboxStore.getState();
+    const curText = (
+      st.draftsByKey[getDraftKey(selectedId, st.composerMode)] ?? ""
+    ).trim();
+    if (!selectedId || !effectiveTargetLanguage || !curText || translatingDraft) {
       return;
     }
     setTranslatingDraft(true);
@@ -1065,7 +1067,7 @@ export function InboxConversationPane({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "translate_draft",
-          text: replyText.trim(),
+          text: curText,
           targetLanguage: effectiveTargetLanguage.languageName,
           targetLanguageCode: effectiveTargetLanguage.languageCode,
           script: effectiveTargetLanguage.script,
@@ -1083,7 +1085,214 @@ export function InboxConversationPane({
     } finally {
       setTranslatingDraft(false);
     }
-  }, [selectedId, effectiveTargetLanguage, replyText, translatingDraft, setReplyText, showToast]);
+  }, [selectedId, effectiveTargetLanguage, translatingDraft, setReplyText, showToast]);
+
+  const customerContext = useMemo(
+    () => ({
+      name:
+        detail?.customer?.name?.trim() ||
+        activeConv?.customerName ||
+        activeConv?.customerPhone ||
+        "",
+      phone: activeConv?.customerPhone || "",
+      companyName: detail?.customer?.companyName || null,
+      city: detail?.customer?.city || null,
+      latestOrderNumber: detail?.orders?.[0]?.orderNumber || null,
+    }),
+    [
+      detail?.customer?.name,
+      detail?.customer?.companyName,
+      detail?.customer?.city,
+      detail?.orders,
+      activeConv?.customerName,
+      activeConv?.customerPhone,
+    ]
+  );
+
+  const handleStartNoteReplyToMessage = useCallback(
+    (m: ChatMessage) => {
+      startReplyToMessage(m);
+      if (!isAssignedToCurrentUser) {
+        setShowNoteForNonOwner(true);
+      }
+      setReplyText((prev) => (prev.trim().startsWith("@") ? prev : `@ACRIO ${prev}`));
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          const el = composerInputRef.current;
+          if (!el) return;
+          el.focus();
+          const pos = el.value.length;
+          el.setSelectionRange(pos, pos);
+        }, 20);
+      });
+    },
+    [composerInputRef, isAssignedToCurrentUser, setReplyText, setShowNoteForNonOwner, startReplyToMessage]
+  );
+
+  const handleSendNoteInChatCb = useCallback(
+    (noteId: string, customText?: string, dismissOnly?: boolean) => {
+      void handleSendNoteInChat(noteId, customText, dismissOnly);
+    },
+    [handleSendNoteInChat]
+  );
+
+  const handleStageAttachmentsToReply = useCallback(
+    (atts: StagedComposerAttachment[]) => {
+      if (!atts || atts.length === 0) return;
+      if (addStagedAttachments) {
+        addStagedAttachments(atts);
+      } else {
+        setStagedAttachment(atts[0]);
+      }
+      setComposerMode(windowOpen ? "REPLY" : "NOTE");
+      showToast(
+        atts.length === 1
+          ? `Staged ${atts[0].fileName} in reply box.`
+          : `Staged ${atts.length} attachments in reply box.`
+      );
+      setTimeout(() => composerInputRef.current?.focus(), 20);
+    },
+    [addStagedAttachments, composerInputRef, setComposerMode, setStagedAttachment, showToast, windowOpen]
+  );
+
+  const handleInsertTextToReply = useCallback(
+    (snippet: string) => {
+      appendToComposer(snippet);
+      if (windowOpen) setComposerMode("REPLY");
+      showToast("Inserted into reply box.");
+    },
+    [appendToComposer, setComposerMode, showToast, windowOpen]
+  );
+
+  const handleConfirmAcrioActionCb = useCallback(
+    (noteId: string, decision: "CONFIRM" | "CANCEL", selectedOptionId?: string) => {
+      void handleConfirmAcrioAction(noteId, decision, selectedOptionId);
+    },
+    [handleConfirmAcrioAction]
+  );
+
+  const handleUploadCompanyDocForNoteCb = useCallback(
+    (noteId: string, md: { slug?: string; title?: string; keywords?: string }, file: File) => {
+      void handleUploadCompanyDocForNote(noteId, md, file);
+    },
+    [handleUploadCompanyDocForNote]
+  );
+
+  const handleUseSuggestedReply = useCallback(
+    (reply: string) => {
+      if (!windowOpen) {
+        setComposerMode("TEMPLATE");
+        setTemplateDialogOpen(true);
+        showToast(
+          "24-hour window is closed. Choose a template or save an internal note."
+        );
+        return;
+      }
+      setComposerMode("REPLY");
+      setReplyText(reply);
+      composerInputRef.current?.focus();
+    },
+    [composerInputRef, setComposerMode, setReplyText, setTemplateDialogOpen, showToast, windowOpen]
+  );
+
+  const handleReopenCb = useCallback(() => {
+    void handleReopen();
+  }, [handleReopen]);
+
+  const handleOpenTemplateDialogCb = useCallback(() => {
+    setComposerMode("TEMPLATE");
+    setTemplateDialogOpen(true);
+  }, [setComposerMode, setTemplateDialogOpen]);
+
+  const handleTranslateMessageCb = useCallback(
+    (msgId: string) => {
+      void handleTranslateSingleMessage(msgId);
+    },
+    [handleTranslateSingleMessage]
+  );
+
+  const handleTranscribeVoiceNoteCb = useCallback(
+    (msgId: string, forceRetranscribe?: boolean) => {
+      void handleTranscribeVoiceNote(msgId, { forceRetranscribe });
+    },
+    [handleTranscribeVoiceNote]
+  );
+
+  const handleExtractMediaSpecsCb = useCallback(
+    (msgId: string) => {
+      void handleExtractMediaSpecs(msgId);
+    },
+    [handleExtractMediaSpecs]
+  );
+
+  const handleToggleAttachmentPicker = useCallback(() => {
+    setShowTrackPopover(false);
+    setShowShortLinksPicker(false);
+    setShowLocationPopover(false);
+    setShowAttachmentPicker((prev) => !prev);
+  }, [setShowAttachmentPicker, setShowLocationPopover, setShowShortLinksPicker, setShowTrackPopover]);
+
+  const handleToggleTrackPopover = useCallback(() => {
+    setShowShortLinksPicker(false);
+    setShowAttachmentPicker(false);
+    setShowLocationPopover(false);
+    if (showTrackPopover) {
+      setShowTrackPopover(false);
+    } else {
+      openTrackPopoverForOrder();
+    }
+  }, [openTrackPopoverForOrder, setShowAttachmentPicker, setShowLocationPopover, setShowShortLinksPicker, setShowTrackPopover, showTrackPopover]);
+
+  const handleToggleLocationPopover = useCallback(() => {
+    setShowTrackPopover(false);
+    setShowShortLinksPicker(false);
+    setShowAttachmentPicker(false);
+    setShowLocationPopover((prev) => !prev);
+  }, [setShowAttachmentPicker, setShowLocationPopover, setShowShortLinksPicker, setShowTrackPopover]);
+
+  const handleToggleShortLinksPicker = useCallback(() => {
+    setShowTrackPopover(false);
+    setShowAttachmentPicker(false);
+    setShowLocationPopover(false);
+    setShowShortLinksPicker((prev) => !prev);
+  }, [setShowAttachmentPicker, setShowLocationPopover, setShowShortLinksPicker, setShowTrackPopover]);
+
+  const handleOpenQuickRepliesModalCb = useCallback(
+    () => setShowQuickRepliesModal(true),
+    [setShowQuickRepliesModal]
+  );
+
+  const handleTranslateDraftCb = useCallback(
+    () => void handleTranslateDraftInComposer(),
+    [handleTranslateDraftInComposer]
+  );
+
+  const handleTakeOverChatCb = useCallback(
+    () => void handleTakeOverChat(),
+    [handleTakeOverChat]
+  );
+
+  const handleMarkPendingCallbackDoneCb = useCallback(
+    () => void markPendingCallbackDone(),
+    [markPendingCallbackDone]
+  );
+
+  const handleMarkTaskDoneCb = useMemo(
+    () => (onMarkTaskDone ? (id: string) => void onMarkTaskDone(id) : undefined),
+    [onMarkTaskDone]
+  );
+  const handleSnoozeTaskCb = useMemo(
+    () => (onSnoozeTask ? (id: string, mins: number) => void onSnoozeTask(id, mins) : undefined),
+    [onSnoozeTask]
+  );
+  const handleSendTaskNowCb = useMemo(
+    () => (onSendTaskNow ? (id: string) => void onSendTaskNow(id) : undefined),
+    [onSendTaskNow]
+  );
+  const handleCancelTaskCb = useMemo(
+    () => (onCancelTask ? (id: string) => void onCancelTask(id) : undefined),
+    [onCancelTask]
+  );
 
   const chatSearchMatches = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
@@ -1531,105 +1740,33 @@ export function InboxConversationPane({
             pendingAcrioCard={pendingAcrioCard}
             otherViewers={otherViewers}
             onStartReplyToMessage={startReplyToMessage}
-            onStartNoteReplyToMessage={(m) => {
-              startReplyToMessage(m);
-              if (!isAssignedToCurrentUser) {
-                setShowNoteForNonOwner(true);
-              }
-              setReplyText((prev) =>
-                prev.trim().startsWith("@") ? prev : `@ACRIO ${prev}`
-              );
-              requestAnimationFrame(() => {
-                setTimeout(() => {
-                  const el = composerInputRef.current;
-                  if (!el) return;
-                  el.focus();
-                  const pos = el.value.length;
-                  el.setSelectionRange(pos, pos);
-                }, 20);
-              });
-            }}
+            onStartNoteReplyToMessage={handleStartNoteReplyToMessage}
             onJumpToQuotedMessage={jumpToQuotedMessage}
-            onOpenMediaPreview={(media) => setPreviewMedia(media)}
+            onOpenMediaPreview={setPreviewMedia}
             onOpenNewChatWithPhone={handleOpenNewChatWithPhone}
             onCopyToast={showToast}
-            onSendNoteInChat={(noteId, customText, dismissOnly) => {
-              void handleSendNoteInChat(noteId, customText, dismissOnly);
-            }}
+            onSendNoteInChat={handleSendNoteInChatCb}
             onMoveNoteToReplyBox={handleMoveNoteToReplyBox}
             sharedMediaVault={detail.sharedMediaVault}
-            onStageAttachmentsToReply={(atts) => {
-              if (!atts || atts.length === 0) return;
-              if (addStagedAttachments) {
-                addStagedAttachments(atts);
-              } else {
-                setStagedAttachment(atts[0]);
-              }
-              if (windowOpen) {
-                setComposerMode("REPLY");
-              } else {
-                setComposerMode("NOTE");
-              }
-              showToast(
-                atts.length === 1
-                  ? `Staged ${atts[0].fileName} in reply box.`
-                  : `Staged ${atts.length} attachments in reply box.`
-              );
-              setTimeout(() => composerInputRef.current?.focus(), 20);
-            }}
-            onInsertTextToReply={(snippet) => {
-              appendToComposer(snippet);
-              if (windowOpen) setComposerMode("REPLY");
-              showToast("Inserted into reply box.");
-            }}
-            onConfirmAcrioAction={(noteId, decision, selectedOptionId) => {
-              void handleConfirmAcrioAction(noteId, decision, selectedOptionId);
-            }}
-            onUploadCompanyDocForNote={(noteId, md, file) => {
-              void handleUploadCompanyDocForNote(noteId, md, file);
-            }}
-            onUseSuggestedReply={(reply) => {
-              if (!windowOpen) {
-                setComposerMode("TEMPLATE");
-                setTemplateDialogOpen(true);
-                showToast(
-                  "24-hour window is closed. Choose a template or save an internal note."
-                );
-                return;
-              }
-              setComposerMode("REPLY");
-              setReplyText(reply);
-              composerInputRef.current?.focus();
-            }}
-            onReopen={() => void handleReopen()}
+            onStageAttachmentsToReply={handleStageAttachmentsToReply}
+            onInsertTextToReply={handleInsertTextToReply}
+            onConfirmAcrioAction={handleConfirmAcrioActionCb}
+            onUploadCompanyDocForNote={handleUploadCompanyDocForNoteCb}
+            onUseSuggestedReply={handleUseSuggestedReply}
+            onReopen={handleReopenCb}
             templates={templates}
-            customerContext={{
-              name:
-                detail.customer?.name?.trim() ||
-                activeConv.customerName ||
-                activeConv.customerPhone ||
-                "",
-              phone: activeConv.customerPhone || "",
-              companyName: detail.customer?.companyName || null,
-              city: detail.customer?.city || null,
-              latestOrderNumber: detail.orders?.[0]?.orderNumber || null,
-            }}
+            customerContext={customerContext}
             onSendReadyTemplate={sendTemplateMessage}
-            onOpenTemplateDialog={() => {
-              setComposerMode("TEMPLATE");
-              setTemplateDialogOpen(true);
-            }}
+            onOpenTemplateDialog={handleOpenTemplateDialogCb}
             onRetryFailedMessage={onRetryFailedMessage}
             translationsByMsgId={translationsByMsgId}
             attachmentTranslationsByMsgId={attachmentTranslationsByMsgId}
             translatingMsgIds={translatingMsgIds}
-            onTranslateMessage={(msgId) => void handleTranslateSingleMessage(msgId)}
+            onTranslateMessage={handleTranslateMessageCb}
             transcribingVoiceMsgIds={transcribingVoiceMsgIds}
-            onTranscribeVoiceNote={(msgId, forceRetranscribe) =>
-              void handleTranscribeVoiceNote(msgId, { forceRetranscribe })
-            }
+            onTranscribeVoiceNote={handleTranscribeVoiceNoteCb}
             extractingSpecMsgIds={extractingSpecMsgIds}
-            onExtractMediaSpecs={(msgId) => void handleExtractMediaSpecs(msgId)}
+            onExtractMediaSpecs={handleExtractMediaSpecsCb}
             onCorrectAcrioMessage={onCorrectAcrioMessage}
             unreadCountOnOpen={unreadCountOnOpen}
             scrollTargetRef={timelineScrollRef}
@@ -1645,7 +1782,6 @@ export function InboxConversationPane({
             setShowLocationPopover={setShowLocationPopover}
             showShortLinksPicker={showShortLinksPicker}
             setShowShortLinksPicker={setShowShortLinksPicker}
-            replyText={replyText}
             setReplyText={setReplyText}
             setStagedAttachment={setStagedAttachment}
             addStagedAttachments={addStagedAttachments}
@@ -1687,7 +1823,6 @@ export function InboxConversationPane({
             composerMode={composerMode}
             setComposerMode={setComposerMode}
             windowOpen={windowOpen}
-            replyText={replyText}
             setReplyText={setReplyText}
             replyingTo={replyingTo}
             setReplyingTo={setReplyingTo}
@@ -1697,7 +1832,7 @@ export function InboxConversationPane({
             onAddStagedAttachments={addStagedAttachments}
             onRemoveStagedAttachmentAt={removeStagedAttachmentAt}
             composerInputRef={composerInputRef}
-            matchingQuickReplies={matchingQuickReplies}
+            allQuickReplies={allQuickReplies}
             showAttachmentPicker={showAttachmentPicker}
             showTrackPopover={showTrackPopover}
             showLocationPopover={showLocationPopover}
@@ -1706,67 +1841,32 @@ export function InboxConversationPane({
             setShowNoteForNonOwner={setShowNoteForNonOwner}
             takingOver={takingOver}
             pendingCallback={pendingCallback}
-            onMarkPendingCallbackDone={() => void markPendingCallbackDone()}
+            onMarkPendingCallbackDone={handleMarkPendingCallbackDoneCb}
             pendingTasks={pendingTasks}
-            onMarkTaskDone={
-              onMarkTaskDone ? (id) => void onMarkTaskDone(id) : undefined
-            }
-            onSnoozeTask={
-              onSnoozeTask ? (id, mins) => void onSnoozeTask(id, mins) : undefined
-            }
-            onSendTaskNow={
-              onSendTaskNow ? (id) => void onSendTaskNow(id) : undefined
-            }
-            onCancelTask={
-              onCancelTask ? (id) => void onCancelTask(id) : undefined
-            }
+            onMarkTaskDone={handleMarkTaskDoneCb}
+            onSnoozeTask={handleSnoozeTaskCb}
+            onSendTaskNow={handleSendTaskNowCb}
+            onCancelTask={handleCancelTaskCb}
             onScheduleReplyMessage={onScheduleReplyMessage}
-            onTakeOverChat={() => void handleTakeOverChat()}
-            onToggleAttachmentPicker={() => {
-              setShowTrackPopover(false);
-              setShowShortLinksPicker(false);
-              setShowLocationPopover(false);
-              setShowAttachmentPicker((prev) => !prev);
-            }}
-            onToggleTrackPopover={() => {
-              setShowShortLinksPicker(false);
-              setShowAttachmentPicker(false);
-              setShowLocationPopover(false);
-              if (showTrackPopover) {
-                setShowTrackPopover(false);
-              } else {
-                openTrackPopoverForOrder();
-              }
-            }}
-            onToggleLocationPopover={() => {
-              setShowTrackPopover(false);
-              setShowShortLinksPicker(false);
-              setShowAttachmentPicker(false);
-              setShowLocationPopover((prev) => !prev);
-            }}
-            onToggleShortLinksPicker={() => {
-              setShowTrackPopover(false);
-              setShowAttachmentPicker(false);
-              setShowLocationPopover(false);
-              setShowShortLinksPicker((prev) => !prev);
-            }}
-            onOpenTemplateDialog={() => {
-              setComposerMode("TEMPLATE");
-              setTemplateDialogOpen(true);
-            }}
-            onOpenQuickRepliesModal={() => setShowQuickRepliesModal(true)}
+            onTakeOverChat={handleTakeOverChatCb}
+            onToggleAttachmentPicker={handleToggleAttachmentPicker}
+            onToggleTrackPopover={handleToggleTrackPopover}
+            onToggleLocationPopover={handleToggleLocationPopover}
+            onToggleShortLinksPicker={handleToggleShortLinksPicker}
+            onOpenTemplateDialog={handleOpenTemplateDialogCb}
+            onOpenQuickRepliesModal={handleOpenQuickRepliesModalCb}
             onJumpToQuotedMessage={jumpToQuotedMessage}
             onMoveDraftToNote={moveDraftToNote}
             customerLanguage={effectiveTargetLanguage}
             onSelectTargetLanguage={setManualTargetLanguage}
             translatingDraft={translatingDraft}
-            onTranslateDraft={() => void handleTranslateDraftInComposer()}
+            onTranslateDraft={handleTranslateDraftCb}
             onTypingActivity={reportTypingActivity}
-            onSubmit={(e, modeOverride) => handleComposerSubmit(e, modeOverride)}
+            onSubmit={handleComposerSubmit}
             onShowToast={showToast}
           />
         </>
       )}
     </div>
   );
-}
+});

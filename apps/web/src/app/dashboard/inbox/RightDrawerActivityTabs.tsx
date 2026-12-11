@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Copy,
@@ -22,7 +22,10 @@ import {
   formatDateIst,
   formatDateShortIst,
 } from "@cc/ui";
-import type { NormalizedMessageMedia } from "@/components/MediaAttachmentTools";
+import type {
+  NormalizedMessageMedia,
+  StagedComposerAttachment,
+} from "@/components/media-tools/types";
 import { MentionTextarea } from "@/components/MentionTextarea";
 import type {
   ChatMessage,
@@ -236,6 +239,15 @@ export function RightDrawerNotesTab({
 }) {
   const [quickNoteDraft, setQuickNoteDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const mentionPeople = useMemo(
+    () =>
+      staffList.map((s) => ({
+        id: s.id,
+        name: s.name,
+        role: s.role,
+      })),
+    [staffList]
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -286,11 +298,7 @@ export function RightDrawerNotesTab({
         <MentionTextarea
           rows={2}
           placement="bottom"
-          people={staffList.map((s) => ({
-            id: s.id,
-            name: s.name,
-            role: s.role,
-          }))}
+          people={mentionPeople}
           value={quickNoteDraft}
           onChange={(v) => setQuickNoteDraft(v)}
           placeholder="Private note. Type @ to ping a teammate or ask @ACRIO a question..."
@@ -391,7 +399,7 @@ export function RightDrawerMediaTab({
   customerPhone?: string;
   onOpenPreview: (media: NormalizedMessageMedia) => void;
   onCopyToast?: (msg: string) => void;
-  onAttachSelected?: (atts: import("@/components/MediaAttachmentTools").StagedComposerAttachment[]) => void;
+  onAttachSelected?: (atts: StagedComposerAttachment[]) => void;
 }) {
   const [filter, setFilter] = useState<MediaVaultFilter>("ALL");
   const [selectMode, setSelectMode] = useState(false);

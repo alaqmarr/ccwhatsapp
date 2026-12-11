@@ -1,4 +1,4 @@
-import type { StagedComposerAttachment } from "@/components/MediaAttachmentTools";
+import type { StagedComposerAttachment } from "@/components/media-tools/types";
 
 function buildPastedFileName(mimeType: string): string {
   const extMap: Record<string, string> = {

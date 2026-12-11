@@ -16,7 +16,7 @@ import { WhatsAppLogoIcon } from "@cc/ui";
 import type { StaffOption, TeamOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 
-export function InboxSidebarHeader({
+export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
   customerThreadsCount,
   customerUnreadCount,
   staffAdminCount,
@@ -497,4 +497,4 @@ export function InboxSidebarHeader({
       </div>
     </>
   );
-}
+});

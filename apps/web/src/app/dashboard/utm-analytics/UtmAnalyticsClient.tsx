@@ -77,6 +77,7 @@ export function UtmAnalyticsClient({
   const [device, setDevice] = useState<string>("");
   const [eventType, setEventType] = useState<string>("");
   const [search, setSearch] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [activeTab, setActiveTab] = useState<UtmSubTab>("OVERVIEW");
 
   const [data, setData] = useState<UtmAnalyticsPayload>(initialData);
@@ -86,6 +87,7 @@ export function UtmAnalyticsClient({
   const skippedInitialFetchRef = useRef<boolean>(true);
   const utmUrlHydratedRef = useRef<boolean>(false);
   const utmFromPopstateRef = useRef<boolean>(false);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const sp = getClientSearchParams();
@@ -111,9 +113,20 @@ export function UtmAnalyticsClient({
     if (sp.get("channel")) setChannel(sp.get("channel") || "");
     if (sp.get("device")) setDevice(sp.get("device") || "");
     if (sp.get("eventType")) setEventType(sp.get("eventType") || "");
-    if (sp.get("q")) setSearch(sp.get("q") || "");
+    const initialQ = sp.get("q") || "";
+    if (initialQ) {
+      setSearch(initialQ);
+      setDebouncedSearch(initialQ);
+    }
     utmUrlHydratedRef.current = true;
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   usePopstateSync((params) => {
     utmFromPopstateRef.current = true;
@@ -136,7 +149,9 @@ export function UtmAnalyticsClient({
     setChannel(params.get("channel") || "");
     setDevice(params.get("device") || "");
     setEventType(params.get("eventType") || "");
-    setSearch(params.get("q") || "");
+    const qVal = params.get("q") || "";
+    setSearch(qVal);
+    setDebouncedSearch(qVal);
     setTimeout(() => {
       utmFromPopstateRef.current = false;
     }, 0);
@@ -156,7 +171,7 @@ export function UtmAnalyticsClient({
         channel: channel || null,
         device: device || null,
         eventType: eventType || null,
-        q: search.trim() || null,
+        q: debouncedSearch.trim() || null,
       },
       "replace"
     );
@@ -171,7 +186,7 @@ export function UtmAnalyticsClient({
     channel,
     device,
     eventType,
-    search,
+    debouncedSearch,
     initialData.range,
     initialData.brandFilter,
   ]);
@@ -187,7 +202,7 @@ export function UtmAnalyticsClient({
     if (channel) sp.set("channel", channel);
     if (device) sp.set("device", device);
     if (eventType) sp.set("eventType", eventType);
-    if (search.trim()) sp.set("search", search.trim());
+    if (debouncedSearch.trim()) sp.set("search", debouncedSearch.trim());
     return sp.toString();
   }, [
     range,
@@ -199,11 +214,17 @@ export function UtmAnalyticsClient({
     channel,
     device,
     eventType,
-    search,
+    debouncedSearch,
   ]);
 
   const fetchData = useCallback(
     async (manual = false) => {
+      if (fetchAbortRef.current) {
+        fetchAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+
       if (manual) setRefreshing(true);
       else setLoading(true);
       setError("");
@@ -211,22 +232,34 @@ export function UtmAnalyticsClient({
       try {
         const res = await fetch(`/api/utm-analytics?${buildQueryString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         const json = await res.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
         if (!res.ok || !json.ok) {
           setError(json.error || "Could not load UTM analytics data.");
           return;
         }
         setData(json as UtmAnalyticsPayload);
-      } catch {
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
         setError("Network error while loading UTM analytics.");
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (fetchAbortRef.current === controller) {
+          fetchAbortRef.current = null;
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [buildQueryString]
   );
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (skippedInitialFetchRef.current) {
@@ -523,13 +556,17 @@ export function UtmAnalyticsClient({
         />
       )}
 
-      {loading && !error ? (
+      {loading && !data && !error ? (
         <div className="space-y-6">
           <StatCardsSkeleton count={6} />
           <TableRowsSkeleton rows={6} cols={6} />
         </div>
       ) : (
-        <>
+        <div
+          className={`transition-opacity duration-150 ${
+            loading || refreshing ? "opacity-75" : "opacity-100"
+          }`}
+        >
           {activeTab === "OVERVIEW" && (
             <div className="space-y-6">
               <UtmKpiAndBrandStrip
@@ -577,7 +614,7 @@ export function UtmAnalyticsClient({
               onCreated={() => void fetchData(true)}
             />
           )}
-        </>
+        </div>
       )}
     </div>
   );

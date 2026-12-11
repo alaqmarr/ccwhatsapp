@@ -1,8 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, Plus, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 import {
   ConfirmDialog,
   MetricStatCard,
@@ -10,7 +19,6 @@ import {
   TRACKING_PUBLIC_DOMAIN,
   TRACKING_PUBLIC_ORIGIN,
   TRACKING_SECONDARY_DOMAIN,
-  buildClientProviderTrackingUrl,
 } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
@@ -21,12 +29,14 @@ import {
 import {
   ORDER_TRACKING_STAGES,
   normalizeTrackingStageKey,
-  toDateInputValue,
-  trackingStageToShipmentStatus,
   type OrderTrackingRow,
 } from "./tracking-types";
-import { TrackingFormCard } from "./TrackingFormCard";
 import { TrackingTableCard } from "./TrackingTableCard";
+
+const TrackingFormCard = dynamic(
+  () => import("./TrackingFormCard").then((m) => m.TrackingFormCard),
+  { ssr: false }
+);
 
 export function TrackingClient({
   initialData,
@@ -46,7 +56,9 @@ export function TrackingClient({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [toast, setToast] = useState<string>("");
-  const [toastVariant, setToastVariant] = useState<"success" | "error">("success");
+  const [toastVariant, setToastVariant] = useState<"success" | "error">(
+    "success"
+  );
 
   const [query, setQuery] = useState<string>("");
   const [brandFilter, setBrandFilter] = useState<
@@ -54,38 +66,21 @@ export function TrackingClient({
   >("ALL");
   const [stageFilter, setStageFilter] = useState<string>("ALL");
 
-  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
-  const [orderIdInput, setOrderIdInput] = useState<string>("");
-  const [brandInput, setBrandInput] = useState<
-    "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
-  >("CLASSIC_CONCEPTS");
-  const [providerKeyInput, setProviderKeyInput] =
-    useState<string>("WORKSHOP");
-  const [courierNameInput, setCourierNameInput] = useState<string>("");
-  const [awbInput, setAwbInput] = useState<string>("");
-  const [providerUrlInput, setProviderUrlInput] = useState<string>("");
-  const [orderStatusInput, setOrderStatusInput] = useState<string>("pending");
-  const [msgStatusInput, setMsgStatusInput] = useState<string>("pending");
-  const [customerNameInput, setCustomerNameInput] = useState<string>("");
-  const [customerPhoneInput, setCustomerPhoneInput] = useState<string>("");
-  const [itemsInput, setItemsInput] = useState<string>("");
-  const [qtyInput, setQtyInput] = useState<string>("1");
-  const [ordAmtInput, setOrdAmtInput] = useState<string>("0");
-  const [paidAmtInput, setPaidAmtInput] = useState<string>("0");
-  const [dueAmtInput, setDueAmtInput] = useState<string>("0");
-  const [salespersonInput, setSalespersonInput] = useState<string>("");
-  const [dispatchDateInput, setDispatchDateInput] = useState<string>("");
-  const [rawDispatchDate, setRawDispatchDate] = useState<string>("");
-  const [parsedInitialDispatchDate, setParsedInitialDispatchDate] = useState<string>("");
-  const [dispatchDateTouched, setDispatchDateTouched] = useState<boolean>(false);
-  const [saving, setSaving] = useState<boolean>(false);
+  const [editingRow, setEditingRow] = useState<OrderTrackingRow | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
-  const [formError, setFormError] = useState<string>("");
   const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
+  const [pendingDeleteRow, setPendingDeleteRow] =
+    useState<OrderTrackingRow | null>(null);
+
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
   const trkUrlHydratedRef = useRef(false);
   const trkFromPopstateRef = useRef(false);
   const pendingEditOrderRef = useRef<string | null>(null);
+
+  const editingOrderId = editingRow
+    ? editingRow.orderno || editingRow.orderId
+    : null;
 
   const showToast = useCallback(
     (msg: string, variant: "success" | "error" = "success") => {
@@ -103,26 +98,40 @@ export function TrackingClient({
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      fetchAbortRef.current?.abort();
     };
   }, []);
 
   const fetchTrackings = useCallback(async (isManual = false) => {
+    fetchAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    fetchAbortRef.current = ctrl;
+
     if (isManual) setRefreshing(true);
     setError("");
     try {
-      const res = await fetch("/api/tracking?limit=500", { cache: "no-store" });
+      const res = await fetch("/api/tracking?limit=500", {
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
       const data = await res.json().catch(() => ({}));
+      if (ctrl.signal.aborted) return;
       if (!res.ok || !data.ok) {
         setError(data.error || "Could not load order tracking links.");
         return;
       }
       setRows(Array.isArray(data.trackings) ? data.trackings : []);
       if (data.trackingOrigin) setTrackingOrigin(String(data.trackingOrigin));
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError" || ctrl.signal.aborted) {
+        return;
+      }
       setError("Network error while loading order tracking links.");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!ctrl.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -130,67 +139,29 @@ export function TrackingClient({
     if (!initialData) {
       void fetchTrackings(false);
     }
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubOrders = subscribeRealtimeEvent("order:updated", () => {
-      void fetchTrackings(false);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void fetchTrackings(false);
+      }, 600);
     });
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       unsubOrders();
     };
   }, [initialData, fetchTrackings]);
 
-  function resetForm() {
-    setEditingOrderId(null);
-    setFormError("");
-    setOrderIdInput("");
-    setBrandInput("CLASSIC_CONCEPTS");
-    setProviderKeyInput("WORKSHOP");
-    setCourierNameInput("");
-    setAwbInput("");
-    setProviderUrlInput("");
-    setOrderStatusInput("pending");
-    setMsgStatusInput("pending");
-    setCustomerNameInput("");
-    setCustomerPhoneInput("");
-    setItemsInput("");
-    setQtyInput("1");
-    setOrdAmtInput("0");
-    setPaidAmtInput("0");
-    setDueAmtInput("0");
-    setSalespersonInput("");
-    setDispatchDateInput("");
-    setRawDispatchDate("");
-    setParsedInitialDispatchDate("");
-    setDispatchDateTouched(false);
-  }
+  const resetForm = useCallback(() => {
+    setEditingRow(null);
+  }, []);
 
-  function startEdit(row: OrderTrackingRow) {
-    setFormError("");
-    setEditingOrderId(row.orderno || row.orderId);
-    setOrderIdInput(row.orderno || row.orderId);
-    setBrandInput(row.brand);
-    setProviderKeyInput(row.providerCode || (row.awbNo || row.awbNumber ? "DELHIVERY" : "WORKSHOP"));
-    setCourierNameInput(row.courierName || row.providerName || "");
-    setAwbInput(row.awbNo || row.awbNumber || "");
-    setProviderUrlInput(row.providerTrackingUrl || "");
-    setOrderStatusInput(normalizeTrackingStageKey(row.orderstatus || row.shipmentStatus));
-    setMsgStatusInput(row.msgstatus || "pending");
-    setCustomerNameInput(row.custname || row.customerName || "");
-    setCustomerPhoneInput(row.custmobile || row.customerPhone || "");
-    setItemsInput(row.itemname || row.itemsSummary || "");
-    setQtyInput(row.qty || "1");
-    setOrdAmtInput(row.ordamt || "0");
-    setPaidAmtInput(row.paidamt || "0");
-    setDueAmtInput(row.dueamt || "0");
-    setSalespersonInput(row.salesperson || "");
-    const rawDate = String(row.dispatchdate || "").trim();
-    const parsedDate = toDateInputValue(rawDate);
-    setRawDispatchDate(rawDate);
-    setParsedInitialDispatchDate(parsedDate);
-    setDispatchDateInput(parsedDate);
-    setDispatchDateTouched(false);
+  const startEdit = useCallback((row: OrderTrackingRow) => {
+    setEditingRow(row);
     setShowCreateForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }
+  }, []);
 
   useEffect(() => {
     const sp = getClientSearchParams();
@@ -217,8 +188,7 @@ export function TrackingClient({
       pendingEditOrderRef.current = null;
       startEdit(match);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  }, [rows, startEdit]);
 
   usePopstateSync((params) => {
     trkFromPopstateRef.current = true;
@@ -263,123 +233,62 @@ export function TrackingClient({
     );
   }, [editingOrderId]);
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    const cleanId = orderIdInput.trim();
-    if (!cleanId) return;
-
-    const awbClean = awbInput.trim();
-    const finalUrl =
-      providerUrlInput.trim() ||
-      (providerKeyInput !== "WORKSHOP" && awbClean
-        ? buildClientProviderTrackingUrl(providerKeyInput, awbClean)
-        : "");
-    const finalDispatchDate =
-      !dispatchDateTouched && rawDispatchDate && !parsedInitialDispatchDate
-        ? rawDispatchDate
-        : dispatchDateInput.trim();
-
-    setSaving(true);
-    setFormError("");
-    try {
-      const res = await fetch("/api/tracking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: cleanId,
-          orderno: cleanId,
-          brand: brandInput,
-          custname: customerNameInput.trim(),
-          customerName: customerNameInput.trim(),
-          custmobile: customerPhoneInput.trim(),
-          customerPhone: customerPhoneInput.trim(),
-          itemname: itemsInput.trim(),
-          itemsSummary: itemsInput.trim(),
-          qty: qtyInput.trim() || "1",
-          ordamt: ordAmtInput.trim() || "0",
-          paidamt: paidAmtInput.trim() || "0",
-          dueamt: dueAmtInput.trim() || "0",
-          salesperson: salespersonInput.trim(),
-          dispatchdate: finalDispatchDate,
-          orderstatus: orderStatusInput,
-          msgstatus: msgStatusInput,
-          courierName: courierNameInput.trim(),
-          awbNo: awbClean,
-          providerCode: providerKeyInput,
-          awbNumber: awbClean,
-          providerTrackingUrl: finalUrl,
-          shipmentStatus: trackingStageToShipmentStatus(orderStatusInput),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        const msg = data.error || "Could not save order tracking link.";
-        setFormError(msg);
-        showToast(msg, "error");
-        return;
-      }
-      showToast(
-        `Saved ${data.tracking?.publicTrackingUrl || `${trackingOrigin}/${cleanId}`}`
-      );
-      resetForm();
-      await fetchTrackings(false);
-    } catch {
-      const msg = "Network error while saving tracking link.";
-      setFormError(msg);
-      showToast(msg, "error");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const [pendingDeleteRow, setPendingDeleteRow] =
-    useState<OrderTrackingRow | null>(null);
-
-  async function executeDelete(row: OrderTrackingRow) {
-    setDeleting(true);
-    try {
-      const res = await fetch(
-        `/api/tracking?id=${encodeURIComponent(row.id)}`,
-        { method: "DELETE" }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
+  const executeDelete = useCallback(
+    async (row: OrderTrackingRow) => {
+      setDeleting(true);
+      try {
+        const res = await fetch(
+          `/api/tracking?id=${encodeURIComponent(row.id)}`,
+          { method: "DELETE" }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          setPendingDeleteRow(null);
+          showToast(
+            data.error || "Could not delete tracking record.",
+            "error"
+          );
+          return;
+        }
         setPendingDeleteRow(null);
-        showToast(data.error || "Could not delete tracking record.", "error");
-        return;
+        showToast(
+          `Deleted tracking record for ${row.orderno || row.orderId}.`
+        );
+        await fetchTrackings(false);
+      } catch {
+        setPendingDeleteRow(null);
+        showToast("Network error while deleting tracking record.", "error");
+      } finally {
+        setDeleting(false);
       }
-      setPendingDeleteRow(null);
-      showToast(`Deleted tracking record for ${row.orderno || row.orderId}.`);
-      await fetchTrackings(false);
-    } catch {
-      setPendingDeleteRow(null);
-      showToast("Network error while deleting tracking record.", "error");
-    } finally {
-      setDeleting(false);
-    }
-  }
+    },
+    [fetchTrackings, showToast]
+  );
 
-  const stageCounts = useMemo(() => {
+  const { stageCounts, brandTotalCount } = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const st of ORDER_TRACKING_STAGES) counts[st.key] = 0;
+    let total = 0;
     for (const r of rows) {
       if (brandFilter !== "ALL" && r.brand !== brandFilter) continue;
+      total++;
       const k = normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus);
       counts[k] = (counts[k] || 0) + 1;
     }
-    return counts;
+    return { stageCounts: counts, brandTotalCount: total };
   }, [rows, brandFilter]);
 
   const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (brandFilter !== "ALL" && r.brand !== brandFilter) return false;
       if (
         stageFilter !== "ALL" &&
-        normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus) !== stageFilter
+        normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus) !==
+          stageFilter
       ) {
         return false;
       }
-      const q = query.trim().toLowerCase();
       if (!q) return true;
       return [
         r.orderno,
@@ -403,28 +312,53 @@ export function TrackingClient({
   }, [rows, brandFilter, stageFilter, query]);
 
   const stats = useMemo(() => {
-    const total = rows.length;
-    const shippedOrDelivered = rows.filter((r) => {
+    let shippedOrDelivered = 0;
+    let readyOrInWork = 0;
+    let lookups = 0;
+    for (const r of rows) {
       const st = normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus);
-      return st === "shipped" || st === "delivered";
-    }).length;
-    const readyOrInWork = rows.filter((r) => {
-      const st = normalizeTrackingStageKey(r.orderstatus || r.shipmentStatus);
-      return st === "under cutting" || st === "ready to ship";
-    }).length;
-    const lookups = rows.reduce((sum, r) => sum + (r.lookupsCount || 0), 0);
-    return { total, shippedOrDelivered, readyOrInWork, lookups };
+      if (st === "shipped" || st === "delivered") shippedOrDelivered++;
+      else if (st === "under cutting" || st === "ready to ship") readyOrInWork++;
+      lookups += r.lookupsCount || 0;
+    }
+    return {
+      total: rows.length,
+      shippedOrDelivered,
+      readyOrInWork,
+      lookups,
+    };
   }, [rows]);
 
-  const isFormOpen = showCreateForm || Boolean(editingOrderId);
-  const unparsedDispatchHint =
-    !dispatchDateTouched && rawDispatchDate && !parsedInitialDispatchDate
-      ? rawDispatchDate
-      : "";
+  const handleRetryCb = useCallback(() => {
+    void fetchTrackings(true);
+  }, [fetchTrackings]);
+
+  const handleCopyLinkCb = useCallback(
+    (publicLink: string) => {
+      void navigator.clipboard?.writeText(publicLink);
+      showToast(`Copied ${publicLink}`);
+    },
+    [showToast]
+  );
+
+  const handleSavedFormCb = useCallback(async () => {
+    await fetchTrackings(false);
+  }, [fetchTrackings]);
+
+  const handleCancelFormCb = useCallback(() => {
+    resetForm();
+    setShowCreateForm(false);
+  }, [resetForm]);
+
+  const handleDeleteRequestCb = useCallback((row: OrderTrackingRow) => {
+    setPendingDeleteRow(row);
+  }, []);
+
+  const isFormOpen = showCreateForm || Boolean(editingRow);
 
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
-      {(refreshing || saving) && (
+      {refreshing && (
         <div
           aria-hidden="true"
           className="cc-progress-indeterminate rounded-full -mt-2"
@@ -458,7 +392,8 @@ export function TrackingClient({
           </div>
           <p className="text-sm text-neutral-600 mt-0.5">
             Live dynamic tracking links synced with every order across{" "}
-            <strong>Pending to Delivered</strong>, complete with courier redirect and 6-stage status page.
+            <strong>Pending to Delivered</strong>, complete with courier
+            redirect and 6-stage status page.
           </p>
         </div>
 
@@ -477,8 +412,14 @@ export function TrackingClient({
             className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{isFormOpen ? "Hide Tracking Form" : "Add Tracking Link"}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isFormOpen ? "rotate-180" : ""}`} />
+            <span>
+              {isFormOpen ? "Hide Tracking Form" : "Add Tracking Link"}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${
+                isFormOpen ? "rotate-180" : ""
+              }`}
+            />
           </button>
           <Link
             href="/tracking"
@@ -573,53 +514,12 @@ export function TrackingClient({
 
       {isFormOpen && (
         <TrackingFormCard
-          editingOrderId={editingOrderId}
-          resetForm={() => {
-            resetForm();
-            setShowCreateForm(false);
-          }}
-          orderIdInput={orderIdInput}
-          setOrderIdInput={setOrderIdInput}
-          brandInput={brandInput}
-          setBrandInput={setBrandInput}
-          providerKeyInput={providerKeyInput}
-          setProviderKeyInput={setProviderKeyInput}
-          courierNameInput={courierNameInput}
-          setCourierNameInput={setCourierNameInput}
-          awbInput={awbInput}
-          setAwbInput={setAwbInput}
-          providerUrlInput={providerUrlInput}
-          setProviderUrlInput={setProviderUrlInput}
-          orderStatusInput={orderStatusInput}
-          setOrderStatusInput={setOrderStatusInput}
-          msgStatusInput={msgStatusInput}
-          setMsgStatusInput={setMsgStatusInput}
-          customerNameInput={customerNameInput}
-          setCustomerNameInput={setCustomerNameInput}
-          customerPhoneInput={customerPhoneInput}
-          setCustomerPhoneInput={setCustomerPhoneInput}
-          itemsInput={itemsInput}
-          setItemsInput={setItemsInput}
-          qtyInput={qtyInput}
-          setQtyInput={setQtyInput}
-          ordAmtInput={ordAmtInput}
-          setOrdAmtInput={setOrdAmtInput}
-          paidAmtInput={paidAmtInput}
-          setPaidAmtInput={setPaidAmtInput}
-          dueAmtInput={dueAmtInput}
-          setDueAmtInput={setDueAmtInput}
-          salespersonInput={salespersonInput}
-          setSalespersonInput={setSalespersonInput}
-          dispatchDateInput={dispatchDateInput}
-          setDispatchDateInput={(val) => {
-            setDispatchDateTouched(true);
-            setDispatchDateInput(val);
-          }}
-          unparsedDispatchHint={unparsedDispatchHint}
+          key={editingOrderId ?? "new"}
+          editingRow={editingRow}
           trackingOrigin={trackingOrigin}
-          saving={saving}
-          formError={formError}
-          onSubmit={handleSave}
+          onSaved={handleSavedFormCb}
+          onCancel={handleCancelFormCb}
+          onShowToast={showToast}
         />
       )}
 
@@ -629,7 +529,7 @@ export function TrackingClient({
         stageFilter={stageFilter}
         setStageFilter={setStageFilter}
         stageCounts={stageCounts}
-        totalCount={rows.filter((r) => brandFilter === "ALL" || r.brand === brandFilter).length}
+        totalCount={brandTotalCount}
         query={query}
         setQuery={setQuery}
         error={error}
@@ -637,13 +537,10 @@ export function TrackingClient({
         refreshing={refreshing}
         filteredRows={filteredRows}
         trackingOrigin={trackingOrigin}
-        onRetry={() => void fetchTrackings(true)}
-        onCopyLink={(publicLink) => {
-          void navigator.clipboard?.writeText(publicLink);
-          showToast(`Copied ${publicLink}`);
-        }}
+        onRetry={handleRetryCb}
+        onCopyLink={handleCopyLinkCb}
         onEdit={startEdit}
-        onDelete={(row) => setPendingDeleteRow(row)}
+        onDelete={handleDeleteRequestCb}
       />
 
       <ConfirmDialog
@@ -651,7 +548,9 @@ export function TrackingClient({
         title="Delete tracking link?"
         description={
           pendingDeleteRow
-            ? `Remove the tracking link for Order ${pendingDeleteRow.orderno || pendingDeleteRow.orderId}?`
+            ? `Remove the tracking link for Order ${
+                pendingDeleteRow.orderno || pendingDeleteRow.orderId
+              }?`
             : ""
         }
         confirmLabel="Delete"

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { AlertCircle, Check, Plus, Truck, X } from "lucide-react";
 import {
   SHIPPING_PROVIDER_OPTIONS,
@@ -10,93 +10,99 @@ import {
   ORDER_TRACKING_STAGES,
   computeDueAmount,
   normalizeTrackingStageKey,
+  toDateInputValue,
+  trackingStageToShipmentStatus,
+  type OrderTrackingRow,
 } from "./tracking-types";
 
 export function TrackingFormCard({
-  editingOrderId,
-  resetForm,
-  orderIdInput,
-  setOrderIdInput,
-  brandInput,
-  setBrandInput,
-  providerKeyInput,
-  setProviderKeyInput,
-  courierNameInput,
-  setCourierNameInput,
-  awbInput,
-  setAwbInput,
-  providerUrlInput,
-  setProviderUrlInput,
-  orderStatusInput,
-  setOrderStatusInput,
-  msgStatusInput,
-  setMsgStatusInput,
-  customerNameInput,
-  setCustomerNameInput,
-  customerPhoneInput,
-  setCustomerPhoneInput,
-  itemsInput,
-  setItemsInput,
-  qtyInput,
-  setQtyInput,
-  ordAmtInput,
-  setOrdAmtInput,
-  paidAmtInput,
-  setPaidAmtInput,
-  dueAmtInput,
-  setDueAmtInput,
-  salespersonInput,
-  setSalespersonInput,
-  dispatchDateInput,
-  setDispatchDateInput,
-  unparsedDispatchHint,
+  editingRow,
   trackingOrigin,
-  saving,
-  formError,
-  onSubmit,
+  onSaved,
+  onCancel,
+  onShowToast,
 }: {
-  editingOrderId: string | null;
-  resetForm: () => void;
-  orderIdInput: string;
-  setOrderIdInput: (v: string) => void;
-  brandInput: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53";
-  setBrandInput: (v: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53") => void;
-  providerKeyInput: string;
-  setProviderKeyInput: (v: string) => void;
-  courierNameInput: string;
-  setCourierNameInput: (v: string) => void;
-  awbInput: string;
-  setAwbInput: (v: string) => void;
-  providerUrlInput: string;
-  setProviderUrlInput: (v: string) => void;
-  orderStatusInput: string;
-  setOrderStatusInput: (v: string) => void;
-  msgStatusInput: string;
-  setMsgStatusInput: (v: string) => void;
-  customerNameInput: string;
-  setCustomerNameInput: (v: string) => void;
-  customerPhoneInput: string;
-  setCustomerPhoneInput: (v: string) => void;
-  itemsInput: string;
-  setItemsInput: (v: string) => void;
-  qtyInput: string;
-  setQtyInput: (v: string) => void;
-  ordAmtInput: string;
-  setOrdAmtInput: (v: string) => void;
-  paidAmtInput: string;
-  setPaidAmtInput: (v: string) => void;
-  dueAmtInput: string;
-  setDueAmtInput: (v: string) => void;
-  salespersonInput: string;
-  setSalespersonInput: (v: string) => void;
-  dispatchDateInput: string;
-  setDispatchDateInput: (v: string) => void;
-  unparsedDispatchHint?: string;
+  editingRow: OrderTrackingRow | null;
   trackingOrigin: string;
-  saving: boolean;
-  formError?: string;
-  onSubmit: (e: React.FormEvent) => void;
+  onSaved: () => Promise<void> | void;
+  onCancel: () => void;
+  onShowToast: (msg: string, variant?: "success" | "error") => void;
 }) {
+  const editingOrderId = editingRow
+    ? editingRow.orderno || editingRow.orderId
+    : null;
+  const initialRawDate = editingRow
+    ? String(editingRow.dispatchdate || "").trim()
+    : "";
+  const initialParsedDate = initialRawDate
+    ? toDateInputValue(initialRawDate)
+    : "";
+
+  const [orderIdInput, setOrderIdInput] = useState<string>(
+    editingOrderId || ""
+  );
+  const [brandInput, setBrandInput] = useState<
+    "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
+  >(editingRow?.brand ?? "CLASSIC_CONCEPTS");
+  const [providerKeyInput, setProviderKeyInput] = useState<string>(
+    editingRow
+      ? editingRow.providerCode ||
+          (editingRow.awbNo || editingRow.awbNumber ? "DELHIVERY" : "WORKSHOP")
+      : "WORKSHOP"
+  );
+  const [courierNameInput, setCourierNameInput] = useState<string>(
+    editingRow?.courierName || editingRow?.providerName || ""
+  );
+  const [awbInput, setAwbInput] = useState<string>(
+    editingRow?.awbNo || editingRow?.awbNumber || ""
+  );
+  const [providerUrlInput, setProviderUrlInput] = useState<string>(
+    editingRow?.providerTrackingUrl || ""
+  );
+  const [orderStatusInput, setOrderStatusInput] = useState<string>(
+    editingRow
+      ? normalizeTrackingStageKey(
+          editingRow.orderstatus || editingRow.shipmentStatus
+        )
+      : "pending"
+  );
+  const [msgStatusInput, setMsgStatusInput] = useState<string>(
+    editingRow?.msgstatus || "pending"
+  );
+  const [customerNameInput, setCustomerNameInput] = useState<string>(
+    editingRow?.custname || editingRow?.customerName || ""
+  );
+  const [customerPhoneInput, setCustomerPhoneInput] = useState<string>(
+    editingRow?.custmobile || editingRow?.customerPhone || ""
+  );
+  const [itemsInput, setItemsInput] = useState<string>(
+    editingRow?.itemname || editingRow?.itemsSummary || ""
+  );
+  const [qtyInput, setQtyInput] = useState<string>(editingRow?.qty || "1");
+  const [ordAmtInput, setOrdAmtInput] = useState<string>(
+    editingRow?.ordamt || "0"
+  );
+  const [paidAmtInput, setPaidAmtInput] = useState<string>(
+    editingRow?.paidamt || "0"
+  );
+  const [dueAmtInput, setDueAmtInput] = useState<string>(
+    editingRow?.dueamt || "0"
+  );
+  const [salespersonInput, setSalespersonInput] = useState<string>(
+    editingRow?.salesperson || ""
+  );
+  const [dispatchDateInput, setDispatchDateInput] =
+    useState<string>(initialParsedDate);
+  const [dispatchDateTouched, setDispatchDateTouched] =
+    useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string>("");
+
+  const unparsedDispatchHint =
+    !dispatchDateTouched && initialRawDate && !initialParsedDate
+      ? initialRawDate
+      : "";
+
   const activeStageKey = normalizeTrackingStageKey(orderStatusInput);
   const activeStepIdx = Math.max(
     0,
@@ -106,9 +112,78 @@ export function TrackingFormCard({
     ((activeStepIdx + 1) / ORDER_TRACKING_STAGES.length) * 100
   );
 
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanId = orderIdInput.trim();
+    if (!cleanId) return;
+
+    const awbClean = awbInput.trim();
+    const finalUrl =
+      providerUrlInput.trim() ||
+      (providerKeyInput !== "WORKSHOP" && awbClean
+        ? buildClientProviderTrackingUrl(providerKeyInput, awbClean)
+        : "");
+    const finalDispatchDate =
+      !dispatchDateTouched && initialRawDate && !initialParsedDate
+        ? initialRawDate
+        : dispatchDateInput.trim();
+
+    setSaving(true);
+    setFormError("");
+    try {
+      const res = await fetch("/api/tracking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: cleanId,
+          orderno: cleanId,
+          brand: brandInput,
+          custname: customerNameInput.trim(),
+          customerName: customerNameInput.trim(),
+          custmobile: customerPhoneInput.trim(),
+          customerPhone: customerPhoneInput.trim(),
+          itemname: itemsInput.trim(),
+          itemsSummary: itemsInput.trim(),
+          qty: qtyInput.trim() || "1",
+          ordamt: ordAmtInput.trim() || "0",
+          paidamt: paidAmtInput.trim() || "0",
+          dueamt: dueAmtInput.trim() || "0",
+          salesperson: salespersonInput.trim(),
+          dispatchdate: finalDispatchDate,
+          orderstatus: orderStatusInput,
+          msgstatus: msgStatusInput,
+          courierName: courierNameInput.trim(),
+          awbNo: awbClean,
+          providerCode: providerKeyInput,
+          awbNumber: awbClean,
+          providerTrackingUrl: finalUrl,
+          shipmentStatus: trackingStageToShipmentStatus(orderStatusInput),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        const msg = data.error || "Could not save order tracking link.";
+        setFormError(msg);
+        onShowToast(msg, "error");
+        return;
+      }
+      onShowToast(
+        `Saved ${data.tracking?.publicTrackingUrl || `${trackingOrigin}/${cleanId}`}`
+      );
+      onCancel();
+      await onSaved();
+    } catch {
+      const msg = "Network error while saving tracking link.";
+      setFormError(msg);
+      onShowToast(msg, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <form
-      onSubmit={onSubmit}
+      onSubmit={(e) => void handleSave(e)}
       className="rounded-2xl border border-neutral-200/85 bg-white p-5 cc-bubble-surface space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,7 +198,7 @@ export function TrackingFormCard({
         {editingOrderId && (
           <button
             type="button"
-            onClick={resetForm}
+            onClick={onCancel}
             className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -385,7 +460,10 @@ export function TrackingFormCard({
             id="tf-dispatchdate"
             type="date"
             value={dispatchDateInput}
-            onChange={(e) => setDispatchDateInput(e.target.value)}
+            onChange={(e) => {
+              setDispatchDateTouched(true);
+              setDispatchDateInput(e.target.value);
+            }}
             className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs font-mono"
           />
           {unparsedDispatchHint && (

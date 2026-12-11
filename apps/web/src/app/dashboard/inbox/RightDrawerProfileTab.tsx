@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { ArrowRight, ExternalLink, MapPin, Paperclip, UserPlus, X } from "lucide-react";
-import type { NormalizedMessageMedia } from "@/components/MediaAttachmentTools";
+import type { NormalizedMessageMedia } from "@/components/media-tools/types";
 import type {
   ConversationDetailBundle,
   CustomerSharedMediaRecord,

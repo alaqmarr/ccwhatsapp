@@ -25,11 +25,11 @@ import {
   sanitizeLeakedAiJsonText,
   stripWhatsAppFormatting,
 } from "@cc/ui";
+import { MessageMediaRenderer } from "@/components/media-tools/MessageMediaCard";
 import {
-  MessageMediaRenderer,
   extractMessageMedia,
   type NormalizedMessageMedia,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
 import type {
   ChatMessage,
   QuotedMessageRef,
@@ -54,6 +54,7 @@ import { StaffAvatar } from "./StaffAvatar";
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: m,
   allMessages,
+  messagesById,
   staffList,
   teamPhotos,
   isHighlighted,
@@ -76,6 +77,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 }: {
   message: ChatMessage;
   allMessages?: ChatMessage[];
+  messagesById?: ReadonlyMap<string, ChatMessage>;
   staffList?: StaffOption[];
   teamPhotos?: TeamMemberPhotoEntry[];
   isHighlighted: boolean;
@@ -100,7 +102,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [failedAdThumbUrl, setFailedAdThumbUrl] = useState<string | null>(null);
   const isOutbound = m.direction === "OUTBOUND";
-  const quotedReply = extractQuotedReply(m, allMessages);
+  const quotedReply = extractQuotedReply(m, allMessages, messagesById);
   const ctaButton = extractCtaButton(m);
   const locationPin = extractLocationPin(m);
   const msgMedia = extractMessageMedia(m);

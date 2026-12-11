@@ -4,7 +4,7 @@ import { create } from "zustand";
 import type {
   PreSendFileConfirmationTarget,
   StagedComposerAttachment,
-} from "@/components/MediaAttachmentTools";
+} from "@/components/media-tools/types";
 import type { QuotedMessageRef } from "@/lib/inbox-server-data";
 import type { InboxAudienceTab, InboxQuickFilter } from "./inbox-filter-helpers";
 

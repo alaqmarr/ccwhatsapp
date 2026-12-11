@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AtSign, Loader2, Lock, ShieldCheck, UserCheck } from "lucide-react";
 import { AiThinkingOrb } from "@cc/ui";
 import { MentionTextarea } from "@/components/MentionTextarea";
@@ -41,6 +41,15 @@ export function ComposerNonOwnerBanner({
 }) {
   const [submittingNote, setSubmittingNote] = useState(false);
   const firstAssignee = assignedStaffName?.split(" ")[0] || "Teammate";
+  const mentionPeople = useMemo(
+    () =>
+      staffList.map((s) => ({
+        id: s.id,
+        name: s.name,
+        role: s.role,
+      })),
+    [staffList]
+  );
 
   async function submitNonOwnerNote(e: React.FormEvent) {
     e.preventDefault();
@@ -178,11 +187,7 @@ export function ComposerNonOwnerBanner({
             textareaRef={composerInputRef}
             rows={2}
             enabled
-            people={staffList.map((s) => ({
-              id: s.id,
-              name: s.name,
-              role: s.role,
-            }))}
+            people={mentionPeople}
             value={replyText}
             onChange={(v) => setReplyText(v)}
             onKeyDown={(e) => {

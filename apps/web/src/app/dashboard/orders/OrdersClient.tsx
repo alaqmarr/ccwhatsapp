@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,7 +16,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Truck,
   X,
 } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -28,10 +27,7 @@ import {
   TableRowsSkeleton,
   WhatsAppLogoIcon,
 } from "@cc/ui";
-import {
-  TemplateSendDialog,
-  type TemplateSendPayload,
-} from "@/components/TemplateSendDialog";
+import type { TemplateSendPayload } from "@/components/TemplateSendDialog";
 import {
   DASHBOARD_STALE_TIME_MS,
   dashboardKeys,
@@ -39,21 +35,40 @@ import {
 } from "@/lib/dashboard-queries";
 import { getMappedTemplateNameForOrderStage } from "@/lib/template-variables";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import { useIsDesktopXl } from "@/lib/use-media-query";
 import {
   getClientSearchParams,
   syncUrlParams,
   usePopstateSync,
   useUrlParamState,
 } from "@/lib/url-state";
-import { OrderDetailModal } from "./OrderDetailModal";
-import { OrdersApiGuidePanel } from "./OrdersApiGuidePanel";
 import {
   VirtualizedOrdersDesktopTable,
   VirtualizedQuotationsDesktopTable,
 } from "./VirtualizedOrdersTable";
+
+const AddOrderModal = dynamic(
+  () => import("./AddOrderModal").then((m) => m.AddOrderModal),
+  { ssr: false }
+);
+
+const OrderDetailModal = dynamic(
+  () => import("./OrderDetailModal").then((m) => m.OrderDetailModal),
+  { ssr: false }
+);
+
+const OrdersApiGuidePanel = dynamic(
+  () => import("./OrdersApiGuidePanel").then((m) => m.OrdersApiGuidePanel),
+  { ssr: false }
+);
+
+const TemplateSendDialog = dynamic(
+  () =>
+    import("@/components/TemplateSendDialog").then((m) => m.TemplateSendDialog),
+  { ssr: false }
+);
 import {
   ORDER_PROCESS_STEPS,
-  computeDueAmount,
   formatMsgStatusLabel,
   formatOrderStageLabel,
   msgStatusBadgeVariant,
@@ -95,28 +110,11 @@ export function OrdersClient({
   const [detailError, setDetailError] = useState("");
 
   const [showAddOrder, setShowAddOrder] = useState(false);
-  const [addOrderError, setAddOrderError] = useState("");
   const [visibleOrdersCount, setVisibleOrdersCount] = useState(50);
   const [visibleQuotationsCount, setVisibleQuotationsCount] = useState(50);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const addOrderNoRef = useRef<HTMLInputElement | null>(null);
-  const addModalMouseDownOnBackdropRef = useRef(false);
-  const [addForm, setAddForm] = useState({
-    id: "",
-    orderno: "",
-    custname: "",
-    custmobile: "",
-    itemname: "",
-    qty: "1",
-    ordamt: "0",
-    paidamt: "0",
-    dueamt: "0",
-    salesperson: "",
-    dispatchdate: "",
-    courierName: "",
-    awbNo: "",
-  });
+  const isDesktopXl = useIsDesktopXl();
 
   const [templateTarget, setTemplateTarget] = useState<
     | { kind: "ORDER"; order: OrderItemRow; targetStage?: string }
@@ -234,23 +232,6 @@ export function OrdersClient({
     };
   }, []);
 
-  useEffect(() => {
-    if (!showAddOrder) return;
-    const raf = window.requestAnimationFrame(() => {
-      addOrderNoRef.current?.focus();
-    });
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !savingOrder) {
-        setShowAddOrder(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [showAddOrder, savingOrder]);
-
   const refreshData = useCallback(async () => {
     await refetchOrders();
   }, [refetchOrders]);
@@ -357,55 +338,48 @@ export function OrdersClient({
     }
   }
 
-  async function handleCreateManualOrder(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingOrder(true);
-    setAddOrderError("");
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create_order",
-          ...addForm,
-          orderstatus: "pending",
-          msgstatus: "pending",
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) {
-        const msg = json.error || "Could not save order.";
-        setAddOrderError(msg);
-        showToast(msg, "error");
-        return;
-      }
+  const handleOpenAddOrder = useCallback(() => {
+    setShowAddOrder(true);
+  }, []);
+
+  const handleCloseAddOrder = useCallback(() => {
+    setShowAddOrder(false);
+  }, []);
+
+  const handleOrderCreated = useCallback(
+    async (orderNo: string) => {
       setShowAddOrder(false);
-      setAddOrderError("");
-      setAddForm({
-        id: "",
-        orderno: "",
-        custname: "",
-        custmobile: "",
-        itemname: "",
-        qty: "1",
-        ordamt: "0",
-        paidamt: "0",
-        dueamt: "0",
-        salesperson: "",
-        dispatchdate: "",
-        courierName: "",
-        awbNo: "",
-      });
       await refreshData();
-      showToast(`Saved order ${json.order?.orderno || ""}.`);
-    } catch {
-      const msg = "Network error while saving order.";
-      setAddOrderError(msg);
+      showToast(`Saved order ${orderNo}.`);
+    },
+    [refreshData, showToast]
+  );
+
+  const handleErrorToast = useCallback(
+    (msg: string) => {
       showToast(msg, "error");
-    } finally {
-      setSavingOrder(false);
-    }
-  }
+    },
+    [showToast]
+  );
+
+  const handleOpenDetails = useCallback((order: OrderItemRow) => {
+    setDetailError("");
+    setSelectedOrder(order);
+  }, []);
+
+  const handleOpenOrderTemplate = useCallback(
+    (order: OrderItemRow) => {
+      setTemplateTarget({ kind: "ORDER", order });
+    },
+    []
+  );
+
+  const handleOpenQuotationTemplate = useCallback(
+    (quotation: QuotationItemRow) => {
+      setTemplateTarget({ kind: "QUOTATION", quotation });
+    },
+    []
+  );
 
   async function handleSendTemplateSubmit(
     payload: TemplateSendPayload
@@ -539,45 +513,51 @@ export function OrdersClient({
     setVisibleQuotationsCount(50);
   }, [statusFilter, query]);
 
-  const filteredOrders = data.orders.filter((o) => {
-    if (
-      statusFilter !== "ALL" &&
-      normalizeStageKey(o.orderstatus) !== statusFilter
-    ) {
-      return false;
-    }
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return [
-      o.orderno,
-      o.externalOrderId !== null ? String(o.externalOrderId) : "",
-      o.custname,
-      o.custmobile,
-      o.itemname,
-      o.salesperson,
-      o.courierName,
-      o.awbNo,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(q);
-  });
+  const normalizedQuery = useMemo(() => query.trim().toLowerCase(), [query]);
 
-  const filteredQuotations = data.quotations.filter((qt) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return [
-      qt.custname,
-      qt.custmobile,
-      qt.quotationLink,
-      qt.quotationNo,
-      qt.salesperson,
-      qt.notes,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(q);
-  });
+  const filteredOrders = useMemo(() => {
+    if (activeTab !== "ORDERS") return [];
+    return data.orders.filter((o) => {
+      if (
+        statusFilter !== "ALL" &&
+        normalizeStageKey(o.orderstatus) !== statusFilter
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return [
+        o.orderno,
+        o.externalOrderId !== null ? String(o.externalOrderId) : "",
+        o.custname,
+        o.custmobile,
+        o.itemname,
+        o.salesperson,
+        o.courierName,
+        o.awbNo,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedQuery);
+    });
+  }, [activeTab, data.orders, statusFilter, normalizedQuery]);
+
+  const filteredQuotations = useMemo(() => {
+    if (activeTab !== "QUOTATIONS") return [];
+    return data.quotations.filter((qt) => {
+      if (!normalizedQuery) return true;
+      return [
+        qt.custname,
+        qt.custmobile,
+        qt.quotationLink,
+        qt.quotationNo,
+        qt.salesperson,
+        qt.notes,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedQuery);
+    });
+  }, [activeTab, data.quotations, normalizedQuery]);
 
   const visibleOrders = useMemo(
     () => filteredOrders.slice(0, visibleOrdersCount),
@@ -642,10 +622,7 @@ export function OrdersClient({
 
           <button
             type="button"
-            onClick={() => {
-              setAddOrderError("");
-              setShowAddOrder(true);
-            }}
+            onClick={handleOpenAddOrder}
             className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -784,32 +761,30 @@ export function OrdersClient({
             <TableRowsSkeleton rows={5} />
           </div>
         ) : activeTab === "ORDERS" ? (
-          <>
-            {/* Mobile & Tablet Cards (< xl) */}
-            <div className="xl:hidden divide-y divide-neutral-200">
-              {visibleOrders.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    title="No orders match"
-                    description="Orders synced from your billing software or added by your team will appear here."
-                    icon={<ClipboardList className="w-7 h-7 text-neutral-500" />}
-                    isCompact
-                    actions={
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAddOrderError("");
-                          setShowAddOrder(true);
-                        }}
-                        className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Order</span>
-                      </button>
-                    }
-                  />
-                </div>
-              ) : (
+          !isDesktopXl ? (
+            <>
+              {/* Mobile & Tablet Cards (< xl) */}
+              <div className="divide-y divide-neutral-200">
+                {visibleOrders.length === 0 ? (
+                  <div className="p-6">
+                    <EmptyState
+                      title="No orders match"
+                      description="Orders synced from your billing software or added by your team will appear here."
+                      icon={<ClipboardList className="w-7 h-7 text-neutral-500" />}
+                      isCompact
+                      actions={
+                        <button
+                          type="button"
+                          onClick={handleOpenAddOrder}
+                          className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Order</span>
+                        </button>
+                      }
+                    />
+                  </div>
+                ) : (
                 visibleOrders.map((o) => (
                   <div key={o.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
@@ -868,41 +843,35 @@ export function OrdersClient({
                   </div>
                 ))
               )}
-            </div>
-
-            {/* Desktop Virtualized Orders Table (xl+) */}
+              </div>
+              {filteredOrders.length > visibleOrders.length && (
+                <div className="p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleOrdersCount((prev) => prev + 50)}
+                    className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+                  >
+                    Show more orders (showing {visibleOrders.length} of {filteredOrders.length})
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
             <VirtualizedOrdersDesktopTable
               orders={filteredOrders}
               canDownloadPdf={Boolean(
                 data.apiIntegration?.canViewFullKey ||
                   data.apiIntegration?.canRotateApiKey
               )}
-              onOpenAddOrder={() => {
-                setAddOrderError("");
-                setShowAddOrder(true);
-              }}
-              onOpenDetails={(o) => {
-                setDetailError("");
-                setSelectedOrder(o);
-              }}
-              onOpenTemplate={(o) => setTemplateTarget({ kind: "ORDER", order: o })}
+              onOpenAddOrder={handleOpenAddOrder}
+              onOpenDetails={handleOpenDetails}
+              onOpenTemplate={handleOpenOrderTemplate}
             />
-            {filteredOrders.length > visibleOrders.length && (
-              <div className="xl:hidden p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => setVisibleOrdersCount((prev) => prev + 50)}
-                  className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
-                >
-                  Show more orders (showing {visibleOrders.length} of {filteredOrders.length})
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
+          )
+        ) : !isDesktopXl ? (
           <>
             {/* Mobile & Tablet Quotation Cards (< xl) */}
-            <div className="xl:hidden divide-y divide-neutral-200">
+            <div className="divide-y divide-neutral-200">
               {visibleQuotations.length === 0 ? (
                 <div className="p-6">
                   <EmptyState
@@ -957,16 +926,8 @@ export function OrdersClient({
                 ))
               )}
             </div>
-
-            {/* Desktop Virtualized Quotations Table (xl+) */}
-            <VirtualizedQuotationsDesktopTable
-              quotations={filteredQuotations}
-              copiedKey={copiedKey}
-              onCopy={handleCopy}
-              onOpenTemplate={(qt) => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
-            />
             {filteredQuotations.length > visibleQuotations.length && (
-              <div className="xl:hidden p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
+              <div className="p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
                 <button
                   type="button"
                   onClick={() => setVisibleQuotationsCount((prev) => prev + 50)}
@@ -977,25 +938,34 @@ export function OrdersClient({
               </div>
             )}
           </>
+        ) : (
+          <VirtualizedQuotationsDesktopTable
+            quotations={filteredQuotations}
+            copiedKey={copiedKey}
+            onCopy={handleCopy}
+            onOpenTemplate={handleOpenQuotationTemplate}
+          />
         )}
       </div>
 
-      <OrderDetailModal
-        order={selectedOrder}
-        approvedTemplates={data.approvedTemplates}
-        saving={savingOrder}
-        error={detailError}
-        onClose={() => {
-          setDetailError("");
-          setSelectedOrder(null);
-        }}
-        onSaveUpdate={handleSaveOrderUpdate}
-        onOpenSendTemplate={(order, targetStage) => {
-          setDetailError("");
-          setSelectedOrder(null);
-          setTemplateTarget({ kind: "ORDER", order, targetStage });
-        }}
-      />
+      {selectedOrder && (
+        <OrderDetailModal
+          order={selectedOrder}
+          approvedTemplates={data.approvedTemplates}
+          saving={savingOrder}
+          error={detailError}
+          onClose={() => {
+            setDetailError("");
+            setSelectedOrder(null);
+          }}
+          onSaveUpdate={handleSaveOrderUpdate}
+          onOpenSendTemplate={(order, targetStage) => {
+            setDetailError("");
+            setSelectedOrder(null);
+            setTemplateTarget({ kind: "ORDER", order, targetStage });
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmRotateOpen}
@@ -1073,265 +1043,14 @@ export function OrdersClient({
         />
       )}
 
-      {showAddOrder &&
-        (() => {
-          const addModal = (
-            <div
-              onMouseDown={(e) => {
-                addModalMouseDownOnBackdropRef.current = e.target === e.currentTarget;
-              }}
-              onClick={(e) => {
-                if (
-                  addModalMouseDownOnBackdropRef.current &&
-                  e.target === e.currentTarget &&
-                  !savingOrder
-                ) {
-                  setShowAddOrder(false);
-                }
-                addModalMouseDownOnBackdropRef.current = false;
-              }}
-              className="fixed inset-0 z-[900] bg-neutral-900/50 backdrop-blur-[2px] cc-backdrop-in flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="add-order-modal-title"
-            >
-              <form
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={handleCreateManualOrder}
-                className="w-full sm:max-w-xl max-h-[88dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 shadow-2xl overflow-hidden cc-modal-in text-xs"
-              >
-                <div className="px-5 py-3.5 border-b border-neutral-200 bg-neutral-100 flex items-center justify-between shrink-0">
-                  <h3
-                    id="add-order-modal-title"
-                    className="font-display text-sm font-semibold text-neutral-900 flex items-center gap-2"
-                  >
-                    <Truck className="w-4 h-4 text-[#008069]" />
-                    <span>Add New Order</span>
-                  </h3>
-                  <button
-                    type="button"
-                    disabled={savingOrder}
-                    onClick={() => setShowAddOrder(false)}
-                    className="min-w-[44px] min-h-[44px] sm:min-w-9 sm:min-h-9 inline-flex items-center justify-center rounded-lg hover:bg-neutral-200/70 text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
-                    aria-label="Close add order modal"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex-1 min-h-0 overflow-y-auto scroll-contain p-5 space-y-4">
-                  {addOrderError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 flex items-start gap-2"
-                    >
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-                      <span>{addOrderError}</span>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="add-order-orderno" className="block font-medium text-neutral-700 mb-1">
-                  Order Number *
-                </label>
-                <input
-                  id="add-order-orderno"
-                  ref={addOrderNoRef}
-                  type="text"
-                  required
-                  value={addForm.orderno}
-                  onChange={(e) => setAddForm({ ...addForm, orderno: e.target.value })}
-                  placeholder="ORD-2026-101"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-ext-id" className="block font-medium text-neutral-700 mb-1">
-                  Billing Software Order ID (optional)
-                </label>
-                <input
-                  id="add-order-ext-id"
-                  type="number"
-                  value={addForm.id}
-                  onChange={(e) => setAddForm({ ...addForm, id: e.target.value })}
-                  placeholder="1042"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-custname" className="block font-medium text-neutral-700 mb-1">
-                  Customer Name *
-                </label>
-                <input
-                  id="add-order-custname"
-                  type="text"
-                  required
-                  value={addForm.custname}
-                  onChange={(e) => setAddForm({ ...addForm, custname: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-custmobile" className="block font-medium text-neutral-700 mb-1">
-                  Customer Mobile *
-                </label>
-                <input
-                  id="add-order-custmobile"
-                  type="tel"
-                  required
-                  value={addForm.custmobile}
-                  onChange={(e) => setAddForm({ ...addForm, custmobile: e.target.value })}
-                  placeholder="9848012345"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor="add-order-itemname" className="block font-medium text-neutral-700 mb-1">
-                  Item Name *
-                </label>
-                <input
-                  id="add-order-itemname"
-                  type="text"
-                  required
-                  value={addForm.itemname}
-                  onChange={(e) => setAddForm({ ...addForm, itemname: e.target.value })}
-                  placeholder="Clear Acrylic Podium CCP-053"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-qty" className="block font-medium text-neutral-700 mb-1">
-                  Quantity
-                </label>
-                <input
-                  id="add-order-qty"
-                  type="text"
-                  value={addForm.qty}
-                  onChange={(e) => setAddForm({ ...addForm, qty: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-ordamt" className="block font-medium text-neutral-700 mb-1">
-                  Order Amount (₹)
-                </label>
-                <input
-                  id="add-order-ordamt"
-                  type="text"
-                  value={addForm.ordamt}
-                  onChange={(e) => {
-                    const nextOrd = e.target.value;
-                    const nextDue = computeDueAmount(nextOrd, addForm.paidamt, addForm.dueamt);
-                    setAddForm({ ...addForm, ordamt: nextOrd, dueamt: nextDue });
-                  }}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-paidamt" className="block font-medium text-neutral-700 mb-1">
-                  Paid Amount (₹)
-                </label>
-                <input
-                  id="add-order-paidamt"
-                  type="text"
-                  value={addForm.paidamt}
-                  onChange={(e) => {
-                    const nextPaid = e.target.value;
-                    const nextDue = computeDueAmount(addForm.ordamt, nextPaid, addForm.dueamt);
-                    setAddForm({ ...addForm, paidamt: nextPaid, dueamt: nextDue });
-                  }}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-dueamt" className="block font-medium text-neutral-700 mb-1">
-                  Due Amount (₹)
-                </label>
-                <input
-                  id="add-order-dueamt"
-                  type="text"
-                  value={addForm.dueamt}
-                  onChange={(e) => setAddForm({ ...addForm, dueamt: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-salesperson" className="block font-medium text-neutral-700 mb-1">
-                  Salesperson
-                </label>
-                <input
-                  id="add-order-salesperson"
-                  type="text"
-                  value={addForm.salesperson}
-                  onChange={(e) => setAddForm({ ...addForm, salesperson: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-dispatchdate" className="block font-medium text-neutral-700 mb-1">
-                  Dispatch Date
-                </label>
-                <input
-                  id="add-order-dispatchdate"
-                  type="date"
-                  value={addForm.dispatchdate}
-                  onChange={(e) => setAddForm({ ...addForm, dispatchdate: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-              <div>
-                <label htmlFor="add-order-courier" className="block font-medium text-neutral-700 mb-1">
-                  Courier Name
-                </label>
-                <input
-                  id="add-order-courier"
-                  type="text"
-                  value={addForm.courierName}
-                  onChange={(e) => setAddForm({ ...addForm, courierName: e.target.value })}
-                  placeholder="Delhivery"
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                />
-              </div>
-                  <div>
-                    <label htmlFor="add-order-awb" className="block font-medium text-neutral-700 mb-1">
-                      Courier Tracking Number (AWB / LR)
-                    </label>
-                    <input
-                      id="add-order-awb"
-                      type="text"
-                      value={addForm.awbNo}
-                      onChange={(e) => setAddForm({ ...addForm, awbNo: e.target.value })}
-                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus-visible:border-[#008069]"
-                    />
-                  </div>
-                </div>
-
-                </div>
-
-                <div className="px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] border-t border-neutral-200 bg-neutral-50/80 flex justify-end gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={savingOrder}
-                    onClick={() => setShowAddOrder(false)}
-                    className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingOrder}
-                    className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
-                  >
-                    {savingOrder ? "Saving..." : "Save Order"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          );
-          return typeof document === "undefined"
-            ? addModal
-            : createPortal(addModal, document.body);
-        })()}
+      {showAddOrder && (
+        <AddOrderModal
+          open={showAddOrder}
+          onClose={handleCloseAddOrder}
+          onCreated={handleOrderCreated}
+          onErrorToast={handleErrorToast}
+        />
+      )}
     </div>
   );
 }
