@@ -126,6 +126,24 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
     [queryClient, refetchContacts]
   );
 
+  const applyOptimisticContactsPatch = useCallback(
+    (updater: (prev: ContactsPayload) => ContactsPayload) => {
+      const snapshots = queryClient.getQueriesData<ContactsPayload>({
+        queryKey: dashboardKeys.contactsRoot,
+      });
+      queryClient.setQueriesData<ContactsPayload>(
+        { queryKey: dashboardKeys.contactsRoot },
+        (prev) => (prev ? updater(prev) : prev)
+      );
+      return () => {
+        for (const [key, value] of snapshots) {
+          queryClient.setQueryData(key, value);
+        }
+      };
+    },
+    [queryClient]
+  );
+
   const resetFilters = useCallback(() => {
     setSearchQuery("");
     setStageFilter("ALL");
@@ -355,6 +373,36 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
       e.preventDefault();
       if (!drawerDetail) return;
       const finalTags = tagsOverride ?? drawerDetail.tags;
+      const prevDrawer = drawerDetail;
+      const rollback = applyOptimisticContactsPatch((prev) => ({
+        ...prev,
+        contacts: prev.contacts.map((item) =>
+          item.id === drawerDetail.id || item.phone === drawerDetail.phone
+            ? {
+                ...item,
+                name: drawerDetail.name,
+                email: drawerDetail.email,
+                companyName: drawerDetail.companyName,
+                designation: drawerDetail.designation,
+                organizationType: drawerDetail.organizationType,
+                city: drawerDetail.city,
+                state: drawerDetail.state,
+                country: drawerDetail.country,
+                gstNumber: drawerDetail.gstNumber,
+                stage: drawerDetail.stage,
+                acrioSegment: drawerDetail.acrioSegment,
+                tags: finalTags,
+                groups: drawerDetail.groups,
+                optInMarketing: drawerDetail.optInMarketing,
+                optOutReason: drawerDetail.optOutReason,
+                preferredStaffId: drawerDetail.preferredStaffId || "",
+                preferredStaffName: drawerDetail.preferredStaffName || "",
+                notes: drawerDetail.notes,
+              }
+            : item
+        ),
+      }));
+      setDrawerDetail((prev) => (prev ? { ...prev, tags: finalTags } : prev));
       setSavingDrawer(true);
       try {
         const res = await fetch("/api/contacts", {
@@ -385,26 +433,61 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.ok) {
-          setDrawerDetail((prev) =>
-            prev ? { ...prev, tags: finalTags } : prev
-          );
           showNotice("Saved contact profile.");
-          await loadContacts(true);
+          void loadContacts(true);
         } else {
+          rollback();
+          setDrawerDetail(prevDrawer);
           showNotice(json.error || "Could not update contact.");
         }
       } catch {
+        rollback();
+        setDrawerDetail(prevDrawer);
         showNotice("Network error while saving contact.");
       } finally {
         setSavingDrawer(false);
       }
     },
-    [drawerDetail, loadContacts, showNotice]
+    [applyOptimisticContactsPatch, drawerDetail, loadContacts, showNotice]
   );
 
   const handleQuickToggleOptIn = useCallback(
     async (c: ContactItem) => {
       const nextVal = !c.optInMarketing;
+      const rollback = applyOptimisticContactsPatch((prev) => {
+        const delta = nextVal ? 1 : -1;
+        return {
+          ...prev,
+          kpis: {
+            ...prev.kpis,
+            optedInCount: Math.max(0, prev.kpis.optedInCount + delta),
+            optedOutCount: Math.max(0, prev.kpis.optedOutCount - delta),
+          },
+          contacts: prev.contacts.map((item) =>
+            item.id === c.id || item.phone === c.phone
+              ? {
+                  ...item,
+                  optInMarketing: nextVal,
+                  optOutReason: nextVal ? "" : "Opted out in Contacts",
+                }
+              : item
+          ),
+        };
+      });
+      setDrawerDetail((prev) =>
+        prev && (prev.id === c.id || prev.phone === c.phone)
+          ? {
+              ...prev,
+              optInMarketing: nextVal,
+              optOutReason: nextVal ? "" : "Opted out in Contacts",
+            }
+          : prev
+      );
+      showNotice(
+        nextVal
+          ? `${c.name} marked opted-in for broadcasts.`
+          : `${c.name} marked opted-out (Do Not Disturb).`
+      );
       try {
         const res = await fetch("/api/contacts", {
           method: "POST",
@@ -418,20 +501,27 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.ok) {
-          showNotice(
-            nextVal
-              ? `${c.name} marked opted-in for broadcasts.`
-              : `${c.name} marked opted-out (Do Not Disturb).`
-          );
-          await loadContacts(true);
+          void loadContacts(true);
         } else {
+          rollback();
+          setDrawerDetail((prev) =>
+            prev && (prev.id === c.id || prev.phone === c.phone)
+              ? { ...prev, optInMarketing: c.optInMarketing, optOutReason: c.optOutReason }
+              : prev
+          );
           showNotice(json.error || "Could not update broadcast preference.");
         }
       } catch {
+        rollback();
+        setDrawerDetail((prev) =>
+          prev && (prev.id === c.id || prev.phone === c.phone)
+            ? { ...prev, optInMarketing: c.optInMarketing, optOutReason: c.optOutReason }
+            : prev
+        );
         showNotice("Network error while updating broadcast preference.");
       }
     },
-    [loadContacts, showNotice]
+    [applyOptimisticContactsPatch, loadContacts, showNotice]
   );
 
   const handleBulkImport = useCallback(
@@ -566,31 +656,66 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const runBulkAction = useCallback(
     async (payload: Record<string, unknown>, successMsg: string) => {
       if (selectedIds.length === 0) return;
+      const targetIds = [...selectedIds];
+      const idSet = new Set(targetIds);
+      const sub = String(payload.subAction || "");
+      const rollback = applyOptimisticContactsPatch((prev) => {
+        if (sub === "delete") {
+          return {
+            ...prev,
+            kpis: {
+              ...prev.kpis,
+              totalContacts: Math.max(0, prev.kpis.totalContacts - targetIds.length),
+            },
+            contacts: prev.contacts.filter((c) => !idSet.has(c.id)),
+          };
+        }
+        return {
+          ...prev,
+          contacts: prev.contacts.map((c) => {
+            if (!idSet.has(c.id)) return c;
+            if (sub === "opt_in") return { ...c, optInMarketing: true, optOutReason: "" };
+            if (sub === "opt_out") return { ...c, optInMarketing: false };
+            if (sub === "set_stage" && typeof payload.stage === "string") {
+              return { ...c, stage: payload.stage };
+            }
+            return c;
+          }),
+        };
+      });
+      if (sub === "delete") {
+        setSelectedIds([]);
+      }
+      showNotice(successMsg);
       try {
         const res = await fetch("/api/contacts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "bulk_action",
-            contactIds: selectedIds,
+            contactIds: targetIds,
             ...payload,
           }),
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.ok) {
-          showNotice(successMsg);
-          if (payload.subAction === "delete") {
-            setSelectedIds([]);
-          }
-          await loadContacts(true);
+          void loadContacts(true);
         } else {
+          rollback();
+          if (sub === "delete") {
+            setSelectedIds(targetIds);
+          }
           showNotice(json.error || "Could not complete bulk action.");
         }
       } catch {
+        rollback();
+        if (sub === "delete") {
+          setSelectedIds(targetIds);
+        }
         showNotice("Network error while running bulk action.");
       }
     },
-    [selectedIds, loadContacts, showNotice]
+    [applyOptimisticContactsPatch, selectedIds, loadContacts, showNotice]
   );
 
   const handlePushToBroadcastList = useCallback(

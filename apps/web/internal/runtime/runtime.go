@@ -86,6 +86,9 @@ var (
 
 	extInvalidatorMu sync.RWMutex
 	extInvalidatorFn func(a *App, eventType string)
+
+	startupWarmersMu sync.Mutex
+	startupWarmers   []func(a *App)
 )
 
 // RegisterExternalEventInvalidator registers a callback invoked whenever an external worker event arrives over Redis Pub/Sub.
@@ -93,6 +96,34 @@ func RegisterExternalEventInvalidator(fn func(a *App, eventType string)) {
 	extInvalidatorMu.Lock()
 	extInvalidatorFn = fn
 	extInvalidatorMu.Unlock()
+}
+
+// RegisterStartupWarmer registers a non-blocking warm-up callback executed once the shared runtime is ready.
+func RegisterStartupWarmer(fn func(a *App)) {
+	if fn == nil {
+		return
+	}
+	startupWarmersMu.Lock()
+	startupWarmers = append(startupWarmers, fn)
+	existing := sharedApp
+	startupWarmersMu.Unlock()
+	if existing != nil {
+		go fn(existing)
+	}
+}
+
+func runStartupWarmers(app *App) {
+	if app == nil {
+		return
+	}
+	startupWarmersMu.Lock()
+	fns := append([]func(a *App){}, startupWarmers...)
+	startupWarmersMu.Unlock()
+	for _, fn := range fns {
+		if fn != nil {
+			go fn(app)
+		}
+	}
 }
 
 func attachExternalEventInvalidator(app *App) {
@@ -172,6 +203,7 @@ func Shared() *App {
 			SessionCache:  make(map[string]cachedSessionEntry),
 		}
 		attachExternalEventInvalidator(sharedApp)
+		go runStartupWarmers(sharedApp)
 	})
 	return sharedApp
 }

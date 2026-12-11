@@ -684,6 +684,9 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 		}
 		attTransByMsgID[capItem.MessageID][idxKey] = tr
 	}
+	if translatedCount > 0 {
+		invalidateConversationDetailCachePG(a, ac.ID)
+	}
 
 	var customerLang any
 	if det := detectConversationCustomerLangPG(ctx, a, ac.ID); det != nil {
@@ -1014,6 +1017,7 @@ func handleConvTranscribeVoiceNotePG(ctx context.Context, a *runtime.App, w http
 	meta["voiceTranscript"] = nextVT
 	mb, _ := json.Marshal(meta)
 	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), msgID)
+	invalidateConversationDetailCachePG(a, ac.ID)
 	if a.Hub != nil {
 		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID})
 	}
@@ -1211,6 +1215,7 @@ func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.R
 	meta["extractedSpecs"] = specs
 	mb, _ := json.Marshal(meta)
 	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), msgID)
+	invalidateConversationDetailCachePG(a, ac.ID)
 	if a.Hub != nil {
 		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID})
 	}

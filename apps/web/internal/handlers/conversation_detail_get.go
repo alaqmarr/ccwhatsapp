@@ -766,20 +766,54 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 	}
 
 	shouldClearUnread := !isPrefetch && unreadCount > 0
-	bundle, errCode, errMsg := loadConversationDetailBundleByRowPG(
-		ctx, a, r,
-		cID, custPhone, custName, status, priority, smartCat,
-		asgStaffID, asgStaffName, asgTeamID, asgTeamName,
-		escLevel, waitingSince, lastRespSecs, escalatedAt,
-		resSummary, resByName, winExpiresAt, collabsJSON,
-		pinnedAt,
-		includeDrawer, shouldClearUnread,
-	)
-	if errCode != 0 {
-		runtime.WriteJSON(w, errCode, map[string]any{"ok": false, "error": errMsg})
+	if shouldClearUnread {
+		invalidateConversationDetailCachePG(a, id)
+		bundle, errCode, errMsg := loadConversationDetailBundleByRowPG(
+			ctx, a, r,
+			cID, custPhone, custName, status, priority, smartCat,
+			asgStaffID, asgStaffName, asgTeamID, asgTeamName,
+			escLevel, waitingSince, lastRespSecs, escalatedAt,
+			resSummary, resByName, winExpiresAt, collabsJSON,
+			pinnedAt,
+			includeDrawer, true,
+		)
+		if errCode != 0 {
+			runtime.WriteJSON(w, errCode, map[string]any{"ok": false, "error": errMsg})
+			return
+		}
+		runtime.WriteJSON(w, http.StatusOK, bundle)
 		return
 	}
-	runtime.WriteJSON(w, http.StatusOK, bundle)
+
+	cKey := fmt.Sprintf("convdetail:%s%s|d=%v", poolCacheKeyPrefix(a), id, includeDrawer)
+	var (
+		failCode int
+		failMsg  string
+	)
+	if getOrComputeJSONCache(ctx, w, cKey, 3*time.Second, func(bgCtx context.Context) (any, error) {
+		bundle, errCode, errMsg := loadConversationDetailBundleByRowPG(
+			bgCtx, a, r,
+			cID, custPhone, custName, status, priority, smartCat,
+			asgStaffID, asgStaffName, asgTeamID, asgTeamName,
+			escLevel, waitingSince, lastRespSecs, escalatedAt,
+			resSummary, resByName, winExpiresAt, collabsJSON,
+			pinnedAt,
+			includeDrawer, false,
+		)
+		if errCode != 0 {
+			failCode = errCode
+			failMsg = errMsg
+			return nil, fmt.Errorf("detail load failed: %d %s", errCode, errMsg)
+		}
+		return bundle, nil
+	}) {
+		return
+	}
+	if failCode != 0 {
+		runtime.WriteJSON(w, failCode, map[string]any{"ok": false, "error": failMsg})
+		return
+	}
+	runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not load conversation detail."})
 }
 
 func loadConversationDetailBundlePG(

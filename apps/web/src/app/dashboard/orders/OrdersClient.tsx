@@ -10,7 +10,6 @@ import {
   ClipboardList,
   Copy,
   Download,
-  ExternalLink,
   FileSpreadsheet,
   FileText,
   KeyRound,
@@ -24,17 +23,10 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import {
-  Table,
-  pixel,
-  proportional,
-  type TableColumn,
-} from "@astryxdesign/core/Table";
-import {
   ConfirmDialog,
   ElementErrorState,
   TableRowsSkeleton,
   WhatsAppLogoIcon,
-  formatDateTimeShortIst,
 } from "@cc/ui";
 import {
   TemplateSendDialog,
@@ -56,10 +48,13 @@ import {
 import { OrderDetailModal } from "./OrderDetailModal";
 import { OrdersApiGuidePanel } from "./OrdersApiGuidePanel";
 import {
+  VirtualizedOrdersDesktopTable,
+  VirtualizedQuotationsDesktopTable,
+} from "./VirtualizedOrdersTable";
+import {
   ORDER_PROCESS_STEPS,
   computeDueAmount,
   formatMsgStatusLabel,
-  formatOrderSourceLabel,
   formatOrderStageLabel,
   msgStatusBadgeVariant,
   normalizeStageKey,
@@ -68,9 +63,6 @@ import {
   type OrdersDashboardPayload,
   type QuotationItemRow,
 } from "./orders-types";
-
-type OrderTableRow = OrderItemRow & Record<string, unknown>;
-type QuotationTableRow = QuotationItemRow & Record<string, unknown>;
 
 export function OrdersClient({
   initialData,
@@ -596,284 +588,6 @@ export function OrdersClient({
     [filteredQuotations, visibleQuotationsCount]
   );
 
-  const orderColumns = useMemo<TableColumn<OrderTableRow>[]>(
-    () => [
-      {
-        key: "orderno",
-        header: "Order No",
-        width: pixel(128),
-        renderCell: (o) => (
-          <div className="min-w-0 space-y-0.5">
-            <div className="font-mono font-bold text-neutral-900 truncate" title={o.orderno}>
-              {o.orderno}
-            </div>
-            <div className="text-[11px] text-neutral-500 font-mono truncate">
-              {o.externalOrderId !== null ? `ID #${o.externalOrderId}` : formatOrderSourceLabel(o.source)}
-            </div>
-          </div>
-        ),
-      },
-      {
-        key: "custname",
-        header: "Customer",
-        width: proportional(1.2, { minWidth: 145 }),
-        renderCell: (o) => (
-          <div className="min-w-0 space-y-0.5">
-            <div className="font-semibold text-neutral-900 truncate" title={o.custname}>
-              {o.custname}
-            </div>
-            <div className="font-mono text-[11px] text-neutral-500 tabular-nums truncate">
-              {o.custmobile}
-            </div>
-            {o.salesperson && (
-              <div className="text-[11px] text-neutral-500 truncate">
-                By {o.salesperson}
-              </div>
-            )}
-          </div>
-        ),
-      },
-      {
-        key: "itemname",
-        header: "Item & Qty",
-        width: proportional(1.4, { minWidth: 160 }),
-        renderCell: (o) => (
-          <div className="min-w-0 space-y-0.5">
-            <div className="text-neutral-900 font-medium truncate" title={o.itemname}>
-              {o.itemname}
-            </div>
-            <div className="text-[11px] text-neutral-500 tabular-nums">
-              Qty: {o.qty}
-            </div>
-          </div>
-        ),
-      },
-      {
-        key: "ordamt",
-        header: "Amounts (₹)",
-        width: pixel(118),
-        renderCell: (o) => (
-          <div className="font-mono text-[11.5px] tabular-nums space-y-0.5">
-            <div className="font-bold text-neutral-900">₹{o.ordamt}</div>
-            <div className="text-emerald-700">Paid: ₹{o.paidamt}</div>
-            <div className={Number(o.dueamt) > 0 ? "text-amber-700 font-semibold" : "text-neutral-500"}>
-              Due: ₹{o.dueamt}
-            </div>
-          </div>
-        ),
-      },
-      {
-        key: "dispatch",
-        header: "Dispatch & Courier",
-        width: proportional(1.1, { minWidth: 140 }),
-        renderCell: (o) => (
-          <div className="min-w-0 space-y-0.5">
-            <div className="text-neutral-800 font-medium truncate" title={o.courierName || "Courier not set"}>
-              {o.courierName || "Courier not set"}
-            </div>
-            {o.awbNo && (
-              <div className="font-mono text-[11px] text-[#008069] truncate" title={o.awbNo}>
-                AWB: {o.awbNo}
-              </div>
-            )}
-            {o.dispatchdate && (
-              <div className="text-[11px] text-neutral-500 font-mono tabular-nums">
-                {o.dispatchdate}
-              </div>
-            )}
-          </div>
-        ),
-      },
-      {
-        key: "orderstatus",
-        header: "Order Status",
-        width: pixel(118),
-        renderCell: (o) => (
-          <Badge
-            variant={orderStageBadgeVariant(o.orderstatus)}
-            label={formatOrderStageLabel(o.orderstatus)}
-          />
-        ),
-      },
-      {
-        key: "msgstatus",
-        header: "Msg Status",
-        width: pixel(96),
-        renderCell: (o) => (
-          <Badge
-            variant={msgStatusBadgeVariant(o.msgstatus)}
-            label={formatMsgStatusLabel(o.msgstatus)}
-          />
-        ),
-      },
-      {
-        key: "actions",
-        header: "Actions",
-        width: pixel(210),
-        align: "end",
-        renderCell: (o) => (
-          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-            <button
-              type="button"
-              onClick={() => {
-                setDetailError("");
-                setSelectedOrder(o);
-              }}
-              className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
-            >
-              Details
-            </button>
-            <button
-              type="button"
-              onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-              className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer"
-            >
-              <WhatsAppLogoIcon className="w-3 h-3" />
-              <span>Template</span>
-            </button>
-            {o.conversationId && (
-              <Link
-                href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
-                title="Open WhatsApp Chat"
-                aria-label={`Open WhatsApp chat for ${o.custname}`}
-                className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069] shrink-0"
-              >
-                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
-        ),
-      },
-    ],
-    []
-  );
-
-  const quotationColumns = useMemo<TableColumn<QuotationTableRow>[]>(
-    () => [
-      {
-        key: "custname",
-        header: "Customer",
-        width: proportional(1.15, { minWidth: 145 }),
-        renderCell: (qt) => (
-          <div className="min-w-0 space-y-0.5">
-            <div className="font-semibold text-neutral-900 truncate" title={qt.custname}>
-              {qt.custname}
-            </div>
-            <div className="font-mono text-[11px] text-neutral-500 tabular-nums truncate">
-              {qt.custmobile}
-            </div>
-          </div>
-        ),
-      },
-      {
-        key: "quotationLink",
-        header: "Quotation Link",
-        width: proportional(1.8, { minWidth: 205 }),
-        renderCell: (qt) => (
-          <div className="flex items-center gap-1.5 min-w-0">
-            <a
-              href={qt.quotationLink}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[#008069] hover:underline truncate min-w-0"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{qt.quotationLink}</span>
-              <ExternalLink className="w-3 h-3 shrink-0" />
-            </a>
-            <button
-              type="button"
-              onClick={() => handleCopy(qt.id, qt.quotationLink)}
-              title="Copy quotation link"
-              aria-label="Copy quotation link"
-              className="min-w-8 min-h-8 inline-flex items-center justify-center rounded hover:bg-neutral-100 text-neutral-500 hover:text-neutral-900 cursor-pointer shrink-0"
-            >
-              {copiedKey === qt.id ? (
-                <Check className="w-3 h-3 text-[#008069]" />
-              ) : (
-                <Copy className="w-3 h-3" />
-              )}
-            </button>
-          </div>
-        ),
-      },
-      {
-        key: "info",
-        header: "Quotation Info",
-        width: proportional(1.15, { minWidth: 145 }),
-        renderCell: (qt) => (
-          <div className="min-w-0 space-y-0.5">
-            {qt.quotationNo && (
-              <div className="font-mono font-semibold text-neutral-800 truncate">
-                {qt.quotationNo}
-              </div>
-            )}
-            {qt.amount && (
-              <div className="text-[11px] font-mono text-neutral-700 tabular-nums">
-                ₹{qt.amount}
-              </div>
-            )}
-            {qt.notes && (
-              <div className="text-[11px] text-neutral-500 truncate" title={qt.notes}>
-                {qt.notes}
-              </div>
-            )}
-          </div>
-        ),
-      },
-      {
-        key: "msgstatus",
-        header: "Msg Status",
-        width: pixel(105),
-        renderCell: (qt) => (
-          <Badge
-            variant={msgStatusBadgeVariant(qt.msgstatus)}
-            label={formatMsgStatusLabel(qt.msgstatus)}
-          />
-        ),
-      },
-      {
-        key: "createdAt",
-        header: "Received",
-        width: pixel(145),
-        renderCell: (qt) => (
-          <span className="text-[11px] text-neutral-500 tabular-nums whitespace-nowrap">
-            {formatDateTimeShortIst(qt.createdAt)}
-          </span>
-        ),
-      },
-      {
-        key: "actions",
-        header: "Actions",
-        width: pixel(175),
-        align: "end",
-        renderCell: (qt) => (
-          <div className="flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
-              className="cc-btn cc-btn-sm cc-btn-primary text-[11px] cursor-pointer"
-            >
-              <WhatsAppLogoIcon className="w-3 h-3" />
-              <span>Template</span>
-            </button>
-            {qt.conversationId && (
-              <Link
-                href={`/dashboard/inbox?chat=${encodeURIComponent(qt.conversationId)}`}
-                title="Open WhatsApp Chat"
-                aria-label={`Open WhatsApp chat for ${qt.custname}`}
-                className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e7fce3] text-[#008069] shrink-0"
-              >
-                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
-        ),
-      },
-    ],
-    [copiedKey]
-  );
-
   return (
     <div className="w-full min-w-0 flex-1 px-4 sm:px-6 py-5 space-y-4 cc-page-in">
       {(refreshing || savingOrder) && (
@@ -1156,56 +870,25 @@ export function OrdersClient({
               )}
             </div>
 
-            {/* Desktop Astryx Fixed-Column Table (xl+) */}
-            <div className="hidden xl:block overflow-x-auto">
-              <div className="min-w-[960px]">
-              <Table
-                data={visibleOrders as OrderTableRow[]}
-                columns={orderColumns}
-                idKey="id"
-                density="balanced"
-                dividers="rows"
-                verticalAlign="top"
-                textOverflow="wrap"
-                hasHover
-                emptyState={
-                  <EmptyState
-                    title="No orders yet"
-                    description="Synced customer orders and tracking updates will appear here right away."
-                    icon={<ClipboardList className="w-8 h-8 text-neutral-500" />}
-                    actions={
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        {(data.apiIntegration?.canViewFullKey ||
-                          data.apiIntegration?.canRotateApiKey) && (
-                          <a
-                            href="/downloads/Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                            download="Classic-Concepts-Orders-Quotations-API-Guide.pdf"
-                            className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download Setup PDF</span>
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAddOrderError("");
-                            setShowAddOrder(true);
-                          }}
-                          className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Order</span>
-                        </button>
-                      </div>
-                    }
-                  />
-                }
-              />
-              </div>
-            </div>
+            {/* Desktop Virtualized Orders Table (xl+) */}
+            <VirtualizedOrdersDesktopTable
+              orders={filteredOrders}
+              canDownloadPdf={Boolean(
+                data.apiIntegration?.canViewFullKey ||
+                  data.apiIntegration?.canRotateApiKey
+              )}
+              onOpenAddOrder={() => {
+                setAddOrderError("");
+                setShowAddOrder(true);
+              }}
+              onOpenDetails={(o) => {
+                setDetailError("");
+                setSelectedOrder(o);
+              }}
+              onOpenTemplate={(o) => setTemplateTarget({ kind: "ORDER", order: o })}
+            />
             {filteredOrders.length > visibleOrders.length && (
-              <div className="p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
+              <div className="xl:hidden p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
                 <button
                   type="button"
                   onClick={() => setVisibleOrdersCount((prev) => prev + 50)}
@@ -1275,30 +958,15 @@ export function OrdersClient({
               )}
             </div>
 
-            {/* Desktop Astryx Fixed-Column Quotations Table (xl+) */}
-            <div className="hidden xl:block overflow-x-auto">
-              <div className="min-w-[900px]">
-              <Table
-                data={visibleQuotations as QuotationTableRow[]}
-                columns={quotationColumns}
-                idKey="id"
-                density="balanced"
-                dividers="rows"
-                verticalAlign="top"
-                textOverflow="wrap"
-                hasHover
-                emptyState={
-                  <EmptyState
-                    title="No quotations received yet"
-                    description="Quotations synced from your billing desk will appear here ready to send on WhatsApp."
-                    icon={<FileSpreadsheet className="w-8 h-8 text-neutral-500" />}
-                  />
-                }
-              />
-              </div>
-            </div>
+            {/* Desktop Virtualized Quotations Table (xl+) */}
+            <VirtualizedQuotationsDesktopTable
+              quotations={filteredQuotations}
+              copiedKey={copiedKey}
+              onCopy={handleCopy}
+              onOpenTemplate={(qt) => setTemplateTarget({ kind: "QUOTATION", quotation: qt })}
+            />
             {filteredQuotations.length > visibleQuotations.length && (
-              <div className="p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
+              <div className="xl:hidden p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
                 <button
                   type="button"
                   onClick={() => setVisibleQuotationsCount((prev) => prev + 50)}

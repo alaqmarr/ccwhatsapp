@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1454,5 +1455,88 @@ func TestDetectImageOrPdfMimeAndSiblingKeyFallback(t *testing.T) {
 	aKey, aSrc := resolveSharedAnthropicAPIKeyPG(context.Background(), app, "admin")
 	if aKey != "sk-ant-sibling-admin-888" || aSrc != "classicconcepts_env" {
 		t.Fatalf("expected admin sibling key, got (%q, %q)", aKey, aSrc)
+	}
+}
+
+func TestSWRCacheAndConversationInvalidation(t *testing.T) {
+	app := newStubApp(t)
+	prefix := poolCacheKeyPrefix(app)
+	key := "contacts:" + prefix + "test-swr"
+	swrRespCache.InvalidatePrefix("contacts:" + prefix)
+	t.Cleanup(func() {
+		swrRespCache.InvalidatePrefix("contacts:" + prefix)
+		jsonRespCache.InvalidatePrefix("convdetail:" + prefix)
+	})
+
+	var calls int64
+	compute := func(_ context.Context) (any, error) {
+		n := atomic.AddInt64(&calls, 1)
+		return map[string]any{"ok": true, "seq": n}, nil
+	}
+
+	// Cold miss computes synchronously
+	rec1 := httptest.NewRecorder()
+	if !getOrComputeJSONCacheSWR(context.Background(), rec1, key, 40*time.Millisecond, 2*time.Second, compute) {
+		t.Fatal("expected SWR cold compute to succeed")
+	}
+	if !strings.Contains(rec1.Body.String(), `"seq":1`) {
+		t.Fatalf("expected seq 1 on cold compute, got %s", rec1.Body.String())
+	}
+
+	// Fresh hit returns cached value without recomputing
+	rec2 := httptest.NewRecorder()
+	if !getOrComputeJSONCacheSWR(context.Background(), rec2, key, 40*time.Millisecond, 2*time.Second, compute) {
+		t.Fatal("expected fresh SWR hit")
+	}
+	if atomic.LoadInt64(&calls) != 1 {
+		t.Fatalf("expected calls=1 during fresh window, got %d", atomic.LoadInt64(&calls))
+	}
+
+	// Wait past freshTTL, stay inside staleTTL -> returns stale seq 1 immediately and refreshes asynchronously
+	time.Sleep(60 * time.Millisecond)
+	rec3 := httptest.NewRecorder()
+	if !getOrComputeJSONCacheSWR(context.Background(), rec3, key, 40*time.Millisecond, 2*time.Second, compute) {
+		t.Fatal("expected stale SWR hit")
+	}
+	if !strings.Contains(rec3.Body.String(), `"seq":1`) {
+		t.Fatalf("expected immediate stale seq 1 response, got %s", rec3.Body.String())
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && atomic.LoadInt64(&calls) < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if atomic.LoadInt64(&calls) < 2 {
+		t.Fatalf("expected background SWR refresh to increment calls to 2, got %d", atomic.LoadInt64(&calls))
+	}
+	rec4 := httptest.NewRecorder()
+	if !getOrComputeJSONCacheSWR(context.Background(), rec4, key, 1*time.Second, 2*time.Second, compute) {
+		t.Fatal("expected refreshed SWR hit")
+	}
+	if !strings.Contains(rec4.Body.String(), `"seq":2`) {
+		t.Fatalf("expected seq 2 after background SWR refresh, got %s", rec4.Body.String())
+	}
+
+	// Invalidate Contacts SWR clears cached entry
+	invalidateContactsCachePG(app)
+	if _, f, s := swrRespCache.Get(key); f || s {
+		t.Fatal("expected invalidateContactsCachePG to clear SWR entry")
+	}
+
+	// Conversation detail cache invalidation by conversation ID
+	cdKey1 := "convdetail:" + prefix + "conv_A|d=true"
+	cdKey2 := "convdetail:" + prefix + "conv_B|d=true"
+	jsonRespCache.Set(cdKey1, []byte(`{"id":"conv_A"}`), 3*time.Second)
+	jsonRespCache.Set(cdKey2, []byte(`{"id":"conv_B"}`), 3*time.Second)
+	invalidateConversationDetailCachePG(app, "conv_A")
+	if _, ok := jsonRespCache.Get(cdKey1); ok {
+		t.Fatal("expected conv_A detail cache entry to be invalidated")
+	}
+	if _, ok := jsonRespCache.Get(cdKey2); !ok {
+		t.Fatal("expected unrelated conv_B detail cache entry to remain warm")
+	}
+	invalidateConversationDrawerCachePG(app)
+	if _, ok := jsonRespCache.Get(cdKey2); ok {
+		t.Fatal("expected drawer invalidation to clear remaining conversation detail cache")
 	}
 }

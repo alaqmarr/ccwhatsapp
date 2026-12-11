@@ -265,6 +265,27 @@ export function EnquiriesClient({
   }
 
   async function handleToggleClaim(enq: EcosystemEnquiry, unclaim: boolean) {
+    const prevData =
+      queryClient.getQueryData<EnquiriesInitialData>(dashboardKeys.enquiries);
+    queryClient.setQueryData<EnquiriesInitialData>(
+      dashboardKeys.enquiries,
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              enquiries: prev.enquiries.map((item) =>
+                item.id === enq.id
+                  ? {
+                      ...item,
+                      claimedById: unclaim ? "" : item.claimedById || "pending",
+                      claimedByName: unclaim ? "" : "You",
+                      claimedAt: unclaim ? null : new Date().toISOString(),
+                    }
+                  : item
+              ),
+            }
+          : prev
+    );
     setClaimingId(enq.id);
     setBanner(null);
     try {
@@ -298,12 +319,18 @@ export function EnquiriesClient({
               : prev
         );
       } else {
+        if (prevData) {
+          queryClient.setQueryData(dashboardKeys.enquiries, prevData);
+        }
         setBanner({
           type: "error",
           text: data?.error || "Could not update enquiry claim.",
         });
       }
     } catch {
+      if (prevData) {
+        queryClient.setQueryData(dashboardKeys.enquiries, prevData);
+      }
       setBanner({
         type: "error",
         text: "Network error while updating enquiry claim.",
@@ -324,6 +351,40 @@ export function EnquiriesClient({
       return;
     }
 
+    const prevData =
+      queryClient.getQueryData<EnquiriesInitialData>(dashboardKeys.enquiries);
+    const wasNew = selectedEnquiry.status === "New";
+    const targetId = selectedEnquiry.id;
+    const targetName = selectedEnquiry.customerName;
+
+    queryClient.setQueryData<EnquiriesInitialData>(
+      dashboardKeys.enquiries,
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              stats: wasNew
+                ? {
+                    ...prev.stats,
+                    newCount: Math.max(0, prev.stats.newCount - 1),
+                    repliedCount: prev.stats.repliedCount + 1,
+                  }
+                : prev.stats,
+              enquiries: prev.enquiries.map((item) =>
+                item.id === targetId
+                  ? {
+                      ...item,
+                      status: "Replied",
+                      lastReplyText: text,
+                      lastReplyChannel: channel,
+                      repliedAt: new Date().toISOString(),
+                    }
+                  : item
+              ),
+            }
+          : prev
+    );
+
     setSendingChannel(channel);
     setBanner(null);
     try {
@@ -332,7 +393,7 @@ export function EnquiriesClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "send_reply",
-          id: selectedEnquiry.id,
+          id: targetId,
           replyMessage: text,
           channel,
         }),
@@ -362,17 +423,23 @@ export function EnquiriesClient({
             : "Email";
         setBanner({
           type: "success",
-          text: `Reply sent to ${selectedEnquiry.customerName} via ${channelDesc} and synced across Classic Concepts, Classic Edge 53 & WhatsApp Chats!`,
+          text: `Reply sent to ${targetName} via ${channelDesc} and synced across Classic Concepts, Classic Edge 53 & WhatsApp Chats!`,
         });
         setReplyText("");
         void loadEnquiries(false);
       } else {
+        if (prevData) {
+          queryClient.setQueryData(dashboardKeys.enquiries, prevData);
+        }
         setBanner({
           type: "error",
           text: data?.error || "Failed to send reply. Please check settings.",
         });
       }
     } catch {
+      if (prevData) {
+        queryClient.setQueryData(dashboardKeys.enquiries, prevData);
+      }
       setBanner({
         type: "error",
         text: "Network error while sending reply.",

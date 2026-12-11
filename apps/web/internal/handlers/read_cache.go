@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
 	"ccwhatsapp-web/internal/runtime"
@@ -95,8 +96,10 @@ var (
 	enqSyncThrottleCache    = newShortTTLCache[time.Time](32)
 	escalationThrottleCache = newShortTTLCache[time.Time](32)
 	jsonRespCache           = newShortTTLCache[[]byte](512)
+	swrRespCache            = newSWRCache(512)
 
 	jsonRespSF      singleflight.Group
+	swrRespSF       singleflight.Group
 	teamsSimpleSF   singleflight.Group
 	customLinksSF   singleflight.Group
 	activeStaffSF   singleflight.Group
@@ -105,6 +108,79 @@ var (
 	badgesSF        singleflight.Group
 	dashboardTeamSF singleflight.Group
 )
+
+type swrCacheEntry struct {
+	raw        []byte
+	freshUntil time.Time
+	staleUntil time.Time
+}
+
+type swrCache struct {
+	mu         sync.RWMutex
+	entries    map[string]swrCacheEntry
+	maxEntries int
+}
+
+func newSWRCache(maxEntries int) *swrCache {
+	if maxEntries <= 0 {
+		maxEntries = 128
+	}
+	return &swrCache{
+		entries:    make(map[string]swrCacheEntry, maxEntries),
+		maxEntries: maxEntries,
+	}
+}
+
+func (c *swrCache) Get(key string) (raw []byte, isFresh bool, isStaleHit bool) {
+	now := time.Now()
+	c.mu.RLock()
+	ent, ok := c.entries[key]
+	c.mu.RUnlock()
+	if !ok || !now.Before(ent.staleUntil) {
+		return nil, false, false
+	}
+	if now.Before(ent.freshUntil) {
+		return ent.raw, true, false
+	}
+	return ent.raw, false, true
+}
+
+func (c *swrCache) Set(key string, raw []byte, freshTTL, staleTTL time.Duration) {
+	if staleTTL < freshTTL {
+		staleTTL = freshTTL
+	}
+	now := time.Now()
+	c.mu.Lock()
+	if len(c.entries) >= c.maxEntries {
+		for k, e := range c.entries {
+			if !now.Before(e.staleUntil) {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= c.maxEntries {
+			for k := range c.entries {
+				delete(c.entries, k)
+				break
+			}
+		}
+	}
+	c.entries[key] = swrCacheEntry{
+		raw:        raw,
+		freshUntil: now.Add(freshTTL),
+		staleUntil: now.Add(staleTTL),
+	}
+	c.mu.Unlock()
+}
+
+func (c *swrCache) InvalidatePrefix(prefix string) {
+	c.mu.Lock()
+	for k := range c.entries {
+		if strings.HasPrefix(k, prefix) {
+			delete(c.entries, k)
+		}
+	}
+	c.mu.Unlock()
+}
 
 func writeCachedJSONBytes(w http.ResponseWriter, raw []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -174,8 +250,92 @@ func getOrComputeJSONCache(
 	return true
 }
 
+func getOrComputeJSONCacheSWR(
+	ctx context.Context,
+	w http.ResponseWriter,
+	cacheKey string,
+	freshTTL time.Duration,
+	staleTTL time.Duration,
+	compute func(bgCtx context.Context) (any, error),
+) bool {
+	if cacheKey == "" {
+		payload, err := compute(ctx)
+		if err != nil {
+			return false
+		}
+		runtime.WriteJSON(w, http.StatusOK, payload)
+		return true
+	}
+
+	raw, isFresh, isStale := swrRespCache.Get(cacheKey)
+	if isFresh {
+		writeCachedJSONBytes(w, raw)
+		return true
+	}
+	if isStale {
+		writeCachedJSONBytes(w, raw)
+		go func() {
+			_, _, _ = swrRespSF.Do(cacheKey, func() (any, error) {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				payload, cErr := compute(bgCtx)
+				if cErr != nil {
+					return nil, cErr
+				}
+				freshRaw, mErr := json.Marshal(payload)
+				if mErr != nil {
+					return nil, mErr
+				}
+				if freshTTL > 0 {
+					swrRespCache.Set(cacheKey, freshRaw, freshTTL, staleTTL)
+				}
+				return freshRaw, nil
+			})
+		}()
+		return true
+	}
+
+	v, err, _ := swrRespSF.Do(cacheKey, func() (any, error) {
+		if innerRaw, fOk, _ := swrRespCache.Get(cacheKey); fOk {
+			return innerRaw, nil
+		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		payload, cErr := compute(bgCtx)
+		if cErr != nil {
+			return nil, cErr
+		}
+		freshRaw, mErr := json.Marshal(payload)
+		if mErr != nil {
+			return nil, mErr
+		}
+		if freshTTL > 0 {
+			swrRespCache.Set(cacheKey, freshRaw, freshTTL, staleTTL)
+		}
+		return freshRaw, nil
+	})
+	if err != nil {
+		return false
+	}
+	if outRaw, ok := v.([]byte); ok {
+		writeCachedJSONBytes(w, outRaw)
+		return true
+	}
+	return false
+}
+
+func invalidateConversationDetailCachePG(a *runtime.App, convID string) {
+	p := poolCacheKeyPrefix(a)
+	if strings.TrimSpace(convID) != "" {
+		jsonRespCache.InvalidatePrefix("convdetail:" + p + strings.TrimSpace(convID) + "|")
+		return
+	}
+	jsonRespCache.InvalidatePrefix("convdetail:" + p)
+}
+
 func invalidateConversationDrawerCachePG(a *runtime.App) {
 	convDrawerCache.InvalidatePrefix(poolCacheKeyPrefix(a))
+	invalidateConversationDetailCachePG(a, "")
 }
 
 func invalidateCustomLinksCachePG(a *runtime.App) {
@@ -215,6 +375,7 @@ func invalidateContactsCachePG(a *runtime.App) {
 	delete(contactsMetaCache, fmt.Sprintf("%p", a.Pool))
 	contactsMetaMu.Unlock()
 	jsonRespCache.InvalidatePrefix("contacts:" + p)
+	swrRespCache.InvalidatePrefix("contacts:" + p)
 	invalidateConversationDrawerCachePG(a)
 }
 
@@ -299,6 +460,40 @@ func init() {
 		case "ai:training_updated":
 			invalidateMediaLibraryCache()
 		}
+	})
+
+	runtime.RegisterStartupWarmer(func(a *runtime.App) {
+		if a == nil || a.Pool == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		g, gCtx := errgroup.WithContext(ctx)
+		g.Go(func() error {
+			_ = a.GetFacebookConfig(gCtx)
+			return nil
+		})
+		g.Go(func() error {
+			_ = loadInternalTeamPhoneMapPG(gCtx, a)
+			return nil
+		})
+		g.Go(func() error {
+			_ = listCachedTeamsSimplePG(gCtx, a)
+			return nil
+		})
+		g.Go(func() error {
+			_ = listActiveNonClientStaffPG(gCtx, a)
+			return nil
+		})
+		g.Go(func() error {
+			_ = listCustomLinksSlicePG(a, nil)
+			return nil
+		})
+		g.Go(func() error {
+			warmContactsMetaCachePG(gCtx, a)
+			return nil
+		})
+		_ = g.Wait()
 	})
 }
 

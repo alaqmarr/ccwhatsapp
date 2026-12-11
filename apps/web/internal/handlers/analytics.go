@@ -174,13 +174,21 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		cnt, respCnt, under5Cnt, sumResp                    int64
 		minResp, maxResp                                    *int64
 	}
-	type assignDailySample struct {
-		assignedAt string
-		firstResp  *int64
+	type assignTimeBucket struct {
+		halfHourUTC  string
+		inDailyCnt   int64
+		dailyRespCnt int64
+		dailySumResp int64
+		slaTotal     int64
+		slaOver5     int64
 	}
-	type assignRespRow struct {
+	type convTimeBucket struct {
+		halfHourUTC string
+		cnt         int64
+	}
+	type assignMedianRow struct {
 		toStaffID, toStaffName string
-		firstResp              int64
+		medianResp             *float64
 	}
 	type teamRow struct {
 		id, name, brandScope string
@@ -214,14 +222,15 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	var (
-		convStatuses      []convStatusRow
-		convCatPris       []catPriRow
-		convNewTimestamps []string
-		convResTimestamps []string
-		msgSummaries      []msgSumRow
-		msgTimeBuckets    []msgTimeBucket
-		assignAggs        []assignAggRow
-		assignResps       []assignRespRow
+		convStatuses     []convStatusRow
+		convCatPris      []catPriRow
+		convNewBuckets   []convTimeBucket
+		convResBuckets   []convTimeBucket
+		msgSummaries     []msgSumRow
+		msgTimeBuckets   []msgTimeBucket
+		assignAggs       []assignAggRow
+		assignMedians    []assignMedianRow
+		humanMedianResp  *int64
 		acrioConvsCnt     int64
 		acrioAutonCnt     int64
 		assignmentLogs    []map[string]any
@@ -252,11 +261,11 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		leadSources          []map[string]any
 		prefMissingCnt       int64
 		staleHotCnt          int64
-		staleHotLeads        []map[string]any
-		expiringCnt          int64
-		expiringChats        []map[string]any
-		slaAssignHours       []assignDailySample
-		mu                   sync.Mutex
+		staleHotLeads       []map[string]any
+		expiringCnt         int64
+		expiringChats       []map[string]any
+		assignTimeBuckets   []assignTimeBucket
+		mu                  sync.Mutex
 	)
 
 	nowISO := now.Format(time.RFC3339Nano)
@@ -281,7 +290,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			qStr += ` WHERE assigned_team_id = $1 `
 			args = append(args, teamFilter)
 		}
-		qStr += ` GROUP BY status, assigned_staff_id, escalation_level, waiting_since, resolved_by_id, resolved_by_name`
+		qStr += ` GROUP BY 1, 2, 3, 4, 5, 6`
 		rows, err := a.Pool.Query(gCtx, qStr, args...)
 		if err != nil {
 			return nil
@@ -340,38 +349,50 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			whereTeam = ` assigned_team_id = $2 AND `
 		}
 		rows, err := a.Pool.Query(gCtx, `
-			SELECT created_at FROM conversations.conversations
+			SELECT CASE
+			         WHEN LENGTH(created_at) >= 16 THEN LEFT(created_at, 14) || CASE WHEN SUBSTRING(created_at, 15, 2) < '30' THEN '00' ELSE '30' END
+			         ELSE created_at
+			       END,
+			       COUNT(*)
+			FROM conversations.conversations
 			WHERE `+whereTeam+` created_at >= $1
+			GROUP BY 1
 		`, args...)
 		if err == nil {
-			var out []string
+			var out []convTimeBucket
 			for rows.Next() {
-				var ts string
-				if rows.Scan(&ts) == nil {
-					out = append(out, ts)
+				var b convTimeBucket
+				if rows.Scan(&b.halfHourUTC, &b.cnt) == nil {
+					out = append(out, b)
 				}
 			}
 			rows.Close()
 			mu.Lock()
-			convNewTimestamps = out
+			convNewBuckets = out
 			mu.Unlock()
 		}
 
 		rows2, err2 := a.Pool.Query(gCtx, `
-			SELECT resolved_at FROM conversations.conversations
+			SELECT CASE
+			         WHEN LENGTH(resolved_at) >= 16 THEN LEFT(resolved_at, 14) || CASE WHEN SUBSTRING(resolved_at, 15, 2) < '30' THEN '00' ELSE '30' END
+			         ELSE resolved_at
+			       END,
+			       COUNT(*)
+			FROM conversations.conversations
 			WHERE `+whereTeam+` resolved_at IS NOT NULL AND resolved_at != '' AND resolved_at >= $1
+			GROUP BY 1
 		`, args...)
 		if err2 == nil {
-			var out2 []string
+			var out2 []convTimeBucket
 			for rows2.Next() {
-				var ts string
-				if rows2.Scan(&ts) == nil {
-					out2 = append(out2, ts)
+				var b convTimeBucket
+				if rows2.Scan(&b.halfHourUTC, &b.cnt) == nil {
+					out2 = append(out2, b)
 				}
 			}
 			rows2.Close()
 			mu.Lock()
-			convResTimestamps = out2
+			convResBuckets = out2
 			mu.Unlock()
 		}
 		return nil
@@ -490,47 +511,75 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		if dailyCutoff < minCutoff {
 			minCutoff = dailyCutoff
 		}
-		argsDaily := []any{minCutoff}
+		argsDaily := []any{minCutoff, dailyCutoff, cutoffISO}
+		slaTeamCond := ""
 		if hasTeamFilter {
 			argsDaily = append(argsDaily, teamFilter)
+			slaTeamCond = ` AND to_team_id = $4 `
 		}
 		rowsD, errD := a.Pool.Query(gCtx, `
-			SELECT assigned_at, first_response_seconds
+			SELECT CASE
+			         WHEN LENGTH(assigned_at) >= 16 THEN LEFT(assigned_at, 14) || CASE WHEN SUBSTRING(assigned_at, 15, 2) < '30' THEN '00' ELSE '30' END
+			         ELSE assigned_at
+			       END,
+			       COALESCE(SUM(CASE WHEN assigned_at >= $2 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN assigned_at >= $2 AND first_response_seconds IS NOT NULL THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN assigned_at >= $2 AND first_response_seconds IS NOT NULL THEN first_response_seconds ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN assigned_at >= $3 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN assigned_at >= $3 AND (first_response_seconds IS NULL OR first_response_seconds > 300) THEN 1 ELSE 0 END), 0)
 			FROM conversations.conversation_assignments
-			WHERE assigned_at >= $1 AND COALESCE(to_staff_id, '') != 'ACRIO'`+teamCond, argsDaily...)
+			WHERE assigned_at >= $1 AND COALESCE(to_staff_id, '') != 'ACRIO'`+slaTeamCond+`
+			GROUP BY 1
+		`, argsDaily...)
 		if errD == nil {
-			var dOut []assignDailySample
+			var dOut []assignTimeBucket
 			for rowsD.Next() {
-				var s assignDailySample
-				if rowsD.Scan(&s.assignedAt, &s.firstResp) == nil {
-					dOut = append(dOut, s)
+				var b assignTimeBucket
+				if rowsD.Scan(&b.halfHourUTC, &b.inDailyCnt, &b.dailyRespCnt, &b.dailySumResp, &b.slaTotal, &b.slaOver5) == nil {
+					dOut = append(dOut, b)
 				}
 			}
 			rowsD.Close()
 			mu.Lock()
-			slaAssignHours = dOut
+			assignTimeBuckets = dOut
 			mu.Unlock()
 		}
 
-		rowsR, errR := a.Pool.Query(gCtx, `
-			SELECT COALESCE(to_staff_id, ''), COALESCE(to_staff_name, ''), first_response_seconds
+		var overallPct *float64
+		_ = a.Pool.QueryRow(gCtx, `
+			SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY first_response_seconds)::float8
 			FROM conversations.conversation_assignments
 			WHERE assigned_at >= $1`+teamCond+`
+			  AND COALESCE(to_staff_id, '') != 'ACRIO'
 			  AND first_response_at IS NOT NULL AND first_response_at != '' AND first_response_seconds IS NOT NULL
+		`, args...).Scan(&overallPct)
+
+		rowsR, errR := a.Pool.Query(gCtx, `
+			SELECT COALESCE(to_staff_id, ''), COALESCE(to_staff_name, ''),
+			       PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY first_response_seconds)::float8
+			FROM conversations.conversation_assignments
+			WHERE assigned_at >= $1`+teamCond+`
+			  AND COALESCE(to_staff_id, '') != 'ACRIO'
+			  AND first_response_at IS NOT NULL AND first_response_at != '' AND first_response_seconds IS NOT NULL
+			GROUP BY COALESCE(to_staff_id, ''), COALESCE(to_staff_name, '')
 		`, args...)
+		var rOut []assignMedianRow
 		if errR == nil {
-			var rOut []assignRespRow
 			for rowsR.Next() {
-				var rr assignRespRow
-				if rowsR.Scan(&rr.toStaffID, &rr.toStaffName, &rr.firstResp) == nil {
+				var rr assignMedianRow
+				if rowsR.Scan(&rr.toStaffID, &rr.toStaffName, &rr.medianResp) == nil {
 					rOut = append(rOut, rr)
 				}
 			}
 			rowsR.Close()
-			mu.Lock()
-			assignResps = rOut
-			mu.Unlock()
 		}
+		mu.Lock()
+		if overallPct != nil {
+			v := int64(math.Round(*overallPct))
+			humanMedianResp = &v
+		}
+		assignMedians = rOut
+		mu.Unlock()
 
 		var aConvs, aAuton int64
 		_ = a.Pool.QueryRow(gCtx, `
@@ -1159,12 +1208,6 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	var humanRespTimes []int64
-	for _, r := range assignResps {
-		if r.toStaffID != "ACRIO" {
-			humanRespTimes = append(humanRespTimes, r.firstResp)
-		}
-	}
 	var avgHumanFirstResp *int64
 	if humanRespCnt > 0 {
 		v := int64(math.Round(float64(humanSumResp) / float64(humanRespCnt)))
@@ -1286,41 +1329,49 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	for _, ts := range convNewTimestamps {
-		if b, ok := dailyMap[toIstDateKeyGo(ts)]; ok {
-			b.NewConversations++
+	for _, bkt := range convNewBuckets {
+		bucketISO := bkt.halfHourUTC
+		if len(bucketISO) == 16 {
+			bucketISO += ":00Z"
+		}
+		if b, ok := dailyMap[toIstDateKeyGo(bucketISO)]; ok {
+			b.NewConversations += bkt.cnt
 		}
 	}
-	for _, ts := range convResTimestamps {
-		if b, ok := dailyMap[toIstDateKeyGo(ts)]; ok {
-			b.ResolvedConversations++
+	for _, bkt := range convResBuckets {
+		bucketISO := bkt.halfHourUTC
+		if len(bucketISO) == 16 {
+			bucketISO += ":00Z"
+		}
+		if b, ok := dailyMap[toIstDateKeyGo(bucketISO)]; ok {
+			b.ResolvedConversations += bkt.cnt
 		}
 	}
 	type slaHourAcc struct {
 		total, over5 int64
 	}
 	slaByHour := make(map[int]*slaHourAcc)
-	for _, s := range slaAssignHours {
-		if s.assignedAt >= dailyCutoff {
-			if b, ok := dailyMap[toIstDateKeyGo(s.assignedAt)]; ok {
-				b.HumanAssignments++
-				if s.firstResp != nil {
-					dailyAssignSum[b.Date] += *s.firstResp
-					dailyAssignRespCnt[b.Date]++
-				}
+	for _, s := range assignTimeBuckets {
+		bucketISO := s.halfHourUTC
+		if len(bucketISO) == 16 {
+			bucketISO += ":00Z"
+		}
+		if s.inDailyCnt > 0 {
+			if b, ok := dailyMap[toIstDateKeyGo(bucketISO)]; ok {
+				b.HumanAssignments += s.inDailyCnt
+				dailyAssignSum[b.Date] += s.dailySumResp
+				dailyAssignRespCnt[b.Date] += s.dailyRespCnt
 			}
 		}
-		if s.assignedAt >= cutoffISO {
-			if hr, ok := toIstHourGo(s.assignedAt); ok && hr >= 0 && hr <= 23 {
+		if s.slaTotal > 0 {
+			if hr, ok := toIstHourGo(bucketISO); ok && hr >= 0 && hr <= 23 {
 				acc := slaByHour[hr]
 				if acc == nil {
 					acc = &slaHourAcc{}
 					slaByHour[hr] = acc
 				}
-				acc.total++
-				if s.firstResp == nil || *s.firstResp > 300 {
-					acc.over5++
-				}
+				acc.total += s.slaTotal
+				acc.over5 += s.slaOver5
 			}
 		}
 	}
@@ -1371,7 +1422,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		assignmentsCount, respondedCnt int64
 		sumRespSec                     int64
 		minRespSec, maxRespSec         *int64
-		respSecs                       []int64
+		medianRespSec                  *int64
 		under5MinCnt, escCnt, reasCnt  int64
 	}
 	agentMap := map[string]*agStats{
@@ -1435,13 +1486,14 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			st.reasCnt += aRow.cnt
 		}
 	}
-	for _, rRow := range assignResps {
+	for _, rRow := range assignMedians {
 		sid := resolveStaffID(rRow.toStaffID, rRow.toStaffName)
 		if sid == "" || sid == "UNASSIGNED" || teamNamesLower[strings.ToLower(strings.TrimSpace(rRow.toStaffName))] {
 			continue
 		}
-		if st := agentMap[sid]; st != nil {
-			st.respSecs = append(st.respSecs, rRow.firstResp)
+		if st := agentMap[sid]; st != nil && rRow.medianResp != nil {
+			v := int64(math.Round(*rRow.medianResp))
+			st.medianRespSec = &v
 		}
 	}
 
@@ -1506,7 +1558,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			RespondedCount:              ag.respondedCnt,
 			ResponseRatePct:             respRate,
 			AvgFirstResponseSeconds:     avgSec,
-			MedianFirstResponseSeconds:  int64MedianGo(ag.respSecs),
+			MedianFirstResponseSeconds:  ag.medianRespSec,
 			FastestFirstResponseSeconds: ag.minRespSec,
 			SlowestFirstResponseSeconds: ag.maxRespSec,
 			Under5MinPct:                under5Pct,
@@ -1699,7 +1751,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		"humanRespondedCount":              humanRespCnt,
 		"humanResponseRatePct":             humanResponseRatePct,
 		"avgHumanFirstResponseSeconds":     avgHumanFirstResp,
-		"medianHumanFirstResponseSeconds":  int64MedianGo(humanRespTimes),
+		"medianHumanFirstResponseSeconds":  humanMedianResp,
 		"fastestHumanFirstResponseSeconds": humanMinResp,
 		"slowestHumanFirstResponseSeconds": humanMaxResp,
 		"slaUnder5MinPct":                  slaUnder5MinPct,

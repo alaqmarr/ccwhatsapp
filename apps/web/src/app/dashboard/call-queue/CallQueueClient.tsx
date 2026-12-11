@@ -273,6 +273,74 @@ export function CallQueueClient({
     action: "pick_up" | "resolve" | "reopen" | "open_in_inbox" | "reassign",
     extra?: Record<string, string>
   ) {
+    const previousData =
+      action !== "open_in_inbox"
+        ? queryClient.getQueryData<CallQueueQueryData>(dashboardKeys.callQueue)
+        : undefined;
+
+    if (action !== "open_in_inbox") {
+      const meName =
+        staffList.find((s) => s.id === currentUserId)?.name || "You";
+      const targetStaff = extra?.targetStaffId
+        ? staffList.find((s) => s.id === extra.targetStaffId)
+        : undefined;
+      queryClient.setQueryData<CallQueueQueryData>(
+        dashboardKeys.callQueue,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.map((item) => {
+                  if (item.id !== id) return item;
+                  if (action === "pick_up") {
+                    return {
+                      ...item,
+                      status: "IN_PROGRESS",
+                      assignedStaffId: currentUserId || item.assignedStaffId,
+                      assignedStaffName: currentUserId
+                        ? meName
+                        : item.assignedStaffName,
+                      pickedUpAt: new Date().toISOString(),
+                    };
+                  }
+                  if (action === "resolve") {
+                    return {
+                      ...item,
+                      status: "RESOLVED",
+                      resolvedAt: new Date().toISOString(),
+                    };
+                  }
+                  if (action === "reopen") {
+                    return {
+                      ...item,
+                      status: "PENDING",
+                      resolvedAt: null,
+                    };
+                  }
+                  if (action === "reassign") {
+                    return {
+                      ...item,
+                      assignedStaffId: extra?.targetStaffId || null,
+                      assignedStaffName: targetStaff?.name || item.assignedStaffName,
+                      status: item.status === "RESOLVED" ? "PENDING" : "IN_PROGRESS",
+                    };
+                  }
+                  return item;
+                }),
+              }
+            : prev
+      );
+      notify(
+        action === "pick_up"
+          ? "Claimed and moved to In Progress."
+          : action === "resolve"
+          ? "Marked as Resolved."
+          : action === "reopen"
+          ? "Reopened call query."
+          : "Updated teammate assignment."
+      );
+    }
+
     setBusyId(id);
     try {
       const res = await fetch("/api/call-queue", {
@@ -282,6 +350,9 @@ export function CallQueueClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
+        if (previousData) {
+          queryClient.setQueryData(dashboardKeys.callQueue, previousData);
+        }
         notify(data.error || "Action failed.");
         if (res.status === 409) {
           await loadQueue(true);
@@ -294,17 +365,11 @@ export function CallQueueClient({
         );
         return;
       }
-      notify(
-        action === "pick_up"
-          ? "Claimed and moved to In Progress."
-          : action === "resolve"
-          ? "Marked as Resolved."
-          : action === "reopen"
-          ? "Reopened call query."
-          : "Updated teammate assignment."
-      );
-      await loadQueue(true);
+      void loadQueue(true);
     } catch {
+      if (previousData) {
+        queryClient.setQueryData(dashboardKeys.callQueue, previousData);
+      }
       notify("Network error while updating call query. Please try again.");
     } finally {
       setBusyId(null);

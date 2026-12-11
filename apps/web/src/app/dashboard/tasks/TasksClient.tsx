@@ -456,12 +456,39 @@ export function TasksClient({
 
   async function handleSaveEdit(t: StaffTaskRecord) {
     if (!editTitle.trim() || busyId) return;
+    const prevTasks =
+      queryClient.getQueryData<StaffTaskRecord[]>(dashboardKeys.tasks) ?? tasks;
+    const trimmedTitle = editTitle.trim();
+    const trimmedDesc = editDescription.trim();
+    const trimmedSched = editScheduledMessageText.trim();
+    const optimisticDueAt = editDuePreset
+      ? t.dueAt
+      : editCustomDueAt
+      ? new Date(`${editCustomDueAt}:00+05:30`).toISOString()
+      : t.dueAt;
+    updateTasksCache((prev) =>
+      prev.map((item) =>
+        item.id === t.id
+          ? {
+              ...item,
+              title: trimmedTitle,
+              description: trimmedDesc,
+              priority: editPriority,
+              dueAt: optimisticDueAt,
+              ...(t.autoSendToClient
+                ? { scheduledMessageText: trimmedSched }
+                : {}),
+            }
+          : item
+      )
+    );
+    setEditingTaskId(null);
     setBusyId(t.id);
     try {
       const payload: Record<string, unknown> = {
         id: t.id,
-        title: editTitle.trim(),
-        description: editDescription.trim(),
+        title: trimmedTitle,
+        description: trimmedDesc,
         priority: editPriority,
       };
       if (editDuePreset) {
@@ -470,7 +497,7 @@ export function TasksClient({
         payload.dueAt = new Date(`${editCustomDueAt}:00+05:30`).toISOString();
       }
       if (t.autoSendToClient) {
-        payload.scheduledMessageText = editScheduledMessageText.trim();
+        payload.scheduledMessageText = trimmedSched;
       }
       const res = await fetch("/api/tasks", {
         method: "PATCH",
@@ -482,12 +509,15 @@ export function TasksClient({
         updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
-        setEditingTaskId(null);
         notify("Task updated.");
       } else {
+        queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
+        openEditTask(t);
         notify(data?.error || "Could not update task.");
       }
     } catch {
+      queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
+      openEditTask(t);
       notify("Network error while updating task.");
     } finally {
       setBusyId(null);
@@ -549,6 +579,21 @@ export function TasksClient({
 
   async function handleToggleStatus(t: StaffTaskRecord) {
     const nextStatus = t.status === "DONE" ? "PENDING" : "DONE";
+    const prevTasks =
+      queryClient.getQueryData<StaffTaskRecord[]>(dashboardKeys.tasks) ?? tasks;
+    updateTasksCache((prev) =>
+      prev.map((item) =>
+        item.id === t.id
+          ? {
+              ...item,
+              status: nextStatus,
+              completedAt:
+                nextStatus === "DONE" ? new Date().toISOString() : null,
+            }
+          : item
+      )
+    );
+    notify(nextStatus === "DONE" ? "Task completed." : "Task reopened.");
     setBusyId(t.id);
     try {
       const res = await fetch("/api/tasks", {
@@ -561,11 +606,12 @@ export function TasksClient({
         updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
-        notify(nextStatus === "DONE" ? "Task completed." : "Task reopened.");
       } else {
+        queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
         notify(data?.error || "Could not update task status.");
       }
     } catch {
+      queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
       notify("Network error while updating task status.");
     } finally {
       setBusyId(null);
@@ -576,6 +622,23 @@ export function TasksClient({
     t: StaffTaskRecord,
     opts: { snoozeMinutes?: number; dueText?: string }
   ) {
+    const prevTasks =
+      queryClient.getQueryData<StaffTaskRecord[]>(dashboardKeys.tasks) ?? tasks;
+    const optimisticDueAt =
+      typeof opts.snoozeMinutes === "number" && opts.snoozeMinutes > 0
+        ? new Date(Date.now() + opts.snoozeMinutes * 60000).toISOString()
+        : t.dueAt;
+    updateTasksCache((prev) =>
+      prev.map((item) =>
+        item.id === t.id
+          ? {
+              ...item,
+              dueAt: optimisticDueAt,
+              dueLabel: opts.dueText || item.dueLabel,
+            }
+          : item
+      )
+    );
     setBusyId(t.id);
     try {
       const res = await fetch("/api/tasks", {
@@ -590,9 +653,11 @@ export function TasksClient({
         );
         notify(`Moved reminder to ${data.task.dueLabel || "new time"}.`);
       } else {
+        queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
         notify(data?.error || "Could not reschedule task.");
       }
     } catch {
+      queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
       notify("Network error while rescheduling task.");
     } finally {
       setBusyId(null);
@@ -601,6 +666,20 @@ export function TasksClient({
 
   async function handleReassign(t: StaffTaskRecord, nextStaffId: string) {
     const staff = staffList.find((s) => s.id === nextStaffId);
+    const prevTasks =
+      queryClient.getQueryData<StaffTaskRecord[]>(dashboardKeys.tasks) ?? tasks;
+    updateTasksCache((prev) =>
+      prev.map((item) =>
+        item.id === t.id
+          ? {
+              ...item,
+              assignedStaffId: nextStaffId,
+              assignedStaffName: staff?.name || item.assignedStaffName,
+            }
+          : item
+      )
+    );
+    notify(`Assigned to ${staff?.name || "staff"}.`);
     setBusyId(t.id);
     try {
       const res = await fetch("/api/tasks", {
@@ -617,11 +696,12 @@ export function TasksClient({
         updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
-        notify(`Assigned to ${staff?.name || "staff"}.`);
       } else {
+        queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
         notify(data?.error || "Could not reassign task.");
       }
     } catch {
+      queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
       notify("Network error while reassigning task.");
     } finally {
       setBusyId(null);
@@ -658,20 +738,23 @@ export function TasksClient({
   }
 
   async function handleDelete(t: StaffTaskRecord) {
+    const prevTasks =
+      queryClient.getQueryData<StaffTaskRecord[]>(dashboardKeys.tasks) ?? tasks;
+    updateTasksCache((prev) => prev.filter((item) => item.id !== t.id));
+    setConfirmDeleteId(null);
+    notify("Task removed.");
     setBusyId(t.id);
     try {
       const res = await fetch(`/api/tasks?id=${encodeURIComponent(t.id)}`, {
         method: "DELETE",
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok !== false) {
-        updateTasksCache((prev) => prev.filter((item) => item.id !== t.id));
-        setConfirmDeleteId(null);
-        notify("Task removed.");
-      } else {
+      if (!res.ok || data?.ok === false) {
+        queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
         notify(data?.error || "Could not delete task.");
       }
     } catch {
+      queryClient.setQueryData(dashboardKeys.tasks, prevTasks);
       notify("Network error while deleting task.");
     } finally {
       setBusyId(null);
