@@ -681,7 +681,7 @@ func checkEcosystemBridgesHealthGo(ctx context.Context, a *runtime.App) ecosyste
 		if strings.TrimSpace(baseURL) == "" {
 			return res
 		}
-		client := &http.Client{Timeout: 2200 * time.Millisecond}
+		client := sharedHTTPClient(2200 * time.Millisecond)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/internal/bridge?action=health", nil)
 		if err != nil {
 			res.LatencyMs = time.Since(t0).Milliseconds()

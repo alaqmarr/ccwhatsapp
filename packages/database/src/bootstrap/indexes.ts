@@ -108,10 +108,37 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
   ]);
 
   if (isPostgresDatabaseActive()) {
-    await applyIndexesSafely(conv, [
-      `CREATE INDEX IF NOT EXISTS idx_conv_cust_name_trgm ON conversations USING GIN (customer_name gin_trgm_ops)`,
-      `CREATE INDEX IF NOT EXISTS idx_conv_cust_phone_trgm ON conversations USING GIN (customer_phone gin_trgm_ops)`,
-      `CREATE INDEX IF NOT EXISTS idx_msg_body_trgm ON messages USING GIN (body gin_trgm_ops)`,
+    await Promise.all([
+      applyIndexesSafely(conv, [
+        `CREATE INDEX IF NOT EXISTS idx_conv_cust_name_trgm ON conversations USING GIN (customer_name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_conv_cust_phone_trgm ON conversations USING GIN (customer_phone gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_conv_preview_trgm ON conversations USING GIN (last_message_preview gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_msg_body_trgm ON messages USING GIN (body gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_tasks_title_trgm ON staff_tasks USING GIN (title gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_tasks_cust_name_trgm ON staff_tasks USING GIN (customer_name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_tasks_cust_phone_trgm ON staff_tasks USING GIN (customer_phone gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_conv_phone_suffix10 ON conversations (RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10))`,
+        `CREATE INDEX IF NOT EXISTS idx_csm_phone_suffix10 ON customer_shared_media (RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10))`,
+      ]),
+      applyIndexesSafely(contacts, [
+        `CREATE INDEX IF NOT EXISTS idx_contacts_name_trgm ON contacts USING GIN (name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_contacts_phone_trgm ON contacts USING GIN (phone gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_contacts_company_trgm ON contacts USING GIN (company_name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_contacts_email_trgm ON contacts USING GIN (email gin_trgm_ops)`,
+      ]),
+      applyIndexesSafely(crm, [
+        `CREATE INDEX IF NOT EXISTS idx_co_orderno_trgm ON customer_orders USING GIN (orderno gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_co_order_num_trgm ON customer_orders USING GIN (order_number gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_co_custname_trgm ON customer_orders USING GIN (custname gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_co_custmobile_trgm ON customer_orders USING GIN (custmobile gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_co_awb_trgm ON customer_orders USING GIN (awb_no gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_eco_custname_trgm ON ecosystem_enquiries USING GIN (customer_name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_eco_custphone_trgm ON ecosystem_enquiries USING GIN (customer_phone gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_eco_product_trgm ON ecosystem_enquiries USING GIN (product_name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_jd_name_trgm ON justdial_leads USING GIN (name gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_jd_mobile_trgm ON justdial_leads USING GIN (mobile gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_jd_company_trgm ON justdial_leads USING GIN (company gin_trgm_ops)`,
+      ]),
     ]);
   }
 }

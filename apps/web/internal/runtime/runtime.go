@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log"
@@ -42,6 +44,16 @@ type FacebookConfig struct {
 	WebhookVerifyToken    string
 }
 
+type cachedSessionEntry struct {
+	user      auth.AuthenticatedUser
+	expiresAt time.Time
+}
+
+const (
+	sessionCacheTTL        = 10 * time.Second
+	maxSessionCacheEntries = 2048
+)
+
 type App struct {
 	Cfg           *config.Config
 	Pool          *pgxpool.Pool
@@ -61,6 +73,9 @@ type App struct {
 	FacebookCfgMu      sync.RWMutex
 	FacebookCfgCached  FacebookConfig
 	FacebookCfgExpires time.Time
+
+	SessionCacheMu sync.RWMutex
+	SessionCache   map[string]cachedSessionEntry
 }
 
 var (
@@ -129,6 +144,7 @@ func Shared() *App {
 			Limiter:       ratelimit.NewLimiter(),
 			BuildResolver: config.NewBuildResolver(cfg.RepoRoot),
 			LocalPresence: make(map[string]map[string]ChatPresenceViewer),
+			SessionCache:  make(map[string]cachedSessionEntry),
 		}
 	})
 	return sharedApp
@@ -154,7 +170,46 @@ func NewForTest(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client, sessi
 		Limiter:       ratelimit.NewLimiter(),
 		BuildResolver: config.NewBuildResolver(cfg.RepoRoot),
 		LocalPresence: make(map[string]map[string]ChatPresenceViewer),
+		SessionCache:  make(map[string]cachedSessionEntry),
 	}
+}
+
+func hashSessionTokenKey(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
+}
+
+func (a *App) InvalidateSessionToken(token string) {
+	if a == nil || strings.TrimSpace(token) == "" {
+		return
+	}
+	key := hashSessionTokenKey(strings.TrimSpace(token))
+	a.SessionCacheMu.Lock()
+	delete(a.SessionCache, key)
+	a.SessionCacheMu.Unlock()
+}
+
+func (a *App) InvalidateUserSessions(userID string) {
+	if a == nil || strings.TrimSpace(userID) == "" {
+		return
+	}
+	a.SessionCacheMu.Lock()
+	for k, entry := range a.SessionCache {
+		if entry.user.ID == userID {
+			delete(a.SessionCache, k)
+		}
+	}
+	a.SessionCacheMu.Unlock()
+}
+
+func (a *App) InvalidateTeamMapCache() {
+	if a == nil {
+		return
+	}
+	a.TeamMapMu.Lock()
+	a.TeamMapExpires = time.Time{}
+	a.TeamMapCached = nil
+	a.TeamMapMu.Unlock()
 }
 
 func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken bool) *auth.AuthenticatedUser {
@@ -165,10 +220,41 @@ func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken 
 	if tok == "" {
 		return nil
 	}
+	cacheKey := hashSessionTokenKey(tok)
+	now := time.Now()
+	a.SessionCacheMu.RLock()
+	if entry, ok := a.SessionCache[cacheKey]; ok && now.Before(entry.expiresAt) {
+		copyUser := entry.user
+		a.SessionCacheMu.RUnlock()
+		return &copyUser
+	}
+	a.SessionCacheMu.RUnlock()
+
 	u, err := a.Sessions.GetSessionUserByToken(ctx, tok)
 	if err != nil {
 		log.Printf("[go-routes] session lookup error: %v", err)
 		return nil
+	}
+	if u != nil {
+		a.SessionCacheMu.Lock()
+		if a.SessionCache == nil {
+			a.SessionCache = make(map[string]cachedSessionEntry)
+		}
+		if len(a.SessionCache) >= maxSessionCacheEntries {
+			for k, v := range a.SessionCache {
+				if !now.Before(v.expiresAt) {
+					delete(a.SessionCache, k)
+				}
+			}
+			if len(a.SessionCache) >= maxSessionCacheEntries {
+				clear(a.SessionCache)
+			}
+		}
+		a.SessionCache[cacheKey] = cachedSessionEntry{
+			user:      *u,
+			expiresAt: time.Now().Add(sessionCacheTTL),
+		}
+		a.SessionCacheMu.Unlock()
 	}
 	return u
 }

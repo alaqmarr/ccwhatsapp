@@ -396,7 +396,7 @@ func fetchClassicConceptsProductsRemote(ctx context.Context, a *runtime.App) []e
 		urls = append(urls, "https://www.classicconcepts.in")
 	}
 
-	client := &http.Client{Timeout: 1800 * time.Millisecond}
+	client := sharedHTTPClient(1800 * time.Millisecond)
 	for _, base := range urls {
 		reqCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/whatsapp-catalog?limit=150", nil)
@@ -557,7 +557,7 @@ func fetchClassicEdgeItemsRemote(ctx context.Context, a *runtime.App) []ecosyste
 		urls = append(urls, "https://www.classicedge53.com")
 	}
 
-	client := &http.Client{Timeout: 1800 * time.Millisecond}
+	client := sharedHTTPClient(1800 * time.Millisecond)
 	for _, base := range urls {
 		reqCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/whatsapp-catalog", nil)
@@ -1029,7 +1029,7 @@ func fetchLiveEcosystemDocumentsPG(ctx context.Context, a *runtime.App, forceRef
 			if a != nil && a.Cfg != nil && a.Cfg.ClassicConceptsInternalURL != "" {
 				ccBase = strings.TrimRight(a.Cfg.ClassicConceptsInternalURL, "/")
 			}
-			client := &http.Client{Timeout: 1800 * time.Millisecond}
+			client := sharedHTTPClient(1800 * time.Millisecond)
 			if resp, err := client.Get(ccBase + "/api/brand-info"); err == nil {
 				body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 				_ = resp.Body.Close()

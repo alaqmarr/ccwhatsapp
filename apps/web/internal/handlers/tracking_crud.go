@@ -642,6 +642,7 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	cnamePtr, cnameStr := strArgOrNull(custNameOpt)
 	itemPtr, itemStr := strArgOrNull(itemsOpt)
 
+	invalidateTrackingMissCache()
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE crm_orders.customer_orders
 		SET fulfillment_status = COALESCE($1, fulfillment_status),

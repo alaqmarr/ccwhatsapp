@@ -242,7 +242,7 @@ func syncAndListEcosystemEnquiriesPG(ctx context.Context, a *runtime.App, brand,
 			{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicEdgeInternalURL, "https://classicedge53.com"), "/"), brand: "CLASSIC_EDGE_53"},
 		}
 		var wg sync.WaitGroup
-		httpClient := &http.Client{Timeout: 2200 * time.Millisecond}
+		httpClient := sharedHTTPClient(2200 * time.Millisecond)
 		for _, t := range targets {
 			if strings.Contains(strings.ToLower(t.url), "localhost") || strings.Contains(t.url, "127.0.0.1") {
 				continue
@@ -426,7 +426,7 @@ func syncWebsiteEnquiryStatusAcrossSitesGo(ctx context.Context, a *runtime.App, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-cc-bridge-key", bridgeKey)
-	resp, err := (&http.Client{Timeout: 3500 * time.Millisecond}).Do(req)
+	resp, err := sharedHTTPClient(3500 * time.Millisecond).Do(req)
 	if err != nil {
 		return false, false, false, ""
 	}

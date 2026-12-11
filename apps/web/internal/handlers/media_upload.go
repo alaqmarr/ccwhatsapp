@@ -1,11 +1,11 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"ccwhatsapp-web/internal/auth"
@@ -178,7 +177,7 @@ func classifyUploadMediaType(mimeType, fileName string) string {
 	return "DOCUMENT"
 }
 
-func uploadBinaryToMetaCloud(ctx context.Context, a *runtime.App, buf []byte, mimeType, fileName, extHint string) string {
+func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPath, mimeType, fileName, extHint string) string {
 	fb := a.GetFacebookConfig(ctx)
 	if fb.Mode != "LIVE_META_CLOUD" || fb.PhoneNumberID == "" || fb.SystemUserAccessToken == "" {
 		b := make([]byte, 3)
@@ -193,35 +192,53 @@ func uploadBinaryToMetaCloud(ctx context.Context, a *runtime.App, buf []byte, mi
 		uploadName = uploadName + "." + extHint
 	}
 
-	var bodyBuf bytes.Buffer
-	mw := multipart.NewWriter(&bodyBuf)
-	_ = mw.WriteField("messaging_product", "whatsapp")
-	_ = mw.WriteField("type", mimeType)
-
-	h := make(textproto.MIMEHeader)
-	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(uploadName, `"`, "")))
-	h.Set("Content-Type", mimeType)
-	part, err := mw.CreatePart(h)
-	if err != nil {
-		return ""
-	}
-	if _, err := part.Write(buf); err != nil {
-		return ""
-	}
-	_ = mw.Close()
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	go func() {
+		defer pw.Close()
+		defer mw.Close()
+		if err := mw.WriteField("messaging_product", "whatsapp"); err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		if err := mw.WriteField("type", mimeType); err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		h := make(textproto.MIMEHeader)
+		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(uploadName, `"`, "")))
+		h.Set("Content-Type", mimeType)
+		part, err := mw.CreatePart(h)
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		f, err := os.Open(binPath)
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		_, copyErr := io.Copy(part, f)
+		_ = f.Close()
+		if copyErr != nil {
+			_ = pw.CloseWithError(copyErr)
+			return
+		}
+	}()
 
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	endpoint := "https://graph.facebook.com/v21.0/" + urlPathEscapeSafe(fb.PhoneNumberID) + "/media"
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, &bodyBuf)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, pr)
 	if err != nil {
+		_ = pr.Close()
 		return ""
 	}
 	req.Header.Set("Authorization", "Bearer "+fb.SystemUserAccessToken)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := sharedHTTPClient(30 * time.Second).Do(req)
 	if err != nil {
 		return ""
 	}
@@ -257,7 +274,8 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxMediaUploadBytes+1024*1024)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	mr, err := r.MultipartReader()
+	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "too large") {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
 			return
@@ -266,36 +284,37 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	file, header, err := r.FormFile("file")
-	if err != nil || file == nil {
+	var filePart *multipart.Part
+	for {
+		p, nextErr := mr.NextPart()
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+		if nextErr != nil {
+			if strings.Contains(strings.ToLower(nextErr.Error()), "too large") {
+				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
+				return
+			}
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "No file uploaded."})
+			return
+		}
+		if p.FormName() == "file" {
+			filePart = p
+			break
+		}
+		_ = p.Close()
+	}
+	if filePart == nil {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "No file uploaded."})
 		return
 	}
-	defer file.Close()
-
-	if header != nil && header.Size > maxMediaUploadBytes {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
-		return
-	}
-
-	buf, err := io.ReadAll(io.LimitReader(file, maxMediaUploadBytes+1))
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to upload file."})
-		return
-	}
-	if len(buf) > maxMediaUploadBytes {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
-		return
-	}
+	defer filePart.Close()
 
 	rawName := "attachment"
-	partMime := ""
-	if header != nil {
-		if n := strings.TrimSpace(header.Filename); n != "" {
-			rawName = n
-		}
-		partMime = header.Header.Get("Content-Type")
+	if n := strings.TrimSpace(filePart.FileName()); n != "" {
+		rawName = n
 	}
+	partMime := filePart.Header.Get("Content-Type")
 
 	safeName := strings.TrimSpace(reSafeUploadFileChars.ReplaceAllString(rawName, "_"))
 	if len(safeName) > 140 {
@@ -304,14 +323,6 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	if safeName == "" {
 		safeName = "attachment"
 	}
-
-	rawMime := inferUploadMimeType(partMime, rawName)
-	detMime, detExt := detectCanonicalUploadMimeAndExt(rawMime, rawName, buf)
-	mimeType := rawMime
-	if detMime != "" && detMime != "application/octet-stream" {
-		mimeType = detMime
-	}
-	mediaType := classifyUploadMediaType(mimeType, rawName)
 
 	rnd := make([]byte, 5)
 	_, _ = rand.Read(rnd)
@@ -330,24 +341,65 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	binPath := filepath.Join(uploadsDir, storedFileName)
 	metaPath := filepath.Join(uploadsDir, mediaID+".json")
 
-	var writeErr error
-	var waMediaID string
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		writeErr = os.WriteFile(binPath, buf, 0o644)
-	}()
-	go func() {
-		defer wg.Done()
-		waMediaID = uploadBinaryToMetaCloud(ctx, a, buf, mimeType, rawName, detExt)
-	}()
-	wg.Wait()
-
-	if writeErr != nil {
+	dstFile, err := os.OpenFile(binPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to upload file."})
 		return
 	}
+
+	// Stream straight to disk using a 32 KB scratch buffer while capturing only the first 512 bytes for MIME sniffing.
+	scratch := make([]byte, 32*1024)
+	headBuf := make([]byte, 0, 512)
+	var writtenBytes int64
+	var copyErr error
+	for {
+		n, readErr := filePart.Read(scratch)
+		if n > 0 {
+			writtenBytes += int64(n)
+			if writtenBytes > maxMediaUploadBytes {
+				copyErr = errors.New("file_too_large")
+				break
+			}
+			if len(headBuf) < 512 {
+				need := 512 - len(headBuf)
+				if need > n {
+					need = n
+				}
+				headBuf = append(headBuf, scratch[:need]...)
+			}
+			if _, wErr := dstFile.Write(scratch[:n]); wErr != nil {
+				copyErr = wErr
+				break
+			}
+		}
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				copyErr = readErr
+			}
+			break
+		}
+	}
+	_ = dstFile.Close()
+
+	if copyErr != nil {
+		_ = os.Remove(binPath)
+		if copyErr.Error() == "file_too_large" || strings.Contains(strings.ToLower(copyErr.Error()), "too large") {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "File exceeds the 64 MB WhatsApp limit."})
+			return
+		}
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to upload file."})
+		return
+	}
+
+	rawMime := inferUploadMimeType(partMime, rawName)
+	detMime, detExt := detectCanonicalUploadMimeAndExt(rawMime, rawName, headBuf)
+	mimeType := rawMime
+	if detMime != "" && detMime != "application/octet-stream" {
+		mimeType = detMime
+	}
+	mediaType := classifyUploadMediaType(mimeType, rawName)
+
+	waMediaID := uploadBinaryToMetaCloudFromFile(ctx, a, binPath, mimeType, rawName, detExt)
 
 	var waMediaPtr *string
 	if waMediaID != "" {
@@ -360,7 +412,7 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		"storedFileName": storedFileName,
 		"mimeType":       mimeType,
 		"mediaType":      mediaType,
-		"sizeBytes":      len(buf),
+		"sizeBytes":      writtenBytes,
 		"uploadedBy":     user.Name,
 		"createdAt":      time.Now().UTC().Format(time.RFC3339Nano),
 	}
@@ -374,7 +426,7 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		"url":       "/api/media/" + mediaID,
 		"fileName":  rawName,
 		"mimeType":  mimeType,
-		"sizeBytes": len(buf),
+		"sizeBytes": writtenBytes,
 	}
 	if waMediaID != "" {
 		attachment["waMediaId"] = waMediaID

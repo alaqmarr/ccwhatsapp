@@ -121,6 +121,23 @@ func loadInternalTeamPhoneMapPG(ctx context.Context, a *runtime.App) map[string]
 	if a == nil {
 		return out
 	}
+
+	now := time.Now()
+	a.TeamMapMu.RLock()
+	if a.TeamMapCached != nil && now.Before(a.TeamMapExpires) {
+		for k, v := range a.TeamMapCached {
+			out[k] = convInternalPhoneEntry{
+				Role:  v.Role,
+				Label: roleToFriendlyLabelGo(v.Role),
+				Name:  v.Name,
+			}
+		}
+		a.TeamMapMu.RUnlock()
+		return out
+	}
+	a.TeamMapMu.RUnlock()
+
+	cachedToStore := make(map[string]runtime.InternalTeamPhoneEntry)
 	if a.Pool != nil {
 		rows, err := a.Pool.Query(ctx, `
 			SELECT name, role, COALESCE(whatsapp_number, '')
@@ -142,6 +159,7 @@ func loadInternalTeamPhoneMapPG(ctx context.Context, a *runtime.App) map[string]
 					label := roleToFriendlyLabelGo(role)
 					name := firstNonEmptyStr(strings.TrimSpace(uName), label)
 					out[sfx] = convInternalPhoneEntry{Role: role, Label: label, Name: name}
+					cachedToStore[sfx] = runtime.InternalTeamPhoneEntry{Role: role, Name: name, PhoneKey: sfx}
 				}
 			}
 		}
@@ -158,10 +176,20 @@ func loadInternalTeamPhoneMapPG(ctx context.Context, a *runtime.App) map[string]
 						Label: "Owner / Admin",
 						Name:  "Owner Desk",
 					}
+					cachedToStore[sfx] = runtime.InternalTeamPhoneEntry{
+						Role:     "SUPERADMIN",
+						Name:     "Owner Desk",
+						PhoneKey: sfx,
+					}
 				}
 			}
 		}
 	}
+
+	a.TeamMapMu.Lock()
+	a.TeamMapCached = cachedToStore
+	a.TeamMapExpires = time.Now().Add(60 * time.Second)
+	a.TeamMapMu.Unlock()
 	return out
 }
 

@@ -156,6 +156,13 @@ func Load() *Config {
 		dataDir = filepath.Join(root, "data")
 	}
 	uploadsDir := filepath.Join(dataDir, "uploads")
+	if rawUploadsDir := strings.TrimSpace(os.Getenv("UPLOADS_DIR")); rawUploadsDir != "" {
+		if abs, err := filepath.Abs(rawUploadsDir); err == nil {
+			uploadsDir = abs
+		} else {
+			uploadsDir = rawUploadsDir
+		}
+	}
 
 	trackingOrigin := strings.TrimSpace(os.Getenv("TRACKING_PUBLIC_ORIGIN"))
 	if trackingOrigin == "" {

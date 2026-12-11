@@ -96,6 +96,7 @@ module.exports = {
         SEED_DEMO_DATA: dotEnv.SEED_DEMO_DATA || "0",
         REDIS_URL: redisUrl,
         REDIS_MAXMEMORY_BYTES: String(redisMaxBytes),
+        GOMEMLIMIT: dotEnv.GOMEMLIMIT || "400MiB",
         // Split architecture: web handles HTTP/SSE while ccwhatsapp-worker handles background loops
         WORKER_ROLE: dotEnv.WORKER_ROLE || "web",
         DISABLE_IN_PROCESS_WORKERS: dotEnv.DISABLE_IN_PROCESS_WORKERS || "1",

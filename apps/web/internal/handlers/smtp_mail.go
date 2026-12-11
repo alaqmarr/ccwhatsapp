@@ -155,7 +155,7 @@ func getSmtpConfigSummaryPG(ctx context.Context, a *runtime.App) smtpConfigSumma
 			{url: a.Cfg.ClassicConceptsInternalURL, label: "bridge_3003"},
 			{url: a.Cfg.ClassicEdgeInternalURL, label: "bridge_3002"},
 		}
-		client := &http.Client{Timeout: 1800 * time.Millisecond}
+		client := sharedHTTPClient(1800 * time.Millisecond)
 		for _, c := range candidates {
 			if strings.TrimSpace(c.url) == "" {
 				continue
@@ -367,7 +367,7 @@ func relayEmailViaBridgesGo(ctx context.Context, a *runtime.App, to, subject, te
 		payloadMap["replyTo"] = replyTo
 	}
 	rawPayload, _ := json.Marshal(payloadMap)
-	httpClient := &http.Client{Timeout: 4 * time.Second}
+	httpClient := sharedHTTPClient(4 * time.Second)
 
 	for _, t := range targets {
 		if strings.TrimSpace(t.url) == "" {

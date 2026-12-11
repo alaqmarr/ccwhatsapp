@@ -613,7 +613,7 @@ func resolveMessageMediaBytesGo(ctx context.Context, a *runtime.App, meta map[st
 			infoReq, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://graph.facebook.com/v21.0/"+url.PathEscape(mediaID), nil)
 			if infoReq != nil {
 				infoReq.Header.Set("Authorization", "Bearer "+token)
-				client := &http.Client{Timeout: 18 * time.Second}
+				client := sharedHTTPClient(18 * time.Second)
 				if infoResp, err := client.Do(infoReq); err == nil {
 					var info struct {
 						URL      string `json:"url"`
@@ -696,7 +696,7 @@ func callWhisperSttGo(ctx context.Context, endpoint, apiKey, model string, audio
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 
-	client := &http.Client{Timeout: 45 * time.Second}
+	client := sharedHTTPClient(45 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
@@ -902,7 +902,7 @@ func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.R
 	req.Header.Set("x-api-key", apiKey)
 	req.Header.Set("anthropic-version", "2023-06-01")
 
-	client := &http.Client{Timeout: 28 * time.Second}
+	client := sharedHTTPClient(28 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})

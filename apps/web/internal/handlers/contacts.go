@@ -8,7 +8,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
@@ -54,7 +57,39 @@ func jsonBoolOr(v any, def bool) bool {
 	return def
 }
 
+type contactTagCountDTO struct {
+	Tag   string `json:"tag"`
+	Count int64  `json:"count"`
+}
+
+type cachedContactsMeta struct {
+	totalContacts         int64
+	optedInCount          int64
+	optedOutCount         int64
+	customersCount        int64
+	repeatAndVipCount     int64
+	totalLifetimeValueInr float64
+	withActiveChatCount   int64
+	groups                []map[string]any
+	allTags               []contactTagCountDTO
+	marketingLists        []map[string]any
+	importLogs            []map[string]any
+	expiresAt             time.Time
+}
+
+var (
+	contactsMetaMu    sync.RWMutex
+	contactsMetaCache = make(map[string]cachedContactsMeta)
+)
+
+const contactsMetaTTL = 30 * time.Second
+
 func invalidateContactsMetaRedisPG(ctx context.Context, a *runtime.App) {
+	if a != nil {
+		contactsMetaMu.Lock()
+		delete(contactsMetaCache, fmt.Sprintf("%p", a.Pool))
+		contactsMetaMu.Unlock()
+	}
 	if a != nil && a.Redis != nil {
 		_ = a.Redis.Del(ctx, "contacts:meta:v1").Err()
 	}
@@ -296,7 +331,7 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	groupFilter := firstNonEmptyStr(qParams.Get("groupId"), "ALL")
 	tagFilter := firstNonEmptyStr(qParams.Get("tag"), "ALL")
 	sortBy := firstNonEmptyStr(qParams.Get("sort"), "recent")
-	limit := 1000
+	limit := 200
 	if rawLim := strings.TrimSpace(qParams.Get("limit")); rawLim != "" {
 		if n, err := strconv.Atoi(rawLim); err == nil && n > 0 {
 			if n > 5000 {
@@ -420,86 +455,169 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var totalContacts, optedInCount, optedOutCount, customersCount, repeatAndVipCount int64
-	var totalLifetimeValueInr float64
-	_ = a.Pool.QueryRow(ctx, `
-		SELECT COUNT(*),
-		       COALESCE(SUM(CASE WHEN COALESCE(opt_in_marketing, 1) = 1 THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN COALESCE(opt_in_marketing, 1) != 1 THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN COALESCE(total_orders_count, 0) > 0 OR stage IN ('CUSTOMER', 'REPEAT_BUYER', 'VIP') THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN stage IN ('REPEAT_BUYER', 'VIP') OR COALESCE(total_orders_count, 0) >= 2 THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(COALESCE(lifetime_value_inr, 0)), 0)
-		FROM contacts.contacts
-	`).Scan(&totalContacts, &optedInCount, &optedOutCount, &customersCount, &repeatAndVipCount, &totalLifetimeValueInr)
+	poolKey := fmt.Sprintf("%p", a.Pool)
+	var (
+		totalContacts, optedInCount, optedOutCount, customersCount, repeatAndVipCount, withActiveChatCount int64
+		totalLifetimeValueInr                                                                              float64
+		groups                                                                                             []map[string]any
+		allTags                                                                                            []contactTagCountDTO
+		marketingLists                                                                                     []map[string]any
+		importLogs                                                                                         []map[string]any
+		metaHit                                                                                            bool
+	)
 
-	// Compute group member counts, tag counts, and active chat overlap in pure Go (no SQLite json_each).
-	groupMemberCounts := make(map[string]int64)
-	tagCounts := make(map[string]int64)
-	convPhoneSet := make(map[string]bool)
-	cpRows, errCP := a.Pool.Query(ctx, `SELECT DISTINCT customer_phone FROM conversations.conversations WHERE customer_phone IS NOT NULL AND customer_phone != ''`)
-	if errCP == nil {
-		for cpRows.Next() {
-			var p string
-			if cpRows.Scan(&p) == nil && p != "" {
-				convPhoneSet[p] = true
-			}
-		}
-		cpRows.Close()
+	contactsMetaMu.RLock()
+	if cm, ok := contactsMetaCache[poolKey]; ok && time.Now().Before(cm.expiresAt) {
+		totalContacts = cm.totalContacts
+		optedInCount = cm.optedInCount
+		optedOutCount = cm.optedOutCount
+		customersCount = cm.customersCount
+		repeatAndVipCount = cm.repeatAndVipCount
+		totalLifetimeValueInr = cm.totalLifetimeValueInr
+		withActiveChatCount = cm.withActiveChatCount
+		groups = cm.groups
+		allTags = cm.allTags
+		marketingLists = cm.marketingLists
+		importLogs = cm.importLogs
+		metaHit = true
 	}
+	contactsMetaMu.RUnlock()
 
-	var withActiveChatCount int64
-	metaRows, errMeta := a.Pool.Query(ctx, `SELECT phone, COALESCE(groups_json, '[]'), COALESCE(tags_json, '[]') FROM contacts.contacts`)
-	if errMeta == nil {
-		for metaRows.Next() {
-			var ph, gj, tj string
-			if metaRows.Scan(&ph, &gj, &tj) != nil {
-				continue
-			}
-			if convPhoneSet[ph] {
-				withActiveChatCount++
-			}
-			for _, gid := range parseJSONStringArrayGo(gj) {
-				groupMemberCounts[gid]++
-			}
-			for _, tag := range parseJSONStringArrayGo(tj) {
-				tagCounts[tag]++
-			}
-		}
-		metaRows.Close()
-	}
+	if !metaHit {
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT COUNT(*),
+			       COALESCE(SUM(CASE WHEN COALESCE(opt_in_marketing, 1) = 1 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN COALESCE(opt_in_marketing, 1) != 1 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN COALESCE(total_orders_count, 0) > 0 OR stage IN ('CUSTOMER', 'REPEAT_BUYER', 'VIP') THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN stage IN ('REPEAT_BUYER', 'VIP') OR COALESCE(total_orders_count, 0) >= 2 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(COALESCE(lifetime_value_inr, 0)), 0)
+			FROM contacts.contacts
+		`).Scan(&totalContacts, &optedInCount, &optedOutCount, &customersCount, &repeatAndVipCount, &totalLifetimeValueInr)
 
-	groups := make([]map[string]any, 0)
-	gRows, errGrp := a.Pool.Query(ctx, `SELECT id, name, COALESCE(description, ''), COALESCE(color, 'emerald') FROM contacts.contact_groups ORDER BY name ASC`)
-	if errGrp == nil {
-		for gRows.Next() {
-			var gid, gname, gdesc, gcolor string
-			if gRows.Scan(&gid, &gname, &gdesc, &gcolor) == nil {
-				groups = append(groups, map[string]any{
-					"id":           gid,
-					"name":         gname,
-					"description":  gdesc,
-					"color":        gcolor,
-					"membersCount": groupMemberCounts[gid],
-				})
+		groupMemberCounts := make(map[string]int64)
+		tagCounts := make(map[string]int64)
+		convPhoneSet := make(map[string]bool)
+		cpRows, errCP := a.Pool.Query(ctx, `SELECT DISTINCT customer_phone FROM conversations.conversations WHERE customer_phone IS NOT NULL AND customer_phone != ''`)
+		if errCP == nil {
+			for cpRows.Next() {
+				var p string
+				if cpRows.Scan(&p) == nil && p != "" {
+					convPhoneSet[p] = true
+				}
 			}
+			cpRows.Close()
 		}
-		gRows.Close()
-	}
 
-	type tagCountDTO struct {
-		Tag   string `json:"tag"`
-		Count int64  `json:"count"`
-	}
-	allTags := make([]tagCountDTO, 0, len(tagCounts))
-	for t, c := range tagCounts {
-		allTags = append(allTags, tagCountDTO{Tag: t, Count: c})
-	}
-	sort.Slice(allTags, func(i, j int) bool {
-		if allTags[i].Count != allTags[j].Count {
-			return allTags[i].Count > allTags[j].Count
+		metaRows, errMeta := a.Pool.Query(ctx, `SELECT phone, COALESCE(groups_json, '[]'), COALESCE(tags_json, '[]') FROM contacts.contacts`)
+		if errMeta == nil {
+			for metaRows.Next() {
+				var ph, gj, tj string
+				if metaRows.Scan(&ph, &gj, &tj) != nil {
+					continue
+				}
+				if convPhoneSet[ph] {
+					withActiveChatCount++
+				}
+				for _, gid := range parseJSONStringArrayGo(gj) {
+					groupMemberCounts[gid]++
+				}
+				for _, tag := range parseJSONStringArrayGo(tj) {
+					tagCounts[tag]++
+				}
+			}
+			metaRows.Close()
 		}
-		return allTags[i].Tag < allTags[j].Tag
-	})
+
+		groups = make([]map[string]any, 0)
+		gRows, errGrp := a.Pool.Query(ctx, `SELECT id, name, COALESCE(description, ''), COALESCE(color, 'emerald') FROM contacts.contact_groups ORDER BY name ASC`)
+		if errGrp == nil {
+			for gRows.Next() {
+				var gid, gname, gdesc, gcolor string
+				if gRows.Scan(&gid, &gname, &gdesc, &gcolor) == nil {
+					groups = append(groups, map[string]any{
+						"id":           gid,
+						"name":         gname,
+						"description":  gdesc,
+						"color":        gcolor,
+						"membersCount": groupMemberCounts[gid],
+					})
+				}
+			}
+			gRows.Close()
+		}
+
+		allTags = make([]contactTagCountDTO, 0, len(tagCounts))
+		for t, c := range tagCounts {
+			allTags = append(allTags, contactTagCountDTO{Tag: t, Count: c})
+		}
+		sort.Slice(allTags, func(i, j int) bool {
+			if allTags[i].Count != allTags[j].Count {
+				return allTags[i].Count > allTags[j].Count
+			}
+			return allTags[i].Tag < allTags[j].Tag
+		})
+
+		marketingLists = make([]map[string]any, 0)
+		mlRows, errML := a.Pool.Query(ctx, `SELECT id, name, COALESCE(members_count, 0) FROM marketing.marketing_lists ORDER BY updated_at DESC`)
+		if errML == nil {
+			for mlRows.Next() {
+				var lid, lname string
+				var cnt int64
+				if mlRows.Scan(&lid, &lname, &cnt) == nil {
+					marketingLists = append(marketingLists, map[string]any{
+						"id":           lid,
+						"name":         lname,
+						"membersCount": cnt,
+					})
+				}
+			}
+			mlRows.Close()
+		}
+
+		importLogs = make([]map[string]any, 0)
+		ilRows, errIL := a.Pool.Query(ctx, `
+			SELECT id, source_label, COALESCE(imported_count, 0), COALESCE(updated_count, 0),
+			       COALESCE(skipped_count, 0), COALESCE(imported_by_name, ''), COALESCE(created_at, '')
+			FROM contacts.contact_import_logs
+			ORDER BY created_at DESC
+			LIMIT 10
+		`)
+		if errIL == nil {
+			for ilRows.Next() {
+				var lid, src, by, cat string
+				var ic, uc, sc int64
+				if ilRows.Scan(&lid, &src, &ic, &uc, &sc, &by, &cat) == nil {
+					importLogs = append(importLogs, map[string]any{
+						"id":             lid,
+						"sourceLabel":    src,
+						"importedCount":  ic,
+						"updatedCount":   uc,
+						"skippedCount":   sc,
+						"importedByName": by,
+						"createdAt":      cat,
+					})
+				}
+			}
+			ilRows.Close()
+		}
+
+		contactsMetaMu.Lock()
+		contactsMetaCache[poolKey] = cachedContactsMeta{
+			totalContacts:         totalContacts,
+			optedInCount:          optedInCount,
+			optedOutCount:         optedOutCount,
+			customersCount:        customersCount,
+			repeatAndVipCount:     repeatAndVipCount,
+			totalLifetimeValueInr: totalLifetimeValueInr,
+			withActiveChatCount:   withActiveChatCount,
+			groups:                groups,
+			allTags:               allTags,
+			marketingLists:        marketingLists,
+			importLogs:            importLogs,
+			expiresAt:             time.Now().Add(contactsMetaTTL),
+		}
+		contactsMetaMu.Unlock()
+	}
 
 	type convQuickInfo struct {
 		ID            string
@@ -518,80 +636,99 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ordersByPhone := make(map[string]orderAggInfo)
 
 	nowMs := time.Now().UnixMilli()
+	var chunkMu sync.Mutex
 	for i := 0; i < len(matchedPhones); i += 400 {
 		end := i + 400
 		if end > len(matchedPhones) {
 			end = len(matchedPhones)
 		}
 		chunk := matchedPhones[i:end]
+		eg, egCtx := errgroup.WithContext(ctx)
 
-		cvRows, e1 := a.Pool.Query(ctx, `
-			SELECT id, customer_phone, COALESCE(status, 'OPEN'), COALESCE(unread_count, 0),
-			       COALESCE(last_message_at, ''), window_expires_at,
-			       COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, '')
-			FROM conversations.conversations
-			WHERE customer_phone = ANY($1)
-		`, chunk)
-		if e1 == nil {
-			for cvRows.Next() {
-				var cid, cph, cst, clast, cstaff, cteam string
-				var cunread int64
-				var cexp *string
-				if cvRows.Scan(&cid, &cph, &cst, &cunread, &clast, &cexp, &cstaff, &cteam) == nil {
-					winOpen := false
-					if cexp != nil && strings.TrimSpace(*cexp) != "" {
-						if tExp, pErr := parseISOAny(*cexp); pErr == nil {
-							winOpen = tExp.UnixMilli() > nowMs
+		eg.Go(func() error {
+			cvRows, e1 := a.Pool.Query(egCtx, `
+				SELECT id, customer_phone, COALESCE(status, 'OPEN'), COALESCE(unread_count, 0),
+				       COALESCE(last_message_at, ''), window_expires_at,
+				       COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, '')
+				FROM conversations.conversations
+				WHERE customer_phone = ANY($1)
+			`, chunk)
+			if e1 == nil {
+				defer cvRows.Close()
+				for cvRows.Next() {
+					var cid, cph, cst, clast, cstaff, cteam string
+					var cunread int64
+					var cexp *string
+					if cvRows.Scan(&cid, &cph, &cst, &cunread, &clast, &cexp, &cstaff, &cteam) == nil {
+						winOpen := false
+						if cexp != nil && strings.TrimSpace(*cexp) != "" {
+							if tExp, pErr := parseISOAny(*cexp); pErr == nil {
+								winOpen = tExp.UnixMilli() > nowMs
+							}
 						}
+						chunkMu.Lock()
+						convByPhone[cph] = convQuickInfo{
+							ID:            cid,
+							Status:        cst,
+							UnreadCount:   cunread,
+							LastMessageAt: clast,
+							WindowOpen:    winOpen,
+							AssignedTo:    firstNonEmptyStr(cstaff, cteam, "System"),
+						}
+						chunkMu.Unlock()
 					}
-					convByPhone[cph] = convQuickInfo{
-						ID:            cid,
-						Status:        cst,
-						UnreadCount:   cunread,
-						LastMessageAt: clast,
-						WindowOpen:    winOpen,
-						AssignedTo:    firstNonEmptyStr(cstaff, cteam, "System"),
+				}
+			}
+			return nil
+		})
+
+		eg.Go(func() error {
+			mRows, e2 := a.Pool.Query(egCtx, `
+				SELECT c.customer_phone, COUNT(m.id)
+				FROM conversations.conversations c
+				LEFT JOIN conversations.messages m ON m.conversation_id = c.id AND m.direction IN ('INBOUND', 'OUTBOUND')
+				WHERE c.customer_phone = ANY($1)
+				GROUP BY c.customer_phone
+			`, chunk)
+			if e2 == nil {
+				defer mRows.Close()
+				for mRows.Next() {
+					var ph string
+					var cnt int64
+					if mRows.Scan(&ph, &cnt) == nil && ph != "" {
+						chunkMu.Lock()
+						msgCountByPhone[ph] = cnt
+						chunkMu.Unlock()
 					}
 				}
 			}
-			cvRows.Close()
-		}
+			return nil
+		})
 
-		mRows, e2 := a.Pool.Query(ctx, `
-			SELECT c.customer_phone, COUNT(m.id)
-			FROM conversations.conversations c
-			LEFT JOIN conversations.messages m ON m.conversation_id = c.id AND m.direction IN ('INBOUND', 'OUTBOUND')
-			WHERE c.customer_phone = ANY($1)
-			GROUP BY c.customer_phone
-		`, chunk)
-		if e2 == nil {
-			for mRows.Next() {
-				var ph string
-				var cnt int64
-				if mRows.Scan(&ph, &cnt) == nil && ph != "" {
-					msgCountByPhone[ph] = cnt
+		eg.Go(func() error {
+			oRows, e3 := a.Pool.Query(egCtx, `
+				SELECT customer_phone, COUNT(*), COALESCE(SUM(total_amount_inr), 0)
+				FROM crm_orders.customer_orders
+				WHERE customer_phone = ANY($1)
+				GROUP BY customer_phone
+			`, chunk)
+			if e3 == nil {
+				defer oRows.Close()
+				for oRows.Next() {
+					var ph string
+					var cnt int64
+					var ltv float64
+					if oRows.Scan(&ph, &cnt, &ltv) == nil && ph != "" {
+						chunkMu.Lock()
+						ordersByPhone[ph] = orderAggInfo{Count: cnt, Ltv: ltv}
+						chunkMu.Unlock()
+					}
 				}
 			}
-			mRows.Close()
-		}
+			return nil
+		})
 
-		oRows, e3 := a.Pool.Query(ctx, `
-			SELECT customer_phone, COUNT(*), COALESCE(SUM(total_amount_inr), 0)
-			FROM crm_orders.customer_orders
-			WHERE customer_phone = ANY($1)
-			GROUP BY customer_phone
-		`, chunk)
-		if e3 == nil {
-			for oRows.Next() {
-				var ph string
-				var cnt int64
-				var ltv float64
-				if oRows.Scan(&ph, &cnt, &ltv) == nil && ph != "" {
-					ordersByPhone[ph] = orderAggInfo{Count: cnt, Ltv: ltv}
-				}
-			}
-			oRows.Close()
-		}
+		_ = eg.Wait()
 	}
 
 	for _, rRow := range rawContacts {
@@ -798,50 +935,6 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	contactsOut := make([]map[string]any, len(filtered))
 	for i, f := range filtered {
 		contactsOut[i] = f.obj
-	}
-
-	marketingLists := make([]map[string]any, 0)
-	mlRows, errML := a.Pool.Query(ctx, `SELECT id, name, COALESCE(members_count, 0) FROM marketing.marketing_lists ORDER BY updated_at DESC`)
-	if errML == nil {
-		for mlRows.Next() {
-			var lid, lname string
-			var cnt int64
-			if mlRows.Scan(&lid, &lname, &cnt) == nil {
-				marketingLists = append(marketingLists, map[string]any{
-					"id":           lid,
-					"name":         lname,
-					"membersCount": cnt,
-				})
-			}
-		}
-		mlRows.Close()
-	}
-
-	importLogs := make([]map[string]any, 0)
-	ilRows, errIL := a.Pool.Query(ctx, `
-		SELECT id, source_label, COALESCE(imported_count, 0), COALESCE(updated_count, 0),
-		       COALESCE(skipped_count, 0), COALESCE(imported_by_name, ''), COALESCE(created_at, '')
-		FROM contacts.contact_import_logs
-		ORDER BY created_at DESC
-		LIMIT 10
-	`)
-	if errIL == nil {
-		for ilRows.Next() {
-			var lid, src, by, cat string
-			var ic, uc, sc int64
-			if ilRows.Scan(&lid, &src, &ic, &uc, &sc, &by, &cat) == nil {
-				importLogs = append(importLogs, map[string]any{
-					"id":             lid,
-					"sourceLabel":    src,
-					"importedCount":  ic,
-					"updatedCount":   uc,
-					"skippedCount":   sc,
-					"importedByName": by,
-					"createdAt":      cat,
-				})
-			}
-		}
-		ilRows.Close()
 	}
 
 	allStaff := listActiveNonClientStaffPG(ctx, a)

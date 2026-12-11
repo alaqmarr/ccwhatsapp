@@ -267,7 +267,7 @@ func fetchRemoteEcosystemDocuments(a *runtime.App) []websiteDocumentRecord {
 		})
 	}
 
-	httpClient := &http.Client{Timeout: 1500 * time.Millisecond}
+	httpClient := sharedHTTPClient(1500 * time.Millisecond)
 	fetchJSON := func(endpoint string) map[string]any {
 		req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 		if err != nil {

@@ -48,6 +48,10 @@ type Hub struct {
 	mu      sync.RWMutex
 	clients map[*Client]struct{}
 
+	publishOnce   sync.Once
+	publishActive atomic.Bool
+	publishCh     chan string
+
 	seq uint64
 }
 
@@ -58,6 +62,7 @@ func NewHub(rdb *redis.Client) *Hub {
 		instanceID: fmt.Sprintf("go_%d_%s", time.Now().UnixNano(), hex.EncodeToString(b)),
 		rdb:        rdb,
 		clients:    make(map[*Client]struct{}),
+		publishCh:  make(chan string, 1024),
 	}
 }
 
@@ -65,7 +70,24 @@ func (h *Hub) Start(ctx context.Context) {
 	if h.rdb == nil {
 		return
 	}
-	go h.subscribeLoop(ctx)
+	h.publishOnce.Do(func() {
+		h.publishActive.Store(true)
+		go h.publishLoop(ctx)
+		go h.subscribeLoop(ctx)
+	})
+}
+
+func (h *Hub) publishLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case payload := <-h.publishCh:
+			pubCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			_ = h.rdb.Publish(pubCtx, SocketPubSubChannel, payload).Err()
+			cancel()
+		}
+	}
 }
 
 func (h *Hub) subscribeLoop(ctx context.Context) {
@@ -196,15 +218,17 @@ func (h *Hub) Emit(eventType string, payload any) {
 	}
 	h.deliverBytes(eventType, targetUserID, formatSSEFrame(eventType, evtBytes))
 
-	if h.rdb != nil {
+	if h.rdb != nil && h.publishActive.Load() {
 		envBytes, err := json.Marshal(rawPubSubEnvelope{
 			Origin: h.instanceID,
 			Event:  evtBytes,
 		})
 		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			_ = h.rdb.Publish(ctx, SocketPubSubChannel, string(envBytes)).Err()
-			cancel()
+			select {
+			case h.publishCh <- string(envBytes):
+			default:
+				// Queue full: drop cross-instance Redis mirror rather than stalling HTTP handlers
+			}
 		}
 	}
 }

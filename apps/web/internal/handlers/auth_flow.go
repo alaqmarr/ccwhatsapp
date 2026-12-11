@@ -362,6 +362,7 @@ func HandleAuthVerifyEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Verification failed."})
 		return
 	}
+	a.InvalidateUserSessions(matchedUserID)
 
 	sessionToken, err := createSessionForUserPG(r.Context(), a, matchedUserID)
 	if err != nil {
@@ -467,6 +468,7 @@ func HandleProfilePasswordPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		})
 		return
 	}
+	a.InvalidateUserSessions(user.ID)
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

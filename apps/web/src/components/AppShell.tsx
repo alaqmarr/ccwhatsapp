@@ -108,7 +108,8 @@ export function AppShell({
 
     const scheduleReload = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(loadBadges, 700);
+      const jitterMs = 550 + Math.floor(Math.random() * 650);
+      timer = setTimeout(loadBadges, jitterMs);
     };
 
     loadBadges();

@@ -649,9 +649,11 @@ function getPgHolder(): PgCompatHolder {
 }
 
 function getPoolMaxForDomain(domain: DatabaseDomain): number {
-  if (domain === "conversations") return 10;
-  if (domain === "crm_orders") return 8;
-  return 6;
+  const multRaw = Number(process.env.PG_POOL_MAX_MULTIPLIER || "1");
+  const mult = Number.isFinite(multRaw) && multRaw >= 1 && multRaw <= 4 ? multRaw : 1;
+  if (domain === "conversations") return Math.round(4 * mult);
+  if (domain === "crm_orders") return Math.round(3 * mult);
+  return Math.round(2 * mult);
 }
 
 function isPgliteUrl(databaseUrl: string): boolean {

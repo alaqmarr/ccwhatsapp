@@ -414,6 +414,7 @@ func HandleProfileEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Verification failed."})
 			return
 		}
+		a.InvalidateUserSessions(user.ID)
 
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET staff_email = $1 WHERE staff_id = $2`, rowNewEmail, user.ID)
 

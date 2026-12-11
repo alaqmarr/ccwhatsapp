@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -16,6 +17,19 @@ import (
 	"ccwhatsapp-web/internal/ratelimit"
 	"ccwhatsapp-web/internal/runtime"
 )
+
+var (
+	trackingMissMu    sync.RWMutex
+	trackingMissCache = make(map[string]time.Time)
+)
+
+const trackingMissTTL = 10 * time.Second
+
+func invalidateTrackingMissCache() {
+	trackingMissMu.Lock()
+	clear(trackingMissCache)
+	trackingMissMu.Unlock()
+}
 
 var (
 	reLookupNonAlnumDash = regexp.MustCompile(`[^a-z0-9]+`)
@@ -347,6 +361,7 @@ func upsertOrderTrackingPG(
 	if err != nil {
 		return trackingRecord{}, false
 	}
+	invalidateTrackingMissCache()
 	return rec, true
 }
 
@@ -378,7 +393,7 @@ func fetchBridgeOrderPG(ctx context.Context, a *runtime.App, orderInput string) 
 				return nil
 			}
 			req.Header.Set("x-cc-bridge-key", a.Cfg.EcosystemBridgeKey)
-			client := &http.Client{Timeout: 2500 * time.Millisecond}
+			client := sharedHTTPClient(2500 * time.Millisecond)
 			resp, err := client.Do(req)
 			if err != nil {
 				return nil
@@ -463,6 +478,14 @@ func lookupOrderTrackingPG(ctx context.Context, a *runtime.App, orderInput, pref
 	if lookupKey == "" && alnumKey == "" {
 		return trackingRecord{}, false
 	}
+
+	missKey := fmt.Sprintf("%p:%s:%s", a.Pool, lookupKey, preferredBrand)
+	trackingMissMu.RLock()
+	if exp, ok := trackingMissCache[missKey]; ok && time.Now().Before(exp) {
+		trackingMissMu.RUnlock()
+		return trackingRecord{}, false
+	}
+	trackingMissMu.RUnlock()
 
 	var (
 		matched trackingRecord
@@ -604,6 +627,12 @@ func lookupOrderTrackingPG(ctx context.Context, a *runtime.App, orderInput, pref
 		}
 	}
 
+	trackingMissMu.Lock()
+	if len(trackingMissCache) >= 1024 {
+		clear(trackingMissCache)
+	}
+	trackingMissCache[missKey] = time.Now().Add(trackingMissTTL)
+	trackingMissMu.Unlock()
 	return trackingRecord{}, false
 }
 

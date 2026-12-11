@@ -389,7 +389,7 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		return
 	}
 
-	metaClient := &http.Client{Timeout: 15 * time.Second}
+	metaClient := sharedHTTPClient(15 * time.Second)
 	metaReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://graph.facebook.com/v21.0/"+url.PathEscape(mediaID), nil)
 	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to build Meta request"})
@@ -439,7 +439,7 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		return
 	}
 
-	cdnClient := &http.Client{Timeout: 30 * time.Second}
+	cdnClient := sharedHTTPClient(30 * time.Second)
 	cdnReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, metaInfo.URL, nil)
 	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to build CDN request"})

@@ -313,7 +313,7 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 }
 
 func getGoogleDriveTokenGo(ctx context.Context, svcEmail, privKey, refreshTok, clientID, clientSecret string) string {
-	httpClient := &http.Client{Timeout: 15 * time.Second}
+	httpClient := sharedHTTPClient(15 * time.Second)
 	if refreshTok != "" && clientID != "" && clientSecret != "" {
 		form := url.Values{
 			"client_id":     {clientID},
@@ -496,7 +496,7 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 		if req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", &mp); err == nil {
 			req.Header.Set("Authorization", "Bearer "+tok)
 			req.Header.Set("Content-Type", "multipart/related; boundary="+mw.Boundary())
-			if resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req); err == nil {
+			if resp, err := sharedHTTPClient(30 * time.Second).Do(req); err == nil {
 				rb, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 				_ = resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 300 {

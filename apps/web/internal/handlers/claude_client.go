@@ -241,7 +241,7 @@ func callClaudeHaikuMessagesGo(ctx context.Context, p claudeCallParams) claudeCa
 	req.Header.Set("x-api-key", strings.TrimSpace(p.APIKey))
 	req.Header.Set("anthropic-version", "2023-06-01")
 
-	client := &http.Client{Timeout: timeout}
+	client := sharedHTTPClient(timeout)
 	resp, err := client.Do(req)
 	dur := time.Since(started).Milliseconds()
 	if err != nil {

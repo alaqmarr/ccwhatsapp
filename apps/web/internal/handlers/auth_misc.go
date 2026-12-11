@@ -12,8 +12,11 @@ import (
 
 func HandleAuthLogoutPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	tok := auth.ExtractSessionToken(r, false)
-	if tok != "" && a.Pool != nil {
-		_, _ = a.Pool.Exec(r.Context(), `DELETE FROM core_auth.sessions WHERE token = $1`, tok)
+	if tok != "" {
+		a.InvalidateSessionToken(tok)
+		if a.Pool != nil {
+			_, _ = a.Pool.Exec(r.Context(), `DELETE FROM core_auth.sessions WHERE token = $1`, tok)
+		}
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -75,6 +78,7 @@ func HandleOnboardingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 			SET onboarding_progress_json = $1, onboarding_completed_at = $2
 			WHERE id = $3
 		`, string(stepsBytes), completedAt, full.ID)
+		a.InvalidateUserSessions(full.ID)
 		if reloaded, err := a.Sessions.GetFullUserByID(r.Context(), full.ID); err == nil && reloaded != nil {
 			runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "user": reloaded})
 			return

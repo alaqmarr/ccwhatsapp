@@ -56,9 +56,9 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''),
 			       COALESCE(last_message_preview, ''), COALESCE(status, 'OPEN')
 			FROM conversations.conversations
-			WHERE COALESCE(customer_name, '') ILIKE $1
-			   OR COALESCE(customer_phone, '') ILIKE $1
-			   OR COALESCE(last_message_preview, '') ILIKE $1
+			WHERE customer_name ILIKE $1
+			   OR customer_phone ILIKE $1
+			   OR last_message_preview ILIKE $1
 			ORDER BY last_message_at DESC
 			LIMIT 5
 		`, like)
@@ -94,9 +94,9 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(name, ''), COALESCE(phone, ''), COALESCE(company_name, ''), COALESCE(city, '')
 			FROM contacts.contacts
-			WHERE COALESCE(name, '') ILIKE $1
-			   OR COALESCE(phone, '') ILIKE $1
-			   OR COALESCE(company_name, '') ILIKE $1
+			WHERE name ILIKE $1
+			   OR phone ILIKE $1
+			   OR company_name ILIKE $1
 			ORDER BY updated_at DESC
 			LIMIT 5
 		`, like)
@@ -126,16 +126,16 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			       COALESCE(itemname, ''), COALESCE(items_summary, ''),
 			       COALESCE(awb_no, ''), COALESCE(orderstatus, ''), COALESCE(fulfillment_status, '')
 			FROM crm_orders.customer_orders
-			WHERE COALESCE(orderno, '') ILIKE $1
-			   OR COALESCE(order_number, '') ILIKE $1
-			   OR COALESCE(custname, '') ILIKE $1
-			   OR COALESCE(custmobile, '') ILIKE $1
-			   OR COALESCE(customer_phone, '') ILIKE $1
-			   OR COALESCE(itemname, '') ILIKE $1
-			   OR COALESCE(items_summary, '') ILIKE $1
-			   OR COALESCE(salesperson, '') ILIKE $1
-			   OR COALESCE(courier_name, '') ILIKE $1
-			   OR COALESCE(awb_no, '') ILIKE $1
+			WHERE orderno ILIKE $1
+			   OR order_number ILIKE $1
+			   OR custname ILIKE $1
+			   OR custmobile ILIKE $1
+			   OR customer_phone ILIKE $1
+			   OR itemname ILIKE $1
+			   OR items_summary ILIKE $1
+			   OR salesperson ILIKE $1
+			   OR courier_name ILIKE $1
+			   OR awb_no ILIKE $1
 			   OR CAST(COALESCE(external_order_id, 0) AS TEXT) ILIKE $1
 			ORDER BY ordered_at DESC
 			LIMIT 5
@@ -176,10 +176,10 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''),
 			       COALESCE(product_name, ''), COALESCE(status, 'New'), COALESCE(brand, '')
 			FROM crm_orders.ecosystem_enquiries
-			WHERE COALESCE(customer_name, '') ILIKE $1
-			   OR COALESCE(customer_phone, '') ILIKE $1
-			   OR COALESCE(product_name, '') ILIKE $1
-			   OR COALESCE(message, '') ILIKE $1
+			WHERE customer_name ILIKE $1
+			   OR customer_phone ILIKE $1
+			   OR product_name ILIKE $1
+			   OR message ILIKE $1
 			ORDER BY created_at DESC
 			LIMIT 5
 		`, like)
@@ -212,12 +212,12 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			SELECT id, COALESCE(leadid, ''), COALESCE(name, ''), COALESCE(mobile, ''),
 			       COALESCE(company, ''), COALESCE(category, ''), COALESCE(status, 'New')
 			FROM crm_orders.justdial_leads
-			WHERE COALESCE(name, '') ILIKE $1
-			   OR COALESCE(mobile, '') ILIKE $1
-			   OR COALESCE(phone, '') ILIKE $1
-			   OR COALESCE(company, '') ILIKE $1
-			   OR COALESCE(category, '') ILIKE $1
-			   OR COALESCE(leadid, '') ILIKE $1
+			WHERE name ILIKE $1
+			   OR mobile ILIKE $1
+			   OR phone ILIKE $1
+			   OR company ILIKE $1
+			   OR category ILIKE $1
+			   OR leadid ILIKE $1
 			ORDER BY received_at DESC
 			LIMIT 5
 		`, like)
@@ -246,9 +246,9 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			SELECT id, COALESCE(title, ''), COALESCE(customer_name, ''), COALESCE(customer_phone, ''),
 			       COALESCE(status, 'PENDING'), COALESCE(due_label, ''), COALESCE(conversation_id, '')
 			FROM conversations.staff_tasks
-			WHERE COALESCE(title, '') ILIKE $1
-			   OR COALESCE(customer_name, '') ILIKE $1
-			   OR COALESCE(customer_phone, '') ILIKE $1
+			WHERE title ILIKE $1
+			   OR customer_name ILIKE $1
+			   OR customer_phone ILIKE $1
 			ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, updated_at DESC
 			LIMIT 5
 		`, like)

@@ -449,7 +449,7 @@ func fetchLiveAnthropicActualCostsSnapshotGo(ctx context.Context, a *runtime.App
 	reqCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
 
-	client := &http.Client{Timeout: 3200 * time.Millisecond}
+	client := sharedHTTPClient(3200 * time.Millisecond)
 	qs := url.Values{}
 	qs.Set("starting_at", startingAtUtc)
 	qs.Set("ending_at", endingAtUtc)

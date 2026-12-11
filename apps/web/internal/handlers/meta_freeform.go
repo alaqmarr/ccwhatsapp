@@ -216,7 +216,7 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 		req.Header.Set("Authorization", "Bearer "+accessToken)
 		req.Header.Set("Content-Type", "application/json")
 
-		client := &http.Client{Timeout: 18 * time.Second}
+		client := sharedHTTPClient(18 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			return sendWhatsAppCloudMessageResult{

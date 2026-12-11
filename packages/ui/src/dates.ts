@@ -1,6 +1,27 @@
-import { formatInTimeZone, toZonedTime, fromZonedTime } from "date-fns-tz";
-
 export const APP_TIMEZONE = "Asia/Kolkata";
+
+// IST is fixed UTC+05:30 (19,800,000 ms) with zero Daylight Saving Time transitions.
+const IST_OFFSET_MS = 19_800_000;
+const ONE_DAY_MS = 86_400_000;
+
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
 
 function toValidDate(
   date: string | number | Date | null | undefined
@@ -13,12 +34,38 @@ function toValidDate(
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+function getShiftedIstDate(ms: number): Date {
+  return new Date(ms + IST_OFFSET_MS);
+}
+
+function formatShiftedTime(s: Date): string {
+  const h24 = s.getUTCHours();
+  const m = s.getUTCMinutes();
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const ampm = h24 < 12 ? "AM" : "PM";
+  return `${pad2(h12)}:${pad2(m)} ${ampm}`;
+}
+
+function formatShiftedDateShort(s: Date): string {
+  const day = pad2(s.getUTCDate());
+  const mon = MONTHS_SHORT[s.getUTCMonth()];
+  return `${day} ${mon}`;
+}
+
+function formatShiftedDateFull(s: Date): string {
+  return `${formatShiftedDateShort(s)} ${s.getUTCFullYear()}`;
+}
+
+function formatShiftedDateKey(s: Date): string {
+  return `${s.getUTCFullYear()}-${pad2(s.getUTCMonth() + 1)}-${pad2(s.getUTCDate())}`;
+}
+
 export function formatTimeIst(
   date: string | number | Date | null | undefined
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  return formatInTimeZone(d, APP_TIMEZONE, "hh:mm a");
+  return formatShiftedTime(getShiftedIstDate(d.getTime()));
 }
 
 export function formatDateIst(
@@ -26,7 +73,7 @@ export function formatDateIst(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  return formatInTimeZone(d, APP_TIMEZONE, "dd MMM yyyy");
+  return formatShiftedDateFull(getShiftedIstDate(d.getTime()));
 }
 
 export function formatDateShortIst(
@@ -34,7 +81,7 @@ export function formatDateShortIst(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  return formatInTimeZone(d, APP_TIMEZONE, "dd MMM");
+  return formatShiftedDateShort(getShiftedIstDate(d.getTime()));
 }
 
 export function formatDateTimeIst(
@@ -42,7 +89,8 @@ export function formatDateTimeIst(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  return formatInTimeZone(d, APP_TIMEZONE, "dd MMM yyyy, hh:mm a");
+  const s = getShiftedIstDate(d.getTime());
+  return `${formatShiftedDateFull(s)}, ${formatShiftedTime(s)}`;
 }
 
 export function formatDateTimeShortIst(
@@ -50,7 +98,8 @@ export function formatDateTimeShortIst(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  return formatInTimeZone(d, APP_TIMEZONE, "dd MMM, hh:mm a");
+  const s = getShiftedIstDate(d.getTime());
+  return `${formatShiftedDateShort(s)}, ${formatShiftedTime(s)}`;
 }
 
 export function getIstDateKey(
@@ -58,28 +107,26 @@ export function getIstDateKey(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  return formatInTimeZone(d, APP_TIMEZONE, "yyyy-MM-dd");
+  return formatShiftedDateKey(getShiftedIstDate(d.getTime()));
 }
 
 function getReferenceIstDateKeys(serverNowMs?: number): {
-  nowDate: Date;
   todayKey: string;
   yesterdayKey: string;
   currentYear: string;
 } {
-  const nowDate =
+  const nowMs =
     typeof serverNowMs === "number" && !Number.isNaN(serverNowMs)
-      ? new Date(serverNowMs)
-      : new Date();
-  const todayKey = formatInTimeZone(nowDate, APP_TIMEZONE, "yyyy-MM-dd");
-  const noonUtcMs = new Date(`${todayKey}T12:00:00+05:30`).getTime();
-  const yesterdayKey = formatInTimeZone(
-    new Date(noonUtcMs - 86_400_000),
-    APP_TIMEZONE,
-    "yyyy-MM-dd"
-  );
-  const currentYear = todayKey.slice(0, 4);
-  return { nowDate, todayKey, yesterdayKey, currentYear };
+      ? serverNowMs
+      : Date.now();
+  const todayShifted = getShiftedIstDate(nowMs);
+  const yesterdayShifted = getShiftedIstDate(nowMs - ONE_DAY_MS);
+  const todayKey = formatShiftedDateKey(todayShifted);
+  return {
+    todayKey,
+    yesterdayKey: formatShiftedDateKey(yesterdayShifted),
+    currentYear: String(todayShifted.getUTCFullYear()),
+  };
 }
 
 export function formatChatDateDividerIst(
@@ -88,11 +135,12 @@ export function formatChatDateDividerIst(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  const targetDateKey = formatInTimeZone(d, APP_TIMEZONE, "yyyy-MM-dd");
+  const s = getShiftedIstDate(d.getTime());
+  const targetDateKey = formatShiftedDateKey(s);
   const { todayKey, yesterdayKey } = getReferenceIstDateKeys(serverNowMs);
   if (targetDateKey === todayKey) return "Today";
   if (targetDateKey === yesterdayKey) return "Yesterday";
-  return formatInTimeZone(d, APP_TIMEZONE, "dd MMM yyyy");
+  return formatShiftedDateFull(s);
 }
 
 export function formatThreadTimeIst(
@@ -101,20 +149,24 @@ export function formatThreadTimeIst(
 ): string {
   const d = toValidDate(date);
   if (!d) return "";
-  const targetDateKey = formatInTimeZone(d, APP_TIMEZONE, "yyyy-MM-dd");
+  const s = getShiftedIstDate(d.getTime());
+  const targetDateKey = formatShiftedDateKey(s);
   const { todayKey, yesterdayKey, currentYear } =
     getReferenceIstDateKeys(serverNowMs);
   if (targetDateKey === todayKey) {
-    return formatInTimeZone(d, APP_TIMEZONE, "hh:mm a");
+    return formatShiftedTime(s);
   }
   if (targetDateKey === yesterdayKey) {
     return "Yesterday";
   }
-  if (targetDateKey.slice(0, 4) === currentYear) {
-    return formatInTimeZone(d, APP_TIMEZONE, "dd MMM");
+  if (String(s.getUTCFullYear()) === currentYear) {
+    return formatShiftedDateShort(s);
   }
-  return formatInTimeZone(d, APP_TIMEZONE, "dd MMM yyyy");
+  return formatShiftedDateFull(s);
 }
+
+const LOCAL_ISO_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/;
 
 export function parseLocalIstToUtcIso(
   dateTimeLocalStr: string | null | undefined
@@ -123,8 +175,51 @@ export function parseLocalIstToUtcIso(
   const clean = dateTimeLocalStr.trim();
   if (!clean) return null;
   try {
-    const zoned = fromZonedTime(clean, APP_TIMEZONE);
-    return Number.isNaN(zoned.getTime()) ? null : zoned.toISOString();
+    const m = LOCAL_ISO_RE.exec(clean);
+    if (m) {
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const hour = m[4] !== undefined ? Number(m[4]) : 0;
+      const minute = m[5] !== undefined ? Number(m[5]) : 0;
+      const second = m[6] !== undefined ? Number(m[6]) : 0;
+      const ms = m[7] !== undefined ? Number(m[7].padEnd(3, "0")) : 0;
+      if (
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31 ||
+        hour > 23 ||
+        minute > 59 ||
+        second > 59
+      ) {
+        return null;
+      }
+      const istWallAsUtc = Date.UTC(
+        year,
+        month - 1,
+        day,
+        hour,
+        minute,
+        second,
+        ms
+      );
+      const check = new Date(istWallAsUtc);
+      if (
+        Number.isNaN(istWallAsUtc) ||
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        return null;
+      }
+      return new Date(istWallAsUtc - IST_OFFSET_MS).toISOString();
+    }
+    if (/^\d{4}-\d{2}-\d{2}[T ].*(Z|[+-]\d{2}:?\d{2})$/i.test(clean)) {
+      const d = new Date(clean);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    return null;
   } catch {
     return null;
   }
@@ -135,11 +230,10 @@ export function getZonedIstNow(): {
   hour: number;
   minute: number;
 } {
-  const now = new Date();
-  const zoned = toZonedTime(now, APP_TIMEZONE);
+  const s = getShiftedIstDate(Date.now());
   return {
-    dateKey: formatInTimeZone(now, APP_TIMEZONE, "yyyy-MM-dd"),
-    hour: zoned.getHours(),
-    minute: zoned.getMinutes(),
+    dateKey: formatShiftedDateKey(s),
+    hour: s.getUTCHours(),
+    minute: s.getUTCMinutes(),
   };
 }

@@ -210,6 +210,7 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = a.Pool.Exec(ctx, `UPDATE core_auth.users SET assignments_enabled = $1 WHERE id = $2`, flag, target.ID)
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.team_members SET is_available = $1 WHERE staff_id = $2`, flag, target.ID)
+		a.InvalidateUserSessions(target.ID)
 
 		updated, _ := a.Sessions.GetFullUserByID(ctx, target.ID)
 		if a.Hub != nil && updated != nil {
@@ -257,6 +258,7 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			flag = 1
 		}
 		_, _ = a.Pool.Exec(ctx, `UPDATE core_auth.users SET chat_filter_enabled = $1 WHERE id = $2`, flag, target.ID)
+		a.InvalidateUserSessions(target.ID)
 
 		updated, _ := a.Sessions.GetFullUserByID(ctx, target.ID)
 		if a.Hub != nil && updated != nil {
@@ -304,6 +306,8 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.sessions WHERE user_id = $1`, target.ID)
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.email_verifications WHERE user_id = $1`, target.ID)
+		a.InvalidateUserSessions(target.ID)
+		a.InvalidateTeamMapCache()
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.users WHERE id = $1`, target.ID)
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM conversations.team_members WHERE staff_id = $1`, target.ID)
 		_, _ = a.Pool.Exec(ctx, `
@@ -374,6 +378,8 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to approve staff account"})
 			return
 		}
+		a.InvalidateUserSessions(target.ID)
+		a.InvalidateTeamMapCache()
 
 		if finalRole != "DEV" {
 			teamID, tier := resolveTeamEnrollmentForDeptAndRole(target.Department, finalRole)
@@ -424,6 +430,8 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		`, nextStatus, user.ID, approvedByName, nowISO, reason, target.ID)
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.sessions WHERE user_id = $1`, target.ID)
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.team_members SET is_available = 0 WHERE staff_id = $1`, target.ID)
+		a.InvalidateUserSessions(target.ID)
+		a.InvalidateTeamMapCache()
 	}
 
 	updated, _ := a.Sessions.GetFullUserByID(ctx, target.ID)

@@ -104,6 +104,8 @@ func HandleProfilePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET staff_name = $1 WHERE staff_id = $2`, name, user.ID)
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.conversations SET assigned_staff_name = $1 WHERE assigned_staff_id = $2`, name, user.ID)
+		a.InvalidateUserSessions(user.ID)
+		a.InvalidateTeamMapCache()
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -158,6 +160,7 @@ func HandleProfileAvailabilityGET(a *runtime.App, w http.ResponseWriter, r *http
 			WHERE id = $1
 		`, user.ID)
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET is_available = 1 WHERE staff_id = $1`, user.ID)
+		a.InvalidateUserSessions(user.ID)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":       true,
 			"status":   "ONLINE",
@@ -247,6 +250,7 @@ func HandleProfileAvailabilityPATCH(a *runtime.App, w http.ResponseWriter, r *ht
 			isAvail = 1
 		}
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET is_available = $1 WHERE staff_id = $2`, isAvail, user.ID)
+		a.InvalidateUserSessions(user.ID)
 	}
 
 	var respUntil any

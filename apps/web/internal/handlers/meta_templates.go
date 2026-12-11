@@ -451,7 +451,7 @@ func uploadSampleMediaForHeaderGo(ctx context.Context, mediaURL, headerType, acc
 		return raw
 	}
 	appID := strings.TrimSpace(metaAppID)
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := sharedHTTPClient(12 * time.Second)
 	if !reTplDigitsAppID.MatchString(appID) {
 		debugURL := fmt.Sprintf("https://graph.facebook.com/v21.0/debug_token?input_token=%s&access_token=%s", url.QueryEscape(accessToken), url.QueryEscape(accessToken))
 		if req, err := http.NewRequestWithContext(ctx, http.MethodGet, debugURL, nil); err == nil {
@@ -596,7 +596,7 @@ func submitTemplateToMetaCloudPG(ctx context.Context, a *runtime.App, tpl waTemp
 		req.Header.Set("Authorization", "Bearer "+accessToken)
 		req.Header.Set("Content-Type", "application/json")
 
-		client := &http.Client{Timeout: 20 * time.Second}
+		client := sharedHTTPClient(20 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			return submitMetaTemplateResult{Ok: false, Mode: "LIVE_META_CLOUD", ApprovalStatus: "REJECTED", Message: err.Error(), Error: err.Error()}
@@ -700,7 +700,7 @@ func syncTemplatesFromMetaCloudPG(ctx context.Context, a *runtime.App) map[strin
 	if mode == "LIVE_META_CLOUD" && wabaID != "" && accessToken != "" {
 		nextURL := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/message_templates?fields=id,name,language,category,status,quality_score,rejected_reason,components&limit=100", url.PathEscape(wabaID))
 		var allItems []map[string]any
-		client := &http.Client{Timeout: 20 * time.Second}
+		client := sharedHTTPClient(20 * time.Second)
 		for page := 1; nextURL != "" && page <= 10; page++ {
 			reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, nextURL, nil)

@@ -201,5 +201,17 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    "/((?!api/|v1/|l/|_next/static|_next/image|favicon.ico).*)",
+    {
+      source: "/api/:path*",
+      has: [
+        {
+          type: "header",
+          key: "origin",
+          value: "^(http://(localhost|127\\.0\\.0\\.1):|app://|capacitor://|file://).*",
+        },
+      ],
+    },
+  ],
 };

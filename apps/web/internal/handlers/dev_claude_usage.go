@@ -249,7 +249,7 @@ func classifyKeyTypeGo(key string) string {
 
 func fetchAnthropicAdminGETGo(ctx context.Context, targetURL, apiKey string) (ok bool, status int, data map[string]any, orgHdr string, errMsg string) {
 	delays := []time.Duration{400 * time.Millisecond, 1100 * time.Millisecond}
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := sharedHTTPClient(15 * time.Second)
 	for attempt := 0; attempt <= len(delays); attempt++ {
 		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
