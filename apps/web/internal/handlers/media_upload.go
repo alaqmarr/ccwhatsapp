@@ -219,7 +219,7 @@ func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPat
 			_ = pw.CloseWithError(err)
 			return
 		}
-		_, copyErr := io.Copy(part, f)
+		_, copyErr := io.CopyBuffer(part, f, make([]byte, 256*1024))
 		_ = f.Close()
 		if copyErr != nil {
 			_ = pw.CloseWithError(copyErr)
@@ -384,6 +384,8 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	if copyErr == nil {
 		if fErr := bw.Flush(); fErr != nil {
 			copyErr = fErr
+		} else {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 64*1024))
 		}
 	}
 	_ = dstFile.Close()

@@ -429,7 +429,7 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 				"longitude":     78.496725,
 			},
 		}
-		convDrawerCache.Set(cKey, out, 4*time.Second)
+		convDrawerCache.Set(cKey, out, 15*time.Second)
 		return out, nil
 	})
 	if res, ok := v.(map[string]any); ok {

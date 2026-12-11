@@ -215,7 +215,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	)
 
 	if a.Pool != nil {
-		g, gCtx := errgroup.WithContext(r.Context())
+		g, gCtx := errgroup.WithContext(ctx)
 
 		g.Go(func() error {
 			rows, err := a.Pool.Query(gCtx, `

@@ -657,90 +657,157 @@ type ecosystemBridgeHealthDTO struct {
 	CheckedAt string `json:"checkedAt"`
 }
 
+var (
+	bridgeHealthStaleMu    sync.RWMutex
+	bridgeHealthStale      = make(map[string]ecosystemBridgeHealthDTO)
+	bridgeHealthRefreshing sync.Map
+)
+
+func probeEcosystemBridgesHealthNow(a *runtime.App) ecosystemBridgeHealthDTO {
+	bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ceURL := "http://127.0.0.1:3002"
+	ccURL := "http://127.0.0.1:3003"
+	bridgeKey := ""
+	if a != nil && a.Cfg != nil {
+		if a.Cfg.ClassicEdgeInternalURL != "" {
+			ceURL = a.Cfg.ClassicEdgeInternalURL
+		}
+		if a.Cfg.ClassicConceptsInternalURL != "" {
+			ccURL = a.Cfg.ClassicConceptsInternalURL
+		}
+		bridgeKey = a.Cfg.EcosystemBridgeKey
+	}
+
+	probe := func(baseURL string) bridgeEndpointStatusDTO {
+		t0 := time.Now()
+		res := bridgeEndpointStatusDTO{
+			Online:              false,
+			URL:                 baseURL,
+			DbFallbackAvailable: false,
+		}
+		if strings.TrimSpace(baseURL) == "" {
+			return res
+		}
+		if a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox &&
+			(strings.Contains(baseURL, "127.0.0.1:3002") || strings.Contains(baseURL, "127.0.0.1:3003")) {
+			return res
+		}
+		reqCtx, reqCancel := context.WithTimeout(bgCtx, 800*time.Millisecond)
+		defer reqCancel()
+		client := sharedHTTPClient(800 * time.Millisecond)
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/internal/bridge?action=health", nil)
+		if err != nil {
+			res.LatencyMs = time.Since(t0).Milliseconds()
+			return res
+		}
+		if bridgeKey != "" {
+			req.Header.Set("x-cc-bridge-key", bridgeKey)
+		}
+		resp, err := client.Do(req)
+		res.LatencyMs = time.Since(t0).Milliseconds()
+		if err != nil {
+			return res
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return res
+		}
+		var body struct {
+			Ok             bool `json:"ok"`
+			SmtpConfigured bool `json:"smtpConfigured"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&body) == nil {
+			res.Online = body.Ok
+			res.SmtpConfigured = body.SmtpConfigured
+		}
+		return res
+	}
+
+	var out ecosystemBridgeHealthDTO
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		out.ClassicEdge3002 = probe(ceURL)
+	}()
+	go func() {
+		defer wg.Done()
+		out.ClassicConcepts3003 = probe(ccURL)
+	}()
+	wg.Wait()
+
+	out.Whatsapp3007.Online = true
+	out.Whatsapp3007.Port = 3007
+	out.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	return out
+}
+
 func checkEcosystemBridgesHealthGo(ctx context.Context, a *runtime.App) ecosystemBridgeHealthDTO {
 	bKey := poolCacheKeyPrefix(a) + "bridge-health"
 	if cached, ok := bridgeHealthCache.Get(bKey); ok {
 		return cached
 	}
-	v, _, _ := bridgeHealthSF.Do(bKey, func() (any, error) {
-		if cachedInner, ok := bridgeHealthCache.Get(bKey); ok {
-			return cachedInner, nil
-		}
-		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		ceURL := "http://127.0.0.1:3002"
-		ccURL := "http://127.0.0.1:3003"
-		bridgeKey := ""
-		if a != nil && a.Cfg != nil {
-			if a.Cfg.ClassicEdgeInternalURL != "" {
-				ceURL = a.Cfg.ClassicEdgeInternalURL
-			}
-			if a.Cfg.ClassicConceptsInternalURL != "" {
-				ccURL = a.Cfg.ClassicConceptsInternalURL
-			}
-			bridgeKey = a.Cfg.EcosystemBridgeKey
-		}
 
-		probe := func(baseURL string) bridgeEndpointStatusDTO {
-			t0 := time.Now()
-			res := bridgeEndpointStatusDTO{
-				Online:              false,
-				URL:                 baseURL,
-				DbFallbackAvailable: false,
-			}
-			if strings.TrimSpace(baseURL) == "" {
-				return res
-			}
-			client := sharedHTTPClient(2200 * time.Millisecond)
-			req, err := http.NewRequestWithContext(bgCtx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/internal/bridge?action=health", nil)
-			if err != nil {
-				res.LatencyMs = time.Since(t0).Milliseconds()
-				return res
-			}
-			if bridgeKey != "" {
-				req.Header.Set("x-cc-bridge-key", bridgeKey)
-			}
-			resp, err := client.Do(req)
-			res.LatencyMs = time.Since(t0).Milliseconds()
-			if err != nil {
-				return res
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				return res
-			}
-			var body struct {
-				Ok             bool `json:"ok"`
-				SmtpConfigured bool `json:"smtpConfigured"`
-			}
-			if json.NewDecoder(resp.Body).Decode(&body) == nil {
-				res.Online = body.Ok
-				res.SmtpConfigured = body.SmtpConfigured
-			}
-			return res
+	triggerBgRefresh := func() <-chan ecosystemBridgeHealthDTO {
+		doneCh := make(chan ecosystemBridgeHealthDTO, 1)
+		if _, loaded := bridgeHealthRefreshing.LoadOrStore(bKey, true); loaded {
+			return nil
 		}
-
-		var out ecosystemBridgeHealthDTO
-		var wg sync.WaitGroup
-		wg.Add(2)
 		go func() {
-			defer wg.Done()
-			out.ClassicEdge3002 = probe(ceURL)
+			defer bridgeHealthRefreshing.Delete(bKey)
+			out := probeEcosystemBridgesHealthNow(a)
+			bridgeHealthCache.Set(bKey, out, 30*time.Second)
+			bridgeHealthStaleMu.Lock()
+			bridgeHealthStale[bKey] = out
+			bridgeHealthStaleMu.Unlock()
+			select {
+			case doneCh <- out:
+			default:
+			}
 		}()
-		go func() {
-			defer wg.Done()
-			out.ClassicConcepts3003 = probe(ccURL)
-		}()
-		wg.Wait()
-
-		out.Whatsapp3007.Online = true
-		out.Whatsapp3007.Port = 3007
-		out.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		bridgeHealthCache.Set(bKey, out, 30*time.Second)
-		return out, nil
-	})
-	if res, ok := v.(ecosystemBridgeHealthDTO); ok {
-		return res
+		return doneCh
 	}
-	return ecosystemBridgeHealthDTO{}
+
+	bridgeHealthStaleMu.RLock()
+	stale, hasStale := bridgeHealthStale[bKey]
+	bridgeHealthStaleMu.RUnlock()
+	if hasStale {
+		triggerBgRefresh()
+		return stale
+	}
+
+	doneCh := triggerBgRefresh()
+	if doneCh != nil {
+		waitTimer := time.NewTimer(350 * time.Millisecond)
+		defer waitTimer.Stop()
+		select {
+		case res := <-doneCh:
+			return res
+		case <-waitTimer.C:
+		case <-ctx.Done():
+		}
+	}
+
+	if cached, ok := bridgeHealthCache.Get(bKey); ok {
+		return cached
+	}
+	ceURL := "http://127.0.0.1:3002"
+	ccURL := "http://127.0.0.1:3003"
+	if a != nil && a.Cfg != nil {
+		if a.Cfg.ClassicEdgeInternalURL != "" {
+			ceURL = a.Cfg.ClassicEdgeInternalURL
+		}
+		if a.Cfg.ClassicConceptsInternalURL != "" {
+			ccURL = a.Cfg.ClassicConceptsInternalURL
+		}
+	}
+	var fallback ecosystemBridgeHealthDTO
+	fallback.ClassicEdge3002 = bridgeEndpointStatusDTO{URL: ceURL}
+	fallback.ClassicConcepts3003 = bridgeEndpointStatusDTO{URL: ccURL}
+	fallback.Whatsapp3007.Online = true
+	fallback.Whatsapp3007.Port = 3007
+	fallback.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	bridgeHealthCache.Set(bKey, fallback, 5*time.Second)
+	return fallback
 }

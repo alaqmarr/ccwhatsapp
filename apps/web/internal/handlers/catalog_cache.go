@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"ccwhatsapp-web/internal/runtime"
 )
@@ -124,6 +127,8 @@ var (
 	catalogCEItems     []ecosystemCatalogItem
 	catalogCEExpires   time.Time
 	catalogLastSynced  *string
+	catalogSF          singleflight.Group
+	catalogRefreshing  sync.Map
 
 	ecoDocsCacheMu     sync.Mutex
 	ecoDocsCached      []verifiedEcosystemDocDTO
@@ -388,6 +393,9 @@ func buildFallbackCEItemsGo() []ecosystemCatalogItem {
 }
 
 func fetchClassicConceptsProductsRemote(ctx context.Context, a *runtime.App) []ecosystemCatalogItem {
+	if a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test") {
+		return buildFallbackCCProductsGo()
+	}
 	urls := make([]string, 0, 2)
 	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ClassicConceptsInternalURL) != "" {
 		urls = append(urls, strings.TrimRight(a.Cfg.ClassicConceptsInternalURL, "/"))
@@ -396,9 +404,9 @@ func fetchClassicConceptsProductsRemote(ctx context.Context, a *runtime.App) []e
 		urls = append(urls, "https://www.classicconcepts.in")
 	}
 
-	client := sharedHTTPClient(1800 * time.Millisecond)
+	client := sharedHTTPClient(1200 * time.Millisecond)
 	for _, base := range urls {
-		reqCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
+		reqCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/whatsapp-catalog?limit=150", nil)
 		if err != nil {
 			cancel()
@@ -549,6 +557,9 @@ func fetchClassicConceptsProductsRemote(ctx context.Context, a *runtime.App) []e
 }
 
 func fetchClassicEdgeItemsRemote(ctx context.Context, a *runtime.App) []ecosystemCatalogItem {
+	if a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test") {
+		return buildFallbackCEItemsGo()
+	}
 	urls := make([]string, 0, 2)
 	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ClassicEdgeInternalURL) != "" {
 		urls = append(urls, strings.TrimRight(a.Cfg.ClassicEdgeInternalURL, "/"))
@@ -557,9 +568,9 @@ func fetchClassicEdgeItemsRemote(ctx context.Context, a *runtime.App) []ecosyste
 		urls = append(urls, "https://www.classicedge53.com")
 	}
 
-	client := sharedHTTPClient(1800 * time.Millisecond)
+	client := sharedHTTPClient(1200 * time.Millisecond)
 	for _, base := range urls {
-		reqCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
+		reqCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/whatsapp-catalog", nil)
 		if err != nil {
 			cancel()
@@ -700,44 +711,34 @@ func fetchClassicEdgeItemsRemote(ctx context.Context, a *runtime.App) []ecosyste
 	return buildFallbackCEItemsGo()
 }
 
-func getCachedEcosystemCatalogGo(ctx context.Context, a *runtime.App) ecosystemCatalogSnapshot {
-	now := time.Now()
-	catalogCacheMu.Lock()
-	ccNeed := len(catalogCCItems) == 0 || now.After(catalogCCExpires)
-	ceNeed := len(catalogCEItems) == 0 || now.After(catalogCEExpires)
-	ccSnap := catalogCCItems
-	ceSnap := catalogCEItems
-	lastSynced := catalogLastSynced
-	catalogCacheMu.Unlock()
-
-	ccTier := "HIT"
-	ceTier := "HIT"
-	var wg sync.WaitGroup
-	if ccNeed {
-		ccTier = "MISS"
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ccSnap = fetchClassicConceptsProductsRemote(ctx, a)
-		}()
-	}
-	if ceNeed {
-		ceTier = "MISS"
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ceSnap = fetchClassicEdgeItemsRemote(ctx, a)
-		}()
-	}
-	wg.Wait()
-
-	if ccNeed || ceNeed {
-		catalogCacheMu.Lock()
+func refreshEcosystemCatalogParts(ctx context.Context, a *runtime.App, ccNeed, ceNeed bool) ([]ecosystemCatalogItem, []ecosystemCatalogItem, *string) {
+	v, _, _ := catalogSF.Do(fmt.Sprintf("cat:%v:%v", ccNeed, ceNeed), func() (any, error) {
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		var ccSnap, ceSnap []ecosystemCatalogItem
+		var wg sync.WaitGroup
 		if ccNeed {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ccSnap = fetchClassicConceptsProductsRemote(bgCtx, a)
+			}()
+		}
+		if ceNeed {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ceSnap = fetchClassicEdgeItemsRemote(bgCtx, a)
+			}()
+		}
+		wg.Wait()
+
+		catalogCacheMu.Lock()
+		if ccNeed && len(ccSnap) > 0 {
 			catalogCCItems = ccSnap
 			catalogCCExpires = time.Now().Add(time.Hour)
 		}
-		if ceNeed {
+		if ceNeed && len(ceSnap) > 0 {
 			catalogCEItems = ceSnap
 			catalogCEExpires = time.Now().Add(time.Hour)
 		}
@@ -745,8 +746,100 @@ func getCachedEcosystemCatalogGo(ctx context.Context, a *runtime.App) ecosystemC
 			ts := time.Now().UTC().Format(time.RFC3339Nano)
 			catalogLastSynced = &ts
 		}
-		lastSynced = catalogLastSynced
+		resCC := catalogCCItems
+		resCE := catalogCEItems
+		ls := catalogLastSynced
 		catalogCacheMu.Unlock()
+		return struct {
+			cc []ecosystemCatalogItem
+			ce []ecosystemCatalogItem
+			ls *string
+		}{resCC, resCE, ls}, nil
+	})
+	res := v.(struct {
+		cc []ecosystemCatalogItem
+		ce []ecosystemCatalogItem
+		ls *string
+	})
+	return res.cc, res.ce, res.ls
+}
+
+func getCachedEcosystemCatalogModeGo(ctx context.Context, a *runtime.App, allowFastFallback bool) ecosystemCatalogSnapshot {
+	now := time.Now()
+	catalogCacheMu.Lock()
+	hasCC := len(catalogCCItems) > 0
+	hasCE := len(catalogCEItems) > 0
+	ccFresh := hasCC && now.Before(catalogCCExpires)
+	ceFresh := hasCE && now.Before(catalogCEExpires)
+	ccSnap := catalogCCItems
+	ceSnap := catalogCEItems
+	lastSynced := catalogLastSynced
+	catalogCacheMu.Unlock()
+
+	ccNeed := !ccFresh
+	ceNeed := !ceFresh
+	ccTier := "HIT"
+	ceTier := "HIT"
+	if ccNeed {
+		ccTier = "MISS"
+	}
+	if ceNeed {
+		ceTier = "MISS"
+	}
+
+	if ccNeed || ceNeed {
+		// If we already have stale items and fast fallback is allowed, serve stale immediately & refresh in background.
+		if allowFastFallback && hasCC && hasCE {
+			if _, loaded := catalogRefreshing.LoadOrStore("bg", true); !loaded {
+				go func() {
+					defer catalogRefreshing.Delete("bg")
+					_, _, _ = refreshEcosystemCatalogParts(context.Background(), a, ccNeed, ceNeed)
+				}()
+			}
+		} else if !allowFastFallback {
+			ccSnap, ceSnap, lastSynced = refreshEcosystemCatalogParts(ctx, a, ccNeed, ceNeed)
+		} else {
+			// Completely cold cache: wait up to 450ms for remote fetch; if still slow, fall back cleanly while background finishes.
+			doneCh := make(chan struct {
+				cc []ecosystemCatalogItem
+				ce []ecosystemCatalogItem
+				ls *string
+			}, 1)
+			go func() {
+				c1, c2, ls := refreshEcosystemCatalogParts(context.Background(), a, ccNeed, ceNeed)
+				select {
+				case doneCh <- struct {
+					cc []ecosystemCatalogItem
+					ce []ecosystemCatalogItem
+					ls *string
+				}{c1, c2, ls}:
+				default:
+				}
+			}()
+			waitTimer := time.NewTimer(450 * time.Millisecond)
+			select {
+			case got := <-doneCh:
+				waitTimer.Stop()
+				ccSnap = got.cc
+				ceSnap = got.ce
+				lastSynced = got.ls
+			case <-waitTimer.C:
+				if !hasCC {
+					ccSnap = buildFallbackCCProductsGo()
+				}
+				if !hasCE {
+					ceSnap = buildFallbackCEItemsGo()
+				}
+			case <-ctx.Done():
+				waitTimer.Stop()
+				if !hasCC {
+					ccSnap = buildFallbackCCProductsGo()
+				}
+				if !hasCE {
+					ceSnap = buildFallbackCEItemsGo()
+				}
+			}
+		}
 	}
 
 	all := make([]ecosystemCatalogItem, 0, len(ccSnap)+len(ceSnap))
@@ -760,6 +853,10 @@ func getCachedEcosystemCatalogGo(ctx context.Context, a *runtime.App) ecosystemC
 		CECacheTier:             ceTier,
 		LastSyncedAt:            lastSynced,
 	}
+}
+
+func getCachedEcosystemCatalogGo(ctx context.Context, a *runtime.App) ecosystemCatalogSnapshot {
+	return getCachedEcosystemCatalogModeGo(ctx, a, true)
 }
 
 func syncEcosystemCatalogGo(ctx context.Context, a *runtime.App, brand string) map[string]any {
@@ -779,7 +876,7 @@ func syncEcosystemCatalogGo(ctx context.Context, a *runtime.App, brand string) m
 	}
 	catalogCacheMu.Unlock()
 
-	snap := getCachedEcosystemCatalogGo(ctx, a)
+	snap := getCachedEcosystemCatalogModeGo(ctx, a, false)
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 	catalogCacheMu.Lock()
 	catalogLastSynced = &nowISO

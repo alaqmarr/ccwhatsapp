@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -397,6 +399,7 @@ type cachedLiveAnthropicEntry struct {
 var (
 	liveAnthropicCacheMu sync.Mutex
 	liveAnthropicCache   = make(map[string]cachedLiveAnthropicEntry)
+	liveAnthropicSF      singleflight.Group
 )
 
 func resolveAnthropicOrgAdminKeyPG(ctx context.Context, a *runtime.App) (adminKey string, clientKeyID string, adminKeyID string, workspaceID string) {
@@ -421,6 +424,9 @@ func resolveAnthropicOrgAdminKeyPG(ctx context.Context, a *runtime.App) (adminKe
 }
 
 func fetchLiveAnthropicActualCostsSnapshotGo(ctx context.Context, a *runtime.App, startingAtUtc, endingAtUtc string, usdToInrRate, gstRatePct float64) *liveAnthropicActualCostsSnapshot {
+	if a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test") {
+		return nil
+	}
 	adminKey, clientKeyID, adminKeyID, workspaceID := resolveAnthropicOrgAdminKeyPG(ctx, a)
 	if !strings.HasPrefix(adminKey, "sk-ant-admin") {
 		return nil
@@ -438,7 +444,12 @@ func fetchLiveAnthropicActualCostsSnapshotGo(ctx context.Context, a *runtime.App
 		endingAtUtc = time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	}
 
-	cacheKey := fmt.Sprintf("%s|%s|%.2f|%.2f|%s", startingAtUtc, endingAtUtc, usdToInrRate, gstRatePct, workspaceID)
+	startDayKey := startingAtUtc
+	if len(startDayKey) > 10 {
+		startDayKey = startDayKey[:10]
+	}
+	endBucket := time.Now().UTC().Truncate(10 * time.Minute).Format("2006-01-02T15:04Z")
+	cacheKey := fmt.Sprintf("%s|%s|%.2f|%.2f|%s", startDayKey, endBucket, usdToInrRate, gstRatePct, workspaceID)
 	liveAnthropicCacheMu.Lock()
 	if cached, ok := liveAnthropicCache[cacheKey]; ok && time.Now().Before(cached.expiresAt) {
 		liveAnthropicCacheMu.Unlock()
@@ -446,84 +457,113 @@ func fetchLiveAnthropicActualCostsSnapshotGo(ctx context.Context, a *runtime.App
 	}
 	liveAnthropicCacheMu.Unlock()
 
-	reqCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
-	defer cancel()
+	v, _, _ := liveAnthropicSF.Do(cacheKey, func() (any, error) {
+		liveAnthropicCacheMu.Lock()
+		if cached, ok := liveAnthropicCache[cacheKey]; ok && time.Now().Before(cached.expiresAt) {
+			liveAnthropicCacheMu.Unlock()
+			return cached.val, nil
+		}
+		liveAnthropicCacheMu.Unlock()
 
-	client := sharedHTTPClient(3200 * time.Millisecond)
-	qs := url.Values{}
-	qs.Set("starting_at", startingAtUtc)
-	qs.Set("ending_at", endingAtUtc)
-	qs.Set("bucket_width", "1d")
-	qs.Set("limit", "31")
-	qs.Add("group_by[]", "workspace_id")
-	if workspaceID != "" {
-		qs.Add("workspace_ids[]", workspaceID)
-	}
+		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3000*time.Millisecond)
+		defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://api.anthropic.com/v1/organizations/cost_report?"+qs.Encode(), nil)
-	if err != nil {
-		return nil
-	}
-	req.Header.Set("x-api-key", adminKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-	req.Header.Set("Accept", "application/json")
+		client := sharedHTTPClient(3000 * time.Millisecond)
+		qs := url.Values{}
+		qs.Set("starting_at", startingAtUtc)
+		qs.Set("ending_at", endingAtUtc)
+		qs.Set("bucket_width", "1d")
+		qs.Set("limit", "31")
+		qs.Add("group_by[]", "workspace_id")
+		if workspaceID != "" {
+			qs.Add("workspace_ids[]", workspaceID)
+		}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil
-	}
+		storeNeg := func() *liveAnthropicActualCostsSnapshot {
+			liveAnthropicCacheMu.Lock()
+			if len(liveAnthropicCache) >= 64 {
+				clear(liveAnthropicCache)
+			}
+			liveAnthropicCache[cacheKey] = cachedLiveAnthropicEntry{
+				val:       nil,
+				expiresAt: time.Now().Add(60 * time.Second),
+			}
+			liveAnthropicCacheMu.Unlock()
+			return nil
+		}
 
-	var parsed struct {
-		Data []struct {
-			Results []struct {
-				Amount string `json:"amount"`
-			} `json:"results"`
-		} `json:"data"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&parsed) != nil {
-		return nil
-	}
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://api.anthropic.com/v1/organizations/cost_report?"+qs.Encode(), nil)
+		if err != nil {
+			return storeNeg(), nil
+		}
+		req.Header.Set("x-api-key", adminKey)
+		req.Header.Set("anthropic-version", "2023-06-01")
+		req.Header.Set("Accept", "application/json")
 
-	var totalCentsUSD float64
-	for _, bucket := range parsed.Data {
-		for _, res := range bucket.Results {
-			var v float64
-			if _, err := fmt.Sscanf(strings.TrimSpace(res.Amount), "%f", &v); err == nil {
-				totalCentsUSD += v
+		resp, err := client.Do(req)
+		if err != nil {
+			return storeNeg(), nil
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return storeNeg(), nil
+		}
+
+		var parsed struct {
+			Data []struct {
+				Results []struct {
+					Amount string `json:"amount"`
+				} `json:"results"`
+			} `json:"data"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&parsed) != nil {
+			return storeNeg(), nil
+		}
+
+		var totalCentsUSD float64
+		for _, bucket := range parsed.Data {
+			for _, res := range bucket.Results {
+				var v float64
+				if _, err := fmt.Sscanf(strings.TrimSpace(res.Amount), "%f", &v); err == nil {
+					totalCentsUSD += v
+				}
 			}
 		}
-	}
-	wsUSD := roundToDigits(totalCentsUSD/100.0, 4)
-	baseInr := roundToDigits(wsUSD*usdToInrRate, 2)
-	gstInr := roundToDigits(baseInr*(gstRatePct/100.0), 2)
-	totalWithGst := roundToDigits(baseInr+gstInr, 2)
+		wsUSD := roundToDigits(totalCentsUSD/100.0, 4)
+		baseInr := roundToDigits(wsUSD*usdToInrRate, 2)
+		gstInr := roundToDigits(baseInr*(gstRatePct/100.0), 2)
+		totalWithGst := roundToDigits(baseInr+gstInr, 2)
 
-	wsName := "Classic Concepts"
-	_ = clientKeyID
-	_ = adminKeyID
+		wsName := "Classic Concepts"
+		_ = clientKeyID
+		_ = adminKeyID
 
-	snap := &liveAnthropicActualCostsSnapshot{
-		Configured:        true,
-		WorkspaceName:     &wsName,
-		StartingAtUtc:     startingAtUtc,
-		EndingAtUtc:       endingAtUtc,
-		WorkspaceSpendUsd: wsUSD,
-		BaseInr:           baseInr,
-		GstInr:            gstInr,
-		TotalWithGstInr:   totalWithGst,
-		ClientKeyUsd:      wsUSD,
-		ClientKeyWithGst:  totalWithGst,
-	}
+		snap := &liveAnthropicActualCostsSnapshot{
+			Configured:        true,
+			WorkspaceName:     &wsName,
+			StartingAtUtc:     startingAtUtc,
+			EndingAtUtc:       endingAtUtc,
+			WorkspaceSpendUsd: wsUSD,
+			BaseInr:           baseInr,
+			GstInr:            gstInr,
+			TotalWithGstInr:   totalWithGst,
+			ClientKeyUsd:      wsUSD,
+			ClientKeyWithGst:  totalWithGst,
+		}
 
-	liveAnthropicCacheMu.Lock()
-	liveAnthropicCache[cacheKey] = cachedLiveAnthropicEntry{
-		val:       snap,
-		expiresAt: time.Now().Add(5 * time.Minute),
+		liveAnthropicCacheMu.Lock()
+		if len(liveAnthropicCache) >= 64 {
+			clear(liveAnthropicCache)
+		}
+		liveAnthropicCache[cacheKey] = cachedLiveAnthropicEntry{
+			val:       snap,
+			expiresAt: time.Now().Add(5 * time.Minute),
+		}
+		liveAnthropicCacheMu.Unlock()
+		return snap, nil
+	})
+	if snap, ok := v.(*liveAnthropicActualCostsSnapshot); ok {
+		return snap
 	}
-	liveAnthropicCacheMu.Unlock()
-	return snap
+	return nil
 }

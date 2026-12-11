@@ -58,6 +58,7 @@ type evaluatedWebsiteEnquiryDTO struct {
 
 var (
 	ecoClaimColsOnce sync.Once
+	enqSyncInFlight  sync.Map
 	reEnqPrefixStrip = regexp.MustCompile(`^(?:cc_|ce53_|ce_)`)
 	reEnqExtKeyStrip = regexp.MustCompile(`^(?:CLASSIC_CONCEPTS:|CLASSIC_EDGE_53:)`)
 	reEnqStaffNote   = regexp.MustCompile(`(?i)\[Staff Note(?:\s*/\s*Tone)?:\s*([^\]]+)\]`)
@@ -222,81 +223,115 @@ func upsertEcosystemEnquiryPG(ctx context.Context, a *runtime.App, params map[st
 	}
 }
 
-func syncAndListEcosystemEnquiriesPG(ctx context.Context, a *runtime.App, brand, status, search string, limit int) []ecosystemEnquiryRecordDTO {
+func triggerRemoteEnquiriesBridgeSyncGo(ctx context.Context, a *runtime.App, wait bool) {
+	if a == nil || a.Pool == nil || a.Cfg == nil {
+		return
+	}
+	if a.Cfg.NodeEnv == "test" || a.Cfg.WhatsAppForceSandbox {
+		return
+	}
+	bridgeKey := strings.TrimSpace(a.Cfg.EcosystemBridgeKey)
+	if bridgeKey == "" && a.Cfg.NodeEnv != "production" {
+		bridgeKey = "cc_ecosystem_dev_bridge_key"
+	}
+	if bridgeKey == "" {
+		return
+	}
+	flightKey := poolCacheKeyPrefix(a) + "enq:remote"
+	if _, loaded := enqSyncInFlight.LoadOrStore(flightKey, true); loaded {
+		return
+	}
+	run := func(runCtx context.Context) {
+		defer enqSyncInFlight.Delete(flightKey)
+		targets := []struct {
+			url   string
+			brand string
+		}{
+			{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicConceptsInternalURL, "https://classicconcepts.in"), "/"), brand: "CLASSIC_CONCEPTS"},
+			{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicEdgeInternalURL, "https://classicedge53.com"), "/"), brand: "CLASSIC_EDGE_53"},
+		}
+		var wg sync.WaitGroup
+		httpClient := sharedHTTPClient(1500 * time.Millisecond)
+		syncedAny := false
+		var syncedMu sync.Mutex
+		for _, t := range targets {
+			if strings.Contains(strings.ToLower(t.url), "localhost") || strings.Contains(t.url, "127.0.0.1") {
+				continue
+			}
+			wg.Add(1)
+			go func(baseURL, bCode string) {
+				defer wg.Done()
+				reqCtx, cancel := context.WithTimeout(runCtx, 1500*time.Millisecond)
+				defer cancel()
+				req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL+"/api/internal/bridge?action=enquiries&limit=100", nil)
+				if err != nil {
+					return
+				}
+				req.Header.Set("x-cc-bridge-key", bridgeKey)
+				resp, err := httpClient.Do(req)
+				if err != nil {
+					return
+				}
+				rawB, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+				_ = resp.Body.Close()
+				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+					return
+				}
+				var parsed struct {
+					Enquiries []map[string]any `json:"enquiries"`
+				}
+				if json.Unmarshal(rawB, &parsed) != nil {
+					return
+				}
+				for _, e := range parsed.Enquiries {
+					msgC := reEnqMachineTag.ReplaceAllString(jdCleanStr(e["message"], 4000), "")
+					upsertEcosystemEnquiryPG(runCtx, a, map[string]any{
+						"externalId":    e["id"],
+						"brand":         bCode,
+						"customerName":  firstNonEmptyStr(jdCleanStr(e["name"], 160), "Customer"),
+						"customerEmail": e["email"],
+						"customerPhone": e["phone"],
+						"productName":   e["productName"],
+						"source":        e["source"],
+						"message":       msgC,
+						"status":        firstNonEmptyStr(jdCleanStr(e["status"], 40), "New"),
+						"createdAt":     e["createdAt"],
+					})
+					syncedMu.Lock()
+					syncedAny = true
+					syncedMu.Unlock()
+				}
+			}(t.url, t.brand)
+		}
+		wg.Wait()
+		if syncedAny {
+			invalidateEnquiriesCachePG(a)
+		}
+	}
+	if wait {
+		run(ctx)
+		return
+	}
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		run(bgCtx)
+	}()
+}
+
+func syncAndListEcosystemEnquiriesPG(ctx context.Context, a *runtime.App, brand, status, search string, limit int, forceSync ...bool) []ecosystemEnquiryRecordDTO {
 	if a == nil || a.Pool == nil {
 		return []ecosystemEnquiryRecordDTO{}
 	}
 	ensureEnquiriesClaimColsPG(ctx, a)
 
+	syncExplicit := len(forceSync) > 0 && forceSync[0]
 	syncThrottleKey := poolCacheKeyPrefix(a) + "enq:sync"
 	lastSync, syncedRecently := enqSyncThrottleCache.Get(syncThrottleKey)
-	shouldRunSync := !syncedRecently || time.Since(lastSync) >= 30*time.Second
+	shouldRunSync := syncExplicit || !syncedRecently || time.Since(lastSync) >= 30*time.Second
 	if shouldRunSync {
 		enqSyncThrottleCache.Set(syncThrottleKey, time.Now(), 30*time.Second)
-
-		bridgeKey := strings.TrimSpace(a.Cfg.EcosystemBridgeKey)
-		if bridgeKey == "" && a.Cfg.NodeEnv != "production" {
-			bridgeKey = "cc_ecosystem_dev_bridge_key"
-		}
-
-		if a.Cfg.NodeEnv != "test" && bridgeKey != "" {
-			targets := []struct {
-				url   string
-				brand string
-			}{
-				{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicConceptsInternalURL, "https://classicconcepts.in"), "/"), brand: "CLASSIC_CONCEPTS"},
-				{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicEdgeInternalURL, "https://classicedge53.com"), "/"), brand: "CLASSIC_EDGE_53"},
-			}
-			var wg sync.WaitGroup
-			httpClient := sharedHTTPClient(2200 * time.Millisecond)
-			for _, t := range targets {
-				if strings.Contains(strings.ToLower(t.url), "localhost") || strings.Contains(t.url, "127.0.0.1") {
-					continue
-				}
-				wg.Add(1)
-				go func(baseURL, bCode string) {
-					defer wg.Done()
-					reqCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
-					defer cancel()
-					req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL+"/api/internal/bridge?action=enquiries&limit=100", nil)
-					if err != nil {
-						return
-					}
-					req.Header.Set("x-cc-bridge-key", bridgeKey)
-					resp, err := httpClient.Do(req)
-					if err != nil {
-						return
-					}
-					rawB, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-					_ = resp.Body.Close()
-					if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-						return
-					}
-					var parsed struct {
-						Enquiries []map[string]any `json:"enquiries"`
-					}
-					if json.Unmarshal(rawB, &parsed) != nil {
-						return
-					}
-					for _, e := range parsed.Enquiries {
-						msgC := reEnqMachineTag.ReplaceAllString(jdCleanStr(e["message"], 4000), "")
-						upsertEcosystemEnquiryPG(ctx, a, map[string]any{
-							"externalId":    e["id"],
-							"brand":         bCode,
-							"customerName":  firstNonEmptyStr(jdCleanStr(e["name"], 160), "Customer"),
-							"customerEmail": e["email"],
-							"customerPhone": e["phone"],
-							"productName":   e["productName"],
-							"source":        e["source"],
-							"message":       msgC,
-							"status":        firstNonEmptyStr(jdCleanStr(e["status"], 40), "New"),
-							"createdAt":     e["createdAt"],
-						})
-					}
-				}(t.url, t.brand)
-			}
-			wg.Wait()
-		}
+		triggerRemoteEnquiriesBridgeSyncGo(ctx, a, syncExplicit)
 
 		// Merge recent website_enquiry_sync_logs rows not yet projected (skip already projected IDs in 1 query)
 		sRows, sErr := a.Pool.Query(ctx, `
@@ -706,14 +741,15 @@ func HandleEnquiriesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		lim = n
 	}
 
-	isDefaultUnfiltered := brand == "ALL" && status == "ALL" && search == "" && lim == 250
+	forceSync := q.Get("sync") == "1"
+	isDefaultUnfiltered := brand == "ALL" && status == "ALL" && search == "" && lim == 250 && !forceSync
 	cacheKey := ""
 	if isDefaultUnfiltered {
 		cacheKey = "enquiries:" + poolCacheKeyPrefix(a) + brand + "|" + status + "|" + search + "|" + fmt.Sprintf("%d", lim)
 	}
-	_ = getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+	_ = getOrComputeJSONCache(ctx, w, cacheKey, 10*time.Second, func(ctx context.Context) (any, error) {
 
-	enquiries := syncAndListEcosystemEnquiriesPG(ctx, a, brand, status, search, lim)
+		enquiries := syncAndListEcosystemEnquiriesPG(ctx, a, brand, status, search, lim, forceSync)
 
 	var totalCnt, newCnt, repCnt, ccCnt, ceCnt int
 	if isDefaultUnfiltered && len(enquiries) < 250 {

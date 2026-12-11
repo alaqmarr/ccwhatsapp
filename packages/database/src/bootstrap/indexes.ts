@@ -32,6 +32,7 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_conv_assign_conv ON conversation_assignments (conversation_id, assigned_at)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_assign_staff ON conversation_assignments (to_staff_id, assigned_at)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_status_last_msg ON conversations (status, last_message_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_phone ON conversations (customer_phone)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_last_msg ON conversations (last_message_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_staff_status ON conversations (assigned_staff_id, status, last_message_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_waiting ON conversations (waiting_since, assigned_staff_id)`,

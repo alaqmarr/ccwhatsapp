@@ -394,26 +394,14 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	cKey := ""
 	if whereSQL == "" {
-		cKey = fmt.Sprintf("contacts:%s%s|%s|%d", poolCacheKeyPrefix(a), user.Role, sortBy, limit)
+		roleScope := "staff"
+		if user.Role == "DEV" {
+			roleScope = "dev"
+		}
+		cKey = fmt.Sprintf("contacts:%s%s|%s|%d", poolCacheKeyPrefix(a), roleScope, sortBy, limit)
 	}
 
-	okResp := getOrComputeJSONCache(ctx, w, cKey, 3*time.Second, func(ctx context.Context) (any, error) {
-		limitRef := addArg(limit)
-		cRows, err := a.Pool.Query(ctx, `
-			SELECT id, phone, COALESCE(whatsapp_name, ''), COALESCE(name, ''), COALESCE(email, ''),
-			       COALESCE(company_name, ''), COALESCE(designation, ''), COALESCE(organization_type, 'Business'),
-			       COALESCE(city, ''), COALESCE(state, ''), COALESCE(country, 'India'), COALESCE(gst_number, ''),
-			       COALESCE(source, 'MANUAL'), COALESCE(stage, 'NEW_LEAD'), COALESCE(acrio_segment, 'Active Prospect'),
-			       COALESCE(tags_json, '[]'), COALESCE(groups_json, '[]'), COALESCE(opt_in_marketing, 1),
-			       COALESCE(opt_out_reason, ''), assigned_owner_id, COALESCE(assigned_owner_name, ''),
-			       preferred_staff_id, COALESCE(preferred_staff_name, ''),
-			       COALESCE(lifetime_value_inr, 0), COALESCE(total_orders_count, 0), COALESCE(total_messages_count, 0),
-			       COALESCE(notes, ''), last_contacted_at, COALESCE(created_at, ''), COALESCE(updated_at, '')
-			FROM contacts.contacts `+whereSQL+` `+orderSQL+` LIMIT `+limitRef, args...)
-		if err != nil {
-			return nil, err
-		}
-
+	okResp := getOrComputeJSONCache(ctx, w, cKey, 10*time.Second, func(ctx context.Context) (any, error) {
 		type rawContactRow struct {
 			ID, Phone, WaName, Name, Email, CompanyName, Designation    string
 			OrgType, City, State, Country, GstNumber, Source, Stage     string
@@ -423,53 +411,79 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			OptInInt, OrdersCount, MessagesCount                        int64
 			LtvInr                                                      float64
 		}
-		rawContacts := make([]rawContactRow, 0)
-		matchedPhonesSet := make(map[string]bool)
-		matchedPhones := make([]string, 0)
-		for cRows.Next() {
-			var rc rawContactRow
-			if cRows.Scan(
-				&rc.ID, &rc.Phone, &rc.WaName, &rc.Name, &rc.Email,
-				&rc.CompanyName, &rc.Designation, &rc.OrgType,
-				&rc.City, &rc.State, &rc.Country, &rc.GstNumber,
-				&rc.Source, &rc.Stage, &rc.Segment,
-				&rc.TagsJSON, &rc.GroupsJSON, &rc.OptInInt,
-				&rc.OptOutReason, &rc.OwnerID, &rc.OwnerName,
-				&rc.PrefStaffID, &rc.PrefStaffName,
-				&rc.LtvInr, &rc.OrdersCount, &rc.MessagesCount,
-				&rc.Notes, &rc.LastContactedAt, &rc.CreatedAt, &rc.UpdatedAt,
-			) == nil {
-				rawContacts = append(rawContacts, rc)
-				if rc.Phone != "" && !matchedPhonesSet[rc.Phone] {
-					matchedPhonesSet[rc.Phone] = true
-					matchedPhones = append(matchedPhones, rc.Phone)
-				}
-			}
-		}
-		cRows.Close()
-
-		var sqlMatchedCount int64
-		hasSqlMatchedCount := false
-		if whereSQL != "" {
-			// Re-use args without the final limit argument.
-			countArgs := args[:len(args)-1]
-			if a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM contacts.contacts `+whereSQL, countArgs...).Scan(&sqlMatchedCount) == nil {
-				hasSqlMatchedCount = true
-			}
-		}
-
+		var (
+			rawContacts        []rawContactRow
+			matchedPhones      []string
+			sqlMatchedCount    int64
+			hasSqlMatchedCount bool
+			cmVal              cachedContactsMeta
+			queryErr           error
+		)
 		poolKey := fmt.Sprintf("%p", a.Pool)
-		var cmVal cachedContactsMeta
-		metaHit := false
 
 		contactsMetaMu.RLock()
-		if cm, ok := contactsMetaCache[poolKey]; ok && time.Now().Before(cm.expiresAt) {
-			cmVal = cm
-			metaHit = true
+		cmCached, metaHit := contactsMetaCache[poolKey]
+		if metaHit && time.Now().Before(cmCached.expiresAt) {
+			cmVal = cmCached
+		} else {
+			metaHit = false
 		}
 		contactsMetaMu.RUnlock()
 
+		listEg, listEgCtx := errgroup.WithContext(ctx)
+		listEg.Go(func() error {
+			limitRef := addArg(limit)
+			cRows, err := a.Pool.Query(listEgCtx, `
+				SELECT id, phone, COALESCE(whatsapp_name, ''), COALESCE(name, ''), COALESCE(email, ''),
+				       COALESCE(company_name, ''), COALESCE(designation, ''), COALESCE(organization_type, 'Business'),
+				       COALESCE(city, ''), COALESCE(state, ''), COALESCE(country, 'India'), COALESCE(gst_number, ''),
+				       COALESCE(source, 'MANUAL'), COALESCE(stage, 'NEW_LEAD'), COALESCE(acrio_segment, 'Active Prospect'),
+				       COALESCE(tags_json, '[]'), COALESCE(groups_json, '[]'), COALESCE(opt_in_marketing, 1),
+				       COALESCE(opt_out_reason, ''), assigned_owner_id, COALESCE(assigned_owner_name, ''),
+				       preferred_staff_id, COALESCE(preferred_staff_name, ''),
+				       COALESCE(lifetime_value_inr, 0), COALESCE(total_orders_count, 0), COALESCE(total_messages_count, 0),
+				       COALESCE(notes, ''), last_contacted_at, COALESCE(created_at, ''), COALESCE(updated_at, '')
+				FROM contacts.contacts `+whereSQL+` `+orderSQL+` LIMIT `+limitRef, args...)
+			if err != nil {
+				queryErr = err
+				return err
+			}
+			rawContacts = make([]rawContactRow, 0)
+			matchedPhonesSet := make(map[string]bool)
+			matchedPhones = make([]string, 0)
+			for cRows.Next() {
+				var rc rawContactRow
+				if cRows.Scan(
+					&rc.ID, &rc.Phone, &rc.WaName, &rc.Name, &rc.Email,
+					&rc.CompanyName, &rc.Designation, &rc.OrgType,
+					&rc.City, &rc.State, &rc.Country, &rc.GstNumber,
+					&rc.Source, &rc.Stage, &rc.Segment,
+					&rc.TagsJSON, &rc.GroupsJSON, &rc.OptInInt,
+					&rc.OptOutReason, &rc.OwnerID, &rc.OwnerName,
+					&rc.PrefStaffID, &rc.PrefStaffName,
+					&rc.LtvInr, &rc.OrdersCount, &rc.MessagesCount,
+					&rc.Notes, &rc.LastContactedAt, &rc.CreatedAt, &rc.UpdatedAt,
+				) == nil {
+					rawContacts = append(rawContacts, rc)
+					if rc.Phone != "" && !matchedPhonesSet[rc.Phone] {
+						matchedPhonesSet[rc.Phone] = true
+						matchedPhones = append(matchedPhones, rc.Phone)
+					}
+				}
+			}
+			cRows.Close()
+
+			if whereSQL != "" {
+				countArgs := args[:len(args)-1]
+				if a.Pool.QueryRow(listEgCtx, `SELECT COUNT(*) FROM contacts.contacts `+whereSQL, countArgs...).Scan(&sqlMatchedCount) == nil {
+					hasSqlMatchedCount = true
+				}
+			}
+			return nil
+		})
+
 		if !metaHit {
+			listEg.Go(func() error {
 			v, _, _ := contactsMetaSF.Do(poolKey, func() (any, error) {
 				contactsMetaMu.RLock()
 				if cmInner, ok := contactsMetaCache[poolKey]; ok && time.Now().Before(cmInner.expiresAt) {
@@ -605,6 +619,15 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 				return computed, nil
 			})
 			cmVal, _ = v.(cachedContactsMeta)
+			return nil
+		})
+		}
+
+		if egErr := listEg.Wait(); egErr != nil {
+			return nil, egErr
+		}
+		if queryErr != nil {
+			return nil, queryErr
 		}
 
 		totalContacts := cmVal.totalContacts

@@ -72,7 +72,7 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		cacheKey = "orders:" + poolCacheKeyPrefix(a) + mgrFlag + ":" + rotFlag
 	}
 
-	_ = getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+	_ = getOrComputeJSONCache(ctx, w, cacheKey, 10*time.Second, func(ctx context.Context) (any, error) {
 		allOrders := make([]orderRecordDTO, 0)
 	allQuotations := make([]quotationRecord, 0)
 	convMap := make(map[string]string)

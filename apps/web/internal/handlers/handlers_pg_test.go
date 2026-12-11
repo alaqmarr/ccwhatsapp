@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1637,6 +1639,46 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleConversationsPOST(app, bRes, withCookie(httptest.NewRequest(http.MethodPost, "/api/conversations", bytes.NewBufferString(`{"action":"bulk_resolve","conversationIds":["`+convID+`"]}`)), staffTok))
 		if bRes.Code != http.StatusOK || !strings.Contains(bRes.Body.String(), `"ok":true`) {
 			t.Fatalf("expected 200 bulk_resolve, got %d %s", bRes.Code, bRes.Body.String())
+		}
+	}
+
+	// 28. Round 4: Tracking singleflight coalescing & cooldown on unreachable bridge
+	{
+		var bridgeCalls int64
+		slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt64(&bridgeCalls, 1)
+			time.Sleep(150 * time.Millisecond)
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		defer slowSrv.Close()
+
+		oldCC := app.Cfg.ClassicConceptsInternalURL
+		oldCE := app.Cfg.ClassicEdgeInternalURL
+		app.Cfg.ClassicConceptsInternalURL = slowSrv.URL
+		app.Cfg.ClassicEdgeInternalURL = ""
+		invalidateTrackingMissCache()
+		defer func() {
+			app.Cfg.ClassicConceptsInternalURL = oldCC
+			app.Cfg.ClassicEdgeInternalURL = oldCE
+			invalidateTrackingMissCache()
+		}()
+
+		const missN = 8
+		var wg sync.WaitGroup
+		wg.Add(missN)
+		for i := 0; i < missN; i++ {
+			go func() {
+				defer wg.Done()
+				rec := httptest.NewRecorder()
+				HandleTrackingLookupGET(app, rec, httptest.NewRequest(http.MethodGet, "/api/tracking/lookup?order=COALESCE-MISS-999", nil))
+				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"found":false`) {
+					t.Errorf("expected 200 NOT_FOUND during singleflight miss, got %d %s", rec.Code, rec.Body.String())
+				}
+			}()
+		}
+		wg.Wait()
+		if got := atomic.LoadInt64(&bridgeCalls); got != 1 {
+			t.Fatalf("expected 8 concurrent cold tracking misses to coalesce to 1 bridge call, got %d", got)
 		}
 	}
 }

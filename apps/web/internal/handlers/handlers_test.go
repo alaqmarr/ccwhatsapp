@@ -1219,3 +1219,36 @@ func TestStage8BConversationsHelpers(t *testing.T) {
 		t.Fatalf("expected fallback for bare @acrio mention, got %q", got)
 	}
 }
+
+func TestRound4ConfigSandboxAndNonBlockingFallbacks(t *testing.T) {
+	t.Setenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS", "")
+	t.Setenv("WHATSAPP_FORCE_SANDBOX", "1")
+	t.Setenv("WHATSAPP_MODE", "LIVE_META_CLOUD")
+	cfg := config.Load()
+	if !cfg.WhatsAppForceSandbox {
+		t.Fatal("expected WHATSAPP_FORCE_SANDBOX=1 to enable WhatsAppForceSandbox")
+	}
+
+	app := newStubApp(t)
+	app.Cfg.WhatsAppForceSandbox = true
+	app.Cfg.ClassicConceptsInternalURL = "http://127.0.0.1:59991"
+	app.Cfg.ClassicEdgeInternalURL = "http://127.0.0.1:59992"
+
+	catStart := time.Now()
+	snap := getCachedEcosystemCatalogGo(context.Background(), app)
+	if len(snap.AllItems) == 0 {
+		t.Fatal("expected fallback catalog items in sandbox mode")
+	}
+	if time.Since(catStart) > 400*time.Millisecond {
+		t.Fatalf("expected fast catalog fallback in sandbox mode, took %v", time.Since(catStart))
+	}
+
+	bhStart := time.Now()
+	health := checkEcosystemBridgesHealthGo(context.Background(), app)
+	if !health.Whatsapp3007.Online {
+		t.Fatal("expected Whatsapp3007.Online = true")
+	}
+	if time.Since(bhStart) > 600*time.Millisecond {
+		t.Fatalf("expected bounded non-blocking bridge health check, took %v", time.Since(bhStart))
+	}
+}

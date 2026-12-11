@@ -98,7 +98,7 @@ func Shared() *App {
 			if err != nil {
 				log.Printf("[go-routes] Invalid DATABASE_URL: %v", err)
 			} else {
-				poolCfg.MaxConns = 35
+				poolCfg.MaxConns = 25
 				poolCfg.MinConns = 4
 				poolCfg.MaxConnLifetime = 30 * time.Minute
 				poolCfg.HealthCheckPeriod = 30 * time.Second

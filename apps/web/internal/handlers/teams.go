@@ -48,7 +48,7 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 	cacheKey := "teams:" + poolCacheKeyPrefix(a) + manageFlag
 
-	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 10*time.Second, func(ctx context.Context) (any, error) {
 		escKey := poolCacheKeyPrefix(a) + "esc"
 		if lastRun, ok := escalationThrottleCache.Get(escKey); !ok || time.Since(lastRun) >= 30*time.Second {
 			escalationThrottleCache.Set(escKey, time.Now(), 30*time.Second)

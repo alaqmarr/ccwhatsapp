@@ -91,18 +91,19 @@ var (
 	activeStaffCache        = newShortTTLCache[[]activeStaffOption](32)
 	bridgeHealthCache       = newShortTTLCache[ecosystemBridgeHealthDTO](32)
 	convDrawerCache         = newShortTTLCache[map[string]any](256)
+	dashboardTeamCache      = newShortTTLCache[dashboardTeamSnapshot](16)
 	enqSyncThrottleCache    = newShortTTLCache[time.Time](32)
 	escalationThrottleCache = newShortTTLCache[time.Time](32)
 	jsonRespCache           = newShortTTLCache[[]byte](512)
 
-	jsonRespSF     singleflight.Group
-	teamsSimpleSF  singleflight.Group
-	customLinksSF  singleflight.Group
-	activeStaffSF  singleflight.Group
-	bridgeHealthSF singleflight.Group
-	convDrawerSF   singleflight.Group
-	contactsMetaSF singleflight.Group
-	badgesSF       singleflight.Group
+	jsonRespSF      singleflight.Group
+	teamsSimpleSF   singleflight.Group
+	customLinksSF   singleflight.Group
+	activeStaffSF   singleflight.Group
+	convDrawerSF    singleflight.Group
+	contactsMetaSF  singleflight.Group
+	badgesSF        singleflight.Group
+	dashboardTeamSF singleflight.Group
 )
 
 func writeCachedJSONBytes(w http.ResponseWriter, raw []byte) {
@@ -233,6 +234,7 @@ func invalidateMarketingCachePG(a *runtime.App) {
 
 func invalidateDashboardCachePG(a *runtime.App) {
 	p := poolCacheKeyPrefix(a)
+	dashboardTeamCache.InvalidatePrefix(p)
 	jsonRespCache.InvalidatePrefix("dashboard:" + p)
 }
 

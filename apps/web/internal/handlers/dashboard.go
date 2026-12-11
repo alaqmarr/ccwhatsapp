@@ -15,6 +15,341 @@ import (
 	"ccwhatsapp-web/internal/runtime"
 )
 
+type dashboardTeamSnapshot struct {
+	openRows         []dashConvRow
+	recentChatRows   []dashConvRow
+	resolvedAggs     []dashResolvedAgg
+	assignStaffIDs   []string
+	assignFirstResps []*int64
+	outboundAggs     []dashOutboundAgg
+	inboundDates     []string
+	newTodayCount    int64
+	callbacks        []dashCallbackRow
+	staffAccounts    []auth.FullUser
+	enquiries        []map[string]any
+}
+
+type dashConvRow struct {
+	id                string
+	customerName      string
+	customerPhone     string
+	status            string
+	priority          string
+	smartCategory     string
+	assignedStaffID   string
+	assignedStaffName string
+	assignedTeamName  string
+	waitingSince      *string
+	unreadCount       int64
+	lastMsgPreview    string
+	lastMsgAt         string
+}
+
+type dashResolvedAgg struct {
+	name string
+	c30d int64
+	c7d  int64
+	cTod int64
+}
+
+type dashOutboundAgg struct {
+	name string
+	c7d  int64
+	cTod int64
+}
+
+type dashCallbackRow struct {
+	id                string
+	conversationID    string
+	customerPhone     string
+	customerName      string
+	preferredSlot     string
+	topic             string
+	status            string
+	assignedStaffName string
+	handledBy         string
+	createdAt         string
+	updatedAt         string
+}
+
+func loadDashboardTeamSnapshotPG(ctx context.Context, a *runtime.App, todayStartISO, cutoff7, cutoff30 string) dashboardTeamSnapshot {
+	snapKey := poolCacheKeyPrefix(a) + todayStartISO
+	if cached, ok := dashboardTeamCache.Get(snapKey); ok {
+		return cached
+	}
+	v, _, _ := dashboardTeamSF.Do(snapKey, func() (any, error) {
+		if cachedInner, ok := dashboardTeamCache.Get(snapKey); ok {
+			return cachedInner, nil
+		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
+		defer cancel()
+
+		var (
+			snap   dashboardTeamSnapshot
+			dataMu sync.Mutex
+		)
+		g, gCtx := errgroup.WithContext(bgCtx)
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''), COALESCE(status, 'OPEN'),
+				       COALESCE(priority, 'NORMAL'), COALESCE(smart_category, 'General Enquiry'),
+				       COALESCE(assigned_staff_id, ''), COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''),
+				       waiting_since, COALESCE(unread_count, 0), COALESCE(last_message_preview, ''), COALESCE(last_message_at, '')
+				FROM conversations.conversations
+				WHERE status != 'RESOLVED'
+				ORDER BY last_message_at DESC
+				LIMIT 500
+			`)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []dashConvRow
+			for rows.Next() {
+				var c dashConvRow
+				if rows.Scan(&c.id, &c.customerName, &c.customerPhone, &c.status, &c.priority, &c.smartCategory,
+					&c.assignedStaffID, &c.assignedStaffName, &c.assignedTeamName, &c.waitingSince,
+					&c.unreadCount, &c.lastMsgPreview, &c.lastMsgAt) == nil {
+					list = append(list, c)
+				}
+			}
+			dataMu.Lock()
+			snap.openRows = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''), COALESCE(status, 'OPEN'),
+				       COALESCE(priority, 'NORMAL'), COALESCE(smart_category, 'General Enquiry'),
+				       COALESCE(assigned_staff_id, ''), COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''),
+				       waiting_since, COALESCE(unread_count, 0), COALESCE(last_message_preview, ''), COALESCE(last_message_at, '')
+				FROM conversations.conversations
+				ORDER BY last_message_at DESC
+				LIMIT 12
+			`)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []dashConvRow
+			for rows.Next() {
+				var c dashConvRow
+				if rows.Scan(&c.id, &c.customerName, &c.customerPhone, &c.status, &c.priority, &c.smartCategory,
+					&c.assignedStaffID, &c.assignedStaffName, &c.assignedTeamName, &c.waitingSince,
+					&c.unreadCount, &c.lastMsgPreview, &c.lastMsgAt) == nil {
+					list = append(list, c)
+				}
+			}
+			dataMu.Lock()
+			snap.recentChatRows = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT COALESCE(resolved_by_name, ''),
+				       COUNT(*),
+				       SUM(CASE WHEN resolved_at >= $1 THEN 1 ELSE 0 END),
+				       SUM(CASE WHEN resolved_at >= $2 THEN 1 ELSE 0 END)
+				FROM conversations.conversations
+				WHERE status = 'RESOLVED' AND resolved_at >= $3
+				GROUP BY resolved_by_name
+			`, cutoff7, todayStartISO, cutoff30)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []dashResolvedAgg
+			for rows.Next() {
+				var aRow dashResolvedAgg
+				if rows.Scan(&aRow.name, &aRow.c30d, &aRow.c7d, &aRow.cTod) == nil {
+					list = append(list, aRow)
+				}
+			}
+			dataMu.Lock()
+			snap.resolvedAggs = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT COALESCE(to_staff_id, ''), first_response_seconds
+				FROM conversations.conversation_assignments
+				WHERE assigned_at >= $1
+			`, cutoff30)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var sids []string
+			var secs []*int64
+			for rows.Next() {
+				var sid string
+				var sec *int64
+				if rows.Scan(&sid, &sec) == nil {
+					sids = append(sids, sid)
+					secs = append(secs, sec)
+				}
+			}
+			dataMu.Lock()
+			snap.assignStaffIDs = sids
+			snap.assignFirstResps = secs
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT COALESCE(sender_name, ''),
+				       COUNT(*),
+				       SUM(CASE WHEN created_at >= $1 THEN 1 ELSE 0 END)
+				FROM conversations.messages
+				WHERE direction = 'OUTBOUND' AND billing_category != 'ACRIO' AND sender_name != 'ACRIO' AND created_at >= $2
+				GROUP BY sender_name
+			`, todayStartISO, cutoff7)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []dashOutboundAgg
+			for rows.Next() {
+				var o dashOutboundAgg
+				if rows.Scan(&o.name, &o.c7d, &o.cTod) == nil {
+					list = append(list, o)
+				}
+			}
+			dataMu.Lock()
+			snap.outboundAggs = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT created_at
+				FROM conversations.messages
+				WHERE direction = 'INBOUND' AND created_at >= $1
+			`, cutoff7)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []string
+			for rows.Next() {
+				var ts string
+				if rows.Scan(&ts) == nil {
+					list = append(list, ts)
+				}
+			}
+			dataMu.Lock()
+			snap.inboundDates = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			var c int64
+			_ = a.Pool.QueryRow(gCtx, `SELECT COUNT(*) FROM conversations.conversations WHERE created_at >= $1`, todayStartISO).Scan(&c)
+			dataMu.Lock()
+			snap.newTodayCount = c
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT id, COALESCE(conversation_id, ''), COALESCE(customer_phone, ''), COALESCE(customer_name, ''),
+				       COALESCE(preferred_slot, ''), COALESCE(topic, ''), COALESCE(status, 'PENDING'),
+				       COALESCE(assigned_staff_name, ''), COALESCE(handled_by, ''), COALESCE(created_at, ''), COALESCE(updated_at, '')
+				FROM conversations.callback_requests
+				ORDER BY created_at DESC
+				LIMIT 200
+			`)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []dashCallbackRow
+			for rows.Next() {
+				var cb dashCallbackRow
+				if rows.Scan(&cb.id, &cb.conversationID, &cb.customerPhone, &cb.customerName,
+					&cb.preferredSlot, &cb.topic, &cb.status, &cb.assignedStaffName, &cb.handledBy,
+					&cb.createdAt, &cb.updatedAt) == nil {
+					list = append(list, cb)
+				}
+			}
+			dataMu.Lock()
+			snap.callbacks = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		g.Go(func() error {
+			accs, err := a.Sessions.ListAllStaffAccounts(gCtx)
+			if err == nil {
+				dataMu.Lock()
+				snap.staffAccounts = accs
+				dataMu.Unlock()
+			}
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT id, COALESCE(brand, ''), COALESCE(customer_name, ''), COALESCE(customer_email, ''),
+				       COALESCE(customer_phone, ''), COALESCE(product_name, ''), COALESCE(message, ''),
+				       COALESCE(status, 'New'), COALESCE(created_at, ''), COALESCE(replied_by_name, '')
+				FROM crm_orders.ecosystem_enquiries
+				ORDER BY created_at DESC
+				LIMIT 50
+			`)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			var list []map[string]any
+			for rows.Next() {
+				var id, brand, custName, custEmail, custPhone, prodName, msg, status, createdAt, repliedBy string
+				if rows.Scan(&id, &brand, &custName, &custEmail, &custPhone, &prodName, &msg, &status, &createdAt, &repliedBy) == nil {
+					msgShort := msg
+					if len([]rune(msgShort)) > 140 {
+						msgShort = string([]rune(msgShort)[:140])
+					}
+					list = append(list, map[string]any{
+						"id":            id,
+						"brand":         brand,
+						"customerName":  custName,
+						"customerEmail": custEmail,
+						"customerPhone": custPhone,
+						"productName":   prodName,
+						"message":       msgShort,
+						"status":        status,
+						"createdAt":     createdAt,
+						"repliedByName": repliedBy,
+					})
+				}
+			}
+			dataMu.Lock()
+			snap.enquiries = list
+			dataMu.Unlock()
+			return nil
+		})
+
+		_ = g.Wait()
+		dashboardTeamCache.Set(snapKey, snap, 8*time.Second)
+		return snap, nil
+	})
+	if res, ok := v.(dashboardTeamSnapshot); ok {
+		return res
+	}
+	return dashboardTeamSnapshot{}
+}
+
 type dashboardStaffMetricsDTO struct {
 	StaffID                string `json:"staffId"`
 	Name                   string `json:"name"`
@@ -93,265 +428,21 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	cacheKey := "dashboard:" + poolCacheKeyPrefix(a) + user.ID + "|" + teamFlag
-	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 4*time.Second, func(ctx context.Context) (any, error) {
-
-	type rawConvRow struct {
-		id                string
-		customerName      string
-		customerPhone     string
-		status            string
-		priority          string
-		smartCategory     string
-		assignedStaffID   string
-		assignedStaffName string
-		assignedTeamName  string
-		waitingSince      *string
-		unreadCount       int64
-		lastMsgPreview    string
-		lastMsgAt         string
-	}
-	type rawResolvedAgg struct {
-		name  string
-		c30d  int64
-		c7d   int64
-		cTod  int64
-	}
-	type rawOutboundAgg struct {
-		name string
-		c7d  int64
-		cTod int64
-	}
-	type rawCallback struct {
-		id                string
-		conversationID    string
-		customerPhone     string
-		customerName      string
-		preferredSlot     string
-		topic             string
-		status            string
-		assignedStaffName string
-		handledBy         string
-		createdAt         string
-		updatedAt         string
-	}
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 6*time.Second, func(ctx context.Context) (any, error) {
 
 	var (
-		openRows         []rawConvRow
-		recentChatRows   []rawConvRow
-		resolvedAggs     []rawResolvedAgg
-		assignStaffIDs   []string
-		assignFirstResps []*int64
-		outboundAggs     []rawOutboundAgg
-		inboundDates     []string
-		newTodayCount    int64
-		callbacks        []rawCallback
+		teamSnap         dashboardTeamSnapshot
 		notifications    []StaffNotificationDTO
 		unreadNotifCount int64
-		staffAccounts    []auth.FullUser
-		enquiries        []map[string]any
 		myTasks          []map[string]any
 		myCallQueue      []map[string]any
 		dataMu           sync.Mutex
 	)
 
-	g, gCtx := errgroup.WithContext(r.Context())
+	g, gCtx := errgroup.WithContext(ctx)
 
 	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''), COALESCE(status, 'OPEN'),
-			       COALESCE(priority, 'NORMAL'), COALESCE(smart_category, 'General Enquiry'),
-			       COALESCE(assigned_staff_id, ''), COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''),
-			       waiting_since, COALESCE(unread_count, 0), COALESCE(last_message_preview, ''), COALESCE(last_message_at, '')
-			FROM conversations.conversations
-			WHERE status != 'RESOLVED'
-			ORDER BY last_message_at DESC
-			LIMIT 500
-		`)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []rawConvRow
-		for rows.Next() {
-			var c rawConvRow
-			if rows.Scan(&c.id, &c.customerName, &c.customerPhone, &c.status, &c.priority, &c.smartCategory,
-				&c.assignedStaffID, &c.assignedStaffName, &c.assignedTeamName, &c.waitingSince,
-				&c.unreadCount, &c.lastMsgPreview, &c.lastMsgAt) == nil {
-				list = append(list, c)
-			}
-		}
-		dataMu.Lock()
-		openRows = list
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''), COALESCE(status, 'OPEN'),
-			       COALESCE(priority, 'NORMAL'), COALESCE(smart_category, 'General Enquiry'),
-			       COALESCE(assigned_staff_id, ''), COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''),
-			       waiting_since, COALESCE(unread_count, 0), COALESCE(last_message_preview, ''), COALESCE(last_message_at, '')
-			FROM conversations.conversations
-			ORDER BY last_message_at DESC
-			LIMIT 12
-		`)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []rawConvRow
-		for rows.Next() {
-			var c rawConvRow
-			if rows.Scan(&c.id, &c.customerName, &c.customerPhone, &c.status, &c.priority, &c.smartCategory,
-				&c.assignedStaffID, &c.assignedStaffName, &c.assignedTeamName, &c.waitingSince,
-				&c.unreadCount, &c.lastMsgPreview, &c.lastMsgAt) == nil {
-				list = append(list, c)
-			}
-		}
-		dataMu.Lock()
-		recentChatRows = list
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT COALESCE(resolved_by_name, ''),
-			       COUNT(*),
-			       SUM(CASE WHEN resolved_at >= $1 THEN 1 ELSE 0 END),
-			       SUM(CASE WHEN resolved_at >= $2 THEN 1 ELSE 0 END)
-			FROM conversations.conversations
-			WHERE status = 'RESOLVED' AND resolved_at >= $3
-			GROUP BY resolved_by_name
-		`, cutoff7, todayStartISO, cutoff30)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []rawResolvedAgg
-		for rows.Next() {
-			var aRow rawResolvedAgg
-			if rows.Scan(&aRow.name, &aRow.c30d, &aRow.c7d, &aRow.cTod) == nil {
-				list = append(list, aRow)
-			}
-		}
-		dataMu.Lock()
-		resolvedAggs = list
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT COALESCE(to_staff_id, ''), first_response_seconds
-			FROM conversations.conversation_assignments
-			WHERE assigned_at >= $1
-		`, cutoff30)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var sids []string
-		var secs []*int64
-		for rows.Next() {
-			var sid string
-			var sec *int64
-			if rows.Scan(&sid, &sec) == nil {
-				sids = append(sids, sid)
-				secs = append(secs, sec)
-			}
-		}
-		dataMu.Lock()
-		assignStaffIDs = sids
-		assignFirstResps = secs
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT COALESCE(sender_name, ''),
-			       COUNT(*),
-			       SUM(CASE WHEN created_at >= $1 THEN 1 ELSE 0 END)
-			FROM conversations.messages
-			WHERE direction = 'OUTBOUND' AND billing_category != 'ACRIO' AND sender_name != 'ACRIO' AND created_at >= $2
-			GROUP BY sender_name
-		`, todayStartISO, cutoff7)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []rawOutboundAgg
-		for rows.Next() {
-			var o rawOutboundAgg
-			if rows.Scan(&o.name, &o.c7d, &o.cTod) == nil {
-				list = append(list, o)
-			}
-		}
-		dataMu.Lock()
-		outboundAggs = list
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT created_at
-			FROM conversations.messages
-			WHERE direction = 'INBOUND' AND created_at >= $1
-		`, cutoff7)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []string
-		for rows.Next() {
-			var ts string
-			if rows.Scan(&ts) == nil {
-				list = append(list, ts)
-			}
-		}
-		dataMu.Lock()
-		inboundDates = list
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		var c int64
-		_ = a.Pool.QueryRow(gCtx, `SELECT COUNT(*) FROM conversations.conversations WHERE created_at >= $1`, todayStartISO).Scan(&c)
-		dataMu.Lock()
-		newTodayCount = c
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, COALESCE(conversation_id, ''), COALESCE(customer_phone, ''), COALESCE(customer_name, ''),
-			       COALESCE(preferred_slot, ''), COALESCE(topic, ''), COALESCE(status, 'PENDING'),
-			       COALESCE(assigned_staff_name, ''), COALESCE(handled_by, ''), COALESCE(created_at, ''), COALESCE(updated_at, '')
-			FROM conversations.callback_requests
-			ORDER BY created_at DESC
-			LIMIT 200
-		`)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []rawCallback
-		for rows.Next() {
-			var cb rawCallback
-			if rows.Scan(&cb.id, &cb.conversationID, &cb.customerPhone, &cb.customerName,
-				&cb.preferredSlot, &cb.topic, &cb.status, &cb.assignedStaffName, &cb.handledBy,
-				&cb.createdAt, &cb.updatedAt) == nil {
-				list = append(list, cb)
-			}
-		}
-		dataMu.Lock()
-		callbacks = list
-		dataMu.Unlock()
+		teamSnap = loadDashboardTeamSnapshotPG(gCtx, a, todayStartISO, cutoff7, cutoff30)
 		return nil
 	})
 
@@ -387,57 +478,6 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		dataMu.Lock()
 		notifications = list
 		unreadNotifCount = unread
-		dataMu.Unlock()
-		return nil
-	})
-
-	g.Go(func() error {
-		accs, err := a.Sessions.ListAllStaffAccounts(gCtx)
-		if err == nil {
-			dataMu.Lock()
-			staffAccounts = accs
-			dataMu.Unlock()
-		}
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, COALESCE(brand, ''), COALESCE(customer_name, ''), COALESCE(customer_email, ''),
-			       COALESCE(customer_phone, ''), COALESCE(product_name, ''), COALESCE(message, ''),
-			       COALESCE(status, 'New'), COALESCE(created_at, ''), COALESCE(replied_by_name, '')
-			FROM crm_orders.ecosystem_enquiries
-			ORDER BY created_at DESC
-			LIMIT 50
-		`)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var list []map[string]any
-		for rows.Next() {
-			var id, brand, custName, custEmail, custPhone, prodName, msg, status, createdAt, repliedBy string
-			if rows.Scan(&id, &brand, &custName, &custEmail, &custPhone, &prodName, &msg, &status, &createdAt, &repliedBy) == nil {
-				msgShort := msg
-				if len([]rune(msgShort)) > 140 {
-					msgShort = string([]rune(msgShort)[:140])
-				}
-				list = append(list, map[string]any{
-					"id":            id,
-					"brand":         brand,
-					"customerName":  custName,
-					"customerEmail": custEmail,
-					"customerPhone": custPhone,
-					"productName":   prodName,
-					"message":       msgShort,
-					"status":        status,
-					"createdAt":     createdAt,
-					"repliedByName": repliedBy,
-				})
-			}
-		}
-		dataMu.Lock()
-		enquiries = list
 		dataMu.Unlock()
 		return nil
 	})
@@ -533,6 +573,18 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 	_ = g.Wait()
 
+	openRows := teamSnap.openRows
+	recentChatRows := teamSnap.recentChatRows
+	resolvedAggs := teamSnap.resolvedAggs
+	assignStaffIDs := teamSnap.assignStaffIDs
+	assignFirstResps := teamSnap.assignFirstResps
+	outboundAggs := teamSnap.outboundAggs
+	inboundDates := teamSnap.inboundDates
+	newTodayCount := teamSnap.newTodayCount
+	callbacks := teamSnap.callbacks
+	staffAccounts := teamSnap.staffAccounts
+	enquiries := teamSnap.enquiries
+
 	nameByID := make(map[string]string)
 	byName := make(map[string]string)
 	metricsByStaff := make(map[string]*dashboardStaffMetricsDTO)
@@ -607,7 +659,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	callbackConvIDs := make(map[string]bool)
-	var pendingCallbacks []rawCallback
+	var pendingCallbacks []dashCallbackRow
 	callbacksDoneToday := 0
 	for _, cb := range callbacks {
 		if cb.status == "PENDING" {

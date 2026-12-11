@@ -151,7 +151,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 8*time.Second, func(ctx context.Context) (any, error) {
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 15*time.Second, func(ctx context.Context) (any, error) {
 
 	type convStatusRow struct {
 		status, staffID, escLevel, resByID, resByName string
@@ -166,8 +166,9 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		dir, mType, bCat, dStat, sStaffID, sName string
 		cnt                                      int64
 	}
-	type msgTimeDir struct {
-		createdAt, dir string
+	type msgTimeBucket struct {
+		halfHourUTC, dir         string
+		inCutoffCnt, inDailyCnt  int64
 	}
 	type assignAggRow struct {
 		toStaffID, toStaffName, toTeamName, source, outcome string
@@ -219,7 +220,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		convNewTimestamps []string
 		convResTimestamps []string
 		msgSummaries      []msgSumRow
-		msgTimestamps     []msgTimeDir
+		msgTimeBuckets    []msgTimeBucket
 		assignAggs        []assignAggRow
 		assignResps       []assignRespRow
 		acrioConvsCnt     int64
@@ -263,7 +264,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	plus2hISO := now.Add(2 * time.Hour).Format(time.RFC3339Nano)
 	staleCutoffISO := now.Add(-3 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 
-	g, gCtx := errgroup.WithContext(r.Context())
+	g, gCtx := errgroup.WithContext(ctx)
 
 	g.Go(func() error {
 		qStr := `
@@ -419,30 +420,34 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 		joinSQL := ""
 		teamCond := ""
-		args := []any{minCutoff}
+		args := []any{minCutoff, cutoffISO, dailyCutoff}
 		if hasTeamFilter {
 			joinSQL = ` INNER JOIN conversations.conversations c ON c.id = m.conversation_id `
 			args = append(args, teamFilter)
-			teamCond = ` AND c.assigned_team_id = $2 `
+			teamCond = ` AND c.assigned_team_id = $4 `
 		}
 		rows, err := a.Pool.Query(gCtx, `
-			SELECT m.created_at, m.direction
+			SELECT LEFT(m.created_at, 14) || CASE WHEN SUBSTRING(m.created_at, 15, 2) < '30' THEN '00' ELSE '30' END,
+			       m.direction,
+			       COALESCE(SUM(CASE WHEN m.created_at >= $2 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN m.created_at >= $3 THEN 1 ELSE 0 END), 0)
 			FROM conversations.messages m
 			`+joinSQL+`
-			WHERE m.created_at >= $1 AND m.direction IN ('INBOUND', 'OUTBOUND')`+teamCond, args...)
+			WHERE m.created_at >= $1 AND m.direction IN ('INBOUND', 'OUTBOUND')`+teamCond+`
+			GROUP BY 1, 2`, args...)
 		if err != nil {
 			return nil
 		}
 		defer rows.Close()
-		var out []msgTimeDir
+		var out []msgTimeBucket
 		for rows.Next() {
-			var m msgTimeDir
-			if rows.Scan(&m.createdAt, &m.dir) == nil {
-				out = append(out, m)
+			var b msgTimeBucket
+			if rows.Scan(&b.halfHourUTC, &b.dir, &b.inCutoffCnt, &b.inDailyCnt) == nil {
+				out = append(out, b)
 			}
 		}
 		mu.Lock()
-		msgTimestamps = out
+		msgTimeBuckets = out
 		mu.Unlock()
 		return nil
 	})
@@ -1256,23 +1261,27 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		dailyMap[k] = &dailyBucket{Date: k, Label: lbl}
 	}
 
-	for _, m := range msgTimestamps {
-		if m.createdAt >= cutoffISO {
-			if hr, ok := toIstHourGo(m.createdAt); ok && hr >= 0 && hr <= 23 {
+	for _, m := range msgTimeBuckets {
+		bucketISO := m.halfHourUTC
+		if len(bucketISO) == 16 {
+			bucketISO += ":00Z"
+		}
+		if m.inCutoffCnt > 0 {
+			if hr, ok := toIstHourGo(bucketISO); ok && hr >= 0 && hr <= 23 {
 				if m.dir == "INBOUND" {
-					hourlyIst[hr].InboundCount++
+					hourlyIst[hr].InboundCount += m.inCutoffCnt
 				} else if m.dir == "OUTBOUND" {
-					hourlyIst[hr].OutboundCount++
+					hourlyIst[hr].OutboundCount += m.inCutoffCnt
 				}
 			}
 		}
-		if m.createdAt >= dailyCutoff {
-			if dk := toIstDateKeyGo(m.createdAt); dk != "" {
+		if m.inDailyCnt > 0 {
+			if dk := toIstDateKeyGo(bucketISO); dk != "" {
 				if b, ok := dailyMap[dk]; ok {
 					if m.dir == "INBOUND" {
-						b.InboundMessages++
+						b.InboundMessages += m.inDailyCnt
 					} else if m.dir == "OUTBOUND" {
-						b.OutboundMessages++
+						b.OutboundMessages += m.inDailyCnt
 					}
 				}
 			}
@@ -1614,7 +1623,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	aiReport := readAiTraceLogsForAnalyticsPG(r.Context(), a, cutoffISO, 5000)
+	aiReport := readAiTraceLogsForAnalyticsPG(ctx, a, cutoffISO, 5000)
 	periodAiCosts := computeClaudeAiCostBreakdownGo(aiReport.Entries, usdToInrRate, gstRatePct)
 	var aiLiveCalls int64
 	for _, e := range aiReport.Entries {
@@ -1630,7 +1639,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			startArg = cutoffISO
 			endArg = now.Format(time.RFC3339Nano)
 		}
-		liveAnthropicSnap = fetchLiveAnthropicActualCostsSnapshotGo(r.Context(), a, startArg, endArg, usdToInrRate, gstRatePct)
+		liveAnthropicSnap = fetchLiveAnthropicActualCostsSnapshotGo(ctx, a, startArg, endArg, usdToInrRate, gstRatePct)
 	}
 
 	periodMetaWithGstInr := roundToDigits(totalActualMetaCostInr, 2)

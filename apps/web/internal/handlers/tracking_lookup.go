@@ -13,22 +13,32 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 
 	"ccwhatsapp-web/internal/ratelimit"
 	"ccwhatsapp-web/internal/runtime"
 )
 
 var (
-	trackingMissMu    sync.RWMutex
-	trackingMissCache = make(map[string]time.Time)
+	trackingMissMu       sync.RWMutex
+	trackingMissCache    = make(map[string]time.Time)
+	trackingBridgeCoolMu sync.Mutex
+	trackingBridgeCool   = make(map[string]time.Time)
+	trackingLookupSF     singleflight.Group
 )
 
-const trackingMissTTL = 10 * time.Second
+const (
+	trackingMissTTL          = 10 * time.Second
+	trackingBridgeCooldown   = 15 * time.Second
+)
 
 func invalidateTrackingMissCache() {
 	trackingMissMu.Lock()
 	clear(trackingMissCache)
 	trackingMissMu.Unlock()
+	trackingBridgeCoolMu.Lock()
+	clear(trackingBridgeCool)
+	trackingBridgeCoolMu.Unlock()
 }
 
 var (
@@ -387,21 +397,35 @@ func fetchBridgeOrderPG(ctx context.Context, a *runtime.App, orderInput string) 
 			continue
 		}
 		g.Go(func() error {
+			trackingBridgeCoolMu.Lock()
+			coolUntil, cooling := trackingBridgeCool[e.url]
+			trackingBridgeCoolMu.Unlock()
+			if cooling && time.Now().Before(coolUntil) {
+				return nil
+			}
 			reqURL := e.url + "/api/internal/bridge?action=orders&orderId=" + url.QueryEscape(orderInput)
-			req, err := http.NewRequestWithContext(gCtx, http.MethodGet, reqURL, nil)
+			reqCtx, cancel := context.WithTimeout(gCtx, 1200*time.Millisecond)
+			defer cancel()
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
 			if err != nil {
 				return nil
 			}
 			req.Header.Set("x-cc-bridge-key", a.Cfg.EcosystemBridgeKey)
-			client := sharedHTTPClient(2500 * time.Millisecond)
+			client := sharedHTTPClient(1200 * time.Millisecond)
 			resp, err := client.Do(req)
 			if err != nil {
+				trackingBridgeCoolMu.Lock()
+				trackingBridgeCool[e.url] = time.Now().Add(trackingBridgeCooldown)
+				trackingBridgeCoolMu.Unlock()
 				return nil
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 				return nil
 			}
+			trackingBridgeCoolMu.Lock()
+			delete(trackingBridgeCool, e.url)
+			trackingBridgeCoolMu.Unlock()
 			var body struct {
 				Orders []struct {
 					OrderNumber   string `json:"orderNumber"`
@@ -487,152 +511,173 @@ func lookupOrderTrackingPG(ctx context.Context, a *runtime.App, orderInput, pref
 	}
 	trackingMissMu.RUnlock()
 
-	var (
-		matched trackingRecord
-		found   bool
-	)
-
-	row := a.Pool.QueryRow(ctx, `
-		SELECT `+orderTrackingSelectCols+`
-		FROM crm_orders.order_trackings
-		WHERE lookup_key = $1 OR LOWER(awb_number) = LOWER($2)
-		LIMIT 1
-	`, lookupKey, decoded)
-	if rec, err := scanTrackingRow(a, row.Scan); err == nil {
-		matched = rec
-		found = true
+	type sfLookupRes struct {
+		rec   trackingRecord
+		found bool
 	}
 
-	if !found && len(alnumKey) >= 4 {
-		rows, err := a.Pool.Query(ctx, `SELECT `+orderTrackingSelectCols+` FROM crm_orders.order_trackings ORDER BY updated_at DESC LIMIT 500`)
+	v, _, _ := trackingLookupSF.Do(missKey, func() (any, error) {
+		trackingMissMu.RLock()
+		if exp, ok := trackingMissCache[missKey]; ok && time.Now().Before(exp) {
+			trackingMissMu.RUnlock()
+			return sfLookupRes{}, nil
+		}
+		trackingMissMu.RUnlock()
+
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+
+		var (
+			matched trackingRecord
+			found   bool
+		)
+
+		row := a.Pool.QueryRow(bgCtx, `
+			SELECT `+orderTrackingSelectCols+`
+			FROM crm_orders.order_trackings
+			WHERE lookup_key = $1 OR LOWER(awb_number) = LOWER($2)
+			LIMIT 1
+		`, lookupKey, decoded)
+		if rec, err := scanTrackingRow(a, row.Scan); err == nil {
+			matched = rec
+			found = true
+		}
+
+		if !found && len(alnumKey) >= 4 {
+			rows, err := a.Pool.Query(bgCtx, `SELECT `+orderTrackingSelectCols+` FROM crm_orders.order_trackings ORDER BY updated_at DESC LIMIT 500`)
+			if err == nil {
+				defer rows.Close()
+				for rows.Next() {
+					rec, scanErr := scanTrackingRow(a, rows.Scan)
+					if scanErr != nil {
+						continue
+					}
+					rAlnum := stripOrderAlnum(rec.OrderID)
+					rAwb := stripOrderAlnum(rec.AwbNumber)
+					if rAlnum == alnumKey ||
+						"cc"+rAlnum == alnumKey ||
+						"ce53"+rAlnum == alnumKey ||
+						rAlnum == "cc"+alnumKey ||
+						rAlnum == "ce53"+alnumKey ||
+						(len(rAwb) >= 5 && rAwb == alnumKey) {
+						matched = rec
+						found = true
+						break
+					}
+				}
+			}
+		}
+
+		if found {
+			nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+			_, _ = a.Pool.Exec(bgCtx, `
+				UPDATE crm_orders.order_trackings
+				SET lookups_count = lookups_count + 1,
+				    last_looked_up_at = $1
+				WHERE id = $2
+			`, nowISO, matched.ID)
+			return sfLookupRes{rec: matched, found: true}, nil
+		}
+
+		if bridgeRec, ok := fetchBridgeOrderPG(bgCtx, a, decoded); ok {
+			return sfLookupRes{rec: bridgeRec, found: true}, nil
+		}
+
+		crmRows, err := a.Pool.Query(bgCtx, `
+			SELECT o.id, o.external_order_id, o.order_number, COALESCE(o.custname, c.name, ''),
+			       COALESCE(o.custmobile, o.customer_phone, ''), COALESCE(NULLIF(o.itemname, ''), o.items_summary, ''),
+			       COALESCE(o.qty, CAST(o.quantity AS TEXT), '1'), COALESCE(o.ordamt, CAST(o.total_amount_inr AS TEXT), '0'),
+			       COALESCE(o.paidamt, '0'), COALESCE(o.dueamt, '0'), COALESCE(o.salesperson, ''),
+			       COALESCE(o.dispatchdate, ''), COALESCE(o.orderstatus, o.fulfillment_status, 'IN_PRODUCTION'),
+			       COALESCE(o.msgstatus, 'pending'), COALESCE(o.courier_name, ''), COALESCE(o.awb_no, ''),
+			       COALESCE(o.invoice_url, '')
+			FROM crm_orders.customer_orders o
+			LEFT JOIN crm_orders.customers c ON c.id = o.customer_id
+			ORDER BY o.ordered_at DESC
+			LIMIT 300
+		`)
 		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				rec, scanErr := scanTrackingRow(a, rows.Scan)
-				if scanErr != nil {
+			defer crmRows.Close()
+			for crmRows.Next() {
+				var (
+					oid, orderNum, custName, custMobile, itemsSummary, qty, ordamt, paidamt, dueamt string
+					salesperson, dispatchdate, orderstatus, msgstatus, courierName, awbNo, invURL  string
+					extID                                                                          *int64
+				)
+				if crmRows.Scan(
+					&oid, &extID, &orderNum, &custName,
+					&custMobile, &itemsSummary,
+					&qty, &ordamt, &paidamt, &dueamt, &salesperson,
+					&dispatchdate, &orderstatus, &msgstatus, &courierName, &awbNo, &invURL,
+				) != nil {
 					continue
 				}
-				rAlnum := stripOrderAlnum(rec.OrderID)
-				rAwb := stripOrderAlnum(rec.AwbNumber)
-				if rAlnum == alnumKey ||
-					"cc"+rAlnum == alnumKey ||
-					"ce53"+rAlnum == alnumKey ||
-					rAlnum == "cc"+alnumKey ||
-					rAlnum == "ce53"+alnumKey ||
-					(len(rAwb) >= 5 && rAwb == alnumKey) {
-					matched = rec
-					found = true
+				if normalizeOrderLookupKey(orderNum) == lookupKey ||
+					stripOrderAlnum(orderNum) == alnumKey ||
+					strings.EqualFold(oid, decoded) {
+					finalOrdNum := firstNonEmptyStr(orderNum, decoded)
+					brand := inferOrderBrand(finalOrdNum, preferredBrand, itemsSummary)
+					fStatus := strings.ToUpper(orderstatus)
+					shipStatus := "ORDER_CONFIRMED"
+					switch fStatus {
+					case "DELIVERED":
+						shipStatus = "DELIVERED"
+					case "DISPATCHED", "SHIPPED":
+						shipStatus = "DISPATCHED"
+					case "READY_TO_SHIP", "READY TO SHIP":
+						shipStatus = "READY_FOR_DISPATCH"
+					case "IN_PRODUCTION", "UNDER_CUTTING", "UNDER CUTTING":
+						shipStatus = "IN_PRODUCTION"
+					}
+					lowerURL := strings.ToLower(strings.TrimSpace(invURL))
+					explicitURL := ""
+					isExtProvURL := (strings.HasPrefix(lowerURL, "http://") || strings.HasPrefix(lowerURL, "https://")) &&
+						!strings.Contains(lowerURL, "classicconcepts.in") &&
+						!strings.Contains(lowerURL, "classicedge53.com")
+					if isExtProvURL {
+						explicitURL = strings.TrimSpace(invURL)
+					}
+					pCode := "WORKSHOP"
+					if courierName != "" {
+						pCode = "CUSTOM"
+						trimmedCourier := strings.TrimSpace(courierName)
+						for _, sp := range trackingShippingProviders {
+							if strings.EqualFold(sp.code, trimmedCourier) || strings.EqualFold(sp.name, trimmedCourier) {
+								pCode = sp.code
+								break
+							}
+						}
+					}
+					defaultProv := "Workshop Fulfillment"
+					if isExtProvURL {
+						defaultProv = "Courier Partner"
+					}
+					pName := firstNonEmptyStr(courierName, defaultProv)
+					createdBy := firstNonEmptyStr(salesperson, "CRM Sync")
+					if upserted, ok := upsertOrderTrackingPG(
+						bgCtx, a, finalOrdNum, extID, brand,
+						custName, custMobile, itemsSummary, qty, ordamt, paidamt, dueamt,
+						salesperson, dispatchdate, orderstatus, msgstatus,
+						pCode, pName, awbNo, explicitURL, shipStatus, createdBy,
+					); ok {
+						return sfLookupRes{rec: upserted, found: true}, nil
+					}
 					break
 				}
 			}
 		}
-	}
 
-	if found {
-		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-		_, _ = a.Pool.Exec(ctx, `
-			UPDATE crm_orders.order_trackings
-			SET lookups_count = lookups_count + 1,
-			    last_looked_up_at = $1
-			WHERE id = $2
-		`, nowISO, matched.ID)
-		return matched, true
-	}
-
-	if bridgeRec, ok := fetchBridgeOrderPG(ctx, a, decoded); ok {
-		return bridgeRec, true
-	}
-
-	crmRows, err := a.Pool.Query(ctx, `
-		SELECT o.id, o.external_order_id, o.order_number, COALESCE(o.custname, c.name, ''),
-		       COALESCE(o.custmobile, o.customer_phone, ''), COALESCE(NULLIF(o.itemname, ''), o.items_summary, ''),
-		       COALESCE(o.qty, CAST(o.quantity AS TEXT), '1'), COALESCE(o.ordamt, CAST(o.total_amount_inr AS TEXT), '0'),
-		       COALESCE(o.paidamt, '0'), COALESCE(o.dueamt, '0'), COALESCE(o.salesperson, ''),
-		       COALESCE(o.dispatchdate, ''), COALESCE(o.orderstatus, o.fulfillment_status, 'IN_PRODUCTION'),
-		       COALESCE(o.msgstatus, 'pending'), COALESCE(o.courier_name, ''), COALESCE(o.awb_no, ''),
-		       COALESCE(o.invoice_url, '')
-		FROM crm_orders.customer_orders o
-		LEFT JOIN crm_orders.customers c ON c.id = o.customer_id
-		ORDER BY o.ordered_at DESC
-		LIMIT 300
-	`)
-	if err == nil {
-		defer crmRows.Close()
-		for crmRows.Next() {
-			var (
-				oid, orderNum, custName, custMobile, itemsSummary, qty, ordamt, paidamt, dueamt string
-				salesperson, dispatchdate, orderstatus, msgstatus, courierName, awbNo, invURL  string
-				extID                                                                          *int64
-			)
-			if crmRows.Scan(
-				&oid, &extID, &orderNum, &custName,
-				&custMobile, &itemsSummary,
-				&qty, &ordamt, &paidamt, &dueamt, &salesperson,
-				&dispatchdate, &orderstatus, &msgstatus, &courierName, &awbNo, &invURL,
-			) != nil {
-				continue
-			}
-			if normalizeOrderLookupKey(orderNum) == lookupKey ||
-				stripOrderAlnum(orderNum) == alnumKey ||
-				strings.EqualFold(oid, decoded) {
-				finalOrdNum := firstNonEmptyStr(orderNum, decoded)
-				brand := inferOrderBrand(finalOrdNum, preferredBrand, itemsSummary)
-				fStatus := strings.ToUpper(orderstatus)
-				shipStatus := "ORDER_CONFIRMED"
-				switch fStatus {
-				case "DELIVERED":
-					shipStatus = "DELIVERED"
-				case "DISPATCHED", "SHIPPED":
-					shipStatus = "DISPATCHED"
-				case "READY_TO_SHIP", "READY TO SHIP":
-					shipStatus = "READY_FOR_DISPATCH"
-				case "IN_PRODUCTION", "UNDER_CUTTING", "UNDER CUTTING":
-					shipStatus = "IN_PRODUCTION"
-				}
-				lowerURL := strings.ToLower(strings.TrimSpace(invURL))
-				explicitURL := ""
-				isExtProvURL := (strings.HasPrefix(lowerURL, "http://") || strings.HasPrefix(lowerURL, "https://")) &&
-					!strings.Contains(lowerURL, "classicconcepts.in") &&
-					!strings.Contains(lowerURL, "classicedge53.com")
-				if isExtProvURL {
-					explicitURL = strings.TrimSpace(invURL)
-				}
-				pCode := "WORKSHOP"
-				if courierName != "" {
-					pCode = "CUSTOM"
-					trimmedCourier := strings.TrimSpace(courierName)
-					for _, sp := range trackingShippingProviders {
-						if strings.EqualFold(sp.code, trimmedCourier) || strings.EqualFold(sp.name, trimmedCourier) {
-							pCode = sp.code
-							break
-						}
-					}
-				}
-				defaultProv := "Workshop Fulfillment"
-				if isExtProvURL {
-					defaultProv = "Courier Partner"
-				}
-				pName := firstNonEmptyStr(courierName, defaultProv)
-				createdBy := firstNonEmptyStr(salesperson, "CRM Sync")
-				if upserted, ok := upsertOrderTrackingPG(
-					ctx, a, finalOrdNum, extID, brand,
-					custName, custMobile, itemsSummary, qty, ordamt, paidamt, dueamt,
-					salesperson, dispatchdate, orderstatus, msgstatus,
-					pCode, pName, awbNo, explicitURL, shipStatus, createdBy,
-				); ok {
-					return upserted, true
-				}
-				break
-			}
+		trackingMissMu.Lock()
+		if len(trackingMissCache) >= 1024 {
+			clear(trackingMissCache)
 		}
+		trackingMissCache[missKey] = time.Now().Add(trackingMissTTL)
+		trackingMissMu.Unlock()
+		return sfLookupRes{}, nil
+	})
+	if res, ok := v.(sfLookupRes); ok {
+		return res.rec, res.found
 	}
-
-	trackingMissMu.Lock()
-	if len(trackingMissCache) >= 1024 {
-		clear(trackingMissCache)
-	}
-	trackingMissCache[missKey] = time.Now().Add(trackingMissTTL)
-	trackingMissMu.Unlock()
 	return trackingRecord{}, false
 }
 

@@ -287,7 +287,15 @@ func Load() *Config {
 		AnthropicClientAPIKey:      anthClient,
 		AnthropicAdminAPIKey:       anthAdmin,
 		AnthropicOrgAdminAPIKey:    anthOrgAdmin,
-		WhatsAppForceSandbox:       strings.TrimSpace(os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS")) == "1",
+		WhatsAppForceSandbox: func() bool {
+			for _, envName := range []string{"WHATSAPP_FORCE_SANDBOX_FOR_TESTS", "WHATSAPP_FORCE_SANDBOX"} {
+				v := strings.TrimSpace(os.Getenv(envName))
+				if v == "1" || strings.EqualFold(v, "true") {
+					return true
+				}
+			}
+			return false
+		}(),
 		SmtpHost:                   strings.TrimSpace(os.Getenv("SMTP_HOST")),
 		SmtpPort:                   smtpPort,
 		SmtpUser:                   strings.TrimSpace(os.Getenv("SMTP_USER")),
