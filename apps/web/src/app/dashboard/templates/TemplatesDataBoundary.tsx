@@ -1,5 +1,6 @@
 import type React from "react";
 import type { AuthenticatedUser } from "@cc/auth";
+import { fetchGoApiOnServer } from "@/lib/go-ssr";
 import { loadTemplatesPayload } from "@/lib/loaders/crm";
 import { TemplatesClient } from "./TemplatesClient";
 
@@ -8,7 +9,9 @@ export async function TemplatesDataBoundary({
 }: {
   user: AuthenticatedUser;
 }) {
-  const initialData = await loadTemplatesPayload(user);
+  const initialData = await fetchGoApiOnServer("/api/templates", () =>
+    loadTemplatesPayload(user)
+  );
   return (
     <TemplatesClient
       initialData={

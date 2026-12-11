@@ -545,7 +545,86 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 	}
 
 	shouldClearUnread := !isPrefetch && unreadCount > 0
+	bundle, errCode, errMsg := loadConversationDetailBundleByRowPG(
+		ctx, a, r,
+		cID, custPhone, custName, status, priority, smartCat,
+		asgStaffID, asgStaffName, asgTeamID, asgTeamName,
+		escLevel, waitingSince, lastRespSecs, escalatedAt,
+		resSummary, resByName, winExpiresAt, collabsJSON,
+		pinnedAt,
+		includeDrawer, shouldClearUnread,
+	)
+	if errCode != 0 {
+		runtime.WriteJSON(w, errCode, map[string]any{"ok": false, "error": errMsg})
+		return
+	}
+	runtime.WriteJSON(w, http.StatusOK, bundle)
+}
 
+func loadConversationDetailBundlePG(
+	ctx context.Context,
+	a *runtime.App,
+	r *http.Request,
+	id string,
+	includeDrawer bool,
+	shouldClearUnread bool,
+) (map[string]any, int, string) {
+	if a == nil || a.Pool == nil {
+		return nil, http.StatusNotFound, "Conversation not found."
+	}
+	var (
+		cID, custPhone, custName, status, priority, smartCat, escLevel string
+		asgStaffID, asgStaffName, asgTeamID, asgTeamName               *string
+		waitingSince, escalatedAt, resSummary, resByName               *string
+		winExpiresAt, collabsJSON, pinnedAt                            *string
+		lastRespSecs                                                   *int64
+		unreadCount                                                    int64
+	)
+	err := a.Pool.QueryRow(ctx, `
+		SELECT id, customer_phone, customer_name, COALESCE(status, 'OPEN'), COALESCE(priority, 'NORMAL'),
+		       COALESCE(smart_category, 'General Enquiry'),
+		       assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
+		       COALESCE(escalation_level, 'P0'), waiting_since, last_response_seconds, escalated_at,
+		       resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
+		       COALESCE(unread_count, 0), pinned_at
+		FROM conversations.conversations
+		WHERE id = $1
+		LIMIT 1
+	`, id).Scan(
+		&cID, &custPhone, &custName, &status, &priority, &smartCat,
+		&asgStaffID, &asgStaffName, &asgTeamID, &asgTeamName,
+		&escLevel, &waitingSince, &lastRespSecs, &escalatedAt,
+		&resSummary, &resByName, &winExpiresAt, &collabsJSON,
+		&unreadCount, &pinnedAt,
+	)
+	if err != nil || cID == "" {
+		return nil, http.StatusNotFound, "Conversation not found."
+	}
+	return loadConversationDetailBundleByRowPG(
+		ctx, a, r,
+		cID, custPhone, custName, status, priority, smartCat,
+		asgStaffID, asgStaffName, asgTeamID, asgTeamName,
+		escLevel, waitingSince, lastRespSecs, escalatedAt,
+		resSummary, resByName, winExpiresAt, collabsJSON,
+		pinnedAt,
+		includeDrawer, shouldClearUnread && unreadCount > 0,
+	)
+}
+
+func loadConversationDetailBundleByRowPG(
+	ctx context.Context,
+	a *runtime.App,
+	r *http.Request,
+	cID, custPhone, custName, status, priority, smartCat string,
+	asgStaffID, asgStaffName, asgTeamID, asgTeamName *string,
+	escLevel string,
+	waitingSince *string,
+	lastRespSecs *int64,
+	escalatedAt, resSummary, resByName, winExpiresAt, collabsJSON, pinnedAt *string,
+	includeDrawer bool,
+	shouldClearUnread bool,
+) (map[string]any, int, string) {
+	id := cID
 	var (
 		messages       = make([]detailMessageDTO, 0)
 		assignments    = make([]map[string]any, 0)
@@ -684,7 +763,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 		verifiedLocVal = drawerData["verifiedLocation"]
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"ok":             true,
 		"drawerHydrated": drawerData != nil,
 		"conversation": map[string]any{
@@ -722,5 +801,5 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 		"customLinks":         customLinksVal,
 		"sharedMediaVault":    sharedVaultVal,
 		"verifiedLocation":    verifiedLocVal,
-	})
+	}, 0, ""
 }

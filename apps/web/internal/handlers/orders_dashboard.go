@@ -56,6 +56,18 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 	uQuery := r.URL.Query()
 	statusFilter := strings.ToLower(strings.TrimSpace(firstNonEmptyStr(uQuery.Get("status"), "ALL")))
 	qFilter := strings.ToLower(strings.TrimSpace(uQuery.Get("q")))
+	limit := 300
+	if rawLim := strings.TrimSpace(uQuery.Get("limit")); rawLim != "" {
+		if n, pErr := strconv.Atoi(rawLim); pErr == nil {
+			if n < 1 {
+				limit = 1
+			} else if n > 500 {
+				limit = 500
+			} else {
+				limit = n
+			}
+		}
+	}
 
 	canManageKey := user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "MANAGER" || user.Role == "ADMIN"
 	canRotateKey := auth.IsSuperAdminCapable(user.Role)
@@ -69,7 +81,7 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		if canRotateKey {
 			rotFlag = "1"
 		}
-		cacheKey = "orders:" + poolCacheKeyPrefix(a) + mgrFlag + ":" + rotFlag
+		cacheKey = fmt.Sprintf("orders:%s%s:%s:%d", poolCacheKeyPrefix(a), mgrFlag, rotFlag, limit)
 	}
 
 	_ = getOrComputeJSONCache(ctx, w, cacheKey, 10*time.Second, func(ctx context.Context) (any, error) {
@@ -80,12 +92,13 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 	mktRate, otherRate := 0.95, 0.30
 	salespersonPhones := make(map[string]string)
 	var apiKey, keySource, updatedAt string
+	var fullStageRows map[string]int
 
 	if a != nil && a.Pool != nil {
 		eg, egCtx := errgroup.WithContext(ctx)
 
 		eg.Go(func() error {
-			oRows, err := a.Pool.Query(egCtx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders ORDER BY ordered_at DESC LIMIT 300`)
+			oRows, err := a.Pool.Query(egCtx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders ORDER BY ordered_at DESC LIMIT $1`, limit)
 			if err == nil {
 				defer oRows.Close()
 				for oRows.Next() {
@@ -93,6 +106,33 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 						allOrders = append(allOrders, rec)
 					}
 				}
+			}
+			return nil
+		})
+
+		eg.Go(func() error {
+			scRows, scErr := a.Pool.Query(egCtx, `SELECT COALESCE(orderstatus, 'pending'), COUNT(*) FROM crm_orders.customer_orders GROUP BY COALESCE(orderstatus, 'pending')`)
+			if scErr == nil {
+				defer scRows.Close()
+				counts := map[string]int{
+					"ALL":           0,
+					"pending":       0,
+					"new":           0,
+					"under cutting": 0,
+					"ready to ship": 0,
+					"shipped":       0,
+					"delivered":     0,
+				}
+				for scRows.Next() {
+					var rawSt string
+					var cnt int
+					if scRows.Scan(&rawSt, &cnt) == nil && cnt > 0 {
+						st := normalizeOrderStatusStageGo(rawSt)
+						counts[st] = counts[st] + cnt
+						counts["ALL"] = counts["ALL"] + cnt
+					}
+				}
+				fullStageRows = counts
 			}
 			return nil
 		})
@@ -107,8 +147,8 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 				       COALESCE(source, 'EXTERNAL_API'), COALESCE(created_at, ''), COALESCE(updated_at, '')
 				FROM crm_orders.quotations
 				ORDER BY created_at DESC
-				LIMIT 300
-			`)
+				LIMIT $1
+			`, limit)
 			if err == nil {
 				defer qRows.Close()
 				for qRows.Next() {
@@ -278,10 +318,17 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		"shipped":       0,
 		"delivered":     0,
 	}
+	if fullStageRows != nil {
+		stageCounts = fullStageRows
+	} else {
+		for _, o := range allOrders {
+			st := normalizeOrderStatusStageGo(o.Orderstatus)
+			stageCounts[st] = stageCounts[st] + 1
+		}
+	}
 	filteredOrders := make([]orderRecordDTO, 0, len(allOrders))
 	for _, o := range allOrders {
 		st := normalizeOrderStatusStageGo(o.Orderstatus)
-		stageCounts[st] = stageCounts[st] + 1
 		if statusFilter != "all" && st != statusFilter {
 			continue
 		}

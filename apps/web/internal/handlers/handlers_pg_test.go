@@ -1681,6 +1681,52 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 8 concurrent cold tracking misses to coalesce to 1 bridge call, got %d", got)
 		}
 	}
+
+	// 29. Phase 1 SSR Go Endpoints: /api/inbox/bootstrap, /api/orders?limit=50, /api/teams syncInfo, /api/justdial
+	{
+		ibRec := httptest.NewRecorder()
+		HandleInboxBootstrapGET(app, ibRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/inbox/bootstrap", nil), staffTok))
+		if ibRec.Code != http.StatusOK || !strings.Contains(ibRec.Body.String(), `"ok":true`) {
+			t.Fatalf("inbox bootstrap expected 200 ok, got %d %s", ibRec.Code, ibRec.Body.String())
+		}
+		var ibOut map[string]any
+		if err := json.Unmarshal(ibRec.Body.Bytes(), &ibOut); err != nil {
+			t.Fatalf("failed to parse inbox bootstrap JSON: %v", err)
+		}
+		for _, k := range []string{"currentUserId", "threads", "teams", "staffList", "templates", "quickReplies", "initialAudienceTab"} {
+			if _, ok := ibOut[k]; !ok {
+				t.Fatalf("inbox bootstrap missing required key %q", k)
+			}
+		}
+
+		// Denied for unauthenticated requests
+		unauthIb := httptest.NewRecorder()
+		HandleInboxBootstrapGET(app, unauthIb, httptest.NewRequest(http.MethodGet, "/api/inbox/bootstrap", nil))
+		if unauthIb.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 on unauthenticated inbox bootstrap, got %d", unauthIb.Code)
+		}
+
+		// /api/orders?limit=50 keeps stageCounts and returns valid payload
+		ordRec := httptest.NewRecorder()
+		HandleOrdersDashboardGET(app, ordRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/orders?limit=50", nil), staffTok))
+		if ordRec.Code != http.StatusOK || !strings.Contains(ordRec.Body.String(), `"stageCounts"`) {
+			t.Fatalf("orders ?limit=50 expected 200 with stageCounts, got %d %s", ordRec.Code, ordRec.Body.String())
+		}
+
+		// /api/teams includes syncInfo for TeamsDataBoundary
+		tmRec := httptest.NewRecorder()
+		HandleTeamsGET(app, tmRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/teams", nil), devTok))
+		if tmRec.Code != http.StatusOK || !strings.Contains(tmRec.Body.String(), `"syncInfo"`) {
+			t.Fatalf("teams GET expected 200 with syncInfo, got %d %s", tmRec.Code, tmRec.Body.String())
+		}
+
+		// /api/justdial includes leads, stats, staffList, integration
+		jdRec := httptest.NewRecorder()
+		HandleJustdialDashboardGET(app, jdRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/justdial?limit=300", nil), staffTok))
+		if jdRec.Code != http.StatusOK || !strings.Contains(jdRec.Body.String(), `"staffList"`) || !strings.Contains(jdRec.Body.String(), `"integration"`) {
+			t.Fatalf("justdial GET expected 200 with staffList and integration, got %d %s", jdRec.Code, jdRec.Body.String())
+		}
+	}
 }
 
 func strconvQuote(s string) string {

@@ -4,8 +4,10 @@ import {
   ensureDatabasesBootstrapped,
   listActiveNonClientStaff,
   listStaffTasks,
+  type StaffTaskRecord,
 } from "@cc/database";
 import { hasPermission } from "@cc/rbac";
+import { fetchGoApiOnServer } from "@/lib/go-ssr";
 import { getCurrentUser } from "@/lib/session";
 import { TasksClient } from "./TasksClient";
 
@@ -20,24 +22,40 @@ export default async function TasksPage() {
     redirect("/dashboard/inbox");
   }
 
-  await ensureDatabasesBootstrapped();
-  const [tasks, staffRows] = await Promise.all([
-    listStaffTasks({ status: "ALL", limit: 250 }),
-    listActiveNonClientStaff().catch(() => []),
-  ]);
+  const payload = await fetchGoApiOnServer<{
+    ok: true;
+    tasks: StaffTaskRecord[];
+    staffList: Array<{
+      id: string;
+      name: string;
+      role: string;
+      department: string;
+    }>;
+  }>("/api/tasks?status=ALL&includeStaff=1", async () => {
+    await ensureDatabasesBootstrapped();
+    const [tasks, staffRows] = await Promise.all([
+      listStaffTasks({ status: "ALL", limit: 250 }),
+      listActiveNonClientStaff().catch(() => []),
+    ]);
+    return {
+      ok: true as const,
+      tasks,
+      staffList: staffRows.map((s) => ({
+        id: s.id,
+        name: s.name,
+        role: s.role,
+        department: s.department,
+      })),
+    };
+  });
 
   return (
     <TasksClient
       currentUserId={user.id}
       currentUserName={user.name}
       serverNowMs={Date.now()}
-      initialTasks={tasks}
-      staffList={staffRows.map((s) => ({
-        id: s.id,
-        name: s.name,
-        role: s.role,
-        department: s.department,
-      }))}
+      initialTasks={payload.tasks}
+      staffList={payload.staffList}
     />
   );
 }

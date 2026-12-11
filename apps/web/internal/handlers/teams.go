@@ -97,6 +97,7 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			smtpSummary any
 			emailLogs   = []emailDispatchLogDTO{}
 			ecoHealth   ecosystemBridgeHealthDTO
+			syncInfo    map[string]any
 		)
 
 		g, gCtx := errgroup.WithContext(ctx)
@@ -229,6 +230,36 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 
+	g.Go(func() error {
+		snap := getCachedEcosystemCatalogGo(gCtx, a)
+		machinesCnt := 0
+		consumablesCnt := 0
+		for _, it := range snap.ClassicEdgeItems {
+			if it.ItemType == "MACHINE" {
+				machinesCnt++
+			} else if it.ItemType == "CONSUMABLE" {
+				consumablesCnt++
+			}
+		}
+		aiKey, aiSource := resolveSharedAnthropicAPIKeyPG(gCtx, a, "CLIENT")
+		maskedKey := ""
+		if len(aiKey) > 14 {
+			maskedKey = aiKey[:10] + "..." + aiKey[len(aiKey)-4:]
+		} else if aiKey != "" {
+			maskedKey = "***"
+		}
+		syncInfo = map[string]any{
+			"classicConceptsCount":       len(snap.ClassicConceptsProducts),
+			"classicEdgeMachinesCount":   machinesCnt,
+			"classicEdgeConsumablesCount": consumablesCnt,
+			"lastSyncedAt":               snap.LastSyncedAt,
+			"aiConnected":                aiKey != "",
+			"aiKeySource":                aiSource,
+			"aiMaskedKey":                maskedKey,
+		}
+		return nil
+	})
+
 	_ = g.Wait()
 
 	for i := range membersRaw {
@@ -272,6 +303,7 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			"smtpSummary":     smtpSummary,
 			"emailLogs":       emailLogs,
 			"ecosystemHealth": ecoHealth,
+			"syncInfo":        syncInfo,
 		}, nil
 	})
 }
