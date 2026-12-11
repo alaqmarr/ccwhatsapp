@@ -657,6 +657,12 @@ if wait_for_port_health "$APP_PORT"; then
   log "=================================================="
   log "SUCCESS: '${APP_NAME}' updated & LIVE on port ${APP_PORT}!"
   log "Total restart window: ~${DOWN_SECS}s (chats, contacts, templates & DB intact)."
+  if [ "${SKIP_PERF_CHECK:-0}" != "1" ] && [ -f "${SCRIPT_DIR}/scripts/perf-check.mjs" ]; then
+    log "[PERF] Running read-only post-deploy performance check (zero dummy data, zero DB writes)..."
+    if ! node "${SCRIPT_DIR}/scripts/perf-check.mjs" --base-url "http://127.0.0.1:${APP_PORT}"; then
+      log "WARNING: Post-deploy performance check reported unexpected errors. Inspect logs above."
+    fi
+  fi
   if [ -f "/etc/nginx/conf.d/ccwhatsapp-go-tier1-upstream.conf" ] || [ -f "/etc/nginx/snippets/ccwhatsapp-go-tier1-locations.conf" ]; then
     if [ -x "${SCRIPT_DIR}/scripts/cleanup-nginx-go-sidecar.sh" ] && sudo -n true >/dev/null 2>&1; then
       log "Removing legacy port-3070 Nginx routing automatically..."

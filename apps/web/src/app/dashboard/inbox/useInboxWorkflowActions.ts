@@ -54,6 +54,7 @@ export interface UseInboxWorkflowActionsParams {
     updateProfileInputs?: boolean
   ) => Promise<void>;
   refreshThreadsSilently: (manual?: boolean) => Promise<void>;
+  onAfterMarkUnread?: (convId: string) => void;
   showToast: (msg: string) => void;
 }
 
@@ -509,6 +510,10 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
 
   async function handleMarkUnread(convId: string) {
     if (!convId) return;
+    const prevThreads = p.queryClient.getQueryData<ConversationSummary[]>(
+      inboxKeys.threads
+    );
+    p.onAfterMarkUnread?.(convId);
     p.queryClient.setQueryData<ConversationSummary[]>(
       inboxKeys.threads,
       (prev) =>
@@ -528,13 +533,32 @@ export function useInboxWorkflowActions(p: UseInboxWorkflowActionsParams) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
+        if (prevThreads) {
+          p.queryClient.setQueryData(inboxKeys.threads, prevThreads);
+        }
         p.showToast(data.error || "Could not mark chat as unread.");
         void p.refreshThreadsSilently(false);
         return;
       }
+      const nextUnread =
+        typeof data.unreadCount === "number" && data.unreadCount > 0
+          ? data.unreadCount
+          : 1;
+      p.queryClient.setQueryData<ConversationSummary[]>(
+        inboxKeys.threads,
+        (prev) =>
+          prev
+            ? prev.map((t) =>
+                t.id === convId ? { ...t, unreadCount: nextUnread } : t
+              )
+            : prev
+      );
       p.showToast("Marked chat as unread.");
       void p.refreshThreadsSilently(false);
     } catch {
+      if (prevThreads) {
+        p.queryClient.setQueryData(inboxKeys.threads, prevThreads);
+      }
       p.showToast("Network error while marking chat as unread.");
       void p.refreshThreadsSilently(false);
     }

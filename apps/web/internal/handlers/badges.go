@@ -36,6 +36,15 @@ var (
 
 const badgesCacheTTL = 2 * time.Second
 
+func invalidateBadgesCachePG(a *runtime.App) {
+	badgesCacheMu.Lock()
+	clear(badgesCache)
+	badgesCacheMu.Unlock()
+	if a != nil {
+		globalBadgeCountsCache.InvalidatePrefix(poolCacheKeyPrefix(a))
+	}
+}
+
 func getGlobalBadgeCountsPG(ctx context.Context, a *runtime.App) globalBadgeCounts {
 	gKey := poolCacheKeyPrefix(a) + "global-badges"
 	if cached, ok := globalBadgeCountsCache.Get(gKey); ok {

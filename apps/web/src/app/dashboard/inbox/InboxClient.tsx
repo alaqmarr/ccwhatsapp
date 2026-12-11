@@ -740,6 +740,15 @@ export function InboxClient({
     patchOptimisticMessage: rt.patchOptimisticMessage,
     fetchAndCacheDetail: rt.fetchAndCacheDetail,
     refreshThreadsSilently: rt.refreshThreadsSilently,
+    onAfterMarkUnread: (convId: string) => {
+      void queryClient.cancelQueries({ queryKey: inboxKeys.detail(convId) });
+      if (rt.selectedIdRef.current === convId || selectedId === convId) {
+        setSelectedId(null);
+        rt.selectedIdRef.current = null;
+        setMobilePane("LIST");
+        syncUrlParams({ chat: null, pane: null }, "replace");
+      }
+    },
     showToast,
   });
 

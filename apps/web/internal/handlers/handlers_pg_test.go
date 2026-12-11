@@ -1612,6 +1612,17 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			if pRec.Code != http.StatusOK || !strings.Contains(pRec.Body.String(), `"ok":true`) {
 				t.Fatalf("detail POST %s failed: %d %s", payload, pRec.Code, pRec.Body.String())
 			}
+			if payload == `{"action":"mark_unread"}` {
+				presRec := httptest.NewRecorder()
+				HandleConversationDetailGET(app, presRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations/"+convID+"?preserveUnread=1", nil), staffTok), convID)
+				if presRec.Code != http.StatusOK {
+					t.Fatalf("expected 200 preserveUnread=1, got %d", presRec.Code)
+				}
+				var uc int64
+				if err := pool.QueryRow(ctx, `SELECT COALESCE(unread_count, 0) FROM conversations.conversations WHERE id = $1`, convID).Scan(&uc); err != nil || uc < 1 {
+					t.Fatalf("expected unread_count >= 1 after mark_unread + preserveUnread=1, got %d (err=%v)", uc, err)
+				}
+			}
 		}
 
 		// Verify @ACRIO internal note enqueued acrio:staff_note_answer job in PostgreSQL queue_jobs.jobs

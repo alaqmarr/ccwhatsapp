@@ -768,6 +768,7 @@ func handleConvTogglePinPG(ctx context.Context, a *runtime.App, w http.ResponseW
 		pinnedAt = &v
 	}
 	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET pinned_at = $1 WHERE id = $2`, pinnedAt, ac.ID)
+	invalidateConversationDetailCachePG(a, ac.ID)
 	if a.Hub != nil {
 		a.Hub.Emit("conversation:updated", map[string]any{
 			"conversationId": ac.ID,
@@ -791,6 +792,9 @@ func handleConvSetUnreadPG(ctx context.Context, a *runtime.App, w http.ResponseW
 	if a.Pool.QueryRow(ctx, `SELECT COALESCE(unread_count, 0) FROM conversations.conversations WHERE id = $1 LIMIT 1`, ac.ID).Scan(&updatedCount) != nil {
 		updatedCount = nextUnread
 	}
+	invalidateConversationDetailCachePG(a, ac.ID)
+	invalidateDashboardCachePG(a)
+	invalidateBadgesCachePG(a)
 	if a.Hub != nil {
 		a.Hub.Emit("conversation:updated", map[string]any{
 			"conversationId": ac.ID,

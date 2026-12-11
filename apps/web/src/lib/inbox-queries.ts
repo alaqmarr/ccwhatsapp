@@ -28,11 +28,12 @@ export async function fetchInboxThreads(): Promise<ConversationSummary[]> {
 
 export async function fetchConversationDetail(
   conversationId: string,
-  opts?: { prefetch?: boolean; includeDrawer?: boolean }
+  opts?: { prefetch?: boolean; includeDrawer?: boolean; preserveUnread?: boolean }
 ): Promise<ConversationDetailBundle & { teams?: unknown[] }> {
   const params = new URLSearchParams();
   if (opts?.prefetch) params.set("prefetch", "1");
   if (opts?.includeDrawer === false) params.set("includeDrawer", "0");
+  if (opts?.preserveUnread) params.set("preserveUnread", "1");
   const qs = params.toString() ? `?${params.toString()}` : "";
   const res = await fetch(`/api/conversations/${conversationId}${qs}`, {
     cache: "no-store",
@@ -449,6 +450,54 @@ export function attachInboxRealtimeQuerySync(params: {
     const incomingMsgId = payload.messageId ? String(payload.messageId) : null;
     const hasUpdatedNotes =
       Array.isArray(payload.updatedNotes) && payload.updatedNotes.length > 0;
+
+    if (
+      targetConvId &&
+      typeof payload.unreadCount === "number" &&
+      !incomingMsgId &&
+      !hasUpdatedNotes
+    ) {
+      const nextUnread = Math.max(0, Number(payload.unreadCount));
+      queryClient.setQueryData<ConversationSummary[]>(
+        inboxKeys.threads,
+        (prev) =>
+          prev
+            ? prev.map((t) =>
+                t.id === targetConvId ? { ...t, unreadCount: nextUnread } : t
+              )
+            : prev
+      );
+      return;
+    }
+
+    if (
+      targetConvId &&
+      "pinnedAt" in payload &&
+      !incomingMsgId &&
+      !hasUpdatedNotes
+    ) {
+      const nextPinnedAt = payload.pinnedAt ? String(payload.pinnedAt) : null;
+      queryClient.setQueryData<ConversationSummary[]>(
+        inboxKeys.threads,
+        (prev) =>
+          prev
+            ? prev.map((t) =>
+                t.id === targetConvId ? { ...t, pinnedAt: nextPinnedAt } : t
+              )
+            : prev
+      );
+      queryClient.setQueryData<ConversationDetailBundle>(
+        inboxKeys.detail(targetConvId),
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                conversation: { ...prev.conversation, pinnedAt: nextPinnedAt },
+              }
+            : prev
+      );
+      return;
+    }
 
     if (targetConvId && hasUpdatedNotes) {
       patchUpdatedNotesInCache(targetConvId, payload.updatedNotes);

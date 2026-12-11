@@ -188,15 +188,17 @@ export function useInboxRealtimeAndData({
         );
       }
       const merged = mergeServerDetailWithCached(queryClient, targetId, data);
-      queryClient.setQueryData<ConversationSummary[]>(
-        inboxKeys.threads,
-        (prev) =>
-          prev
-            ? prev.map((t) =>
-                t.id === targetId ? { ...t, unreadCount: 0 } : t
-              )
-            : prev
-      );
+      if (selectedIdRef.current === targetId) {
+        queryClient.setQueryData<ConversationSummary[]>(
+          inboxKeys.threads,
+          (prev) =>
+            prev
+              ? prev.map((t) =>
+                  t.id === targetId ? { ...t, unreadCount: 0 } : t
+                )
+              : prev
+        );
+      }
       return merged;
     },
   });
@@ -624,15 +626,17 @@ export function useInboxRealtimeAndData({
               convId,
               data
             );
-            queryClient.setQueryData<ConversationSummary[]>(
-              inboxKeys.threads,
-              (prev) =>
-                prev
-                  ? prev.map((t) =>
-                      t.id === convId ? { ...t, unreadCount: 0 } : t
-                    )
-                  : prev
-            );
+            if (selectedIdRef.current === convId) {
+              queryClient.setQueryData<ConversationSummary[]>(
+                inboxKeys.threads,
+                (prev) =>
+                  prev
+                    ? prev.map((t) =>
+                        t.id === convId ? { ...t, unreadCount: 0 } : t
+                      )
+                    : prev
+              );
+            }
             return merged;
           },
         });

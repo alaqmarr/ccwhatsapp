@@ -672,6 +672,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 	modeParam := q.Get("mode")
 	beforeCursor := strings.TrimSpace(q.Get("before"))
 	isPrefetch := q.Get("prefetch") == "1"
+	preserveUnread := q.Get("preserveUnread") == "1"
 	includeDrawer := q.Get("includeDrawer") != "0"
 
 	if modeParam == "older" && beforeCursor != "" {
@@ -765,9 +766,10 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 		return
 	}
 
-	shouldClearUnread := !isPrefetch && unreadCount > 0
+	shouldClearUnread := !isPrefetch && !preserveUnread && unreadCount > 0
 	if shouldClearUnread {
 		invalidateConversationDetailCachePG(a, id)
+		invalidateBadgesCachePG(a)
 		bundle, errCode, errMsg := loadConversationDetailBundleByRowPG(
 			ctx, a, r,
 			cID, custPhone, custName, status, priority, smartCat,

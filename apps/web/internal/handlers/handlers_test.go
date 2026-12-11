@@ -1539,4 +1539,11 @@ func TestSWRCacheAndConversationInvalidation(t *testing.T) {
 	if _, ok := jsonRespCache.Get(cdKey2); ok {
 		t.Fatal("expected drawer invalidation to clear remaining conversation detail cache")
 	}
+
+	// Shell badges cache invalidation on unread changes
+	globalBadgeCountsCache.Set(prefix+"global-badges", globalBadgeCounts{adminUnreadChats: 5}, 10*time.Second)
+	invalidateBadgesCachePG(app)
+	if _, ok := globalBadgeCountsCache.Get(prefix + "global-badges"); ok {
+		t.Fatal("expected invalidateBadgesCachePG to clear globalBadgeCountsCache")
+	}
 }
