@@ -680,20 +680,35 @@ export function useInboxRealtimeAndData({
     [queryClient]
   );
 
+  const prefetchedTopIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (threads.length === 0) return;
     const candidates = threads
-      .filter((t) => t.id !== selectedIdRef.current)
-      .slice(0, 3);
+      .filter(
+        (t) =>
+          !t.isInternalTeamChat &&
+          t.id !== selectedIdRef.current &&
+          !prefetchedTopIdsRef.current.has(t.id) &&
+          !queryClient.getQueryData(inboxKeys.detail(t.id))
+      )
+      .slice(0, 6);
     if (candidates.length === 0) return;
-    const timer = setTimeout(() => {
-      for (const t of candidates) {
+
+    let cancelled = false;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    candidates.forEach((t, idx) => {
+      const timer = setTimeout(() => {
+        if (cancelled || t.id === selectedIdRef.current) return;
+        prefetchedTopIdsRef.current.add(t.id);
         prefetchDetail(t.id);
-      }
-    }, 350);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefetchDetail]);
+      }, 350 * (idx + 1));
+      timers.push(timer);
+    });
+    return () => {
+      cancelled = true;
+      for (const t of timers) clearTimeout(t);
+    };
+  }, [prefetchDetail, queryClient, threads]);
 
   const handleLoadOlderMessages = useCallback(async () => {
     const convId = selectedIdRef.current;

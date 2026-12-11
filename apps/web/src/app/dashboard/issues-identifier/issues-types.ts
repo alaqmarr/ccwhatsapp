@@ -23,8 +23,49 @@ export interface EcosystemDetectedIssue {
   sourceUrl?: string | null;
   targetUrl?: string | null;
   adminEditUrl?: string | null;
-  autoFixAction?: "SYNC_SHORTLINKS" | "REFRESH_CATALOG_CACHE" | null;
+  autoFixAction?:
+    | "SYNC_SHORTLINKS"
+    | "REFRESH_CATALOG_CACHE"
+    | "RETRY_FAILED_JOBS"
+    | "RECOVER_STUCK_JOBS"
+    | null;
   suggestion: string;
+}
+
+export interface EcosystemWorkerHealth {
+  workerName: string;
+  status: string;
+  lastBeatAt: string;
+  ageSeconds: number;
+  isStale: boolean;
+  processedCount: number;
+}
+
+export interface EcosystemFailedJob {
+  id: string;
+  queueName: string;
+  status: string;
+  attempts: number;
+  errorText: string;
+  createdAt: string;
+  processedAt: string;
+}
+
+export interface EcosystemSystemHealth {
+  workers: EcosystemWorkerHealth[];
+  queueCounts: {
+    pending: number;
+    processing: number;
+    stuckProcessing: number;
+    failed: number;
+    completed: number;
+  };
+  recentFailedJobs: EcosystemFailedJob[];
+  metaErrors24h: {
+    totalFailed: number;
+    code131049: number;
+    code131053: number;
+  };
 }
 
 export interface EcosystemSiteHealthSummary {
@@ -57,6 +98,7 @@ export interface EcosystemIssuesAuditReport {
   };
   siteSummaries: EcosystemSiteHealthSummary[];
   issues: EcosystemDetectedIssue[];
+  systemHealth?: EcosystemSystemHealth;
   acrioAnalysis?: string | null;
   acrioModel?: string | null;
 }

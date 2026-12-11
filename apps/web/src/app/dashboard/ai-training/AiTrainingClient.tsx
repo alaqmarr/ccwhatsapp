@@ -2,13 +2,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { BookOpen, FileText, FlaskConical, RefreshCw, ShieldAlert } from "lucide-react";
+import { BookOpen, FileText, FlaskConical, Megaphone, RefreshCw, ShieldAlert } from "lucide-react";
 import { AiThinkingOrb, CardListSkeleton, ConfirmDialog, ElementErrorState } from "@cc/ui";
 import { AiTrainingExamplesTab } from "./AiTrainingExamplesTab";
 import type {
   AiTrainingInitialData,
   CatalogProductOption,
   CompanyDoc,
+  CtwaAdMapping,
   RecentQuestionItem,
   SimTurn,
   TrainingExample,
@@ -24,6 +25,10 @@ const AiTrainingDocsTab = dynamic(() => import("./AiTrainingDocsTab"), {
   loading: () => <CardListSkeleton rows={4} />,
 });
 
+const AiTrainingAdMapsTab = dynamic(() => import("./AiTrainingAdMapsTab"), {
+  loading: () => <CardListSkeleton rows={4} />,
+});
+
 const AiTrainingSimulatorTab = dynamic(() => import("./AiTrainingSimulatorTab"), {
   loading: () => <CardListSkeleton rows={4} />,
 });
@@ -33,10 +38,11 @@ export function AiTrainingClient({
 }: {
   initialData?: AiTrainingInitialData;
 }) {
-  const [tab, setTab] = useState<"QA" | "RULES" | "DOCS" | "SIMULATOR">("QA");
+  const [tab, setTab] = useState<"QA" | "RULES" | "DOCS" | "AD_MAPS" | "SIMULATOR">("QA");
   const [canEdit, setCanEdit] = useState<boolean>(initialData?.canEdit ?? true);
   const [examples, setExamples] = useState<TrainingExample[]>(initialData?.examples ?? []);
   const [rules, setRules] = useState<TrainingRule[]>(initialData?.rules ?? []);
+  const [adMappings, setAdMappings] = useState<CtwaAdMapping[]>(initialData?.adMappings ?? []);
   const [companyDocs, setCompanyDocs] = useState<CompanyDoc[]>(initialData?.documents ?? []);
   const [websiteDocs, setWebsiteDocs] = useState<WebsiteDoc[]>(initialData?.websiteDocuments ?? []);
   const [docTitle, setDocTitle] = useState("GST Certificate");
@@ -113,6 +119,7 @@ export function AiTrainingClient({
       }
       setExamples(data.examples || []);
       setRules(data.rules || []);
+      setAdMappings(data.adMappings || []);
       if (typeof data.canEdit === "boolean") {
         setCanEdit(data.canEdit);
       }
@@ -475,6 +482,20 @@ export function AiTrainingClient({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === "AD_MAPS"}
+          onClick={() => setTab("AD_MAPS")}
+          className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            tab === "AD_MAPS"
+              ? "bg-neutral-900 text-white"
+              : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+          }`}
+        >
+          <Megaphone className="w-3.5 h-3.5" />
+          <span>Ad-to-Product Map ({adMappings.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === "SIMULATOR"}
           onClick={() => setTab("SIMULATOR")}
           className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
@@ -600,6 +621,16 @@ export function AiTrainingClient({
           setDocKeywords={setDocKeywords}
           docUploading={docUploading}
           setDocUploading={setDocUploading}
+          notify={notify}
+          onReload={loadData}
+        />
+      )}
+
+      {tab === "AD_MAPS" && (
+        <AiTrainingAdMapsTab
+          adMappings={adMappings}
+          products={products}
+          canEdit={canEdit}
           notify={notify}
           onReload={loadData}
         />

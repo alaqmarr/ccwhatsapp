@@ -62,6 +62,7 @@ export function InboxConversationPane({
   mobilePane,
   selectedId,
   selectedThreadSummary,
+  unreadCountOnOpen = 0,
   detail,
   syncingThread,
   detailError,
@@ -123,6 +124,7 @@ export function InboxConversationPane({
   removeStagedAttachmentAt,
   executeComposerSend,
   onRetryFailedMessage,
+  onCorrectAcrioMessage,
   trackOrderId,
   setTrackOrderId,
   trackBrand,
@@ -198,6 +200,7 @@ export function InboxConversationPane({
   mobilePane: InboxMobilePane;
   selectedId: string | null;
   selectedThreadSummary?: ConversationSummary | null;
+  unreadCountOnOpen?: number;
   detail: ConversationDetailBundle | null;
   syncingThread: boolean;
   detailError: string;
@@ -266,6 +269,7 @@ export function InboxConversationPane({
     modeOverride?: "REPLY" | "NOTE";
   }) => Promise<boolean | void>;
   onRetryFailedMessage?: (messageId: string, opts?: { asDocument?: boolean }) => Promise<void>;
+  onCorrectAcrioMessage?: (m: ChatMessage) => void;
   trackOrderId: string;
   setTrackOrderId: (v: string) => void;
   trackBrand: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53";
@@ -1626,6 +1630,8 @@ export function InboxConversationPane({
             }
             extractingSpecMsgIds={extractingSpecMsgIds}
             onExtractMediaSpecs={(msgId) => void handleExtractMediaSpecs(msgId)}
+            onCorrectAcrioMessage={onCorrectAcrioMessage}
+            unreadCountOnOpen={unreadCountOnOpen}
             scrollTargetRef={timelineScrollRef}
           />
 

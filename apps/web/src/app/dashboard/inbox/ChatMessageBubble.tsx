@@ -7,6 +7,7 @@ import {
   CornerUpLeft,
   ExternalLink,
   Film,
+  GraduationCap,
   Languages,
   Loader2,
   MapPin,
@@ -71,6 +72,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   isTranscribingVoice,
   onExtractMediaSpecs,
   isExtractingSpecs,
+  onCorrectAcrioMessage,
 }: {
   message: ChatMessage;
   allMessages?: ChatMessage[];
@@ -92,6 +94,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   isTranscribingVoice?: boolean;
   onExtractMediaSpecs?: (msgId: string) => void;
   isExtractingSpecs?: boolean;
+  onCorrectAcrioMessage?: (m: ChatMessage) => void;
 }) {
   const [hideTranslation, setHideTranslation] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
@@ -117,6 +120,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 
   const isAcrioBubble = m.billingCategory === "ACRIO";
   const isTemplateBubble = m.messageType === "TEMPLATE";
+  const isBusinessAppEcho =
+    isOutbound && !isAcrioBubble && Boolean(m.metadata?.externalOutbound);
   const tplPreview = isTemplateBubble
     ? (m.metadata?.templatePreview as
         | {
@@ -222,6 +227,20 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               <span>Translate</span>
             </button>
           )}
+          {isAcrioBubble && onCorrectAcrioMessage && (
+            <button
+              type="button"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onCorrectAcrioMessage(m);
+              }}
+              data-tooltip="Save a better answer to ACRIO Training"
+              className="cc-press cc-btn h-6 px-2.5 rounded-full text-[11px] font-medium text-[#008069] hover:bg-emerald-50 cursor-pointer"
+            >
+              <GraduationCap className="w-3 h-3" />
+              <span>Correct AI</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(ev) => {
@@ -241,11 +260,16 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           <span className="font-semibold truncate min-w-0 text-[#008069]">
             {m.senderName}
           </span>
-          {(isAcrioBubble || isTemplateBubble) && (
+          {(isAcrioBubble || isTemplateBubble || isBusinessAppEcho) && (
             <div className="flex items-center gap-1 shrink-0">
               {isAcrioBubble && (
                 <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#008069] text-[11px] font-medium leading-none">
                   Auto
+                </span>
+              )}
+              {isBusinessAppEcho && (
+                <span className="px-1.5 py-0.5 rounded bg-white/80 text-[#54656f] text-[11px] font-medium leading-none">
+                  Business App
                 </span>
               )}
               {isTemplateBubble && (
@@ -814,6 +838,20 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 <span>Translate</span>
               </button>
             )}
+            {isAcrioBubble && onCorrectAcrioMessage && (
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setMobileActionsOpen(false);
+                  onCorrectAcrioMessage(m);
+                }}
+                className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-[#008069]"
+              >
+                <GraduationCap className="w-3 h-3" />
+                <span>Correct AI</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={(ev) => {
@@ -843,6 +881,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             const isWindowClosedErr =
               String(explained.code || "") === "131047" ||
               /24-hour|window/i.test(`${rawErrMsg} ${explained.summary}`);
+            const isMarketingCapErr = String(explained.code || "") === "131049";
+            const useUtilityTemplateBtn = isWindowClosedErr || isMarketingCapErr;
             const canResendAsDoc =
               Boolean(msgMedia) &&
               msgMedia?.mediaType !== "DOCUMENT" &&
@@ -876,16 +916,17 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     </div>
                   )}
                 </div>
-                {!isPlaceholderExternalOutbound &&
-                  (onRetryFailedMessage || (isWindowClosedErr && onOpenTemplateDialog)) && (
+                {((isMarketingCapErr && onOpenTemplateDialog) ||
+                  (!isPlaceholderExternalOutbound &&
+                    (onRetryFailedMessage || (isWindowClosedErr && onOpenTemplateDialog)))) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    {isWindowClosedErr && onOpenTemplateDialog ? (
+                    {useUtilityTemplateBtn && onOpenTemplateDialog ? (
                       <button
                         type="button"
                         onClick={onOpenTemplateDialog}
                         className="px-2 py-1 rounded bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer"
                       >
-                        Send Template Instead
+                        {isMarketingCapErr ? "Send Utility Template" : "Send Template Instead"}
                       </button>
                     ) : (
                       onRetryFailedMessage && (
@@ -899,7 +940,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         </button>
                       )
                     )}
-                    {canResendAsDoc && onRetryFailedMessage && !isWindowClosedErr && (
+                    {canResendAsDoc && onRetryFailedMessage && !useUtilityTemplateBtn && (
                       <button
                         type="button"
                         onClick={() =>

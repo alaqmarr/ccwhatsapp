@@ -41,6 +41,68 @@ type aiTrainingRuleDTO struct {
 	UpdatedAt     string `json:"updatedAt"`
 }
 
+type ctwaAdMappingDTO struct {
+	ID            string `json:"id"`
+	AdSourceID    string `json:"adSourceId"`
+	AdHeadline    string `json:"adHeadline"`
+	ProductSlug   string `json:"productSlug"`
+	ProductSKU    string `json:"productSku"`
+	ProductName   string `json:"productName"`
+	CustomPitch   string `json:"customPitch"`
+	CreatedByName string `json:"createdByName"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
+}
+
+func ensureCtwaAdMappingsTablePG(ctx context.Context, a *runtime.App) {
+	if a == nil || a.Pool == nil {
+		return
+	}
+	_, _ = a.Pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS conversations.ctwa_ad_mappings (
+			id TEXT PRIMARY KEY,
+			ad_source_id TEXT NOT NULL UNIQUE,
+			ad_headline TEXT DEFAULT '',
+			product_slug TEXT NOT NULL,
+			product_sku TEXT DEFAULT '',
+			product_name TEXT DEFAULT '',
+			custom_pitch TEXT DEFAULT '',
+			created_by_name TEXT DEFAULT 'Team',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)
+	`)
+}
+
+func listCtwaAdMappingsPG(ctx context.Context, a *runtime.App) []ctwaAdMappingDTO {
+	out := []ctwaAdMappingDTO{}
+	if a == nil || a.Pool == nil {
+		return out
+	}
+	ensureCtwaAdMappingsTablePG(ctx, a)
+	rows, err := a.Pool.Query(ctx, `
+		SELECT id, COALESCE(ad_source_id, ''), COALESCE(ad_headline, ''),
+		       COALESCE(product_slug, ''), COALESCE(product_sku, ''), COALESCE(product_name, ''),
+		       COALESCE(custom_pitch, ''), COALESCE(created_by_name, 'Team'),
+		       COALESCE(created_at, ''), COALESCE(updated_at, '')
+		FROM conversations.ctwa_ad_mappings
+		ORDER BY updated_at DESC
+	`)
+	if err == nil {
+		for rows.Next() {
+			var m ctwaAdMappingDTO
+			if rows.Scan(
+				&m.ID, &m.AdSourceID, &m.AdHeadline, &m.ProductSlug, &m.ProductSKU,
+				&m.ProductName, &m.CustomPitch, &m.CreatedByName, &m.CreatedAt, &m.UpdatedAt,
+			) == nil {
+				out = append(out, m)
+			}
+		}
+		rows.Close()
+	}
+	return out
+}
+
 func listAiTrainingDataPG(ctx context.Context, a *runtime.App) (examples []aiTrainingExampleDTO, rules []aiTrainingRuleDTO) {
 	examples = []aiTrainingExampleDTO{}
 	rules = []aiTrainingRuleDTO{}
@@ -219,6 +281,7 @@ func HandleAiTrainingGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	}
 
 	examples, rules := listAiTrainingDataPG(ctx, a)
+	adMappings := listCtwaAdMappingsPG(ctx, a)
 	catalog := getCachedEcosystemCatalogGo(ctx, a)
 
 	lim := len(catalog.AllItems)
@@ -274,6 +337,7 @@ func HandleAiTrainingGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		"canEdit":                 canEdit,
 		"examples":                examples,
 		"rules":                   rules,
+		"adMappings":              adMappings,
 		"products":                products,
 		"recentCustomerQuestions": recentQuestions,
 	})
@@ -596,6 +660,67 @@ func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM conversations.ai_training_rules WHERE id = $1`, id)
 		if a.Hub != nil {
 			a.Hub.Emit("ai:training_updated", map[string]any{"type": "rule_deleted", "id": id})
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+
+	case "upsert_ad_mapping":
+		ensureCtwaAdMappingsTablePG(ctx, a)
+		adSourceID := strings.TrimSpace(jdCleanStr(body["adSourceId"], 160))
+		adHeadline := strings.TrimSpace(jdCleanStr(body["adHeadline"], 300))
+		productSlug := strings.TrimSpace(jdCleanStr(body["productSlug"], 240))
+		productSKU := strings.TrimSpace(jdCleanStr(body["productSku"], 120))
+		productName := strings.TrimSpace(jdCleanStr(body["productName"], 240))
+		customPitch := strings.TrimSpace(jdCleanStr(body["customPitch"], 1500))
+		if adSourceID == "" || productSlug == "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "Ad Source ID and mapped catalog product are required.",
+			})
+			return
+		}
+		id := strings.TrimSpace(jdCleanStr(body["id"], 120))
+		if id == "" {
+			id = randomHexID("adm_", 4)
+		}
+		_, err := a.Pool.Exec(ctx, `
+			INSERT INTO conversations.ctwa_ad_mappings (
+				id, ad_source_id, ad_headline, product_slug, product_sku, product_name,
+				custom_pitch, created_by_name, created_at, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (ad_source_id) DO UPDATE SET
+				ad_headline = excluded.ad_headline,
+				product_slug = excluded.product_slug,
+				product_sku = excluded.product_sku,
+				product_name = excluded.product_name,
+				custom_pitch = excluded.custom_pitch,
+				updated_at = excluded.updated_at
+		`, id, adSourceID, adHeadline, productSlug, productSKU, productName, customPitch, user.Name, nowISO, nowISO)
+		if err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": "Failed to save ad mapping.",
+			})
+			return
+		}
+		allMaps := listCtwaAdMappingsPG(ctx, a)
+		var saved any
+		for _, m := range allMaps {
+			if m.AdSourceID == adSourceID || m.ID == id {
+				saved = m
+				break
+			}
+		}
+		if a.Hub != nil {
+			a.Hub.Emit("ai:training_updated", map[string]any{"type": "ad_mapping", "id": id})
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "adMapping": saved})
+
+	case "delete_ad_mapping":
+		ensureCtwaAdMappingsTablePG(ctx, a)
+		id := strings.TrimSpace(jdCleanStr(body["id"], 120))
+		_, _ = a.Pool.Exec(ctx, `DELETE FROM conversations.ctwa_ad_mappings WHERE id = $1`, id)
+		if a.Hub != nil {
+			a.Hub.Emit("ai:training_updated", map[string]any{"type": "ad_mapping_deleted", "id": id})
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 

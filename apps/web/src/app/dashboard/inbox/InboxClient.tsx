@@ -8,6 +8,7 @@ import {
 import type { NewChatModalMode } from "@/components/NewChatTemplateModal";
 import type {
   ApprovedTemplateOption,
+  ChatMessage,
   ConversationDetailBundle,
   InitialInboxPayload,
   QuickReplyItem,
@@ -127,6 +128,22 @@ export function InboxClient({
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const unreadCountOnOpenRef = useRef<{ convId: string | null; count: number }>({
+    convId: initialData.initialSelectedId || null,
+    count:
+      initialData.threads.find((c) => c.id === initialData.initialSelectedId)
+        ?.unreadCount || 0,
+  });
+  const [unreadDividerCount, setUnreadDividerCount] = useState<number>(
+    unreadCountOnOpenRef.current.count
+  );
+  const [correctAiDraft, setCorrectAiDraft] = useState<{
+    title: string;
+    customerQuestion: string;
+    doNotSay: string;
+    idealAnswer: string;
+    saving: boolean;
+  } | null>(null);
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -313,6 +330,9 @@ export function InboxClient({
       setAudienceTab(targetThread.isInternalTeamChat ? "STAFF_ADMIN" : "CUSTOMERS");
     }
     if (convId === selectedId && (detail || rt.syncingThread)) return;
+    const nextUnread = targetThread?.unreadCount || 0;
+    unreadCountOnOpenRef.current = { convId, count: nextUnread };
+    setUnreadDividerCount(nextUnread);
     selectConversationInStore(convId);
     rt.selectedIdRef.current = convId;
     const cached = queryClient.getQueryData<ConversationDetailBundle>(
@@ -336,6 +356,94 @@ export function InboxClient({
     window.addEventListener("cc:open-chat", onOpenChat);
     return () => window.removeEventListener("cc:open-chat", onOpenChat);
   }, [handleSelectConversation]);
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      if (ev.key.toLowerCase() !== "n") return;
+      ev.preventDefault();
+      const candidates = rt.filteredThreads.filter(
+        (t) =>
+          !t.isInternalTeamChat &&
+          (t.unreadCount > 0 || t.status === "OPEN")
+      );
+      if (candidates.length === 0) {
+        showToast("All open chats are caught up right now.");
+        return;
+      }
+      const curIdx = candidates.findIndex((t) => t.id === selectedId);
+      const next = candidates[(curIdx + 1) % candidates.length] || candidates[0];
+      if (next && next.id !== selectedId) {
+        handleSelectConversation(next.id);
+      } else {
+        showToast("No other chat needing reply in this list.");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleSelectConversation, rt.filteredThreads, selectedId, showToast]);
+
+  const openCorrectAiModal = useCallback(
+    (aiMsg: ChatMessage) => {
+      const idx = messages.findIndex((x) => x.id === aiMsg.id);
+      let prevInbound = "";
+      for (let i = idx - 1; i >= 0; i--) {
+        const cand = messages[i];
+        if (cand && cand.direction === "INBOUND" && cand.body.trim()) {
+          prevInbound = cand.body.trim();
+          break;
+        }
+      }
+      const cleanQuestion = prevInbound || `Customer enquiry (${activeConv?.customerName || "WhatsApp"})`;
+      const previewLabel = cleanQuestion.replace(/\s+/g, " ").slice(0, 48);
+      setCorrectAiDraft({
+        title: `Correction: ${previewLabel}`,
+        customerQuestion: cleanQuestion,
+        doNotSay: aiMsg.body.trim().slice(0, 350),
+        idealAnswer: "",
+        saving: false,
+      });
+    },
+    [activeConv?.customerName, messages]
+  );
+
+  const handleSaveAiCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctAiDraft || correctAiDraft.saving) return;
+    if (!correctAiDraft.idealAnswer.trim()) {
+      showToast("Please write the correct reply ACRIO should give next time.");
+      return;
+    }
+    setCorrectAiDraft((prev) => (prev ? { ...prev, saving: true } : prev));
+    try {
+      const res = await fetch("/api/ai-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "upsert_example",
+          title: correctAiDraft.title.trim() || "Inbox AI Correction",
+          category: "Inbox Correction",
+          guidanceType: "FIXED_ANSWER",
+          customerQuestion: correctAiDraft.customerQuestion.trim(),
+          idealAnswer: correctAiDraft.idealAnswer.trim(),
+          doNotSay: correctAiDraft.doNotSay.trim(),
+          priority: "HIGH",
+          isEnabled: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        showToast(data?.error || "Could not save training correction.");
+        setCorrectAiDraft((prev) => (prev ? { ...prev, saving: false } : prev));
+        return;
+      }
+      setCorrectAiDraft(null);
+      showToast("Saved to ACRIO training. Future replies will use this answer.");
+    } catch {
+      showToast("Network error while saving AI correction.");
+      setCorrectAiDraft((prev) => (prev ? { ...prev, saving: false } : prev));
+    }
+  };
 
   async function handleUpdateLeadStatus(
     callQueueId: string,
@@ -560,6 +668,7 @@ export function InboxClient({
         mobilePane={mobilePane}
         selectedId={selectedId}
         selectedThreadSummary={selectedThreadSummary}
+        unreadCountOnOpen={unreadDividerCount}
         detail={detail}
         syncingThread={rt.syncingThread}
         detailError={rt.detailError}
@@ -647,6 +756,7 @@ export function InboxClient({
         removeStagedAttachmentAt={removeStagedAttachmentAt}
         executeComposerSend={msgActions.executeComposerSend}
         onRetryFailedMessage={msgActions.handleRetryFailedMessage}
+        onCorrectAcrioMessage={openCorrectAiModal}
         trackOrderId={helpers.trackOrderId}
         setTrackOrderId={helpers.setTrackOrderId}
         trackBrand={helpers.trackBrand}
@@ -826,6 +936,109 @@ export function InboxClient({
         setCustomQuickReplies={setCustomQuickReplies}
         showToast={showToast}
       />
+
+      {correctAiDraft && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Correct ACRIO AI reply"
+        >
+          <form
+            onSubmit={(e) => void handleSaveAiCorrection(e)}
+            className="w-full max-w-lg rounded-2xl bg-white border border-neutral-200 shadow-xl p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-neutral-900">
+                  Correct ACRIO &amp; Save to Training
+                </h3>
+                <p className="text-xs text-neutral-600 mt-0.5">
+                  Save what ACRIO should answer next time a customer asks a similar question.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCorrectAiDraft(null)}
+                className="px-2.5 py-1 rounded-lg border border-neutral-200 text-xs font-semibold text-neutral-600 hover:bg-neutral-50 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-semibold text-neutral-800 block">
+                  Customer Question or Situation
+                </label>
+                <textarea
+                  rows={2}
+                  value={correctAiDraft.customerQuestion}
+                  onChange={(e) =>
+                    setCorrectAiDraft((p) =>
+                      p ? { ...p, customerQuestion: e.target.value } : p
+                    )
+                  }
+                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:outline-none focus:border-[#008069]"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-neutral-800 block">
+                  Correct Answer ACRIO Should Send
+                </label>
+                <textarea
+                  rows={4}
+                  autoFocus
+                  placeholder="Write the exact plain-English answer ACRIO should give next time..."
+                  value={correctAiDraft.idealAnswer}
+                  onChange={(e) =>
+                    setCorrectAiDraft((p) =>
+                      p ? { ...p, idealAnswer: e.target.value } : p
+                    )
+                  }
+                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:outline-none focus:border-[#008069]"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-neutral-700 block">
+                  What to Avoid (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={correctAiDraft.doNotSay}
+                  onChange={(e) =>
+                    setCorrectAiDraft((p) =>
+                      p ? { ...p, doNotSay: e.target.value } : p
+                    )
+                  }
+                  className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-700 focus:outline-none focus:border-[#008069]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-200">
+              <button
+                type="button"
+                onClick={() => setCorrectAiDraft(null)}
+                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={correctAiDraft.saving}
+                className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer disabled:opacity-50"
+              >
+                {correctAiDraft.saving ? "Saving..." : "Save to AI Training"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

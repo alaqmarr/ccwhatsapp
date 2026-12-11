@@ -1844,6 +1844,74 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		`, "%"+convID+"%").Scan(&turnQueueName); err != nil || turnQueueName != "acrio:inbound_turn" {
 			t.Fatalf("expected return_to_acrio to enqueue acrio:inbound_turn job, err=%v q=%q", err, turnQueueName)
 		}
+
+		// Live worker/queue health in dev/issues-identifier + RETRY_FAILED_JOBS & RECOVER_STUCK_JOBS
+		staleCreated := time.Now().UTC().Add(-5 * time.Minute).Format(pgQueueISOLayout)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO queue_jobs.worker_heartbeats (worker_name, status, last_beat_at, processed_count, info_json)
+			VALUES ('queue-worker-test', 'ONLINE', $1, 12, '{}')
+			ON CONFLICT (worker_name) DO UPDATE SET last_beat_at = excluded.last_beat_at, processed_count = excluded.processed_count
+		`, time.Now().UTC().Format(pgQueueISOLayout))
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO queue_jobs.jobs (id, queue_name, payload_json, status, attempts, max_attempts, run_after, error_text, created_at)
+			VALUES ('job_s50_fail', 'acrio:inbound_turn', '{}', 'FAILED', 2, 3, $1, 'simulated error', $1)
+			ON CONFLICT (id) DO UPDATE SET status = 'FAILED', error_text = 'simulated error'
+		`, staleCreated)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO queue_jobs.jobs (id, queue_name, payload_json, status, attempts, max_attempts, run_after, processed_at, created_at)
+			VALUES ('job_s50_stuck', 'acrio:inbound_turn', '{}', 'PROCESSING', 1, 3, $1, $1, $1)
+			ON CONFLICT (id) DO UPDATE SET status = 'PROCESSING', processed_at = $1
+		`, staleCreated)
+
+		issGetRec := httptest.NewRecorder()
+		HandleDevIssuesIdentifierGET(app, issGetRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/issues-identifier", nil), devTok))
+		if issGetRec.Code != http.StatusOK || !strings.Contains(issGetRec.Body.String(), `"systemHealth"`) || !strings.Contains(issGetRec.Body.String(), `"job_s50_fail"`) {
+			t.Fatalf("expected issues-identifier GET 200 with systemHealth and failed job, got %d %s", issGetRec.Code, issGetRec.Body.String())
+		}
+
+		retryRec := httptest.NewRecorder()
+		HandleDevIssuesIdentifierPOST(app, retryRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/dev/issues-identifier", bytes.NewBufferString(`{"action":"auto_fix","fixType":"RETRY_FAILED_JOBS"}`)), devTok))
+		if retryRec.Code != http.StatusOK || !strings.Contains(retryRec.Body.String(), `"ok":true`) {
+			t.Fatalf("RETRY_FAILED_JOBS expected 200, got %d %s", retryRec.Code, retryRec.Body.String())
+		}
+		var failStatusAfter string
+		_ = pool.QueryRow(ctx, `SELECT status FROM queue_jobs.jobs WHERE id = 'job_s50_fail'`).Scan(&failStatusAfter)
+		if failStatusAfter != "PENDING" {
+			t.Fatalf("expected job_s50_fail to reset to PENDING, got %q", failStatusAfter)
+		}
+
+		recoverRec := httptest.NewRecorder()
+		HandleDevIssuesIdentifierPOST(app, recoverRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/dev/issues-identifier", bytes.NewBufferString(`{"action":"auto_fix","fixType":"RECOVER_STUCK_JOBS"}`)), devTok))
+		if recoverRec.Code != http.StatusOK || !strings.Contains(recoverRec.Body.String(), `"ok":true`) {
+			t.Fatalf("RECOVER_STUCK_JOBS expected 200, got %d %s", recoverRec.Code, recoverRec.Body.String())
+		}
+		var stuckStatusAfter string
+		_ = pool.QueryRow(ctx, `SELECT status FROM queue_jobs.jobs WHERE id = 'job_s50_stuck'`).Scan(&stuckStatusAfter)
+		if stuckStatusAfter != "PENDING" {
+			t.Fatalf("expected job_s50_stuck to reset to PENDING, got %q", stuckStatusAfter)
+		}
+
+		// CTWA Ad-to-Product mapping CRUD in /api/ai-training
+		upMapRec := httptest.NewRecorder()
+		HandleAiTrainingPOST(app, upMapRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_ad_mapping","adSourceId":"120299887766","adHeadline":"Acrylic Podium Ad","productSlug":"acrylic-podium-ccp058","productSku":"CCP058","productName":"Acrylic Podium CCP058","customPitch":"10 year warranty"}`)), devTok))
+		if upMapRec.Code != http.StatusOK || !strings.Contains(upMapRec.Body.String(), `"120299887766"`) {
+			t.Fatalf("upsert_ad_mapping expected 200 with mapped adSourceId, got %d %s", upMapRec.Code, upMapRec.Body.String())
+		}
+		getTrainRec := httptest.NewRecorder()
+		HandleAiTrainingGET(app, getTrainRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/ai-training", nil), staffTok))
+		if getTrainRec.Code != http.StatusOK || !strings.Contains(getTrainRec.Body.String(), `"adMappings"`) || !strings.Contains(getTrainRec.Body.String(), `"120299887766"`) {
+			t.Fatalf("GET /api/ai-training expected adMappings list, got %d %s", getTrainRec.Code, getTrainRec.Body.String())
+		}
+		var mapRowID string
+		_ = pool.QueryRow(ctx, `SELECT id FROM conversations.ctwa_ad_mappings WHERE ad_source_id = '120299887766' LIMIT 1`).Scan(&mapRowID)
+		if mapRowID == "" {
+			t.Fatalf("expected ctwa_ad_mappings row in PostgreSQL")
+		}
+		delMapRec := httptest.NewRecorder()
+		HandleAiTrainingPOST(app, delMapRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"delete_ad_mapping","id":"`+mapRowID+`"}`)), devTok))
+		if delMapRec.Code != http.StatusOK {
+			t.Fatalf("delete_ad_mapping expected 200, got %d %s", delMapRec.Code, delMapRec.Body.String())
+		}
 	}
 }
 

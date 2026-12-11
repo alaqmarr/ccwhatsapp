@@ -23,6 +23,19 @@ export interface TrainingRule {
   updatedAt: string;
 }
 
+export interface CtwaAdMapping {
+  id: string;
+  adSourceId: string;
+  adHeadline: string;
+  productSlug: string;
+  productSku: string;
+  productName: string;
+  customPitch: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CatalogProductOption {
   slug: string;
   name: string;
@@ -83,6 +96,7 @@ export interface AiTrainingInitialData {
   canEdit?: boolean;
   examples: TrainingExample[];
   rules: TrainingRule[];
+  adMappings?: CtwaAdMapping[];
   products: CatalogProductOption[];
   recentCustomerQuestions: RecentQuestionItem[];
   documents: CompanyDoc[];

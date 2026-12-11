@@ -5,6 +5,7 @@ import {
   extractCustomerCoreNouns,
   extractExplicitProductOrModelCodes,
   getEcosystemBudgetFallbackInfo,
+  getRawLibSqlClient,
   rankItemsByCustomerCoreNouns,
   searchEcosystemItems,
   type AiTraceStep,
@@ -125,6 +126,71 @@ function resolveProductBySharedSlugs(
       }
       if (best) return best;
     }
+  }
+  return null;
+}
+
+export interface CtwaAdProductMappingRecord {
+  adSourceId: string;
+  adHeadline: string;
+  productSlug: string;
+  productSku: string;
+  productName: string;
+  customPitch: string;
+}
+
+export async function lookupCtwaAdMapping(
+  adReferral?: AcrioAdReferralContext | null
+): Promise<CtwaAdProductMappingRecord | null> {
+  if (!adReferral) return null;
+  const sourceId = String(adReferral.sourceId || "").trim();
+  const headline = String(adReferral.headline || "").trim();
+  if (!sourceId && !headline) return null;
+
+  try {
+    const conv = getRawLibSqlClient("conversations");
+    if (sourceId) {
+      const byId = await conv.execute({
+        sql: `SELECT ad_source_id, ad_headline, product_slug, product_sku, product_name, custom_pitch
+              FROM ctwa_ad_mappings
+              WHERE ad_source_id = ?
+              LIMIT 1`,
+        args: [sourceId],
+      });
+      if (byId.rows[0]) {
+        const r = byId.rows[0] as Record<string, unknown>;
+        return {
+          adSourceId: String(r.ad_source_id || ""),
+          adHeadline: String(r.ad_headline || ""),
+          productSlug: String(r.product_slug || ""),
+          productSku: String(r.product_sku || ""),
+          productName: String(r.product_name || ""),
+          customPitch: String(r.custom_pitch || ""),
+        };
+      }
+    }
+    if (headline) {
+      const byHeadline = await conv.execute({
+        sql: `SELECT ad_source_id, ad_headline, product_slug, product_sku, product_name, custom_pitch
+              FROM ctwa_ad_mappings
+              WHERE LOWER(TRIM(ad_headline)) = LOWER(?)
+              LIMIT 1`,
+        args: [headline],
+      });
+      if (byHeadline.rows[0]) {
+        const r = byHeadline.rows[0] as Record<string, unknown>;
+        return {
+          adSourceId: String(r.ad_source_id || ""),
+          adHeadline: String(r.ad_headline || ""),
+          productSlug: String(r.product_slug || ""),
+          productSku: String(r.product_sku || ""),
+          productName: String(r.product_name || ""),
+          customPitch: String(r.custom_pitch || ""),
+        };
+      }
+    }
+  } catch {
+    // Table may not exist in older minimal test sandboxes; fail safely
   }
   return null;
 }
@@ -267,6 +333,36 @@ export async function executeConciergeCatalogLookup(ctx: {
     const findItemBySlug = (slug?: string | null) =>
       slug ? allItems.find((it) => (it.slug || "").toLowerCase() === slug.toLowerCase()) : undefined;
 
+    const adMapping = await lookupCtwaAdMapping(adReferral);
+    let adMappedItem: MainWebsiteProduct | undefined;
+    if (adMapping) {
+      adMappedItem =
+        findItemBySlug(adMapping.productSlug) ||
+        (adMapping.productSku
+          ? allItems.find(
+              (it) =>
+                (it.sku || "").toLowerCase() ===
+                adMapping.productSku.toLowerCase()
+            )
+          : undefined);
+      if (adReferral) {
+        adReferral.mappedProductSlug = adMapping.productSlug;
+        adReferral.mappedProductSku = adMapping.productSku;
+        adReferral.mappedProductName = adMappedItem?.name || adMapping.productName;
+        if (adMapping.customPitch) {
+          adReferral.customPitch = adMapping.customPitch;
+        }
+      }
+      if (adMappedItem) {
+        const genericAdAsk =
+          extractCustomerCoreNouns(usedLookupQuery).length === 0 &&
+          extractExplicitProductOrModelCodes(usedLookupQuery).length === 0;
+        if (!usedLookupQuery.trim() || genericAdAsk) {
+          usedLookupQuery = [adMappedItem.name, adMappedItem.sku].filter(Boolean).join(" ");
+        }
+      }
+    }
+
     let quotedFocusItem: MainWebsiteProduct | undefined;
     let quotedMultipleItems: MainWebsiteProduct[] = [];
     if (quotedReplyContext) {
@@ -353,6 +449,14 @@ export async function executeConciergeCatalogLookup(ctx: {
       contextMatches = [sharedLinkItem];
       convState.focusProductSlug = sharedLinkItem.slug;
       addStep("Matched shared catalog link directly", `urlSlug=${sharedLinkItem.slug}`);
+    } else if (adMappedItem && !projectPlan.isMultiItemOrTotalling) {
+      pinnedFocusItem = adMappedItem;
+      contextMatches = [adMappedItem];
+      convState.focusProductSlug = adMappedItem.slug;
+      addStep(
+        "Resolved CTWA Ad-to-Product mapping",
+        `adSourceId=${adMapping?.adSourceId || "headline"} -> ${adMappedItem.slug}`
+      );
     } else if (aggregateResult && !projectPlan.isMultiItemOrTotalling) {
       contextMatches = aggregateResult.items;
     } else if (listPickItem && !projectPlan.isMultiItemOrTotalling) {

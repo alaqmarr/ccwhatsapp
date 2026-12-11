@@ -108,16 +108,18 @@ export function StatCardsSkeleton({
   count?: number;
   columnsClass?: string;
 }) {
+  const titleWidths = ["w-24", "w-28", "w-20", "w-32"];
+  const subWidths = ["w-36", "w-32", "w-40", "w-28"];
   return (
     <div className={`grid ${columnsClass} gap-4`} aria-busy="true">
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-2.5 shadow-2xs"
+          className="bg-white rounded-xl border border-neutral-200/80 p-4 space-y-2.5 shadow-2xs"
         >
-          <SkeletonBlock className="h-3.5 w-24" delayMs={idx * 45} />
-          <SkeletonBlock className="h-7 w-20" delayMs={idx * 45 + 30} />
-          <SkeletonBlock className="h-3 w-36" delayMs={idx * 45 + 60} />
+          <SkeletonBlock className={`h-3 rounded-full ${titleWidths[idx % titleWidths.length]}`} delayMs={idx * 45} />
+          <SkeletonBlock className="h-7 w-20 rounded-md" delayMs={idx * 45 + 30} />
+          <SkeletonBlock className={`h-2.5 rounded-full ${subWidths[idx % subWidths.length]}`} delayMs={idx * 45 + 60} />
         </div>
       ))}
     </div>
@@ -134,21 +136,22 @@ export function CardListSkeleton({
   compact?: boolean;
 }) {
   const count = items ?? rows ?? 3;
+  const headingWidths = ["w-40", "w-48", "w-36", "w-44"];
   return (
     <div className="space-y-2.5" aria-busy="true">
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className={`rounded-xl border border-[#d1d7db]/80 bg-white shadow-2xs ${
+          className={`rounded-xl border border-neutral-200/80 bg-white shadow-2xs ${
             compact ? "p-3 space-y-2" : "p-4 space-y-2.5"
           }`}
         >
           <div className="flex items-center justify-between gap-3">
-            <SkeletonBlock className="h-3.5 w-40" delayMs={idx * 50} />
+            <SkeletonBlock className={`h-3.5 rounded-full ${headingWidths[idx % headingWidths.length]}`} delayMs={idx * 50} />
             <SkeletonBlock className="h-5 w-16 rounded-full" delayMs={idx * 50 + 25} />
           </div>
-          <SkeletonBlock className="h-3 w-3/4" delayMs={idx * 50 + 40} />
-          {!compact && <SkeletonBlock className="h-3 w-1/2" delayMs={idx * 50 + 70} />}
+          <SkeletonBlock className="h-3 w-3/4 rounded-full" delayMs={idx * 50 + 40} />
+          {!compact && <SkeletonBlock className="h-2.5 w-1/2 rounded-full" delayMs={idx * 50 + 70} />}
         </div>
       ))}
     </div>
@@ -165,23 +168,25 @@ export function TableRowsSkeleton({
   cols?: number;
 }) {
   const colCount = columns ?? cols ?? 5;
+  const firstColWidths = ["w-36", "w-44", "w-28", "w-40"];
+  const midColWidths = ["w-24", "w-20", "w-28", "w-16"];
   return (
-    <div className="w-full overflow-hidden divide-y divide-neutral-200" aria-busy="true">
+    <div className="w-full overflow-hidden divide-y divide-neutral-200/80" aria-busy="true">
       {Array.from({ length: rows }).map((_, rIdx) => (
         <div
           key={rIdx}
-          className="py-3 flex items-center justify-between gap-4"
+          className="py-3.5 flex items-center justify-between gap-4"
         >
           {Array.from({ length: colCount }).map((__, cIdx) => (
             <SkeletonBlock
               key={cIdx}
               delayMs={rIdx * 40 + cIdx * 20}
-              className={`h-3.5 ${
+              className={`h-3 rounded-full ${
                 cIdx === 0
-                  ? "w-40"
+                  ? firstColWidths[rIdx % firstColWidths.length]
                   : cIdx === colCount - 1
-                  ? "w-20"
-                  : "w-24"
+                  ? "w-16"
+                  : midColWidths[(rIdx + cIdx) % midColWidths.length]
               }`}
             />
           ))}
@@ -321,27 +326,27 @@ export function RightDrawerSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true">
       <div className="p-3 rounded-lg bg-[#f8f9fa] border border-[#e9edef] space-y-2">
-        <SkeletonBlock className="h-2.5 w-24" />
-        <SkeletonBlock className="h-3.5 w-32" />
-        <SkeletonBlock className="h-3 w-40" />
+        <SkeletonBlock className="h-2.5 w-24 rounded-full" />
+        <SkeletonBlock className="h-3.5 w-32 rounded-full" delayMs={35} />
+        <SkeletonBlock className="h-2.5 w-40 rounded-full" delayMs={70} />
       </div>
       <div className="space-y-2">
-        <SkeletonBlock className="h-3 w-28" />
-        <SkeletonBlock className="h-8 w-full rounded-md" />
+        <SkeletonBlock className="h-2.5 w-28 rounded-full" delayMs={90} />
+        <SkeletonBlock className="h-8 w-full rounded-lg" delayMs={120} />
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         <div className="space-y-2">
-          <SkeletonBlock className="h-3 w-20" />
-          <SkeletonBlock className="h-8 w-full rounded-md" />
+          <SkeletonBlock className="h-2.5 w-20 rounded-full" delayMs={140} />
+          <SkeletonBlock className="h-8 w-full rounded-lg" delayMs={160} />
         </div>
         <div className="space-y-2">
-          <SkeletonBlock className="h-3 w-16" />
-          <SkeletonBlock className="h-8 w-full rounded-md" />
+          <SkeletonBlock className="h-2.5 w-16 rounded-full" delayMs={180} />
+          <SkeletonBlock className="h-8 w-full rounded-lg" delayMs={200} />
         </div>
       </div>
       <div className="space-y-2">
-        <SkeletonBlock className="h-3 w-36" />
-        <SkeletonBlock className="h-16 w-full rounded-md" />
+        <SkeletonBlock className="h-2.5 w-36 rounded-full" delayMs={220} />
+        <SkeletonBlock className="h-16 w-full rounded-lg" delayMs={240} />
       </div>
     </div>
   );

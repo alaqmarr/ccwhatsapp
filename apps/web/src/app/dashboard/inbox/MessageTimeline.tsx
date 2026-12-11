@@ -38,6 +38,7 @@ type TimelineRow =
   | { key: string; kind: "empty_chat_templates" }
   | { key: string; kind: "load_older" }
   | { key: string; kind: "date_separator"; dateKey: string; label: string }
+  | { key: string; kind: "unread_divider"; count: number }
   | { key: string; kind: "message"; message: ChatMessage }
   | {
       key: string;
@@ -94,6 +95,8 @@ export function MessageTimeline({
   onTranscribeVoiceNote,
   extractingSpecMsgIds,
   onExtractMediaSpecs,
+  onCorrectAcrioMessage,
+  unreadCountOnOpen = 0,
   scrollTargetRef,
 }: {
   conversationId: string;
@@ -149,6 +152,8 @@ export function MessageTimeline({
   onTranscribeVoiceNote?: (msgId: string, forceRetranscribe?: boolean) => void;
   extractingSpecMsgIds?: ReadonlySet<string>;
   onExtractMediaSpecs?: (msgId: string) => void;
+  onCorrectAcrioMessage?: (m: ChatMessage) => void;
+  unreadCountOnOpen?: number;
   scrollTargetRef?: React.MutableRefObject<((msgId: string) => void) | null>;
 }) {
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -181,6 +186,17 @@ export function MessageTimeline({
     if (hasOlderMessages) {
       out.push({ key: "load_older", kind: "load_older" });
     }
+    let firstUnreadMsgId: string | null = null;
+    if (unreadCountOnOpen > 0) {
+      const inboundIds = messages
+        .filter((m) => m.direction === "INBOUND" && m.messageType !== "INTERNAL_NOTE" && m.messageType !== "ASSIGNMENT_EVENT")
+        .map((m) => m.id);
+      if (inboundIds.length > 0) {
+        const startIdx = Math.max(0, inboundIds.length - unreadCountOnOpen);
+        firstUnreadMsgId = inboundIds[startIdx] || null;
+      }
+    }
+
     let lastDayKey = "";
     for (const m of messages) {
       const dayKey = getIstDateKey(m.createdAt);
@@ -195,6 +211,13 @@ export function MessageTimeline({
             label,
           });
         }
+      }
+      if (firstUnreadMsgId && m.id === firstUnreadMsgId) {
+        out.push({
+          key: `unread_divider_${firstUnreadMsgId}`,
+          kind: "unread_divider",
+          count: unreadCountOnOpen,
+        });
       }
       out.push({ key: m.id, kind: "message", message: m });
     }
@@ -221,6 +244,7 @@ export function MessageTimeline({
     otherViewers.length,
     pendingAcrioCard,
     todayRefMs,
+    unreadCountOnOpen,
   ]);
 
   const rowVirtualizer = useVirtualizer({
@@ -232,6 +256,7 @@ export function MessageTimeline({
       if (row.kind === "top_notice" || row.kind === "load_older") return 56;
       if (row.kind === "empty_chat_templates") return 340;
       if (row.kind === "date_separator") return 42;
+      if (row.kind === "unread_divider") return 36;
       if (row.kind === "pending_acrio_note") return 148;
       if (row.kind === "resolved_footer") return 80;
       if (row.kind === "live_presence_bubble") return 76;
@@ -398,6 +423,14 @@ export function MessageTimeline({
                 </div>
               )}
 
+              {row.kind === "unread_divider" && (
+                <div className="flex justify-center py-1.5 select-none">
+                  <span className="px-3.5 py-1 rounded-full bg-white/95 border border-[#008069]/30 text-[11.5px] font-semibold text-[#008069] shadow-2xs">
+                    {row.count === 1 ? "1 unread message" : `${row.count} unread messages`}
+                  </span>
+                </div>
+              )}
+
               {row.kind === "pending_acrio_note" && (
                 <div className="flex justify-center my-1">
                   <div className="cc-msg-in w-full max-w-[94%] sm:max-w-[82%] lg:max-w-[70%] rounded-xl px-3.5 sm:px-4 py-3 bg-white/95 border border-[#008069]/35 text-[#111b21] shadow-2xs space-y-2.5">
@@ -554,6 +587,7 @@ export function MessageTimeline({
                     isExtractingSpecs={Boolean(
                       extractingSpecMsgIds?.has(row.message.id)
                     )}
+                    onCorrectAcrioMessage={onCorrectAcrioMessage}
                   />
                 ))}
             </div>

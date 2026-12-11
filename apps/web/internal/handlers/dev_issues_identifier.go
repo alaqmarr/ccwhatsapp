@@ -417,6 +417,191 @@ func runAcrioEcosystemIssuesIdentifierPG(ctx context.Context, a *runtime.App, as
 		})
 	}
 
+	nowUTC := time.Now().UTC()
+	workersList := make([]map[string]any, 0)
+	var pendingCnt, processingCnt, stuckCnt, failedCnt, completedCnt int64
+	recentFailedJobs := make([]map[string]any, 0)
+	var totalFailed24h, err131049Cnt, err131053Cnt int64
+
+	if a != nil && a.Pool != nil {
+		wRows, wErr := a.Pool.Query(ctx, `
+			SELECT worker_name, COALESCE(status, 'UNKNOWN'), COALESCE(last_beat_at, ''), COALESCE(processed_count, 0)
+			FROM queue_jobs.worker_heartbeats
+			ORDER BY last_beat_at DESC
+		`)
+		if wErr == nil {
+			for wRows.Next() {
+				var wName, wStatus, wBeat string
+				var wProc int64
+				if wRows.Scan(&wName, &wStatus, &wBeat, &wProc) == nil {
+					var ageSec int64 = 999999
+					isStale := true
+					if dt, err := parseISOAny(strings.TrimSpace(wBeat)); err == nil {
+						ageSec = int64(math.Max(0, nowUTC.Sub(dt).Seconds()))
+						isStale = ageSec > 120
+					}
+					workersList = append(workersList, map[string]any{
+						"workerName":     wName,
+						"status":         wStatus,
+						"lastBeatAt":     wBeat,
+						"ageSeconds":     ageSec,
+						"isStale":        isStale,
+						"processedCount": wProc,
+					})
+					if isStale {
+						push(ecoDetectedIssueDTO{
+							Severity:       "CRITICAL",
+							Category:       "AI_LOGS_AND_BRIDGES",
+							Site:           "WHATSAPP_HUB",
+							Title:          "Background worker heartbeat is overdue",
+							Detail:         fmt.Sprintf(`Worker "%s" last pulsed %d seconds ago (status: %s). Auto-replies and queued webhooks may be paused.`, wName, ageSec, wStatus),
+							AffectedEntity: wName,
+							Suggestion:     "Check `pm2 status` and `pm2 logs ccwhatsapp-worker` on the server, then run Recover Stuck Jobs if needed.",
+						})
+					}
+				}
+			}
+			wRows.Close()
+		}
+
+		qRows, qErr := a.Pool.Query(ctx, `
+			SELECT COALESCE(status, 'PENDING'), COUNT(*)
+			FROM queue_jobs.jobs
+			GROUP BY status
+		`)
+		if qErr == nil {
+			for qRows.Next() {
+				var st string
+				var cnt int64
+				if qRows.Scan(&st, &cnt) == nil {
+					switch strings.ToUpper(strings.TrimSpace(st)) {
+					case "PENDING":
+						pendingCnt += cnt
+					case "PROCESSING":
+						processingCnt += cnt
+					case "FAILED":
+						failedCnt += cnt
+					case "COMPLETED":
+						completedCnt += cnt
+					}
+				}
+			}
+			qRows.Close()
+		}
+
+		staleCutoffISO := nowUTC.Add(-90 * time.Second).Format(pgQueueISOLayout)
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM queue_jobs.jobs
+			WHERE status = 'PROCESSING' AND COALESCE(NULLIF(processed_at, ''), created_at) < $1
+		`, staleCutoffISO).Scan(&stuckCnt)
+
+		if stuckCnt > 0 {
+			push(ecoDetectedIssueDTO{
+				Severity:       "CRITICAL",
+				Category:       "AI_LOGS_AND_BRIDGES",
+				Site:           "WHATSAPP_HUB",
+				Title:          fmt.Sprintf("%d background job(s) are stuck in PROCESSING", stuckCnt),
+				Detail:         fmt.Sprintf("Found %d queue job(s) that have remained in PROCESSING for over 90 seconds.", stuckCnt),
+				AffectedEntity: "queue_jobs.jobs",
+				AutoFixAction:  "RECOVER_STUCK_JOBS",
+				Suggestion:     "Click Auto-Fix or 'Recover Stuck Jobs' to put them back in the pending queue immediately.",
+			})
+		}
+
+		if failedCnt > 0 {
+			push(ecoDetectedIssueDTO{
+				Severity:       "WARNING",
+				Category:       "AI_LOGS_AND_BRIDGES",
+				Site:           "WHATSAPP_HUB",
+				Title:          fmt.Sprintf("%d background job(s) ended in FAILED state", failedCnt),
+				Detail:         fmt.Sprintf("There are %d failed jobs waiting in queue_jobs.jobs.", failedCnt),
+				AffectedEntity: "queue_jobs.jobs",
+				AutoFixAction:  "RETRY_FAILED_JOBS",
+				Suggestion:     "Inspect the error messages below and click 'Retry Failed Jobs' once resolved.",
+			})
+		}
+
+		fRows, fErr := a.Pool.Query(ctx, `
+			SELECT id, COALESCE(queue_name, ''), COALESCE(status, ''), COALESCE(attempts, 0),
+			       COALESCE(error_text, ''), COALESCE(created_at, ''), COALESCE(processed_at, '')
+			FROM queue_jobs.jobs
+			WHERE status = 'FAILED'
+			   OR (status = 'PROCESSING' AND COALESCE(NULLIF(processed_at, ''), created_at) < $1)
+			ORDER BY created_at DESC
+			LIMIT 10
+		`, staleCutoffISO)
+		if fErr == nil {
+			for fRows.Next() {
+				var jid, qn, st, errTxt, crAt, prAt string
+				var att int64
+				if fRows.Scan(&jid, &qn, &st, &att, &errTxt, &crAt, &prAt) == nil {
+					recentFailedJobs = append(recentFailedJobs, map[string]any{
+						"id":          jid,
+						"queueName":   qn,
+						"status":      st,
+						"attempts":    att,
+						"errorText":   errTxt,
+						"createdAt":   crAt,
+						"processedAt": prAt,
+					})
+				}
+			}
+			fRows.Close()
+		}
+
+		since24hISO := nowUTC.Add(-24 * time.Hour).Format(pgQueueISOLayout)
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT COUNT(*),
+			       COALESCE(SUM(CASE WHEN COALESCE(metadata_json, '') LIKE '%131049%' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN COALESCE(metadata_json, '') LIKE '%131053%' THEN 1 ELSE 0 END), 0)
+			FROM conversations.messages
+			WHERE direction = 'OUTBOUND' AND delivery_status = 'FAILED' AND created_at >= $1
+		`, since24hISO).Scan(&totalFailed24h, &err131049Cnt, &err131053Cnt)
+
+		if err131049Cnt > 0 {
+			push(ecoDetectedIssueDTO{
+				Severity:       "WARNING",
+				Category:       "TEMPLATES_AND_CONTENT",
+				Site:           "WHATSAPP_HUB",
+				Title:          fmt.Sprintf("%d outbound Marketing template(s) blocked by Meta cap (131049) in last 24h", err131049Cnt),
+				Detail:         "Meta blocked one or more Marketing templates because the customer received recent promotional messages.",
+				AffectedEntity: "Meta Error 131049",
+				SourceURL:      "/dashboard/templates",
+				Suggestion:     "Switch routine order and follow-up messages to approved Utility templates or click 'Send Utility Template' on failed inbox bubbles.",
+			})
+		}
+
+		if err131053Cnt > 0 {
+			push(ecoDetectedIssueDTO{
+				Severity:       "WARNING",
+				Category:       "PRODUCT_MEDIA_AND_R2",
+				Site:           "WHATSAPP_HUB",
+				Title:          fmt.Sprintf("%d media message(s) rejected by Meta format check (131053) in last 24h", err131053Cnt),
+				Detail:         "Meta rejected an unsupported photo, audio, or video codec. Automatic Document fallback now catches this during live portal sends.",
+				AffectedEntity: "Meta Error 131053",
+				Suggestion:     "Use 'Resend as Document' inside the chat if an older failed media message needs to be resent.",
+			})
+		}
+	}
+
+	systemHealth := map[string]any{
+		"workers": workersList,
+		"queueCounts": map[string]any{
+			"pending":         pendingCnt,
+			"processing":      processingCnt,
+			"stuckProcessing": stuckCnt,
+			"failed":          failedCnt,
+			"completed":       completedCnt,
+		},
+		"recentFailedJobs": recentFailedJobs,
+		"metaErrors24h": map[string]any{
+			"totalFailed": totalFailed24h,
+			"code131049":  err131049Cnt,
+			"code131053":  err131053Cnt,
+		},
+	}
+
 	sevRank := map[string]int{"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 	sort.Slice(issues, func(i, j int) bool { return sevRank[issues[i].Severity] < sevRank[issues[j].Severity] })
 
@@ -537,7 +722,7 @@ func runAcrioEcosystemIssuesIdentifierPG(ctx context.Context, a *runtime.App, as
 		}
 	}
 
-	nowUTC := time.Now().UTC()
+	nowUTC = time.Now().UTC()
 	return map[string]any{
 		"scannedAtIso": nowUTC.Format("2006-01-02T15:04:05.000Z"),
 		"scannedAtIst": nowUTC.In(taskIstZone).Format("02/01/2006, 3:04:05 pm") + " IST",
@@ -556,12 +741,49 @@ func runAcrioEcosystemIssuesIdentifierPG(ctx context.Context, a *runtime.App, as
 		},
 		"siteSummaries": siteSummaries,
 		"issues":        issues,
+		"systemHealth":  systemHealth,
 		"acrioAnalysis": acrioAnalysis,
 		"acrioModel":    acrioModel,
 	}
 }
 
 func executeAcrioEcosystemAutoFixPG(ctx context.Context, a *runtime.App, fixType, actorName string) (ok bool, fixedCnt int, message string) {
+	if fixType == "RETRY_FAILED_JOBS" && a != nil && a.Pool != nil {
+		nowISO := time.Now().UTC().Format(pgQueueISOLayout)
+		tag, err := a.Pool.Exec(ctx, `
+			UPDATE queue_jobs.jobs
+			SET status = 'PENDING', attempts = 0, run_after = $1, error_text = NULL
+			WHERE status = 'FAILED'
+		`, nowISO)
+		if err != nil {
+			return false, 0, "Could not reset failed jobs right now."
+		}
+		if a.Hub != nil {
+			a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+		}
+		cnt := int(tag.RowsAffected())
+		return true, cnt, fmt.Sprintf("Re-queued %d failed background job(s) and signaled the worker to process them.", cnt)
+	}
+
+	if fixType == "RECOVER_STUCK_JOBS" && a != nil && a.Pool != nil {
+		nowUTC := time.Now().UTC()
+		nowISO := nowUTC.Format(pgQueueISOLayout)
+		staleCutoffISO := nowUTC.Add(-90 * time.Second).Format(pgQueueISOLayout)
+		tag, err := a.Pool.Exec(ctx, `
+			UPDATE queue_jobs.jobs
+			SET status = 'PENDING', run_after = $1, processed_at = NULL
+			WHERE status = 'PROCESSING' AND COALESCE(NULLIF(processed_at, ''), created_at) < $2
+		`, nowISO, staleCutoffISO)
+		if err != nil {
+			return false, 0, "Could not recover stuck jobs right now."
+		}
+		if a.Hub != nil {
+			a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+		}
+		cnt := int(tag.RowsAffected())
+		return true, cnt, fmt.Sprintf("Recovered %d stalled PROCESSING job(s) and woke the background worker.", cnt)
+	}
+
 	if fixType == "REFRESH_CATALOG_CACHE" {
 		catalogCacheMu.Lock()
 		catalogCCExpires = time.Time{}
@@ -706,8 +928,13 @@ func HandleDevIssuesIdentifierPOST(a *runtime.App, w http.ResponseWriter, r *htt
 	switch action {
 	case "auto_fix":
 		fixType := "SYNC_SHORTLINKS"
-		if body["fixType"] == "REFRESH_CATALOG_CACHE" {
+		switch jdCleanStr(body["fixType"], 60) {
+		case "REFRESH_CATALOG_CACHE":
 			fixType = "REFRESH_CATALOG_CACHE"
+		case "RETRY_FAILED_JOBS":
+			fixType = "RETRY_FAILED_JOBS"
+		case "RECOVER_STUCK_JOBS":
+			fixType = "RECOVER_STUCK_JOBS"
 		}
 		ok, fixedCnt, msg := executeAcrioEcosystemAutoFixPG(ctx, a, fixType, user.Name)
 		report := runAcrioEcosystemIssuesIdentifierPG(ctx, a, "", true, user.Name)

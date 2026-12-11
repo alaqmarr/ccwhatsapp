@@ -17,6 +17,7 @@ import {
   siteBadgeStyle,
   type EcosystemDetectedIssue,
 } from "./issues-types";
+import type { IssuesAutoFixType } from "./IssuesSystemHealthPanel";
 
 export function IssuesFindingsList({
   severityFilter,
@@ -43,7 +44,7 @@ export function IssuesFindingsList({
   loading: boolean;
   filteredIssues: EcosystemDetectedIssue[];
   fixing: string | null;
-  onAutoFix: (fixType: "SYNC_SHORTLINKS" | "REFRESH_CATALOG_CACHE") => void;
+  onAutoFix: (fixType: IssuesAutoFixType) => void;
 }) {
   return (
     <div className="bg-white border border-neutral-200 rounded-xl shadow-2xs overflow-hidden">

@@ -76,6 +76,10 @@ export interface AcrioAdReferralContext {
     productRetailerId?: string;
   };
   platformLabel?: string;
+  mappedProductSlug?: string;
+  mappedProductSku?: string;
+  mappedProductName?: string;
+  customPitch?: string;
 }
 
 export interface AcrioReplyToMessageContext {

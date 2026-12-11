@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { EcosystemIssuesAuditReport } from "./issues-types";
 import { IssuesSiteHealthCards } from "./IssuesSiteHealthCards";
+import { IssuesSystemHealthPanel, type IssuesAutoFixType } from "./IssuesSystemHealthPanel";
 import { IssuesAcrioConsole } from "./IssuesAcrioConsole";
 import { IssuesFindingsList } from "./IssuesFindingsList";
 
@@ -73,9 +74,7 @@ export function IssuesIdentifierClient({
     }
   }, [initialData, initialError, runAudit]);
 
-  const handleAutoFix = async (
-    fixType: "SYNC_SHORTLINKS" | "REFRESH_CATALOG_CACHE"
-  ) => {
+  const handleAutoFix = async (fixType: IssuesAutoFixType) => {
     if (fixing) return;
     setFixing(fixType);
     setStatusMessage("");
@@ -282,6 +281,14 @@ export function IssuesIdentifierClient({
           onToggleSite={(site) =>
             setSiteFilter((prev) => (prev === site ? "ALL" : site))
           }
+        />
+      )}
+
+      {report?.systemHealth && (
+        <IssuesSystemHealthPanel
+          systemHealth={report.systemHealth}
+          fixing={fixing}
+          onAutoFix={(f) => void handleAutoFix(f)}
         />
       )}
 

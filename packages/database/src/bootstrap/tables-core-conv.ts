@@ -445,6 +445,22 @@ export async function createConversationsAndContactsTables(): Promise<void> {
       )`
     )
     .catch(() => {});
+  await conv
+    .execute(
+      `CREATE TABLE IF NOT EXISTS ctwa_ad_mappings (
+        id TEXT PRIMARY KEY,
+        ad_source_id TEXT NOT NULL UNIQUE,
+        ad_headline TEXT DEFAULT '',
+        product_slug TEXT NOT NULL,
+        product_sku TEXT DEFAULT '',
+        product_name TEXT DEFAULT '',
+        custom_pitch TEXT DEFAULT '',
+        created_by_name TEXT DEFAULT 'Team',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`
+    )
+    .catch(() => {});
   for (const ddl of extraConvColumns) {
     try {
       await conv.execute(ddl);

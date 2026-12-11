@@ -46,12 +46,13 @@ type sendWhatsAppCloudMessageInput struct {
 }
 
 type sendWhatsAppCloudMessageResult struct {
-	Ok             bool
-	WaMessageID    string
-	Mode           string
-	DeliveryStatus string
-	Error          string
-	MetaErrorCode  int
+	Ok                   bool
+	WaMessageID          string
+	Mode                 string
+	DeliveryStatus       string
+	Error                string
+	MetaErrorCode        int
+	UsedDocumentFallback bool
 }
 
 func isWhatsAppServiceWindowOpenGo(windowExpiresAt *string, now time.Time) bool {
@@ -249,6 +250,71 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 					metaMsg = strings.TrimSpace(m)
 				}
 			}
+
+			// Automatic 131053 media format guardrail: resend once as a standard WhatsApp document
+			if metaCode == 131053 && mt != "" && mt != "DOCUMENT" && (cleanMediaID != "" || hasPublicURL) {
+				docObj := map[string]any{}
+				if cleanMediaID != "" {
+					docObj["id"] = cleanMediaID
+				} else if hasPublicURL {
+					docObj["link"] = cleanMediaURL
+				}
+				if capText := strings.TrimSpace(in.BodyText); capText != "" {
+					if len(capText) > 1024 {
+						capText = capText[:1024]
+					}
+					docObj["caption"] = capText
+				}
+				fn := firstNonEmptyStr(strings.TrimSpace(in.FileName), "attachment")
+				if len(fn) > 240 {
+					fn = fn[:240]
+				}
+				docObj["filename"] = fn
+
+				retryPayload := map[string]any{
+					"messaging_product": "whatsapp",
+					"recipient_type":    "individual",
+					"to":                recipientDigits,
+					"type":              "document",
+					"document":          docObj,
+				}
+				if ctxVal, hasCtx := payload["context"]; hasCtx {
+					retryPayload["context"] = ctxVal
+				}
+				retryBytes, _ := json.Marshal(retryPayload)
+				retryReq, retryReqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, graphURL, bytes.NewReader(retryBytes))
+				if retryReqErr == nil {
+					retryReq.Header.Set("Authorization", "Bearer "+accessToken)
+					retryReq.Header.Set("Content-Type", "application/json")
+					if retryResp, retryErr := client.Do(retryReq); retryErr == nil {
+						retryRespBytes, _ := io.ReadAll(io.LimitReader(retryResp.Body, 512*1024))
+						_ = retryResp.Body.Close()
+						var retryParsed map[string]any
+						_ = json.Unmarshal(retryRespBytes, &retryParsed)
+						if retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
+							retryWaID := ""
+							if msgs, ok := retryParsed["messages"].([]any); ok && len(msgs) > 0 {
+								if m0, ok := msgs[0].(map[string]any); ok {
+									if idStr, ok := m0["id"].(string); ok {
+										retryWaID = strings.TrimSpace(idStr)
+									}
+								}
+							}
+							if retryWaID == "" {
+								retryWaID = randomHexID("wamid.live_", 6)
+							}
+							return sendWhatsAppCloudMessageResult{
+								Ok:                   true,
+								WaMessageID:          retryWaID,
+								Mode:                 "LIVE_META_CLOUD",
+								DeliveryStatus:       "SENT",
+								UsedDocumentFallback: true,
+							}
+						}
+					}
+				}
+			}
+
 			return sendWhatsAppCloudMessageResult{
 				Ok:             false,
 				Mode:           "LIVE_META_CLOUD",
