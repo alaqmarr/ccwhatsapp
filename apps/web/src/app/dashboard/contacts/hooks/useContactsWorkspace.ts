@@ -154,26 +154,43 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
     setTagFilter("ALL");
   }, []);
 
+  const drawerAbortRef = useRef<AbortController | null>(null);
+
   const loadContact360 = useCallback(async (id: string) => {
+    drawerAbortRef.current?.abort();
+    const controller = new AbortController();
+    drawerAbortRef.current = controller;
+
     setDrawerContactId(id);
     setDrawerLoading(true);
     setDrawerError("");
     try {
       const res = await fetch(
         `/api/contacts?contactId=${encodeURIComponent(id)}`,
-        { cache: "no-store" }
+        { cache: "no-store", signal: controller.signal }
       );
       const json = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
       if (!res.ok || !json.ok || !json.detail) {
         setDrawerError(json.error || "Could not load contact details.");
         return;
       }
       setDrawerDetail(json.detail);
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
       setDrawerError("Network error while loading contact details.");
     } finally {
-      setDrawerLoading(false);
+      if (drawerAbortRef.current === controller) {
+        drawerAbortRef.current = null;
+        setDrawerLoading(false);
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      drawerAbortRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -369,40 +386,45 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   );
 
   const handleSaveDrawer = useCallback(
-    async (e: React.FormEvent, tagsOverride?: string[]) => {
+    async (
+      e: React.FormEvent,
+      tagsOverride?: string[],
+      detailOverride?: Contact360Detail
+    ) => {
       e.preventDefault();
-      if (!drawerDetail) return;
-      const finalTags = tagsOverride ?? drawerDetail.tags;
+      const targetDetail = detailOverride ?? drawerDetail;
+      if (!targetDetail) return;
+      const finalTags = tagsOverride ?? targetDetail.tags;
       const prevDrawer = drawerDetail;
       const rollback = applyOptimisticContactsPatch((prev) => ({
         ...prev,
         contacts: prev.contacts.map((item) =>
-          item.id === drawerDetail.id || item.phone === drawerDetail.phone
+          item.id === targetDetail.id || item.phone === targetDetail.phone
             ? {
                 ...item,
-                name: drawerDetail.name,
-                email: drawerDetail.email,
-                companyName: drawerDetail.companyName,
-                designation: drawerDetail.designation,
-                organizationType: drawerDetail.organizationType,
-                city: drawerDetail.city,
-                state: drawerDetail.state,
-                country: drawerDetail.country,
-                gstNumber: drawerDetail.gstNumber,
-                stage: drawerDetail.stage,
-                acrioSegment: drawerDetail.acrioSegment,
+                name: targetDetail.name,
+                email: targetDetail.email,
+                companyName: targetDetail.companyName,
+                designation: targetDetail.designation,
+                organizationType: targetDetail.organizationType,
+                city: targetDetail.city,
+                state: targetDetail.state,
+                country: targetDetail.country,
+                gstNumber: targetDetail.gstNumber,
+                stage: targetDetail.stage,
+                acrioSegment: targetDetail.acrioSegment,
                 tags: finalTags,
-                groups: drawerDetail.groups,
-                optInMarketing: drawerDetail.optInMarketing,
-                optOutReason: drawerDetail.optOutReason,
-                preferredStaffId: drawerDetail.preferredStaffId || "",
-                preferredStaffName: drawerDetail.preferredStaffName || "",
-                notes: drawerDetail.notes,
+                groups: targetDetail.groups,
+                optInMarketing: targetDetail.optInMarketing,
+                optOutReason: targetDetail.optOutReason,
+                preferredStaffId: targetDetail.preferredStaffId || "",
+                preferredStaffName: targetDetail.preferredStaffName || "",
+                notes: targetDetail.notes,
               }
             : item
         ),
       }));
-      setDrawerDetail((prev) => (prev ? { ...prev, tags: finalTags } : prev));
+      setDrawerDetail({ ...targetDetail, tags: finalTags });
       setSavingDrawer(true);
       try {
         const res = await fetch("/api/contacts", {
@@ -410,25 +432,25 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "upsert_contact",
-            phone: drawerDetail.phone,
-            name: drawerDetail.name,
-            email: drawerDetail.email,
-            companyName: drawerDetail.companyName,
-            designation: drawerDetail.designation,
-            organizationType: drawerDetail.organizationType,
-            city: drawerDetail.city,
-            state: drawerDetail.state,
-            country: drawerDetail.country,
-            gstNumber: drawerDetail.gstNumber,
-            stage: drawerDetail.stage,
-            acrioSegment: drawerDetail.acrioSegment,
+            phone: targetDetail.phone,
+            name: targetDetail.name,
+            email: targetDetail.email,
+            companyName: targetDetail.companyName,
+            designation: targetDetail.designation,
+            organizationType: targetDetail.organizationType,
+            city: targetDetail.city,
+            state: targetDetail.state,
+            country: targetDetail.country,
+            gstNumber: targetDetail.gstNumber,
+            stage: targetDetail.stage,
+            acrioSegment: targetDetail.acrioSegment,
             tags: finalTags,
-            groups: drawerDetail.groups,
-            optInMarketing: drawerDetail.optInMarketing,
-            optOutReason: drawerDetail.optOutReason,
-            preferredStaffId: drawerDetail.preferredStaffId || "",
-            preferredStaffName: drawerDetail.preferredStaffName || "",
-            notes: drawerDetail.notes,
+            groups: targetDetail.groups,
+            optInMarketing: targetDetail.optInMarketing,
+            optOutReason: targetDetail.optOutReason,
+            preferredStaffId: targetDetail.preferredStaffId || "",
+            preferredStaffName: targetDetail.preferredStaffName || "",
+            notes: targetDetail.notes,
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -808,16 +830,21 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
     () => (data?.contacts || []).map((c) => c.id),
     [data?.contacts]
   );
-  const allSelected =
-    allVisibleIds.length > 0 &&
-    allVisibleIds.every((id) => selectedIds.includes(id));
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allSelected = useMemo(
+    () =>
+      allVisibleIds.length > 0 &&
+      allVisibleIds.every((id) => selectedIdSet.has(id)),
+    [allVisibleIds, selectedIdSet]
+  );
 
   const toggleSelectAll = useCallback(() => {
-    setSelectedIds((prev) =>
-      allVisibleIds.length > 0 && allVisibleIds.every((id) => prev.includes(id))
+    setSelectedIds((prev) => {
+      const prevSet = new Set(prev);
+      return allVisibleIds.length > 0 && allVisibleIds.every((id) => prevSet.has(id))
         ? []
-        : allVisibleIds
-    );
+        : allVisibleIds;
+    });
   }, [allVisibleIds]);
 
   const toggleRow = useCallback((id: string) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -42,41 +42,111 @@ function formatReplyChannel(channel: string): string {
   }
 }
 
-export default function EnquiryDetailPane({
+function EnquiryDetailPaneInner({
   selectedEnquiry,
   mobileVisible = false,
   onMobileBack,
-  replyText,
-  setReplyText,
-  pendingAiDraft,
-  setPendingAiDraft,
-  customTone,
-  setCustomTone,
-  aiDrafting,
   claiming = false,
   sendingChannel,
   banner,
+  onSetBanner,
   onToggleClaim,
-  onDraftWithAcrio,
   onSendReply,
 }: {
   selectedEnquiry: EcosystemEnquiry | null;
   mobileVisible?: boolean;
   onMobileBack?: () => void;
-  replyText: string;
-  setReplyText: (v: string) => void;
-  pendingAiDraft: string | null;
-  setPendingAiDraft: (v: string | null) => void;
-  customTone: string;
-  setCustomTone: (v: string) => void;
-  aiDrafting: boolean;
   claiming?: boolean;
   sendingChannel: "EMAIL" | "WHATSAPP" | "BOTH" | null;
   banner: { type: "success" | "error"; text: string } | null;
+  onSetBanner: (b: { type: "success" | "error"; text: string } | null) => void;
   onToggleClaim?: (enq: EcosystemEnquiry, unclaim: boolean) => void;
-  onDraftWithAcrio: (toneInstruction?: string) => void;
-  onSendReply: (channel: "EMAIL" | "WHATSAPP" | "BOTH") => void;
+  onSendReply: (
+    channel: "EMAIL" | "WHATSAPP" | "BOTH",
+    replyMessage: string
+  ) => Promise<boolean>;
 }) {
+  const [replyText, setReplyText] = useState("");
+  const [pendingAiDraft, setPendingAiDraft] = useState<string | null>(null);
+  const [customTone, setCustomTone] = useState("");
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const draftAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    draftAbortRef.current?.abort();
+    setPendingAiDraft(null);
+    setCustomTone("");
+    setAiDrafting(false);
+    if (selectedEnquiry?.aiSuggestedReply && !selectedEnquiry.lastReplyText) {
+      setReplyText(selectedEnquiry.aiSuggestedReply);
+    } else {
+      setReplyText("");
+    }
+  }, [
+    selectedEnquiry?.id,
+    selectedEnquiry?.aiSuggestedReply,
+    selectedEnquiry?.lastReplyText,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      draftAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleDraftWithAcrio = useCallback(
+    async (toneInstruction?: string) => {
+      if (!selectedEnquiry) return;
+      draftAbortRef.current?.abort();
+      const controller = new AbortController();
+      draftAbortRef.current = controller;
+      setAiDrafting(true);
+      onSetBanner(null);
+      try {
+        const res = await fetch("/api/enquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            action: "draft_ai_reply",
+            enquiry: selectedEnquiry,
+            toneInstruction:
+              toneInstruction ||
+              customTone.trim() ||
+              "Helpful, warm reply in clear everyday English",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || "Could not create ACRIO draft");
+        }
+        setPendingAiDraft(String(data.draft || ""));
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        onSetBanner({
+          type: "error",
+          text: (err as Error)?.message || "ACRIO drafting failed",
+        });
+      } finally {
+        if (draftAbortRef.current === controller) {
+          setAiDrafting(false);
+        }
+      }
+    },
+    [customTone, onSetBanner, selectedEnquiry]
+  );
+
+  const handleSendChannel = useCallback(
+    async (channel: "EMAIL" | "WHATSAPP" | "BOTH") => {
+      const ok = await onSendReply(channel, replyText);
+      if (ok) {
+        setReplyText("");
+        setPendingAiDraft(null);
+      }
+    },
+    [onSendReply, replyText]
+  );
+
   return (
     <div
       className={`${
@@ -318,7 +388,7 @@ export default function EnquiryDetailPane({
                   type="button"
                   disabled={aiDrafting}
                   onClick={() =>
-                    onDraftWithAcrio(
+                    handleDraftWithAcrio(
                       "Friendly helpful quote reply recommending matching products/machines, pricing if known, and asking quantity plus delivery city."
                     )
                   }
@@ -335,7 +405,7 @@ export default function EnquiryDetailPane({
                   type="button"
                   disabled={aiDrafting}
                   onClick={() =>
-                    onDraftWithAcrio(
+                    handleDraftWithAcrio(
                       "Short, crisp WhatsApp & email follow-up (under 70 words) with clear next steps."
                     )
                   }
@@ -361,7 +431,7 @@ export default function EnquiryDetailPane({
                 <button
                   type="button"
                   disabled={aiDrafting}
-                  onClick={() => onDraftWithAcrio(customTone)}
+                  onClick={() => handleDraftWithAcrio(customTone)}
                   className="cc-btn cc-btn-sm bg-neutral-900 hover:bg-neutral-800 text-white min-h-[44px] sm:min-h-0 justify-center disabled:opacity-50 cursor-pointer"
                 >
                   <span>Draft Custom</span>
@@ -460,7 +530,7 @@ export default function EnquiryDetailPane({
                 <button
                   type="button"
                   disabled={sendingChannel !== null}
-                  onClick={() => onSendReply("EMAIL")}
+                  onClick={() => handleSendChannel("EMAIL")}
                   className="cc-btn bg-blue-600 hover:bg-blue-700 text-white text-xs min-h-[44px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {sendingChannel === "EMAIL" ? (
@@ -476,7 +546,7 @@ export default function EnquiryDetailPane({
                 <button
                   type="button"
                   disabled={sendingChannel !== null}
-                  onClick={() => onSendReply("WHATSAPP")}
+                  onClick={() => handleSendChannel("WHATSAPP")}
                   className="cc-btn cc-btn-primary text-xs min-h-[44px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {sendingChannel === "WHATSAPP" ? (
@@ -492,7 +562,7 @@ export default function EnquiryDetailPane({
                 <button
                   type="button"
                   disabled={sendingChannel !== null}
-                  onClick={() => onSendReply("BOTH")}
+                  onClick={() => handleSendChannel("BOTH")}
                   className="cc-btn bg-neutral-900 hover:bg-neutral-800 text-white text-xs min-h-[44px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {sendingChannel === "BOTH" ? (
@@ -510,3 +580,6 @@ export default function EnquiryDetailPane({
     </div>
   );
 }
+
+const EnquiryDetailPane = React.memo(EnquiryDetailPaneInner);
+export default EnquiryDetailPane;

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   Award,
   FileAudio,
@@ -43,65 +43,128 @@ function formatStaffRoleLabel(role: string): string {
   }
 }
 
-export function CallIntakeSection({
-  customerPhone,
-  setCustomerPhone,
-  customerName,
-  setCustomerName,
-  source,
-  setSource,
-  productTopic,
-  setProductTopic,
-  priority,
-  setPriority,
-  notes,
-  setNotes,
-  assignmentMode,
-  setAssignmentMode,
-  manualStaffId,
-  setManualStaffId,
+export const CallIntakeSection = React.memo(function CallIntakeSection({
   staffList,
   rankedStaff,
-  recordingUrl,
-  recordingFileName,
-  attachmentName,
-  uploadingAudio,
-  uploadingFile,
-  submitting,
-  onUploadMedia,
-  onSubmit,
+  onNotify,
+  onCreated,
 }: {
-  customerPhone: string;
-  setCustomerPhone: (v: string) => void;
-  customerName: string;
-  setCustomerName: (v: string) => void;
-  source: string;
-  setSource: (v: string) => void;
-  productTopic: string;
-  setProductTopic: (v: string) => void;
-  priority: "NORMAL" | "HIGH" | "URGENT";
-  setPriority: (v: "NORMAL" | "HIGH" | "URGENT") => void;
-  notes: string;
-  setNotes: (v: string) => void;
-  assignmentMode: AssignmentMode;
-  setAssignmentMode: (v: AssignmentMode) => void;
-  manualStaffId: string;
-  setManualStaffId: (v: string) => void;
   staffList: StaffMember[];
   rankedStaff: RankedStaff[];
-  recordingUrl: string;
-  recordingFileName: string;
-  attachmentName: string;
-  uploadingAudio: boolean;
-  uploadingFile: boolean;
-  submitting: boolean;
-  onUploadMedia: (file: File, kind: "audio" | "file") => void;
-  onSubmit: (e: React.FormEvent) => void;
+  onNotify: (msg: string) => void;
+  onCreated: () => Promise<void>;
 }) {
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [source, setSource] = useState("Direct Call / Online Source");
+  const [productTopic, setProductTopic] = useState("");
+  const [priority, setPriority] = useState<"NORMAL" | "HIGH" | "URGENT">(
+    "NORMAL"
+  );
+  const [notes, setNotes] = useState("");
+  const [assignmentMode, setAssignmentMode] =
+    useState<AssignmentMode>("AUTO_PERFORMANCE");
+  const [manualStaffId, setManualStaffId] = useState("");
+  const [recordingUrl, setRecordingUrl] = useState("");
+  const [recordingFileName, setRecordingFileName] = useState("");
+  const [recordingMimeType, setRecordingMimeType] = useState("");
+  const [attachmentUrl, setAttachmentUrl] = useState("");
+  const [attachmentName, setAttachmentName] = useState("");
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleUploadMedia(file: File, kind: "audio" | "file") {
+    if (kind === "audio") setUploadingAudio(true);
+    else setUploadingFile(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/media/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.attachment) {
+        onNotify(data.error || "Upload failed.");
+        return;
+      }
+      if (kind === "audio") {
+        setRecordingUrl(String(data.attachment.url || ""));
+        setRecordingFileName(String(data.attachment.fileName || file.name));
+        setRecordingMimeType(
+          String(data.attachment.mimeType || file.type || "audio/mpeg")
+        );
+        onNotify("Call recording attached.");
+      } else {
+        setAttachmentUrl(String(data.attachment.url || ""));
+        setAttachmentName(String(data.attachment.fileName || file.name));
+        onNotify("File attached.");
+      }
+    } catch {
+      onNotify("Network error while uploading file. Please try again.");
+    } finally {
+      setUploadingAudio(false);
+      setUploadingFile(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customerPhone.trim() && !notes.trim() && !recordingUrl.trim()) {
+      onNotify("Enter customer phone, call notes, or upload a recording.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/call-queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          customerPhone,
+          customerName,
+          source,
+          productTopic,
+          priority,
+          notes,
+          assignmentMode,
+          manualStaffId:
+            assignmentMode === "MANUAL" ? manualStaffId : undefined,
+          recordingUrl,
+          recordingFileName,
+          recordingMimeType,
+          attachmentUrl,
+          attachmentName,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        onNotify(data.error || "Could not add call query.");
+        return;
+      }
+      const assignedTo = data.item?.assignedStaffName
+        ? `Assigned to ${data.item.assignedStaffName}`
+        : "Placed in Open Pool";
+      onNotify(`Call query logged. ${assignedTo}.`);
+      setCustomerPhone("");
+      setCustomerName("");
+      setProductTopic("");
+      setNotes("");
+      setRecordingUrl("");
+      setRecordingFileName("");
+      setRecordingMimeType("");
+      setAttachmentUrl("");
+      setAttachmentName("");
+      await onCreated();
+    } catch {
+      onNotify("Network error while saving call query. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
       <form
-        onSubmit={onSubmit}
+        onSubmit={handleSubmit}
         className="lg:col-span-2 rounded-xl border border-neutral-200 bg-white p-5 space-y-4 shadow-2xs"
       >
         <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
@@ -238,12 +301,12 @@ export function CallIntakeSection({
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) onUploadMedia(f, "audio");
+                  if (f) void handleUploadMedia(f, "audio");
                 }}
               />
             </label>
             {recordingUrl && (
-              <audio controls src={recordingUrl} className="w-full h-8" />
+              <audio controls preload="none" src={recordingUrl} className="w-full h-8" />
             )}
           </div>
 
@@ -272,7 +335,7 @@ export function CallIntakeSection({
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) onUploadMedia(f, "file");
+                  if (f) void handleUploadMedia(f, "file");
                 }}
               />
             </label>
@@ -414,4 +477,4 @@ export function CallIntakeSection({
       </div>
     </div>
   );
-}
+});

@@ -1060,7 +1060,6 @@ export function InboxClient({
         internalNotes={internalNotes}
         unifiedSharedMedia={unifiedSharedMedia}
         staffList={staffList}
-        nowMs={rt.nowMs}
         windowOpen={isWindowOpen}
         syncingThread={rt.syncingThread}
         detailError={rt.detailError}

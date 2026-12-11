@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ExternalLink, MapPin, Paperclip, UserPlus, X } from "lucide-react";
 import type { NormalizedMessageMedia } from "@/components/media-tools/types";
 import type {
@@ -42,7 +42,7 @@ function formatRoleLabel(role: string): string {
     .join(" ");
 }
 
-export function RightDrawerProfileTab({
+export const RightDrawerProfileTab = React.memo(function RightDrawerProfileTab({
   detail,
   staffList,
   unifiedMedia = [],
@@ -128,32 +128,60 @@ export function RightDrawerProfileTab({
     }
   }
 
-  const latestContext =
-    unifiedMedia.find((item) => item.leadContext)?.leadContext ||
-    unifiedMedia.find((item) => item.caption)?.caption ||
-    detail.assignments?.[0]?.reason ||
-    detail.relations?.[0]?.summary ||
-    "";
-  const latestSourceLabel =
-    unifiedMedia[0]?.sourceLabel ||
-    (detail.assignments?.[0]?.assignedByName
-      ? `Assigned by ${detail.assignments[0].assignedByName}`
-      : "");
-  const visualMediaCount = unifiedMedia.filter(
-    (i) => i.itemKind === "IMAGE" || i.itemKind === "VIDEO"
-  ).length;
-  const locationCount = unifiedMedia.filter(
-    (i) => i.itemKind === "LOCATION"
-  ).length;
-  const docAudioCount = unifiedMedia.filter(
-    (i) => i.itemKind === "DOCUMENT" || i.itemKind === "AUDIO"
-  ).length;
-  const previewVisuals = unifiedMedia
-    .filter((i) => i.itemKind === "IMAGE" && i.mediaUrl)
-    .slice(0, 3);
-  const previewLocations = unifiedMedia
-    .filter((i) => i.itemKind === "LOCATION" && i.mapsUrl)
-    .slice(0, 2);
+  const {
+    latestContext,
+    latestSourceLabel,
+    visualMediaCount,
+    locationCount,
+    docAudioCount,
+    previewVisuals,
+    previewLocations,
+  } = useMemo(() => {
+    let firstLeadContext = "";
+    let firstCaption = "";
+    let visCount = 0;
+    let locCount = 0;
+    let daCount = 0;
+    const visuals: CustomerSharedMediaRecord[] = [];
+    const locs: CustomerSharedMediaRecord[] = [];
+
+    for (const item of unifiedMedia) {
+      if (!firstLeadContext && item.leadContext) firstLeadContext = item.leadContext;
+      if (!firstCaption && item.caption) firstCaption = item.caption;
+      if (item.itemKind === "IMAGE" || item.itemKind === "VIDEO") {
+        visCount += 1;
+        if (item.itemKind === "IMAGE" && item.mediaUrl && visuals.length < 3) {
+          visuals.push(item);
+        }
+      } else if (item.itemKind === "LOCATION") {
+        locCount += 1;
+        if (item.mapsUrl && locs.length < 2) {
+          locs.push(item);
+        }
+      } else if (item.itemKind === "DOCUMENT" || item.itemKind === "AUDIO") {
+        daCount += 1;
+      }
+    }
+
+    return {
+      latestContext:
+        firstLeadContext ||
+        firstCaption ||
+        detail.assignments?.[0]?.reason ||
+        detail.relations?.[0]?.summary ||
+        "",
+      latestSourceLabel:
+        unifiedMedia[0]?.sourceLabel ||
+        (detail.assignments?.[0]?.assignedByName
+          ? `Assigned by ${detail.assignments[0].assignedByName}`
+          : ""),
+      visualMediaCount: visCount,
+      locationCount: locCount,
+      docAudioCount: daCount,
+      previewVisuals: visuals,
+      previewLocations: locs,
+    };
+  }, [unifiedMedia, detail.assignments, detail.relations]);
 
   return (
     <div className="space-y-4">
@@ -228,6 +256,7 @@ export function RightDrawerProfileTab({
                       src={item.mediaUrl!}
                       alt={item.title}
                       loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </button>
@@ -601,4 +630,4 @@ export function RightDrawerProfileTab({
       </form>
     </div>
   );
-}
+});

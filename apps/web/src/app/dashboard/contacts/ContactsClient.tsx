@@ -19,7 +19,7 @@ import { useContactsWorkspace } from "./hooks/useContactsWorkspace";
 import { ContactsKpiRow } from "./components/ContactsKpiRow";
 import { ContactFiltersBar } from "./components/ContactFiltersBar";
 import { VirtualizedContactList } from "./components/VirtualizedContactList";
-import { ContactGroupsSidebar } from "./components/GroupsModal";
+import { ContactGroupsSidebar } from "./components/ContactGroupsSidebar";
 
 const AddContactModal = dynamic(
   () =>
@@ -293,7 +293,6 @@ export function ContactsClient({
         <ContactDetailDrawer
           drawerContactId={ws.drawerContactId}
           drawerDetail={ws.drawerDetail}
-          setDrawerDetail={ws.setDrawerDetail}
           drawerLoading={ws.drawerLoading}
           drawerError={ws.drawerError}
           savingDrawer={ws.savingDrawer}

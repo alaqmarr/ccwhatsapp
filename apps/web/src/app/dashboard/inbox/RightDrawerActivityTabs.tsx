@@ -61,7 +61,7 @@ function formatEscalationLevel(raw?: string | null): string {
   return humanizeEnum(raw);
 }
 
-export function RightDrawerOrdersTab({
+export const RightDrawerOrdersTab = React.memo(function RightDrawerOrdersTab({
   detail,
   onAddOrder,
   onOpenTrackPopoverForOrder,
@@ -216,9 +216,9 @@ export function RightDrawerOrdersTab({
       )}
     </div>
   );
-}
+});
 
-export function RightDrawerNotesTab({
+export const RightDrawerNotesTab = React.memo(function RightDrawerNotesTab({
   internalNotes,
   sharedMediaVault,
   staffList,
@@ -247,6 +247,10 @@ export function RightDrawerNotesTab({
         role: s.role,
       })),
     [staffList]
+  );
+  const reversedNotes = useMemo(
+    () => [...internalNotes].reverse(),
+    [internalNotes]
   );
 
   async function handleSubmit(e: React.FormEvent) {
@@ -319,7 +323,7 @@ export function RightDrawerNotesTab({
         </p>
       ) : (
         <div className="space-y-2">
-          {[...internalNotes].reverse().map((n) => {
+          {reversedNotes.map((n) => {
             const noteAtts = extractNoteAttachments(n, sharedMediaVault, internalNotes);
             const displayBody =
               noteAtts.length > 0 ? stripRedundantPanelAttachmentLine(n.body) : n.body;
@@ -384,11 +388,11 @@ export function RightDrawerNotesTab({
       )}
     </div>
   );
-}
+});
 
 type MediaVaultFilter = "ALL" | "VISUAL" | "LOCATION" | "DOCUMENT" | "AUDIO";
 
-export function RightDrawerMediaTab({
+export const RightDrawerMediaTab = React.memo(function RightDrawerMediaTab({
   items,
   customerPhone,
   onOpenPreview,
@@ -405,25 +409,51 @@ export function RightDrawerMediaTab({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const visualCount = items.filter(
-    (i) => i.itemKind === "IMAGE" || i.itemKind === "VIDEO"
-  ).length;
-  const locationCount = items.filter((i) => i.itemKind === "LOCATION").length;
-  const docCount = items.filter((i) => i.itemKind === "DOCUMENT").length;
-  const audioCount = items.filter((i) => i.itemKind === "AUDIO").length;
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
-  const visibleItems = items.filter((i) => {
-    if (filter === "ALL") return true;
-    if (filter === "VISUAL")
-      return i.itemKind === "IMAGE" || i.itemKind === "VIDEO";
-    return i.itemKind === filter;
-  });
+  const { visualCount, locationCount, docCount, audioCount, hasAttachable } =
+    useMemo(() => {
+      let vis = 0;
+      let loc = 0;
+      let doc = 0;
+      let aud = 0;
+      let attachable = false;
+      for (const i of items) {
+        if (i.itemKind === "IMAGE" || i.itemKind === "VIDEO") vis += 1;
+        else if (i.itemKind === "LOCATION") loc += 1;
+        else if (i.itemKind === "DOCUMENT") doc += 1;
+        else if (i.itemKind === "AUDIO") aud += 1;
+        if (i.itemKind !== "LOCATION" && i.mediaUrl) attachable = true;
+      }
+      return {
+        visualCount: vis,
+        locationCount: loc,
+        docCount: doc,
+        audioCount: aud,
+        hasAttachable: attachable,
+      };
+    }, [items]);
 
-  const attachableSelected = items.filter(
-    (i) =>
-      selectedIds.includes(i.id) &&
-      i.itemKind !== "LOCATION" &&
-      Boolean(i.mediaUrl)
+  const visibleItems = useMemo(
+    () =>
+      items.filter((i) => {
+        if (filter === "ALL") return true;
+        if (filter === "VISUAL")
+          return i.itemKind === "IMAGE" || i.itemKind === "VIDEO";
+        return i.itemKind === filter;
+      }),
+    [items, filter]
+  );
+
+  const attachableSelected = useMemo(
+    () =>
+      items.filter(
+        (i) =>
+          selectedIdSet.has(i.id) &&
+          i.itemKind !== "LOCATION" &&
+          Boolean(i.mediaUrl)
+      ),
+    [items, selectedIdSet]
   );
 
   function toggleSelectedId(id: string) {
@@ -445,7 +475,7 @@ export function RightDrawerMediaTab({
             </p>
           )}
         </div>
-        {onAttachSelected && items.some((i) => i.itemKind !== "LOCATION" && Boolean(i.mediaUrl)) && (
+        {onAttachSelected && hasAttachable && (
           <button
             type="button"
             onClick={() => {
@@ -538,7 +568,7 @@ export function RightDrawerMediaTab({
               item.caption || item.leadContext || "";
             const isSelectable =
               selectMode && item.itemKind !== "LOCATION" && Boolean(item.mediaUrl);
-            const isChecked = selectedIds.includes(item.id);
+            const isChecked = selectedIdSet.has(item.id);
             return (
               <div
                 key={item.id}
@@ -577,6 +607,7 @@ export function RightDrawerMediaTab({
                           src={item.mediaUrl}
                           alt={item.title}
                           loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       </button>
@@ -694,14 +725,12 @@ export function RightDrawerMediaTab({
       )}
     </div>
   );
-}
+});
 
-export function RightDrawerHistoryTab({
+export const RightDrawerHistoryTab = React.memo(function RightDrawerHistoryTab({
   detail,
-  nowMs,
 }: {
   detail: ConversationDetailBundle;
-  nowMs: number;
 }) {
   const activeConv = detail.conversation;
   const assignments = detail.assignments || [];
@@ -839,4 +868,4 @@ export function RightDrawerHistoryTab({
       </div>
     </div>
   );
-}
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowLeft, ChevronsRight, Copy, FileText, Plus } from "lucide-react";
 import { AiThinkingOrb, ElementErrorState, RightDrawerSkeleton } from "@cc/ui";
 import type {
@@ -18,12 +19,23 @@ import {
   RightDrawerProfileTab,
   type SaveCustomerProfilePayload,
 } from "./RightDrawerProfileTab";
-import {
-  RightDrawerHistoryTab,
-  RightDrawerMediaTab,
-  RightDrawerNotesTab,
-  RightDrawerOrdersTab,
-} from "./RightDrawerActivityTabs";
+
+const RightDrawerOrdersTab = dynamic(
+  () => import("./RightDrawerActivityTabs").then((m) => m.RightDrawerOrdersTab),
+  { ssr: false }
+);
+const RightDrawerNotesTab = dynamic(
+  () => import("./RightDrawerActivityTabs").then((m) => m.RightDrawerNotesTab),
+  { ssr: false }
+);
+const RightDrawerMediaTab = dynamic(
+  () => import("./RightDrawerActivityTabs").then((m) => m.RightDrawerMediaTab),
+  { ssr: false }
+);
+const RightDrawerHistoryTab = dynamic(
+  () => import("./RightDrawerActivityTabs").then((m) => m.RightDrawerHistoryTab),
+  { ssr: false }
+);
 
 export const InboxRightDrawer = React.memo(function InboxRightDrawer({
   selectedId,
@@ -31,7 +43,6 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
   internalNotes,
   unifiedSharedMedia,
   staffList,
-  nowMs,
   windowOpen,
   syncingThread,
   detailError,
@@ -57,7 +68,6 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
   internalNotes: ChatMessage[];
   unifiedSharedMedia: CustomerSharedMediaRecord[];
   staffList: StaffOption[];
-  nowMs: number;
   windowOpen: boolean;
   syncingThread: boolean;
   detailError: string;
@@ -309,7 +319,7 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
       </div>
 
       <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
-        {!detail ? (
+        {!(mobilePane === "INFO" || (hydrated && showRightDrawer)) ? null : !detail ? (
           selectedId && syncingThread ? (
             <RightDrawerSkeleton />
           ) : selectedId && detailError ? (
@@ -362,7 +372,7 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
             onAttachSelected={onAttachMediaList}
           />
         ) : (
-          <RightDrawerHistoryTab detail={detail} nowMs={nowMs} />
+          <RightDrawerHistoryTab detail={detail} />
         )}
       </div>
       </div>

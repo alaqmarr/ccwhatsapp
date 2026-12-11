@@ -11,7 +11,7 @@ import {
 } from "@cc/ui";
 import type { EcosystemEnquiry } from "./enquiries-types";
 
-export function EnquiriesListPane({
+export const EnquiriesListPane = React.memo(function EnquiriesListPane({
   loading,
   filteredEnquiries,
   selectedEnquiryId,
@@ -164,4 +164,4 @@ export function EnquiriesListPane({
       )}
     </div>
   );
-}
+});

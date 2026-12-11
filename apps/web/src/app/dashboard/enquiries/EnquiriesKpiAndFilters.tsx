@@ -5,7 +5,7 @@ import { Search, X } from "lucide-react";
 import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
 import type { EnquiriesStats } from "./enquiries-types";
 
-export function EnquiriesKpiAndFilters({
+export const EnquiriesKpiAndFilters = React.memo(function EnquiriesKpiAndFilters({
   stats,
   brandFilter,
   setBrandFilter,
@@ -137,4 +137,4 @@ export function EnquiriesKpiAndFilters({
       </div>
     </div>
   );
-}
+});

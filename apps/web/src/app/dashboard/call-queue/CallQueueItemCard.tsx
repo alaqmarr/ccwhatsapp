@@ -43,7 +43,7 @@ function formatQueueStatusLabel(status: string): string {
   }
 }
 
-export function CallQueueItemCard({
+export const CallQueueItemCard = React.memo(function CallQueueItemCard({
   item,
   currentUserId,
   staffList,
@@ -180,7 +180,12 @@ export function CallQueueItemCard({
               <ExternalLink className="w-3 h-3" />
             </a>
           </div>
-          <audio controls src={item.recordingUrl} className="w-full h-8" />
+          <audio
+            controls
+            preload="none"
+            src={item.recordingUrl}
+            className="w-full h-8"
+          />
         </div>
       )}
 
@@ -297,4 +302,4 @@ export function CallQueueItemCard({
       </div>
     </div>
   );
-}
+});

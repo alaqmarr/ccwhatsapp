@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Headphones, Plus, RefreshCw, Search, X } from "lucide-react";
@@ -19,13 +20,16 @@ import {
   useUrlParamState,
 } from "@/lib/url-state";
 import type {
-  AssignmentMode,
   CallDispatchItem,
   RankedStaff,
   StaffMember,
 } from "./call-queue-types";
-import { CallIntakeSection } from "./CallIntakeSection";
 import { CallQueueItemCard } from "./CallQueueItemCard";
+
+const CallIntakeSection = dynamic(
+  () => import("./CallIntakeSection").then((m) => m.CallIntakeSection),
+  { ssr: false }
+);
 
 const CALL_QUEUE_PAGE_SIZE = 40;
 
@@ -72,26 +76,6 @@ export function CallQueueClient({
   >("ACTIVE");
   const [search, setSearch] = useState<string>("");
   const [showIntake, setShowIntake] = useState<boolean>(false);
-
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [source, setSource] = useState("Direct Call / Online Source");
-  const [productTopic, setProductTopic] = useState("");
-  const [priority, setPriority] = useState<"NORMAL" | "HIGH" | "URGENT">(
-    "NORMAL"
-  );
-  const [notes, setNotes] = useState("");
-  const [assignmentMode, setAssignmentMode] =
-    useState<AssignmentMode>("AUTO_PERFORMANCE");
-  const [manualStaffId, setManualStaffId] = useState("");
-  const [recordingUrl, setRecordingUrl] = useState("");
-  const [recordingFileName, setRecordingFileName] = useState("");
-  const [recordingMimeType, setRecordingMimeType] = useState("");
-  const [attachmentUrl, setAttachmentUrl] = useState("");
-  const [attachmentName, setAttachmentName] = useState("");
-  const [uploadingAudio, setUploadingAudio] = useState(false);
-  const [uploadingFile, setUploadingFile] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(CALL_QUEUE_PAGE_SIZE);
   const cqUrlHydratedRef = useRef(false);
@@ -181,200 +165,133 @@ export function CallQueueClient({
     };
   }, [queryClient]);
 
-  async function uploadMedia(file: File, kind: "audio" | "file") {
-    if (kind === "audio") setUploadingAudio(true);
-    else setUploadingFile(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/media/upload", { method: "POST", body: fd });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.attachment) {
-        notify(data.error || "Upload failed.");
-        return;
-      }
-      if (kind === "audio") {
-        setRecordingUrl(String(data.attachment.url || ""));
-        setRecordingFileName(String(data.attachment.fileName || file.name));
-        setRecordingMimeType(
-          String(data.attachment.mimeType || file.type || "audio/mpeg")
+  const handleQueueCreated = useCallback(async () => {
+    await loadQueue(true);
+  }, [loadQueue]);
+
+  const runItemAction = useCallback(
+    async (
+      id: string,
+      action: "pick_up" | "resolve" | "reopen" | "open_in_inbox" | "reassign",
+      extra?: Record<string, string>
+    ) => {
+      const previousData =
+        action !== "open_in_inbox"
+          ? queryClient.getQueryData<CallQueueQueryData>(dashboardKeys.callQueue)
+          : undefined;
+
+      if (action !== "open_in_inbox") {
+        const meName =
+          staffList.find((s) => s.id === currentUserId)?.name || "You";
+        const targetStaff = extra?.targetStaffId
+          ? staffList.find((s) => s.id === extra.targetStaffId)
+          : undefined;
+        queryClient.setQueryData<CallQueueQueryData>(
+          dashboardKeys.callQueue,
+          (prev) =>
+            prev
+              ? {
+                  ...prev,
+                  items: prev.items.map((item) => {
+                    if (item.id !== id) return item;
+                    if (action === "pick_up") {
+                      return {
+                        ...item,
+                        status: "IN_PROGRESS",
+                        assignedStaffId: currentUserId || item.assignedStaffId,
+                        assignedStaffName: currentUserId
+                          ? meName
+                          : item.assignedStaffName,
+                        pickedUpAt: new Date().toISOString(),
+                      };
+                    }
+                    if (action === "resolve") {
+                      return {
+                        ...item,
+                        status: "RESOLVED",
+                        resolvedAt: new Date().toISOString(),
+                      };
+                    }
+                    if (action === "reopen") {
+                      return {
+                        ...item,
+                        status: "PENDING",
+                        resolvedAt: null,
+                      };
+                    }
+                    if (action === "reassign") {
+                      return {
+                        ...item,
+                        assignedStaffId: extra?.targetStaffId || null,
+                        assignedStaffName: targetStaff?.name || item.assignedStaffName,
+                        status: item.status === "RESOLVED" ? "PENDING" : "IN_PROGRESS",
+                      };
+                    }
+                    return item;
+                  }),
+                }
+              : prev
         );
-        notify("Call recording attached.");
-      } else {
-        setAttachmentUrl(String(data.attachment.url || ""));
-        setAttachmentName(String(data.attachment.fileName || file.name));
-        notify("File attached.");
+        notify(
+          action === "pick_up"
+            ? "Claimed and moved to In Progress."
+            : action === "resolve"
+            ? "Marked as Resolved."
+            : action === "reopen"
+            ? "Reopened call query."
+            : "Updated teammate assignment."
+        );
       }
-    } catch {
-      notify("Network error while uploading file. Please try again.");
-    } finally {
-      setUploadingAudio(false);
-      setUploadingFile(false);
-    }
-  }
 
-  async function handleCreateDispatch(e: React.FormEvent) {
-    e.preventDefault();
-    if (!customerPhone.trim() && !notes.trim() && !recordingUrl.trim()) {
-      notify("Enter customer phone, call notes, or upload a recording.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/call-queue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create",
-          customerPhone,
-          customerName,
-          source,
-          productTopic,
-          priority,
-          notes,
-          assignmentMode,
-          manualStaffId:
-            assignmentMode === "MANUAL" ? manualStaffId : undefined,
-          recordingUrl,
-          recordingFileName,
-          recordingMimeType,
-          attachmentUrl,
-          attachmentName,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Could not add call query.");
-        return;
-      }
-      const assignedTo = data.item?.assignedStaffName
-        ? `Assigned to ${data.item.assignedStaffName}`
-        : "Placed in Open Pool";
-      notify(`Call query logged. ${assignedTo}.`);
-      setCustomerPhone("");
-      setCustomerName("");
-      setProductTopic("");
-      setNotes("");
-      setRecordingUrl("");
-      setRecordingFileName("");
-      setRecordingMimeType("");
-      setAttachmentUrl("");
-      setAttachmentName("");
-      await loadQueue(true);
-    } catch {
-      notify("Network error while saving call query. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function runItemAction(
-    id: string,
-    action: "pick_up" | "resolve" | "reopen" | "open_in_inbox" | "reassign",
-    extra?: Record<string, string>
-  ) {
-    const previousData =
-      action !== "open_in_inbox"
-        ? queryClient.getQueryData<CallQueueQueryData>(dashboardKeys.callQueue)
-        : undefined;
-
-    if (action !== "open_in_inbox") {
-      const meName =
-        staffList.find((s) => s.id === currentUserId)?.name || "You";
-      const targetStaff = extra?.targetStaffId
-        ? staffList.find((s) => s.id === extra.targetStaffId)
-        : undefined;
-      queryClient.setQueryData<CallQueueQueryData>(
-        dashboardKeys.callQueue,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                items: prev.items.map((item) => {
-                  if (item.id !== id) return item;
-                  if (action === "pick_up") {
-                    return {
-                      ...item,
-                      status: "IN_PROGRESS",
-                      assignedStaffId: currentUserId || item.assignedStaffId,
-                      assignedStaffName: currentUserId
-                        ? meName
-                        : item.assignedStaffName,
-                      pickedUpAt: new Date().toISOString(),
-                    };
-                  }
-                  if (action === "resolve") {
-                    return {
-                      ...item,
-                      status: "RESOLVED",
-                      resolvedAt: new Date().toISOString(),
-                    };
-                  }
-                  if (action === "reopen") {
-                    return {
-                      ...item,
-                      status: "PENDING",
-                      resolvedAt: null,
-                    };
-                  }
-                  if (action === "reassign") {
-                    return {
-                      ...item,
-                      assignedStaffId: extra?.targetStaffId || null,
-                      assignedStaffName: targetStaff?.name || item.assignedStaffName,
-                      status: item.status === "RESOLVED" ? "PENDING" : "IN_PROGRESS",
-                    };
-                  }
-                  return item;
-                }),
-              }
-            : prev
-      );
-      notify(
-        action === "pick_up"
-          ? "Claimed and moved to In Progress."
-          : action === "resolve"
-          ? "Marked as Resolved."
-          : action === "reopen"
-          ? "Reopened call query."
-          : "Updated teammate assignment."
-      );
-    }
-
-    setBusyId(id);
-    try {
-      const res = await fetch("/api/call-queue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, id, ...(extra || {}) }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
+      setBusyId(id);
+      try {
+        const res = await fetch("/api/call-queue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, id, ...(extra || {}) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          if (previousData) {
+            queryClient.setQueryData(dashboardKeys.callQueue, previousData);
+          }
+          notify(data.error || "Action failed.");
+          if (res.status === 409) {
+            await loadQueue(true);
+          }
+          return;
+        }
+        if (action === "open_in_inbox" && data.conversationId) {
+          router.push(
+            `/dashboard/inbox?chat=${encodeURIComponent(data.conversationId)}`
+          );
+          return;
+        }
+        void loadQueue(true);
+      } catch {
         if (previousData) {
           queryClient.setQueryData(dashboardKeys.callQueue, previousData);
         }
-        notify(data.error || "Action failed.");
-        if (res.status === 409) {
-          await loadQueue(true);
-        }
-        return;
+        notify("Network error while updating call query. Please try again.");
+      } finally {
+        setBusyId(null);
       }
-      if (action === "open_in_inbox" && data.conversationId) {
-        router.push(
-          `/dashboard/inbox?chat=${encodeURIComponent(data.conversationId)}`
-        );
-        return;
-      }
-      void loadQueue(true);
-    } catch {
-      if (previousData) {
-        queryClient.setQueryData(dashboardKeys.callQueue, previousData);
-      }
-      notify("Network error while updating call query. Please try again.");
-    } finally {
-      setBusyId(null);
-    }
-  }
+    },
+    [currentUserId, loadQueue, notify, queryClient, router, staffList]
+  );
+
+  const handleCardAction = useCallback(
+    (
+      id: string,
+      action: "pick_up" | "resolve" | "reopen" | "open_in_inbox" | "reassign",
+      extra?: Record<string, string>
+    ) => {
+      void runItemAction(id, action, extra);
+    },
+    [runItemAction]
+  );
+
+  const normalizedSearch = useMemo(() => search.trim().toLowerCase(), [search]);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -393,25 +310,29 @@ export function CallQueueClient({
         if (item.status !== "RESOLVED") return false;
       }
 
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
+      if (normalizedSearch) {
         const hay =
           `${item.customerName} ${item.customerPhone} ${item.source} ${item.productTopic} ${item.notes} ${item.assignedStaffName} ${item.submittedByName}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (!hay.includes(normalizedSearch)) return false;
       }
       return true;
     });
-  }, [items, tab, search, currentUserId]);
+  }, [items, tab, normalizedSearch, currentUserId]);
 
   const counts = useMemo(() => {
-    const mine = items.filter(
-      (i) => i.assignedStaffId === currentUserId && i.status !== "RESOLVED"
-    ).length;
-    const pool = items.filter(
-      (i) => i.status === "PENDING" && !i.assignedStaffId
-    ).length;
-    const active = items.filter((i) => i.status !== "RESOLVED").length;
-    const resolved = items.filter((i) => i.status === "RESOLVED").length;
+    let mine = 0;
+    let pool = 0;
+    let active = 0;
+    let resolved = 0;
+    for (const i of items) {
+      if (i.status === "RESOLVED") {
+        resolved += 1;
+      } else {
+        active += 1;
+        if (i.assignedStaffId === currentUserId) mine += 1;
+        if (i.status === "PENDING" && !i.assignedStaffId) pool += 1;
+      }
+    }
     return { mine, pool, active, resolved, total: items.length };
   }, [items, currentUserId]);
 
@@ -474,32 +395,10 @@ export function CallQueueClient({
 
       {showIntake && (
         <CallIntakeSection
-          customerPhone={customerPhone}
-          setCustomerPhone={setCustomerPhone}
-          customerName={customerName}
-          setCustomerName={setCustomerName}
-          source={source}
-          setSource={setSource}
-          productTopic={productTopic}
-          setProductTopic={setProductTopic}
-          priority={priority}
-          setPriority={setPriority}
-          notes={notes}
-          setNotes={setNotes}
-          assignmentMode={assignmentMode}
-          setAssignmentMode={setAssignmentMode}
-          manualStaffId={manualStaffId}
-          setManualStaffId={setManualStaffId}
           staffList={staffList}
           rankedStaff={rankedStaff}
-          recordingUrl={recordingUrl}
-          recordingFileName={recordingFileName}
-          attachmentName={attachmentName}
-          uploadingAudio={uploadingAudio}
-          uploadingFile={uploadingFile}
-          submitting={submitting}
-          onUploadMedia={(f, kind) => void uploadMedia(f, kind)}
-          onSubmit={handleCreateDispatch}
+          onNotify={notify}
+          onCreated={handleQueueCreated}
         />
       )}
 
@@ -606,9 +505,7 @@ export function CallQueueClient({
                 currentUserId={currentUserId}
                 staffList={staffList}
                 busy={busyId === item.id}
-                onRunAction={(id, action, extra) =>
-                  void runItemAction(id, action, extra)
-                }
+                onRunAction={handleCardAction}
               />
             ))}
           </div>

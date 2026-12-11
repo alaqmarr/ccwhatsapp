@@ -27,7 +27,6 @@ function parseTags(raw: string): string[] {
 export function ContactDetailDrawer({
   drawerContactId,
   drawerDetail,
-  setDrawerDetail,
   drawerLoading,
   drawerError,
   savingDrawer,
@@ -40,7 +39,6 @@ export function ContactDetailDrawer({
 }: {
   drawerContactId: string;
   drawerDetail: Contact360Detail | null;
-  setDrawerDetail: React.Dispatch<React.SetStateAction<Contact360Detail | null>>;
   drawerLoading: boolean;
   drawerError: string;
   savingDrawer: boolean;
@@ -53,14 +51,27 @@ export function ContactDetailDrawer({
     name: string;
     conversationId?: string | null;
   }) => void;
-  onSave: (e: React.FormEvent, tagsOverride?: string[]) => Promise<void>;
+  onSave: (
+    e: React.FormEvent,
+    tagsOverride?: string[],
+    detailOverride?: Contact360Detail
+  ) => Promise<void>;
 }) {
-  const [tagsDraft, setTagsDraft] = useState<string>("");
+  const [localDetail, setLocalDetail] = useState<Contact360Detail | null>(
+    drawerDetail
+  );
+  const [tagsDraft, setTagsDraft] = useState<string>(
+    drawerDetail ? drawerDetail.tags.join(", ") : ""
+  );
+  const [visibleOrdersCount, setVisibleOrdersCount] = useState<number>(20);
+  const [visibleEnquiriesCount, setVisibleEnquiriesCount] = useState<number>(20);
 
   useEffect(() => {
+    setLocalDetail(drawerDetail);
     setTagsDraft(drawerDetail ? drawerDetail.tags.join(", ") : "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawerDetail?.id]);
+    setVisibleOrdersCount(20);
+    setVisibleEnquiriesCount(20);
+  }, [drawerDetail]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -74,10 +85,11 @@ export function ContactDetailDrawer({
 
   async function handleDrawerSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!drawerDetail) return;
+    if (!localDetail) return;
     const parsedTags = parseTags(tagsDraft);
-    setDrawerDetail({ ...drawerDetail, tags: parsedTags });
-    await onSave(e, parsedTags);
+    const nextDetail = { ...localDetail, tags: parsedTags };
+    setLocalDetail(nextDetail);
+    await onSave(e, parsedTags, nextDetail);
   }
 
   return (
@@ -144,7 +156,7 @@ export function ContactDetailDrawer({
               message={drawerError}
               onRetry={onRetry}
             />
-          ) : drawerDetail ? (
+          ) : localDetail ? (
             <>
               <div className="border border-neutral-200 rounded-xl bg-white grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-neutral-200">
                 <div className="p-3">
@@ -152,7 +164,7 @@ export function ContactDetailDrawer({
                     Total Orders
                   </div>
                   <div className="metric-value text-xl font-semibold text-neutral-900 mt-1">
-                    {drawerDetail.totalOrdersCount}
+                    {localDetail.totalOrdersCount}
                   </div>
                 </div>
                 <div className="p-3">
@@ -160,7 +172,7 @@ export function ContactDetailDrawer({
                     Order Value
                   </div>
                   <div className="metric-value text-xl font-semibold text-neutral-900 mt-1">
-                    ₹{drawerDetail.lifetimeValueInr.toLocaleString("en-IN")}
+                    ₹{localDetail.lifetimeValueInr.toLocaleString("en-IN")}
                   </div>
                 </div>
                 <div className="p-3">
@@ -168,8 +180,8 @@ export function ContactDetailDrawer({
                     Chat Status
                   </div>
                   <div className="text-xs font-semibold text-neutral-900 mt-1.5 truncate">
-                    {drawerDetail.conversation
-                      ? `${formatEnumLabel(drawerDetail.conversation.status)} (${drawerDetail.conversation.assignedTo})`
+                    {localDetail.conversation
+                      ? `${formatEnumLabel(localDetail.conversation.status)} (${localDetail.conversation.assignedTo})`
                       : "No thread yet"}
                   </div>
                 </div>
@@ -191,10 +203,10 @@ export function ContactDetailDrawer({
                       id="contact-drawer-name"
                       type="text"
                       required
-                      value={drawerDetail.name}
+                      value={localDetail.name}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           name: e.target.value,
                         })
                       }
@@ -212,10 +224,10 @@ export function ContactDetailDrawer({
                     <input
                       id="contact-drawer-email"
                       type="email"
-                      value={drawerDetail.email}
+                      value={localDetail.email}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           email: e.target.value,
                         })
                       }
@@ -233,10 +245,10 @@ export function ContactDetailDrawer({
                     <input
                       id="contact-drawer-company"
                       type="text"
-                      value={drawerDetail.companyName}
+                      value={localDetail.companyName}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           companyName: e.target.value,
                         })
                       }
@@ -254,10 +266,10 @@ export function ContactDetailDrawer({
                     <input
                       id="contact-drawer-designation"
                       type="text"
-                      value={drawerDetail.designation}
+                      value={localDetail.designation}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           designation: e.target.value,
                         })
                       }
@@ -274,10 +286,10 @@ export function ContactDetailDrawer({
                     </label>
                     <select
                       id="contact-drawer-org-type"
-                      value={drawerDetail.organizationType}
+                      value={localDetail.organizationType}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           organizationType: e.target.value,
                         })
                       }
@@ -300,10 +312,10 @@ export function ContactDetailDrawer({
                     </label>
                     <select
                       id="contact-drawer-stage"
-                      value={drawerDetail.stage}
+                      value={localDetail.stage}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           stage: e.target.value,
                         })
                       }
@@ -327,10 +339,10 @@ export function ContactDetailDrawer({
                     <input
                       id="contact-drawer-city"
                       type="text"
-                      value={drawerDetail.city}
+                      value={localDetail.city}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           city: e.target.value,
                         })
                       }
@@ -348,10 +360,10 @@ export function ContactDetailDrawer({
                     <input
                       id="contact-drawer-state"
                       type="text"
-                      value={drawerDetail.state}
+                      value={localDetail.state}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           state: e.target.value,
                         })
                       }
@@ -369,10 +381,10 @@ export function ContactDetailDrawer({
                     <input
                       id="contact-drawer-gst"
                       type="text"
-                      value={drawerDetail.gstNumber}
+                      value={localDetail.gstNumber}
                       onChange={(e) =>
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           gstNumber: e.target.value.toUpperCase(),
                         })
                       }
@@ -389,12 +401,12 @@ export function ContactDetailDrawer({
                     </label>
                     <select
                       id="contact-drawer-preferred-staff"
-                      value={drawerDetail.preferredStaffId || ""}
+                      value={localDetail.preferredStaffId || ""}
                       onChange={(e) => {
                         const sid = e.target.value;
                         const st = staffList.find((s) => s.id === sid);
-                        setDrawerDetail({
-                          ...drawerDetail,
+                        setLocalDetail({
+                          ...localDetail,
                           preferredStaffId: sid || null,
                           preferredStaffName: st?.name || "",
                         });
@@ -424,9 +436,9 @@ export function ContactDetailDrawer({
                     value={tagsDraft}
                     onChange={(e) => setTagsDraft(e.target.value)}
                     onBlur={() => {
-                      if (drawerDetail) {
-                        setDrawerDetail({
-                          ...drawerDetail,
+                      if (localDetail) {
+                        setLocalDetail({
+                          ...localDetail,
                           tags: parseTags(tagsDraft),
                         });
                       }
@@ -443,18 +455,18 @@ export function ContactDetailDrawer({
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {groups.map((g) => {
-                        const active = drawerDetail.groups.includes(g.id);
+                        const active = localDetail.groups.includes(g.id);
                         return (
                           <button
                             key={g.id}
                             type="button"
                             aria-pressed={active}
                             onClick={() =>
-                              setDrawerDetail({
-                                ...drawerDetail,
+                              setLocalDetail({
+                                ...localDetail,
                                 groups: active
-                                  ? drawerDetail.groups.filter((x) => x !== g.id)
-                                  : [...drawerDetail.groups, g.id],
+                                  ? localDetail.groups.filter((x) => x !== g.id)
+                                  : [...localDetail.groups, g.id],
                               })
                             }
                             className={`cc-btn cc-btn-sm min-h-[44px] sm:min-h-0 border cursor-pointer ${
@@ -481,10 +493,10 @@ export function ContactDetailDrawer({
                   <textarea
                     id="contact-drawer-notes"
                     rows={3}
-                    value={drawerDetail.notes}
+                    value={localDetail.notes}
                     onChange={(e) =>
-                      setDrawerDetail({
-                        ...drawerDetail,
+                      setLocalDetail({
+                        ...localDetail,
                         notes: e.target.value,
                       })
                     }
@@ -499,10 +511,10 @@ export function ContactDetailDrawer({
                   <input
                     id="contact-drawer-opt-in"
                     type="checkbox"
-                    checked={drawerDetail.optInMarketing}
+                    checked={localDetail.optInMarketing}
                     onChange={(e) =>
-                      setDrawerDetail({
-                        ...drawerDetail,
+                      setLocalDetail({
+                        ...localDetail,
                         optInMarketing: e.target.checked,
                       })
                     }
@@ -524,71 +536,94 @@ export function ContactDetailDrawer({
 
               <div className="pt-4 border-t border-neutral-200 space-y-2.5">
                 <div className="text-xs font-semibold text-neutral-600">
-                  Orders ({drawerDetail.orders.length})
+                  Orders ({localDetail.orders.length})
                 </div>
-                {drawerDetail.orders.length === 0 ? (
+                {localDetail.orders.length === 0 ? (
                   <p className="text-xs text-neutral-600">
                     No orders recorded for this contact yet.
                   </p>
                 ) : (
-                  <div className="divide-y divide-neutral-200 border-y border-neutral-200">
-                    {drawerDetail.orders.map((o) => (
-                      <div
-                        key={o.id}
-                        className="py-3 flex items-center justify-between gap-3 text-xs"
+                  <>
+                    <div className="divide-y divide-neutral-200 border-y border-neutral-200">
+                      {localDetail.orders.slice(0, visibleOrdersCount).map((o) => (
+                        <div
+                          key={o.id}
+                          className="py-3 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-mono font-semibold text-neutral-900">
+                              {o.orderNumber}
+                            </div>
+                            <div className="text-neutral-700 mt-0.5">
+                              {o.itemsSummary} (Qty: {o.quantity})
+                            </div>
+                            <div className="text-[11px] text-neutral-500 mt-0.5">
+                              {formatDateShort(o.orderedAt)} • {formatEnumLabel(o.fulfillmentStatus)}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-display text-sm font-bold text-neutral-900 tabular-nums">
+                              ₹{o.totalAmountInr.toLocaleString("en-IN")}
+                            </div>
+                            <div className="text-xs font-semibold text-emerald-700">
+                              {formatEnumLabel(o.paymentStatus)}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {localDetail.orders.length > visibleOrdersCount && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleOrdersCount((c) => c + 20)}
+                        className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer"
                       >
-                        <div>
-                          <div className="font-mono font-semibold text-neutral-900">
-                            {o.orderNumber}
-                          </div>
-                          <div className="text-neutral-700 mt-0.5">
-                            {o.itemsSummary} (Qty: {o.quantity})
-                          </div>
-                          <div className="text-[11px] text-neutral-500 mt-0.5">
-                            {formatDateShort(o.orderedAt)} • {formatEnumLabel(o.fulfillmentStatus)}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-display text-sm font-bold text-neutral-900 tabular-nums">
-                            ₹{o.totalAmountInr.toLocaleString("en-IN")}
-                          </div>
-                          <div className="text-xs font-semibold text-emerald-700">
-                            {formatEnumLabel(o.paymentStatus)}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                        Show more orders ({visibleOrdersCount} of {localDetail.orders.length})
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 
-              {drawerDetail.websiteEnquiries.length > 0 && (
+              {localDetail.websiteEnquiries.length > 0 && (
                 <div className="pt-4 border-t border-neutral-200 space-y-2.5">
                   <div className="text-xs font-semibold text-neutral-600">
-                    Website Enquiries ({drawerDetail.websiteEnquiries.length})
+                    Website Enquiries ({localDetail.websiteEnquiries.length})
                   </div>
                   <div className="divide-y divide-neutral-200 border-y border-neutral-200">
-                    {drawerDetail.websiteEnquiries.map((eq) => (
-                      <div
-                        key={eq.id}
-                        className="py-3 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between font-semibold text-neutral-900">
-                          <span>
-                            {eq.source.includes(".")
-                              ? eq.source
-                              : formatEnumLabel(eq.source)}
-                          </span>
-                          <span className="text-neutral-600 font-medium">
-                            {formatDateShort(eq.createdAt)}
-                          </span>
+                    {localDetail.websiteEnquiries
+                      .slice(0, visibleEnquiriesCount)
+                      .map((eq) => (
+                        <div
+                          key={eq.id}
+                          className="py-3 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between font-semibold text-neutral-900">
+                            <span>
+                              {eq.source.includes(".")
+                                ? eq.source
+                                : formatEnumLabel(eq.source)}
+                            </span>
+                            <span className="text-neutral-600 font-medium">
+                              {formatDateShort(eq.createdAt)}
+                            </span>
+                          </div>
+                          <p className="text-neutral-700 leading-relaxed">
+                            {eq.message}
+                          </p>
                         </div>
-                        <p className="text-neutral-700 leading-relaxed">
-                          {eq.message}
-                        </p>
-                      </div>
-                    ))}
+                      ))}
                   </div>
+                  {localDetail.websiteEnquiries.length > visibleEnquiriesCount && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleEnquiriesCount((c) => c + 20)}
+                      className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-0 cursor-pointer"
+                    >
+                      Show more enquiries ({visibleEnquiriesCount} of{" "}
+                      {localDetail.websiteEnquiries.length})
+                    </button>
+                  )}
                 </div>
               )}
             </>

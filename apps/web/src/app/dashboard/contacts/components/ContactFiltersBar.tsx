@@ -9,7 +9,7 @@ import {
   type ContactsPayload,
 } from "@/app/dashboard/contacts/types";
 
-export function ContactFiltersBar({
+export const ContactFiltersBar = React.memo(function ContactFiltersBar({
   searchQuery,
   setSearchQuery,
   stageFilter,
@@ -307,4 +307,4 @@ export function ContactFiltersBar({
       />
     </>
   );
-}
+});

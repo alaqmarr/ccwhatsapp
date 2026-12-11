@@ -5,7 +5,7 @@ import { CheckCircle2, Contact2, IndianRupee, Repeat2 } from "lucide-react";
 import { StatCardsSkeleton } from "@cc/ui";
 import type { ContactsPayload } from "@/app/dashboard/contacts/types";
 
-export function ContactsKpiRow({
+export const ContactsKpiRow = React.memo(function ContactsKpiRow({
   loading,
   data,
 }: {
@@ -89,4 +89,4 @@ export function ContactsKpiRow({
       </div>
     </div>
   );
-}
+});

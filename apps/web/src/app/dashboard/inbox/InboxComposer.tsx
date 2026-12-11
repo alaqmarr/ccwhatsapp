@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Badge } from "@astryxdesign/core/Badge";
 import type {
   StaffTaskScheduledAction,
@@ -45,12 +46,34 @@ import type {
 } from "@/lib/inbox-server-data";
 import { ComposerNonOwnerBanner } from "./ComposerNonOwnerBanner";
 import { ComposerToolbarAndBars } from "./ComposerToolbarAndBars";
-import { QuickQuotePopover } from "./QuickQuotePopover";
 import {
   SUPPORTED_INBOX_LANGUAGES,
   shouldRouteTextAsInternalNote,
   type CustomerDetectedLanguage,
 } from "./inbox-helpers";
+
+const QuickQuotePopover = dynamic(
+  () => import("./QuickQuotePopover").then((m) => m.QuickQuotePopover),
+  { ssr: false }
+);
+
+const NON_ENGLISH_LANGUAGES = SUPPORTED_INBOX_LANGUAGES.filter(
+  (l) => l.code !== "en"
+);
+
+const VoiceRecordingTimer = React.memo(function VoiceRecordingTimer() {
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setSecs((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const formatted = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  return (
+    <span className="font-mono tabular-nums text-neutral-600">{formatted}</span>
+  );
+});
 import {
   extractFilesFromClipboard,
   uploadChatFileToStage,
@@ -210,7 +233,6 @@ export const InboxComposer = React.memo(function InboxComposer({
   const [schedulingBusy, setSchedulingBusy] = useState(false);
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
-  const [recordSecs, setRecordSecs] = useState(0);
   const [recordStream, setRecordStream] = useState<MediaStream | null>(null);
   const [uploadingVoice, setUploadingVoice] = useState(false);
   const [activeQuickReplyIdx, setActiveQuickReplyIdx] = useState(0);
@@ -218,7 +240,6 @@ export const InboxComposer = React.memo(function InboxComposer({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingConvIdRef = useRef<string | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
-  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     setShowQuickQuote(false);
@@ -245,7 +266,6 @@ export const InboxComposer = React.memo(function InboxComposer({
 
   useEffect(() => {
     return () => {
-      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
         recorderRef.current.stop();
       }
@@ -280,19 +300,11 @@ export const InboxComposer = React.memo(function InboxComposer({
     dismissedQuickReplyFor === replyText ? [] : matchingQuickReplies;
 
   useEffect(() => {
-    setActiveQuickReplyIdx(0);
-    if (dismissedQuickReplyFor !== null && replyText !== dismissedQuickReplyFor) {
-      setDismissedQuickReplyFor(null);
-    }
-  }, [dismissedQuickReplyFor, matchingQuickReplies.length, replyText]);
-
-  useEffect(() => {
     if (
       recording &&
       recordingConvIdRef.current &&
       recordingConvIdRef.current !== activeConv.id
     ) {
-      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
       const rec = recorderRef.current;
       if (rec && rec.state !== "inactive") {
         rec.onstop = () => {
@@ -305,7 +317,6 @@ export const InboxComposer = React.memo(function InboxComposer({
       recordChunksRef.current = [];
       setRecordStream(null);
       setRecording(false);
-      setRecordSecs(0);
       onShowToast("Voice recording stopped when switching chats.");
     }
   }, [activeConv.id, onShowToast, recording]);
@@ -436,13 +447,6 @@ export const InboxComposer = React.memo(function InboxComposer({
     });
   };
 
-  const stopRecordingTimer = () => {
-    if (recordTimerRef.current) {
-      clearInterval(recordTimerRef.current);
-      recordTimerRef.current = null;
-    }
-  };
-
   const startVoiceRecording = async () => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       onShowToast("Voice recording is not supported in this browser.");
@@ -471,18 +475,12 @@ export const InboxComposer = React.memo(function InboxComposer({
       recorder.start();
       setRecordStream(stream);
       setRecording(true);
-      setRecordSecs(0);
-      stopRecordingTimer();
-      recordTimerRef.current = setInterval(() => {
-        setRecordSecs((s) => s + 1);
-      }, 1000);
     } catch {
       onShowToast("Allow microphone access to record a voice note.");
     }
   };
 
   const cancelVoiceRecording = () => {
-    stopRecordingTimer();
     const rec = recorderRef.current;
     if (rec && rec.state !== "inactive") {
       rec.onstop = () => {
@@ -495,11 +493,9 @@ export const InboxComposer = React.memo(function InboxComposer({
     recordChunksRef.current = [];
     setRecordStream(null);
     setRecording(false);
-    setRecordSecs(0);
   };
 
   const finishVoiceRecording = () => {
-    stopRecordingTimer();
     const rec = recorderRef.current;
     if (!rec || rec.state === "inactive") {
       setRecordStream(null);
@@ -527,7 +523,6 @@ export const InboxComposer = React.memo(function InboxComposer({
     recordingConvIdRef.current = null;
     setRecordStream(null);
     setRecording(false);
-    setRecordSecs(0);
   };
 
   const canSend =
@@ -536,9 +531,6 @@ export const InboxComposer = React.memo(function InboxComposer({
       (effectiveMode === "REPLY" || isAtNote) &&
         (stagedAttachment || (stagedAttachments && stagedAttachments.length > 0))
     );
-
-  const fmtRecTime = (secs: number) =>
-    `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 
   return (
     <>
@@ -875,10 +867,10 @@ export const InboxComposer = React.memo(function InboxComposer({
                       aria-label="Reply translation language"
                       value={customerLanguage.languageCode}
                       onChange={(e) => {
-                        const chosen = SUPPORTED_INBOX_LANGUAGES.find(
+                        const chosen = NON_ENGLISH_LANGUAGES.find(
                           (l) => l.code === e.target.value
                         );
-                        if (!chosen || chosen.code === "en") {
+                        if (!chosen) {
                           onSelectTargetLanguage(null);
                           return;
                         }
@@ -938,9 +930,7 @@ export const InboxComposer = React.memo(function InboxComposer({
                       <>
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
                         <span className="text-rose-700">Recording voice note</span>
-                        <span className="font-mono tabular-nums text-neutral-600">
-                          {fmtRecTime(recordSecs)}
-                        </span>
+                        <VoiceRecordingTimer />
                       </>
                     ) : (
                       <>
@@ -1348,6 +1338,10 @@ export const InboxComposer = React.memo(function InboxComposer({
                   people={mentionPeople}
                   value={replyText}
                   onChange={(v) => {
+                    setActiveQuickReplyIdx(0);
+                    if (dismissedQuickReplyFor !== null && v !== dismissedQuickReplyFor) {
+                      setDismissedQuickReplyFor(null);
+                    }
                     setReplyText(v);
                     if (v.trim() && effectiveMode === "REPLY" && onTypingActivity) {
                       onTypingActivity();

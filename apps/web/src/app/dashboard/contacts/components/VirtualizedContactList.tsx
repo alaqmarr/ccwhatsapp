@@ -10,6 +10,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { TableRowsSkeleton, WhatsAppLogoIcon } from "@cc/ui";
+import { useIsDesktopXl } from "@/lib/use-media-query";
 import {
   formatDateShort,
   sourceLabel,
@@ -19,8 +20,9 @@ import {
 
 const GRID_COLUMNS_CLASS =
   "grid grid-cols-[40px_minmax(160px,1.4fr)_minmax(165px,1.15fr)_minmax(145px,1.15fr)_110px_110px_110px_145px] items-start";
+const EMPTY_CONTACTS: ContactItem[] = [];
 
-export function VirtualizedContactList({
+export const VirtualizedContactList = React.memo(function VirtualizedContactList({
   loading,
   contacts,
   selectedIds,
@@ -56,6 +58,7 @@ export function VirtualizedContactList({
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [copiedPhone, setCopiedPhone] = useState<string>("");
+  const isDesktopXl = useIsDesktopXl();
 
   useEffect(() => {
     return () => {
@@ -75,7 +78,7 @@ export function VirtualizedContactList({
     }, 1500);
   };
 
-  const list = contacts ?? [];
+  const list = contacts ?? EMPTY_CONTACTS;
   const selectedSet = React.useMemo(() => new Set(selectedIds), [selectedIds]);
   const [mobileVisibleCount, setMobileVisibleCount] = useState(40);
 
@@ -140,9 +143,8 @@ export function VirtualizedContactList({
     return null;
   }
 
-  return (
-    <>
-      <div className="xl:hidden divide-y divide-neutral-200/80 max-h-[68vh] overflow-y-auto">
+  return !isDesktopXl ? (
+    <div className="divide-y divide-neutral-200/80 max-h-[68vh] overflow-y-auto">
         {mobileVisibleList.map((c) => {
           const st = stageMeta(c.stage);
           const checked = selectedSet.has(c.id);
@@ -255,12 +257,12 @@ export function VirtualizedContactList({
             </button>
           </div>
         )}
-      </div>
-
-      <div
-        ref={scrollParentRef}
-        className="hidden xl:block overflow-auto max-h-[68vh] min-h-[320px]"
-      >
+    </div>
+  ) : (
+    <div
+      ref={scrollParentRef}
+      className="overflow-auto max-h-[68vh] min-h-[320px]"
+    >
       <div className="min-w-[960px]">
         <div
           className={`${GRID_COLUMNS_CLASS} sticky top-0 z-10 bg-neutral-50/95 backdrop-blur-xs border-b border-neutral-200 text-xs font-semibold text-neutral-600`}
@@ -482,6 +484,5 @@ export function VirtualizedContactList({
         </div>
       </div>
     </div>
-    </>
   );
-}
+});

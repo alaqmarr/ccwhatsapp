@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
   StaffTaskScheduledAction,
@@ -54,9 +55,13 @@ import {
   type MessageAiTranslationData,
   type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
-import { MyLeadsChatWindow } from "./MyLeadsChatWindow";
 import type { MyLeadItem } from "@/lib/leads-types";
 import { inboxKeys } from "@/lib/inbox-queries";
+
+const MyLeadsChatWindow = dynamic(
+  () => import("./MyLeadsChatWindow").then((m) => m.MyLeadsChatWindow),
+  { ssr: false }
+);
 
 export const InboxConversationPane = React.memo(function InboxConversationPane({
   mobilePane,
@@ -378,6 +383,10 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   const autoTranscribedVoiceIdsRef = useRef<Set<string>>(new Set());
   const voiceSttUnavailableRef = useRef(false);
   const activeConvIdRef = useRef<string | null>(selectedId);
+  const translationsByMsgIdRef = useRef(translationsByMsgId);
+  translationsByMsgIdRef.current = translationsByMsgId;
+  const attachmentTranslationsByMsgIdRef = useRef(attachmentTranslationsByMsgId);
+  attachmentTranslationsByMsgIdRef.current = attachmentTranslationsByMsgId;
   activeConvIdRef.current = selectedId;
 
   const [otherViewers, setOtherViewers] = useState<HeaderPresenceViewer[]>([]);
@@ -635,6 +644,8 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   useEffect(() => {
     if (!selectedId || messages.length === 0) return;
     const convIdForReq = selectedId;
+    const currentBodyTranslations = translationsByMsgIdRef.current;
+    const currentAttTranslations = attachmentTranslationsByMsgIdRef.current;
     const pendingIds: string[] = [];
     const noteAttachmentCaptions: Record<string, string[]> = {};
     const requestKeys: string[] = [];
@@ -650,13 +661,13 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
       if (!isInbound && !isStaffNote && !isNonEnglishOutbound) continue;
 
       const savedBody =
-        translationsByMsgId[m.id] ||
+        currentBodyTranslations[m.id] ||
         (m.metadata?.aiTranslation as MessageAiTranslationData | undefined);
       const savedAttMap = {
         ...((m.metadata?.attachmentTranslations as
           | Record<string, MessageAiTranslationData>
           | undefined) || {}),
-        ...(attachmentTranslationsByMsgId[m.id] || {}),
+        ...(currentAttTranslations[m.id] || {}),
       };
 
       const bodyTextToCheck = isStaffNote
@@ -721,7 +732,9 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
-        if (activeConvIdRef.current !== convIdForReq) return;
+        if (controller.signal.aborted || activeConvIdRef.current !== convIdForReq) {
+          return;
+        }
         if (!data?.ok) return;
         const incoming = (data.translations || {}) as Record<
           string,
@@ -751,19 +764,24 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
       .catch(() => {})
       .finally(() => {
         clearTimeout(timeoutId);
-        if (activeConvIdRef.current !== convIdForReq) return;
+        if (controller.signal.aborted || activeConvIdRef.current !== convIdForReq) {
+          return;
+        }
         setTranslatingMsgIds((prev) => {
           const next = new Set(prev);
           for (const id of batch) next.delete(id);
           return next;
         });
       });
+
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, [
     selectedId,
     messages,
     detail?.sharedMediaVault,
-    translationsByMsgId,
-    attachmentTranslationsByMsgId,
     syncTranslationsToQueryCache,
   ]);
 
@@ -1303,6 +1321,15 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   }, [messages, chatSearchQuery]);
 
   const searchHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (searchHighlightTimerRef.current) {
+        clearTimeout(searchHighlightTimerRef.current);
+        searchHighlightTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const jumpToSearchMatch = useCallback(
     (idx: number) => {

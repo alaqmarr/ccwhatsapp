@@ -219,6 +219,8 @@ export function CataloguePickerTab({
                             <img
                               src={v.imageUrl}
                               alt={v.name}
+                              loading="lazy"
+                              decoding="async"
                               className="w-8 h-8 rounded object-cover border border-neutral-200 bg-white shrink-0"
                             />
                           )}
@@ -263,6 +265,8 @@ export function CataloguePickerTab({
                           <img
                             src={imgUrl}
                             alt={`Photo ${idx + 2}`}
+                            loading="lazy"
+                            decoding="async"
                             className="w-8 h-8 rounded object-cover border border-neutral-200 bg-white"
                           />
                           <span>Photo {idx + 2}</span>

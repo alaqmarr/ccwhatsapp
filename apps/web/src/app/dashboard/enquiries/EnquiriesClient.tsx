@@ -32,6 +32,15 @@ const EnquiryDetailPane = dynamic(() => import("./EnquiryDetailPane"), {
   ),
 });
 
+const EMPTY_ENQUIRIES: EcosystemEnquiry[] = [];
+const EMPTY_STATS: EnquiriesStats = {
+  total: 0,
+  newCount: 0,
+  repliedCount: 0,
+  ccCount: 0,
+  ce53Count: 0,
+};
+
 export function EnquiriesClient({
   initialData,
 }: {
@@ -46,16 +55,10 @@ export function EnquiriesClient({
   });
   const refetchEnquiries = enquiriesQuery.refetch;
   const enquiries = useMemo(
-    () => enquiriesQuery.data?.enquiries ?? [],
+    () => enquiriesQuery.data?.enquiries ?? EMPTY_ENQUIRIES,
     [enquiriesQuery.data?.enquiries]
   );
-  const stats: EnquiriesStats = enquiriesQuery.data?.stats ?? {
-    total: 0,
-    newCount: 0,
-    repliedCount: 0,
-    ccCount: 0,
-    ce53Count: 0,
-  };
+  const stats: EnquiriesStats = enquiriesQuery.data?.stats ?? EMPTY_STATS;
   const bridgeHealth = useMemo(() => {
     const bh = enquiriesQuery.data?.bridgeHealth;
     return bh
@@ -142,10 +145,6 @@ export function EnquiriesClient({
     );
   }, [brandFilter, statusFilter, searchQuery]);
 
-  const [replyText, setReplyText] = useState("");
-  const [pendingAiDraft, setPendingAiDraft] = useState<string | null>(null);
-  const [customTone, setCustomTone] = useState("");
-  const [aiDrafting, setAiDrafting] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [sendingChannel, setSendingChannel] = useState<
     "EMAIL" | "WHATSAPP" | "BOTH" | null
@@ -192,18 +191,22 @@ export function EnquiriesClient({
     };
   }, [queryClient]);
 
+  const normalizedSearch = useMemo(
+    () => searchQuery.trim().toLowerCase(),
+    [searchQuery]
+  );
+
   const filteredEnquiries = useMemo(() => {
     return enquiries.filter((e) => {
       if (brandFilter !== "ALL" && e.brand !== brandFilter) return false;
       if (statusFilter !== "ALL" && e.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
+      if (normalizedSearch) {
         const blob = `${e.customerName} ${e.customerEmail} ${e.customerPhone} ${e.productName} ${e.source} ${e.message} ${e.lastReplyText}`.toLowerCase();
-        if (!blob.includes(q)) return false;
+        if (!blob.includes(normalizedSearch)) return false;
       }
       return true;
     });
-  }, [enquiries, brandFilter, statusFilter, searchQuery]);
+  }, [enquiries, brandFilter, statusFilter, normalizedSearch]);
 
   const selectedEnquiry = useMemo(
     () =>
@@ -214,57 +217,8 @@ export function EnquiriesClient({
     [filteredEnquiries, enquiries, selectedId]
   );
 
-  useEffect(() => {
-    setPendingAiDraft(null);
-    setBanner(null);
-    if (selectedEnquiry?.aiSuggestedReply && !selectedEnquiry.lastReplyText) {
-      setReplyText(selectedEnquiry.aiSuggestedReply);
-    } else {
-      setReplyText("");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedEnquiry?.id]);
-
-  async function handleDraftWithAcrio(toneInstruction?: string) {
-    if (!selectedEnquiry) return;
-    setAiDrafting(true);
-    setBanner(null);
-    try {
-      const res = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "draft_ai_reply",
-          id: selectedEnquiry.id,
-          brand: selectedEnquiry.brand,
-          customerName: selectedEnquiry.customerName,
-          customerEmail: selectedEnquiry.customerEmail,
-          customerPhone: selectedEnquiry.customerPhone,
-          productName: selectedEnquiry.productName,
-          message: selectedEnquiry.message,
-          customTone: toneInstruction || customTone,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok && data.draftEmailReply) {
-        setPendingAiDraft(data.draftEmailReply);
-      } else {
-        setBanner({
-          type: "error",
-          text: data?.error || "Could not generate ACRIO draft right now.",
-        });
-      }
-    } catch {
-      setBanner({
-        type: "error",
-        text: "Network error while contacting ACRIO reply assistant.",
-      });
-    } finally {
-      setAiDrafting(false);
-    }
-  }
-
-  async function handleToggleClaim(enq: EcosystemEnquiry, unclaim: boolean) {
+  const handleToggleClaim = useCallback(
+    async (enq: EcosystemEnquiry, unclaim: boolean) => {
     const prevData =
       queryClient.getQueryData<EnquiriesInitialData>(dashboardKeys.enquiries);
     queryClient.setQueryData<EnquiriesInitialData>(
@@ -335,99 +289,105 @@ export function EnquiriesClient({
         type: "error",
         text: "Network error while updating enquiry claim.",
       });
-    } finally {
-      setClaimingId(null);
-    }
-  }
+      } finally {
+        setClaimingId(null);
+      }
+    },
+    [queryClient]
+  );
 
-  async function handleSendReply(channel: "EMAIL" | "WHATSAPP" | "BOTH") {
-    if (!selectedEnquiry) return;
-    const text = replyText.trim();
-    if (!text) {
-      setBanner({
-        type: "error",
-        text: "Please enter or confirm a reply message before sending.",
-      });
-      return;
-    }
-
-    const prevData =
-      queryClient.getQueryData<EnquiriesInitialData>(dashboardKeys.enquiries);
-    const wasNew = selectedEnquiry.status === "New";
-    const targetId = selectedEnquiry.id;
-    const targetName = selectedEnquiry.customerName;
-
-    queryClient.setQueryData<EnquiriesInitialData>(
-      dashboardKeys.enquiries,
-      (prev) =>
-        prev
-          ? {
-              ...prev,
-              stats: wasNew
-                ? {
-                    ...prev.stats,
-                    newCount: Math.max(0, prev.stats.newCount - 1),
-                    repliedCount: prev.stats.repliedCount + 1,
-                  }
-                : prev.stats,
-              enquiries: prev.enquiries.map((item) =>
-                item.id === targetId
-                  ? {
-                      ...item,
-                      status: "Replied",
-                      lastReplyText: text,
-                      lastReplyChannel: channel,
-                      repliedAt: new Date().toISOString(),
-                    }
-                  : item
-              ),
-            }
-          : prev
-    );
-
-    setSendingChannel(channel);
-    setBanner(null);
-    try {
-      const res = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send_reply",
-          id: targetId,
-          replyMessage: text,
-          channel,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok) {
-        const updated: EcosystemEnquiry | undefined = data.enquiry;
-        if (updated) {
-          queryClient.setQueryData<EnquiriesInitialData>(
-            dashboardKeys.enquiries,
-            (prev) =>
-              prev
-                ? {
-                    ...prev,
-                    enquiries: prev.enquiries.map((item) =>
-                      item.id === updated.id ? updated : item
-                    ),
-                  }
-                : prev
-          );
-        }
-        const channelDesc =
-          channel === "BOTH"
-            ? "Email & WhatsApp"
-            : channel === "WHATSAPP"
-            ? "WhatsApp"
-            : "Email";
+  const handleSendReply = useCallback(
+    async (
+      channel: "EMAIL" | "WHATSAPP" | "BOTH",
+      replyMessage: string
+    ): Promise<boolean> => {
+      if (!selectedEnquiry) return false;
+      const text = replyMessage.trim();
+      if (!text) {
         setBanner({
-          type: "success",
-          text: `Reply sent to ${targetName} via ${channelDesc} and synced across Classic Concepts, Classic Edge 53 & WhatsApp Chats!`,
+          type: "error",
+          text: "Please enter or confirm a reply message before sending.",
         });
-        setReplyText("");
-        void loadEnquiries(false);
-      } else {
+        return false;
+      }
+
+      const prevData =
+        queryClient.getQueryData<EnquiriesInitialData>(dashboardKeys.enquiries);
+      const wasNew = selectedEnquiry.status === "New";
+      const targetId = selectedEnquiry.id;
+      const targetName = selectedEnquiry.customerName;
+
+      queryClient.setQueryData<EnquiriesInitialData>(
+        dashboardKeys.enquiries,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                stats: wasNew
+                  ? {
+                      ...prev.stats,
+                      newCount: Math.max(0, prev.stats.newCount - 1),
+                      repliedCount: prev.stats.repliedCount + 1,
+                    }
+                  : prev.stats,
+                enquiries: prev.enquiries.map((item) =>
+                  item.id === targetId
+                    ? {
+                        ...item,
+                        status: "Replied",
+                        lastReplyText: text,
+                        lastReplyChannel: channel,
+                        repliedAt: new Date().toISOString(),
+                      }
+                    : item
+                ),
+              }
+            : prev
+      );
+
+      setSendingChannel(channel);
+      setBanner(null);
+      try {
+        const res = await fetch("/api/enquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send_reply",
+            id: targetId,
+            replyMessage: text,
+            channel,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.ok) {
+          const updated: EcosystemEnquiry | undefined = data.enquiry;
+          if (updated) {
+            queryClient.setQueryData<EnquiriesInitialData>(
+              dashboardKeys.enquiries,
+              (prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      enquiries: prev.enquiries.map((item) =>
+                        item.id === updated.id ? updated : item
+                      ),
+                    }
+                  : prev
+            );
+          }
+          const channelDesc =
+            channel === "BOTH"
+              ? "Email & WhatsApp"
+              : channel === "WHATSAPP"
+              ? "WhatsApp"
+              : "Email";
+          setBanner({
+            type: "success",
+            text: `Reply sent to ${targetName} via ${channelDesc} and synced across Classic Concepts, Classic Edge 53 & WhatsApp Chats!`,
+          });
+          void loadEnquiries(false);
+          return true;
+        }
         if (prevData) {
           queryClient.setQueryData(dashboardKeys.enquiries, prevData);
         }
@@ -435,19 +395,49 @@ export function EnquiriesClient({
           type: "error",
           text: data?.error || "Failed to send reply. Please check settings.",
         });
+        return false;
+      } catch {
+        if (prevData) {
+          queryClient.setQueryData(dashboardKeys.enquiries, prevData);
+        }
+        setBanner({
+          type: "error",
+          text: "Network error while sending reply.",
+        });
+        return false;
+      } finally {
+        setSendingChannel(null);
       }
-    } catch {
-      if (prevData) {
-        queryClient.setQueryData(dashboardKeys.enquiries, prevData);
-      }
-      setBanner({
-        type: "error",
-        text: "Network error while sending reply.",
-      });
-    } finally {
-      setSendingChannel(null);
-    }
-  }
+    },
+    [loadEnquiries, queryClient, selectedEnquiry]
+  );
+
+  const handleSelectEnquiry = useCallback((id: string) => {
+    setSelectedId(id);
+    setMobileShowDetail(true);
+    syncUrlParams(
+      {
+        enquiry: id,
+        pane:
+          typeof window !== "undefined" && window.innerWidth < 1024
+            ? "detail"
+            : null,
+      },
+      "push"
+    );
+  }, []);
+
+  const handleMobileBack = useCallback(() => {
+    setMobileShowDetail(false);
+    syncUrlParams({ pane: null }, "replace");
+  }, []);
+
+  const handleToggleClaimCb = useCallback(
+    (enq: EcosystemEnquiry, unclaim: boolean) => {
+      void handleToggleClaim(enq, unclaim);
+    },
+    [handleToggleClaim]
+  );
 
   return (
     <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 bg-neutral-50 text-neutral-900">
@@ -522,42 +512,19 @@ export function EnquiriesClient({
           filteredEnquiries={filteredEnquiries}
           selectedEnquiryId={selectedEnquiry?.id ?? null}
           mobileHidden={mobileShowDetail}
-          onSelectEnquiry={(id) => {
-            setSelectedId(id);
-            setMobileShowDetail(true);
-            syncUrlParams(
-              {
-                enquiry: id,
-                pane:
-                  typeof window !== "undefined" && window.innerWidth < 1024
-                    ? "detail"
-                    : null,
-              },
-              "push"
-            );
-          }}
+          onSelectEnquiry={handleSelectEnquiry}
         />
 
         <EnquiryDetailPane
           selectedEnquiry={selectedEnquiry}
           mobileVisible={mobileShowDetail}
-          onMobileBack={() => {
-            setMobileShowDetail(false);
-            syncUrlParams({ pane: null }, "replace");
-          }}
-          replyText={replyText}
-          setReplyText={setReplyText}
-          pendingAiDraft={pendingAiDraft}
-          setPendingAiDraft={setPendingAiDraft}
-          customTone={customTone}
-          setCustomTone={setCustomTone}
-          aiDrafting={aiDrafting}
+          onMobileBack={handleMobileBack}
           claiming={claimingId === selectedEnquiry?.id}
           sendingChannel={sendingChannel}
           banner={banner}
-          onToggleClaim={(enq, unclaim) => void handleToggleClaim(enq, unclaim)}
-          onDraftWithAcrio={(tone) => void handleDraftWithAcrio(tone)}
-          onSendReply={(ch) => void handleSendReply(ch)}
+          onSetBanner={setBanner}
+          onToggleClaim={handleToggleClaimCb}
+          onSendReply={handleSendReply}
         />
       </div>
     </div>
