@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { AlertCircle, Check, Loader2, Truck, X } from "lucide-react";
@@ -86,26 +86,37 @@ export function OrderDetailModal({
     return () => window.cancelAnimationFrame(raf);
   }, [order?.id]);
 
+  const approvedTemplateSet = useMemo(() => {
+    const next = new Set<string>();
+    for (const t of approvedTemplates ?? []) {
+      const name = t.name?.trim().toLowerCase();
+      if (name) next.add(name);
+    }
+    return next;
+  }, [approvedTemplates]);
+
+  const escapeStateRef = useRef({ onClose, saving });
+  escapeStateRef.current = { onClose, saving };
+  const isOpen = Boolean(order);
+
   useEffect(() => {
-    if (!order) return;
+    if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
+      if (e.key === "Escape" && !escapeStateRef.current.saving) {
+        escapeStateRef.current.onClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [order, saving, onClose]);
+  }, [isOpen]);
 
   if (!order) return null;
 
   const activeStageKey = normalizeStageKey(orderstatus);
   const initialStageKey = normalizeStageKey(order.orderstatus || "pending");
   const mappedTemplateName = getMappedTemplateNameForOrderStage(orderstatus);
-  const isMappedTemplateApproved = Boolean(
-    approvedTemplates?.some(
-      (t) => t.name.trim().toLowerCase() === mappedTemplateName.toLowerCase()
-    )
+  const isMappedTemplateApproved = approvedTemplateSet.has(
+    mappedTemplateName.toLowerCase()
   );
   const activeStepIdx = Math.max(
     0,

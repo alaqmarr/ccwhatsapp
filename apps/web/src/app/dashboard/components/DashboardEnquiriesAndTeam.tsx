@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Mail, Trophy } from "lucide-react";
 import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
+import { useIsDesktopMd } from "@/lib/use-media-query";
 import { Panel } from "./DashboardPrimitives";
 import { ago, fmtDuration, type Metrics, type RecentEnquiry } from "./types";
 
@@ -26,7 +27,7 @@ function formatRoleLabel(role: string): string {
   }
 }
 
-export function DashboardEnquiriesAndTeam({
+export const DashboardEnquiriesAndTeam = React.memo(function DashboardEnquiriesAndTeam({
   recentEnquiries,
   websiteEnquiriesTotal,
   canSeeTeam,
@@ -39,6 +40,7 @@ export function DashboardEnquiriesAndTeam({
   team: Metrics[];
   viewerId: string;
 }) {
+  const isDesktopMd = useIsDesktopMd();
   return (
     <>
       {/* Website Enquiries across Classic Concepts & Classic Edge 53 */}
@@ -112,79 +114,82 @@ export function DashboardEnquiriesAndTeam({
       {/* Team performance: placed directly inside the main column to use vertical space cleanly */}
       {canSeeTeam && (
         <Panel title="Team performance" icon={<Trophy className="w-4 h-4 text-amber-600" />}>
-          <div className="md:hidden divide-y divide-neutral-100">
-            {team.map((t) => (
-              <div
-                key={t.staffId}
-                className={`p-3.5 space-y-2 ${t.staffId === viewerId ? "bg-emerald-50/40" : ""}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-neutral-900 truncate">{t.name}</div>
-                    <div className="text-[11px] text-neutral-600">{formatRoleLabel(t.role)}</div>
-                  </div>
-                  <span className="text-[11px] font-semibold text-[#008069] tabular-nums shrink-0">
-                    {t.openChats} open
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-[11px] text-neutral-600">
-                  <div>
-                    <div className="text-neutral-500">Today / 30d</div>
-                    <div className="font-semibold text-neutral-900 tabular-nums">
-                      {t.resolvedToday} / {t.resolved30d}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-neutral-500">Avg 1st reply</div>
-                    <div className="font-semibold text-neutral-900 tabular-nums">
-                      {fmtDuration(t.avgFirstResponseSec)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-neutral-500">Replies 7d / Calls</div>
-                    <div className="font-semibold text-neutral-900 tabular-nums">
-                      {t.replies7d} / {t.callbacksDone30d}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-xs min-w-[540px]">
-              <thead>
-                <tr className="text-left text-xs text-neutral-600 bg-neutral-50">
-                  <th className="px-3.5 py-2 font-semibold">Teammate</th>
-                  <th className="px-2 py-2 font-semibold text-right">Open</th>
-                  <th className="px-2 py-2 font-semibold text-right">Today</th>
-                  <th className="px-2 py-2 font-semibold text-right">30d</th>
-                  <th className="px-2 py-2 font-semibold text-right">Avg 1st reply</th>
-                  <th className="px-2 py-2 font-semibold text-right">Replies 7d</th>
-                  <th className="px-2 py-2 font-semibold text-right">Assigned</th>
-                  <th className="px-3.5 py-2 font-semibold text-right">Calls</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100">
-                {team.map((t) => (
-                  <tr key={t.staffId} className={t.staffId === viewerId ? "bg-emerald-50/40" : ""}>
-                    <td className="px-3.5 py-2">
-                      <div className="font-semibold text-neutral-900">{t.name}</div>
+          {!isDesktopMd ? (
+            <div className="divide-y divide-neutral-100">
+              {team.map((t) => (
+                <div
+                  key={t.staffId}
+                  className={`p-3.5 space-y-2 ${t.staffId === viewerId ? "bg-emerald-50/40" : ""}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-neutral-900 truncate">{t.name}</div>
                       <div className="text-[11px] text-neutral-600">{formatRoleLabel(t.role)}</div>
-                    </td>
-                    <td className="px-2 py-2 text-right tabular-nums">{t.openChats}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{t.resolvedToday}</td>
-                    <td className="px-2 py-2 text-right tabular-nums font-semibold">{t.resolved30d}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{fmtDuration(t.avgFirstResponseSec)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{t.replies7d}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{t.assignments30d}</td>
-                    <td className="px-3.5 py-2 text-right tabular-nums">{t.callbacksDone30d}</td>
+                    </div>
+                    <span className="text-[11px] font-semibold text-[#008069] tabular-nums shrink-0">
+                      {t.openChats} open
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-[11px] text-neutral-600">
+                    <div>
+                      <div className="text-neutral-500">Today / 30d</div>
+                      <div className="font-semibold text-neutral-900 tabular-nums">
+                        {t.resolvedToday} / {t.resolved30d}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-neutral-500">Avg 1st reply</div>
+                      <div className="font-semibold text-neutral-900 tabular-nums">
+                        {fmtDuration(t.avgFirstResponseSec)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-neutral-500">Replies 7d / Calls</div>
+                      <div className="font-semibold text-neutral-900 tabular-nums">
+                        {t.replies7d} / {t.callbacksDone30d}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs min-w-[540px]">
+                <thead>
+                  <tr className="text-left text-xs text-neutral-600 bg-neutral-50">
+                    <th className="px-3.5 py-2 font-semibold">Teammate</th>
+                    <th className="px-2 py-2 font-semibold text-right">Open</th>
+                    <th className="px-2 py-2 font-semibold text-right">Today</th>
+                    <th className="px-2 py-2 font-semibold text-right">30d</th>
+                    <th className="px-2 py-2 font-semibold text-right">Avg 1st reply</th>
+                    <th className="px-2 py-2 font-semibold text-right">Replies 7d</th>
+                    <th className="px-2 py-2 font-semibold text-right">Assigned</th>
+                    <th className="px-3.5 py-2 font-semibold text-right">Calls</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {team.map((t) => (
+                    <tr key={t.staffId} className={t.staffId === viewerId ? "bg-emerald-50/40" : ""}>
+                      <td className="px-3.5 py-2">
+                        <div className="font-semibold text-neutral-900">{t.name}</div>
+                        <div className="text-[11px] text-neutral-600">{formatRoleLabel(t.role)}</div>
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums">{t.openChats}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{t.resolvedToday}</td>
+                      <td className="px-2 py-2 text-right tabular-nums font-semibold">{t.resolved30d}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{fmtDuration(t.avgFirstResponseSec)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{t.replies7d}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{t.assignments30d}</td>
+                      <td className="px-3.5 py-2 text-right tabular-nums">{t.callbacksDone30d}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Panel>
       )}
     </>
   );
-}
+});

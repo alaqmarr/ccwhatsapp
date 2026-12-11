@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import {
@@ -80,13 +80,21 @@ export function PricingClient({
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>("");
+  const fetchControllerRef = useRef<AbortController | null>(null);
 
   const loadPricing = useCallback(async () => {
+    fetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    fetchControllerRef.current = controller;
     setRefreshing(true);
     setLoadError("");
     try {
-      const res = await fetch("/api/pricing", { cache: "no-store" });
+      const res = await fetch("/api/pricing", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const json = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
       if (res.ok && json.ok) {
         setData(json);
       } else {
@@ -94,13 +102,16 @@ export function PricingClient({
           json.error || "Could not load cost breakdown right now."
         );
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setLoadError(
         "Network error while loading cost breakdown. Click Try Again."
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -108,6 +119,9 @@ export function PricingClient({
     if (!initialData) {
       void loadPricing();
     }
+    return () => {
+      fetchControllerRef.current?.abort();
+    };
   }, [initialData, loadPricing]);
 
   if (loading && !data) {

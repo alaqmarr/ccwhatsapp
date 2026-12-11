@@ -488,11 +488,18 @@ export function InboxClient({
       {
         tab: audienceTab === "STAFF_ADMIN" ? "staff" : null,
         filter: quickFilter !== defaultFilter ? quickFilter : null,
-        q: searchQuery.trim() || null,
       },
       "replace"
     );
-  }, [audienceTab, canUseChatFilters, quickFilter, searchQuery]);
+  }, [audienceTab, canUseChatFilters, quickFilter]);
+
+  useEffect(() => {
+    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: searchQuery.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     const onOpenChat = (ev: Event) => {

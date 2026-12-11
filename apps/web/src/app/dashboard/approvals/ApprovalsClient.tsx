@@ -239,27 +239,34 @@ export function ApprovalsClient({
     }
   }
 
-  const pendingAccounts = useMemo(
-    () => accounts.filter((a) => a.status === "PENDING_APPROVAL"),
-    [accounts]
-  );
-
-  const otherAccounts = useMemo(
-    () => accounts.filter((a) => a.status !== "PENDING_APPROVAL"),
-    [accounts]
-  );
-
-  const counts = useMemo(() => {
-    return {
-      ALL: otherAccounts.length,
-      ACTIVE: otherAccounts.filter((a) => a.status === "ACTIVE").length,
-      REJECTED: otherAccounts.filter((a) => a.status === "REJECTED").length,
-      SUSPENDED: otherAccounts.filter((a) => a.status === "SUSPENDED").length,
-      UNVERIFIED_EMAIL: otherAccounts.filter(
-        (a) => a.status === "UNVERIFIED_EMAIL"
-      ).length,
+  const { pendingAccounts, counts, otherAccounts } = useMemo(() => {
+    const pending: StaffAccountItem[] = [];
+    const others: StaffAccountItem[] = [];
+    const c = {
+      ALL: 0,
+      ACTIVE: 0,
+      REJECTED: 0,
+      SUSPENDED: 0,
+      UNVERIFIED_EMAIL: 0,
     };
-  }, [otherAccounts]);
+    for (const acc of accounts) {
+      if (acc.status === "PENDING_APPROVAL") {
+        pending.push(acc);
+      } else {
+        others.push(acc);
+        c.ALL += 1;
+        if (acc.status === "ACTIVE") c.ACTIVE += 1;
+        else if (acc.status === "REJECTED") c.REJECTED += 1;
+        else if (acc.status === "SUSPENDED") c.SUSPENDED += 1;
+        else if (acc.status === "UNVERIFIED_EMAIL") c.UNVERIFIED_EMAIL += 1;
+      }
+    }
+    return { pendingAccounts: pending, otherAccounts: others, counts: c };
+  }, [accounts]);
+
+  const handleChangeRoleDraft = useCallback((id: string, role: UserRole) => {
+    setRoleDrafts((prev) => ({ ...prev, [id]: role }));
+  }, []);
 
   const filteredDirectory = useMemo(() => {
     if (statusFilter === "ALL") return otherAccounts;
@@ -426,7 +433,7 @@ export function ApprovalsClient({
         setStatusFilter={setStatusFilter}
         viewerRole={viewerRole}
         roleDrafts={roleDrafts}
-        setRoleDrafts={setRoleDrafts}
+        onChangeRoleDraft={handleChangeRoleDraft}
         busyId={busyId}
         onRetry={() => void loadAccounts()}
         onDecision={(id, decision) => void handleDecision(id, decision)}

@@ -9,8 +9,10 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ next?: string }>;
 }) {
-  const { setup, user } = await getAppBootContext();
-  const params = await searchParams;
+  const [{ setup, user }, params] = await Promise.all([
+    getAppBootContext(),
+    searchParams,
+  ]);
   const rawNext = String(params?.next || "").trim();
   const safeNext =
     rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";

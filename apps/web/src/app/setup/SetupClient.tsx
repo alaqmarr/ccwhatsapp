@@ -138,7 +138,7 @@ export function SetupClient({
 
   const webhookUrl = `${WHATSAPP_PUBLIC_ORIGIN}/api/webhooks/whatsapp`;
 
-  function copyValue(label: string, val: string) {
+  const copyValue = useCallback((label: string, val: string) => {
     try {
       void navigator.clipboard.writeText(val);
     } catch {
@@ -147,7 +147,14 @@ export function SetupClient({
     setCopied(label);
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     copyTimerRef.current = setTimeout(() => setCopied(""), 1800);
-  }
+  }, []);
+
+  const handleToggleStep = useCallback(
+    (key: keyof SetupStepsCompleted, checked: boolean) => {
+      setSteps((prev) => ({ ...prev, [key]: checked }));
+    },
+    []
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -358,9 +365,7 @@ export function SetupClient({
               mode={mode}
               onModeChange={setMode}
               steps={steps}
-              onToggleStep={(key, checked) =>
-                setSteps((prev) => ({ ...prev, [key]: checked }))
-              }
+              onToggleStep={handleToggleStep}
               businessPortfolioId={businessPortfolioId}
               onBusinessPortfolioIdChange={setBusinessPortfolioId}
               wabaId={wabaId}

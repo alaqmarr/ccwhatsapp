@@ -2,59 +2,67 @@ import React from "react";
 import type { AccountStatus, UserRole } from "@cc/rbac";
 import { normalizeWhatsAppDeliveryStatus } from "./helpers";
 
-export function RoleBadge({ role }: { role: UserRole }) {
-  const styles: Record<UserRole, string> = {
-    DEV: "bg-neutral-900 text-white border-neutral-900",
-    SUPERADMIN: "bg-amber-50 text-amber-900 border-amber-200/90",
-    MANAGER: "bg-teal-50 text-teal-900 border-teal-200/90",
-    ADMIN: "bg-sky-50 text-sky-800 border-sky-200/90",
-    STAFF: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
-    CLIENT: "bg-neutral-100 text-neutral-700 border-neutral-300",
-  };
-  const label: Record<UserRole, string> = {
-    DEV: "Dev · Superadmin",
-    SUPERADMIN: "Superadmin",
-    MANAGER: "Manager",
-    ADMIN: "Admin",
-    STAFF: "Staff",
-    CLIENT: "Client",
-  };
+const ROLE_BADGE_STYLES: Record<UserRole, string> = {
+  DEV: "bg-neutral-900 text-white border-neutral-900",
+  SUPERADMIN: "bg-amber-50 text-amber-900 border-amber-200/90",
+  MANAGER: "bg-teal-50 text-teal-900 border-teal-200/90",
+  ADMIN: "bg-sky-50 text-sky-800 border-sky-200/90",
+  STAFF: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
+  CLIENT: "bg-neutral-100 text-neutral-700 border-neutral-300",
+};
+
+const ROLE_BADGE_LABELS: Record<UserRole, string> = {
+  DEV: "Dev · Superadmin",
+  SUPERADMIN: "Superadmin",
+  MANAGER: "Manager",
+  ADMIN: "Admin",
+  STAFF: "Staff",
+  CLIENT: "Client",
+};
+
+const ACCOUNT_STATUS_STYLES: Record<AccountStatus, string> = {
+  ACTIVE: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
+  PENDING_APPROVAL: "bg-amber-50 text-amber-800 border-amber-200/90",
+  UNVERIFIED_EMAIL: "bg-neutral-100 text-neutral-700 border-neutral-300",
+  REJECTED: "bg-red-50 text-red-700 border-red-200/90",
+  SUSPENDED: "bg-red-50 text-red-800 border-red-200/90",
+};
+
+const ACCOUNT_STATUS_LABELS: Record<AccountStatus, string> = {
+  ACTIVE: "Active",
+  PENDING_APPROVAL: "Pending Approval",
+  UNVERIFIED_EMAIL: "Unverified",
+  REJECTED: "Declined",
+  SUSPENDED: "Paused",
+};
+
+export const RoleBadge = React.memo(function RoleBadge({ role }: { role: UserRole }) {
   return (
     <span
       className={`cc-pill cc-pill-sm text-[11px] font-semibold border ${
-        styles[role] || styles.STAFF
+        ROLE_BADGE_STYLES[role] || ROLE_BADGE_STYLES.STAFF
       }`}
     >
-      <span>{label[role] || role}</span>
+      <span>{ROLE_BADGE_LABELS[role] || role}</span>
     </span>
   );
-}
+});
 
-export function AccountStatusBadge({ status }: { status: AccountStatus }) {
-  const styles: Record<AccountStatus, string> = {
-    ACTIVE: "bg-[#e8f5f0] text-[#008069] border-emerald-200/90",
-    PENDING_APPROVAL: "bg-amber-50 text-amber-800 border-amber-200/90",
-    UNVERIFIED_EMAIL: "bg-neutral-100 text-neutral-700 border-neutral-300",
-    REJECTED: "bg-red-50 text-red-700 border-red-200/90",
-    SUSPENDED: "bg-red-50 text-red-800 border-red-200/90",
-  };
-  const labels: Record<AccountStatus, string> = {
-    ACTIVE: "Active",
-    PENDING_APPROVAL: "Pending Approval",
-    UNVERIFIED_EMAIL: "Unverified",
-    REJECTED: "Declined",
-    SUSPENDED: "Paused",
-  };
+export const AccountStatusBadge = React.memo(function AccountStatusBadge({
+  status,
+}: {
+  status: AccountStatus;
+}) {
   return (
     <span
-      className={`cc-pill cc-pill-sm text-[11px] font-semibold border ${styles[status]}`}
+      className={`cc-pill cc-pill-sm text-[11px] font-semibold border ${ACCOUNT_STATUS_STYLES[status]}`}
     >
-      <span>{labels[status]}</span>
+      <span>{ACCOUNT_STATUS_LABELS[status]}</span>
     </span>
   );
-}
+});
 
-export function MetricStatCard({
+export const MetricStatCard = React.memo(function MetricStatCard({
   label,
   value,
   subtext,
@@ -77,13 +85,13 @@ export function MetricStatCard({
       )}
     </div>
   );
-}
+});
 
 // ============================================================================
 // ELEMENT-WISE LOADING FALLBACKS & ERROR RETRY STATES
 // ============================================================================
 
-export function SkeletonBlock({
+export const SkeletonBlock = React.memo(function SkeletonBlock({
   className = "",
   delayMs = 0,
   tone = "neutral",
@@ -99,7 +107,7 @@ export function SkeletonBlock({
       className={`${tone === "green" ? "cc-skeleton-green" : "cc-skeleton"} rounded-md ${className}`}
     />
   );
-}
+});
 
 export function StatCardsSkeleton({
   count = 4,
@@ -352,7 +360,7 @@ export function RightDrawerSkeleton() {
   );
 }
 
-export function ElementErrorState({
+export const ElementErrorState = React.memo(function ElementErrorState({
   title = "Could not load this section",
   message = "Please check your connection and try again.",
   onRetry,
@@ -394,13 +402,13 @@ export function ElementErrorState({
       )}
     </div>
   );
-}
+});
 
 // ============================================================================
 // WHATSAPP DELIVERY & READ TICKS (Single, Double Grey, Double Blue + Status Label)
 // ============================================================================
 
-export function WhatsAppMessageTicks({
+export const WhatsAppMessageTicks = React.memo(function WhatsAppMessageTicks({
   status,
   showLabel = true,
   size = 15,
@@ -543,4 +551,4 @@ export function WhatsAppMessageTicks({
       {showLabel && <span className="leading-none">{label}</span>}
     </span>
   );
-}
+});

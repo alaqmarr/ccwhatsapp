@@ -20,7 +20,7 @@ function formatHeatLabel(heat: string): string {
   }
 }
 
-export function DashboardLeadsAndCallbacks({
+export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndCallbacks({
   callRequests,
   busyCb,
   onMarkCallbackDone,
@@ -185,4 +185,4 @@ export function DashboardLeadsAndCallbacks({
       </Panel>
     </>
   );
-}
+});

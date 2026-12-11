@@ -78,13 +78,16 @@ export interface JustdialLeadsStats {
 }
 
 let justdialTableChecked = false;
+let justdialTablePromise: Promise<void> | null = null;
 
 export async function ensureJustdialLeadsTable(): Promise<void> {
   if (justdialTableChecked) return;
-  const crm = getRawLibSqlClient("crm_orders");
-  await crm.batch(
-    [
-      `CREATE TABLE IF NOT EXISTS justdial_leads (
+  if (justdialTablePromise) return justdialTablePromise;
+  justdialTablePromise = (async () => {
+    const crm = getRawLibSqlClient("crm_orders");
+    await crm.batch(
+      [
+        `CREATE TABLE IF NOT EXISTS justdial_leads (
         id TEXT PRIMARY KEY,
         leadid TEXT NOT NULL,
         leadtype TEXT NOT NULL DEFAULT '',
@@ -119,14 +122,22 @@ export async function ensureJustdialLeadsTable(): Promise<void> {
         received_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_jd_leadid ON justdial_leads (leadid)`,
-      `CREATE INDEX IF NOT EXISTS idx_jd_received ON justdial_leads (received_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS idx_jd_status ON justdial_leads (status, received_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS idx_jd_phone ON justdial_leads (normalized_phone)`,
-    ],
-    "write"
-  );
-  justdialTableChecked = true;
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_jd_leadid ON justdial_leads (leadid)`,
+        `CREATE INDEX IF NOT EXISTS idx_jd_received ON justdial_leads (received_at DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_jd_status ON justdial_leads (status, received_at DESC)`,
+        `CREATE INDEX IF NOT EXISTS idx_jd_phone ON justdial_leads (normalized_phone)`,
+      ],
+      "write"
+    );
+    justdialTableChecked = true;
+  })();
+  try {
+    await justdialTablePromise;
+  } finally {
+    if (!justdialTableChecked) {
+      justdialTablePromise = null;
+    }
+  }
 }
 
 function cleanStr(val: unknown, maxLen = 255): string {

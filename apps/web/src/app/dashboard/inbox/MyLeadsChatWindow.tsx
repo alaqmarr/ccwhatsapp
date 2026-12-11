@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -63,6 +63,210 @@ function formatLeadStatusLabel(status: string): string {
   }
 }
 
+const MyLeadCard = React.memo(function MyLeadCard({
+  lead,
+  scopeAll,
+  busy,
+  forwardOpen,
+  forwardTarget,
+  forwardableStaff,
+  onOpenChat,
+  onOpenNewChatWithPhone,
+  onStatusAction,
+  onToggleForward,
+  onChangeForwardTarget,
+  onForwardSubmit,
+}: {
+  lead: MyLeadItem;
+  scopeAll: boolean;
+  busy: boolean;
+  forwardOpen: boolean;
+  forwardTarget: string;
+  forwardableStaff: StaffOption[];
+  onOpenChat: (conversationId: string) => void;
+  onOpenNewChatWithPhone: (phone: string) => void;
+  onStatusAction: (lead: MyLeadItem, nextStatus: "IN_PROGRESS" | "RESOLVED") => void;
+  onToggleForward: (leadId: string) => void;
+  onChangeForwardTarget: (leadId: string, staffId: string) => void;
+  onForwardSubmit: (lead: MyLeadItem) => void;
+}) {
+  return (
+    <div className="bg-white border border-[#d1d7db]/80 rounded-2xl rounded-tl-sm px-3.5 py-2.5 cc-bubble-surface space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <span className="text-[12px] font-bold text-[#008069]">
+            {lead.sourceLabel}
+          </span>
+          <span className="text-[11px] text-[#667781]">
+            from {lead.ownerOrAssignerName}
+          </span>
+          {scopeAll && lead.staffName && (
+            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 text-[11px] font-medium">
+              Assigned: {lead.staffName}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {lead.priority === "URGENT" || lead.priority === "HIGH" ? (
+            <span
+              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                lead.priority === "URGENT"
+                  ? "bg-red-100 text-red-800"
+                  : "bg-amber-100 text-amber-900"
+              }`}
+            >
+              {formatLeadPriorityLabel(lead.priority)}
+            </span>
+          ) : null}
+          <span
+            className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+              lead.status === "RESOLVED"
+                ? "bg-emerald-50 text-emerald-700"
+                : lead.status === "DELIVERED"
+                ? "bg-[#e7fce3] text-[#008069]"
+                : lead.status === "IN_PROGRESS"
+                ? "bg-blue-50 text-blue-800"
+                : "bg-[#f0f2f5] text-[#3b4a54]"
+            }`}
+          >
+            {formatLeadStatusLabel(lead.status)}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[#111b21]">
+          <span>{lead.customerName}</span>
+          {lead.customerPhone && (
+            <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#54656f] bg-[#f0f2f5] px-2 py-0.5 rounded">
+              <Phone className="w-3 h-3" />
+              {lead.customerPhone}
+            </span>
+          )}
+          {lead.attachmentCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#54656f] bg-[#f0f2f5] px-2 py-0.5 rounded">
+              <Paperclip className="w-3 h-3" />
+              {lead.attachmentCount}{" "}
+              {lead.attachmentCount === 1 ? "attachment" : "attachments"}
+            </span>
+          )}
+        </div>
+
+        {lead.title && (
+          <div className="text-[12px] font-medium text-[#3b4a54]">
+            {lead.title}
+          </div>
+        )}
+
+        {lead.body && (
+          <p className="text-[13px] text-[#111b21] whitespace-pre-wrap break-words leading-relaxed">
+            {lead.body}
+          </p>
+        )}
+
+        {lead.deliveryNote && (
+          <p className="text-[11px] text-[#667781]">
+            Note: {lead.deliveryNote}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#f0f2f5]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {lead.conversationId && (
+            <button
+              type="button"
+              onClick={() => onOpenChat(lead.conversationId!)}
+              className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
+            >
+              <WhatsAppLogoIcon className="w-3 h-3" />
+              <span>Open Chat</span>
+            </button>
+          )}
+
+          {lead.customerPhone && (
+            <button
+              type="button"
+              onClick={() => onOpenNewChatWithPhone(lead.customerPhone)}
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+            >
+              <Send className="w-3 h-3" />
+              <span>Send Template</span>
+            </button>
+          )}
+
+          {lead.callQueueId && lead.status === "PENDING" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStatusAction(lead, "IN_PROGRESS")}
+              className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 cursor-pointer disabled:opacity-50"
+            >
+              <span>Pick Up</span>
+            </button>
+          )}
+
+          {lead.callQueueId && lead.status !== "RESOLVED" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStatusAction(lead, "RESOLVED")}
+              className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3 h-3" />
+              <span>Mark Done</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onToggleForward(lead.id)}
+            className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 cursor-pointer disabled:opacity-50"
+          >
+            <Forward className="w-3 h-3" />
+            <span>Forward Lead</span>
+          </button>
+        </div>
+
+        <span
+          suppressHydrationWarning
+          className="text-[11px] text-[#667781] tabular-nums"
+        >
+          {formatDateTimeShortIst(lead.createdAt)}
+        </span>
+      </div>
+
+      {forwardOpen && (
+        <div className="pt-2 border-t border-[#f0f2f5] flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="Select teammate to forward lead"
+            value={forwardTarget}
+            onChange={(e) => onChangeForwardTarget(lead.id, e.target.value)}
+            className="px-2.5 py-1.5 min-h-[44px] sm:min-h-8 rounded-lg border border-[#d1d7db] bg-white text-[11.5px] text-[#111b21]"
+          >
+            <option value="">Next in A-Z Sequence (Auto)</option>
+            {forwardableStaff.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.name} ({st.department})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onForwardSubmit(lead)}
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
+          >
+            {busy ? "Forwarding..." : "Send Lead"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
+
 export function MyLeadsChatWindow({
   leads,
   loading,
@@ -106,35 +310,56 @@ export function MyLeadsChatWindow({
   const [forwardTargetById, setForwardTargetById] = useState<
     Record<string, string>
   >({});
+  const [visibleLeadCount, setVisibleLeadCount] = useState<number>(60);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  const forwardableStaff = staffList.filter(
-    (s) =>
-      s.role !== "DEV" &&
-      s.id !== currentUserId
+  const forwardableStaff = useMemo(
+    () => staffList.filter((s) => s.role !== "DEV" && s.id !== currentUserId),
+    [staffList, currentUserId]
   );
 
-  const handleForwardSubmit = async (lead: MyLeadItem) => {
-    const targetId = forwardTargetById[lead.id] ?? "";
-    setBusyId(lead.id);
-    setActionError("");
-    try {
-      const result = await onForwardLead(lead, targetId);
-      if (result === false) {
-        setActionError("Could not forward lead. Please try again.");
-      } else {
-        setForwardOpenId(null);
+  const visibleLeads = useMemo(() => {
+    if (leads.length <= visibleLeadCount) return leads;
+    return leads.slice(leads.length - visibleLeadCount);
+  }, [leads, visibleLeadCount]);
+
+  const hiddenLeadCount = Math.max(0, leads.length - visibleLeads.length);
+
+  const handleToggleForward = useCallback((leadId: string) => {
+    setForwardOpenId((prev) => (prev === leadId ? null : leadId));
+  }, []);
+
+  const handleChangeForwardTarget = useCallback(
+    (leadId: string, staffId: string) => {
+      setForwardTargetById((prev) => ({ ...prev, [leadId]: staffId }));
+    },
+    []
+  );
+
+  const handleForwardSubmit = useCallback(
+    async (lead: MyLeadItem) => {
+      const targetId = forwardTargetById[lead.id] ?? "";
+      setBusyId(lead.id);
+      setActionError("");
+      try {
+        const result = await onForwardLead(lead, targetId);
+        if (result === false) {
+          setActionError("Could not forward lead. Please try again.");
+        } else {
+          setForwardOpenId(null);
+        }
+      } catch (err) {
+        setActionError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not forward lead. Please try again."
+        );
+      } finally {
+        setBusyId(null);
       }
-    } catch (err) {
-      setActionError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not forward lead. Please try again."
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
+    },
+    [forwardTargetById, onForwardLead]
+  );
 
   useEffect(() => {
     if (leads.length > 0) {
@@ -142,25 +367,25 @@ export function MyLeadsChatWindow({
     }
   }, [leads.length]);
 
-  const handleStatusAction = async (
-    lead: MyLeadItem,
-    nextStatus: "IN_PROGRESS" | "RESOLVED"
-  ) => {
-    if (!lead.callQueueId) return;
-    setBusyId(lead.id);
-    setActionError("");
-    try {
-      await onUpdateLeadStatus(lead.callQueueId, nextStatus);
-    } catch (err) {
-      setActionError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not update lead status. Please try again."
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const handleStatusAction = useCallback(
+    async (lead: MyLeadItem, nextStatus: "IN_PROGRESS" | "RESOLVED") => {
+      if (!lead.callQueueId) return;
+      setBusyId(lead.id);
+      setActionError("");
+      try {
+        await onUpdateLeadStatus(lead.callQueueId, nextStatus);
+      } catch (err) {
+        setActionError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not update lead status. Please try again."
+        );
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [onUpdateLeadStatus]
+  );
 
   return (
     <div
@@ -324,198 +549,33 @@ export function MyLeadsChatWindow({
           </div>
         ) : (
           <div className="w-full space-y-2.5">
-            {leads.map((lead) => (
-              <div
-                key={lead.id}
-                className="bg-white border border-[#d1d7db]/80 rounded-2xl rounded-tl-sm px-3.5 py-2.5 cc-bubble-surface space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <span className="text-[12px] font-bold text-[#008069]">
-                      {lead.sourceLabel}
-                    </span>
-                    <span className="text-[11px] text-[#667781]">
-                      from {lead.ownerOrAssignerName}
-                    </span>
-                    {scopeAll && lead.staffName && (
-                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 text-[11px] font-medium">
-                        Assigned: {lead.staffName}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {lead.priority === "URGENT" || lead.priority === "HIGH" ? (
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                          lead.priority === "URGENT"
-                            ? "bg-red-100 text-red-800"
-                            : "bg-amber-100 text-amber-900"
-                        }`}
-                      >
-                        {formatLeadPriorityLabel(lead.priority)}
-                      </span>
-                    ) : null}
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                        lead.status === "RESOLVED"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : lead.status === "DELIVERED"
-                          ? "bg-[#e7fce3] text-[#008069]"
-                          : lead.status === "IN_PROGRESS"
-                          ? "bg-blue-50 text-blue-800"
-                          : "bg-[#f0f2f5] text-[#3b4a54]"
-                      }`}
-                    >
-                      {formatLeadStatusLabel(lead.status)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[#111b21]">
-                    <span>{lead.customerName}</span>
-                    {lead.customerPhone && (
-                      <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#54656f] bg-[#f0f2f5] px-2 py-0.5 rounded">
-                        <Phone className="w-3 h-3" />
-                        {lead.customerPhone}
-                      </span>
-                    )}
-                    {lead.attachmentCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#54656f] bg-[#f0f2f5] px-2 py-0.5 rounded">
-                        <Paperclip className="w-3 h-3" />
-                        {lead.attachmentCount}{" "}
-                        {lead.attachmentCount === 1 ? "attachment" : "attachments"}
-                      </span>
-                    )}
-                  </div>
-
-                  {lead.title && (
-                    <div className="text-[12px] font-medium text-[#3b4a54]">
-                      {lead.title}
-                    </div>
-                  )}
-
-                  {lead.body && (
-                    <p className="text-[13px] text-[#111b21] whitespace-pre-wrap break-words leading-relaxed">
-                      {lead.body}
-                    </p>
-                  )}
-
-                  {lead.deliveryNote && (
-                    <p className="text-[11px] text-[#667781]">
-                      Note: {lead.deliveryNote}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#f0f2f5]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {lead.conversationId && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenChat(lead.conversationId!)}
-                        className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
-                      >
-                        <WhatsAppLogoIcon className="w-3 h-3" />
-                        <span>Open Chat</span>
-                      </button>
-                    )}
-
-                    {lead.customerPhone && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenNewChatWithPhone(lead.customerPhone)
-                        }
-                        className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
-                      >
-                        <Send className="w-3 h-3" />
-                        <span>Send Template</span>
-                      </button>
-                    )}
-
-                    {lead.callQueueId && lead.status === "PENDING" && (
-                      <button
-                        type="button"
-                        disabled={busyId === lead.id}
-                        onClick={() =>
-                          void handleStatusAction(lead, "IN_PROGRESS")
-                        }
-                        className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 cursor-pointer disabled:opacity-50"
-                      >
-                        <span>Pick Up</span>
-                      </button>
-                    )}
-
-                    {lead.callQueueId && lead.status !== "RESOLVED" && (
-                      <button
-                        type="button"
-                        disabled={busyId === lead.id}
-                        onClick={() =>
-                          void handleStatusAction(lead, "RESOLVED")
-                        }
-                        className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>Mark Done</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={busyId === lead.id}
-                      onClick={() =>
-                        setForwardOpenId((prev) =>
-                          prev === lead.id ? null : lead.id
-                        )
-                      }
-                      className="cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 cursor-pointer disabled:opacity-50"
-                    >
-                      <Forward className="w-3 h-3" />
-                      <span>Forward Lead</span>
-                    </button>
-                  </div>
-
-                  <span
-                    suppressHydrationWarning
-                    className="text-[11px] text-[#667781] tabular-nums"
-                  >
-                    {formatDateTimeShortIst(lead.createdAt)}
-                  </span>
-                </div>
-
-                {forwardOpenId === lead.id && (
-                  <div className="pt-2 border-t border-[#f0f2f5] flex flex-wrap items-center gap-1.5">
-                    <select
-                      aria-label="Select teammate to forward lead"
-                      value={forwardTargetById[lead.id] ?? ""}
-                      onChange={(e) =>
-                        setForwardTargetById((prev) => ({
-                          ...prev,
-                          [lead.id]: e.target.value,
-                        }))
-                      }
-                      className="px-2.5 py-1.5 min-h-[44px] sm:min-h-8 rounded-lg border border-[#d1d7db] bg-white text-[11.5px] text-[#111b21]"
-                    >
-                      <option value="">Next in A-Z Sequence (Auto)</option>
-                      {forwardableStaff.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.name} ({st.department})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={busyId === lead.id}
-                      onClick={() => void handleForwardSubmit(lead)}
-                      className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-50"
-                    >
-                      {busyId === lead.id ? "Forwarding..." : "Send Lead"}
-                    </button>
-                  </div>
-                )}
+            {hiddenLeadCount > 0 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLeadCount((prev) => prev + 60)}
+                  className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                >
+                  Load earlier leads ({hiddenLeadCount} more)
+                </button>
               </div>
+            )}
+            {visibleLeads.map((lead) => (
+              <MyLeadCard
+                key={lead.id}
+                lead={lead}
+                scopeAll={scopeAll}
+                busy={busyId === lead.id}
+                forwardOpen={forwardOpenId === lead.id}
+                forwardTarget={forwardTargetById[lead.id] ?? ""}
+                forwardableStaff={forwardableStaff}
+                onOpenChat={onOpenChat}
+                onOpenNewChatWithPhone={onOpenNewChatWithPhone}
+                onStatusAction={(l, next) => void handleStatusAction(l, next)}
+                onToggleForward={handleToggleForward}
+                onChangeForwardTarget={handleChangeForwardTarget}
+                onForwardSubmit={(l) => void handleForwardSubmit(l)}
+              />
             ))}
             <div ref={bottomRef} />
           </div>

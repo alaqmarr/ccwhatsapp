@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -119,6 +119,41 @@ function getStageBadgeStyle(stepIndex: number): string {
   return "bg-neutral-100 text-neutral-800 border-neutral-200";
 }
 
+const HeaderOrderSearchForm = React.memo(function HeaderOrderSearchForm({
+  onSearch,
+}: {
+  onSearch: (rawOrder: string) => void;
+}) {
+  const [headerQuery, setHeaderQuery] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSearch(headerQuery);
+      }}
+      className="hidden md:flex items-center gap-1.5"
+    >
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={headerQuery}
+          onChange={(e) => setHeaderQuery(e.target.value)}
+          placeholder="Order ID or AWB..."
+          aria-label="Search another Order ID or AWB"
+          className="w-48 lg:w-60 rounded-lg border border-neutral-300 bg-white pl-8 pr-2.5 py-1.5 text-xs font-mono text-neutral-900 placeholder:font-sans placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
+        />
+      </div>
+      <button
+        type="submit"
+        className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
+      >
+        Go
+      </button>
+    </form>
+  );
+});
+
 export function OrderTrackingDetailClient({
   requestedId,
   initialTracking,
@@ -137,8 +172,14 @@ export function OrderTrackingDetailClient({
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<"" | "LINK" | "AWB">("");
-  const [headerQuery, setHeaderQuery] = useState("");
   const [searchDraft, setSearchDraft] = useState(requestedId);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const displayOrderId =
     tracking?.orderno || tracking?.orderId || requestedId || "Order";
@@ -155,18 +196,23 @@ export function OrderTrackingDetailClient({
     tracking?.courierName || tracking?.providerName || "Assigned at dispatch";
   const isEdgeOrder = tracking?.brand === "CLASSIC_EDGE_53";
 
-  const waSupportUrl = `https://wa.me/917337220568?text=${encodeURIComponent(
-    displayOrderId
-      ? `Hello Classic Concepts team, I need an update on my order ${displayOrderId}.`
-      : "Hello Classic Concepts team, I need help tracking my order."
-  )}`;
+  const waSupportUrl = useMemo(
+    () =>
+      `https://wa.me/917337220568?text=${encodeURIComponent(
+        displayOrderId
+          ? `Hello Classic Concepts team, I need an update on my order ${displayOrderId}.`
+          : "Hello Classic Concepts team, I need help tracking my order."
+      )}`,
+    [displayOrderId]
+  );
 
   async function handleCopy(kind: "LINK" | "AWB", value: string) {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(kind);
-      setTimeout(() => setCopiedKey(""), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedKey(""), 2000);
     } catch {
       // Clipboard write unavailable
     }
@@ -198,14 +244,17 @@ export function OrderTrackingDetailClient({
     }
   }
 
-  function navigateToOrder(rawOrderInput: string) {
-    const cleaned = rawOrderInput.trim();
-    if (!cleaned) return;
-    const targetPath = isTrackingHost
-      ? `/${encodeURIComponent(cleaned)}`
-      : `/tracking/${encodeURIComponent(cleaned)}`;
-    router.push(targetPath);
-  }
+  const navigateToOrder = useCallback(
+    (rawOrderInput: string) => {
+      const cleaned = rawOrderInput.trim();
+      if (!cleaned) return;
+      const targetPath = isTrackingHost
+        ? `/${encodeURIComponent(cleaned)}`
+        : `/tracking/${encodeURIComponent(cleaned)}`;
+      router.push(targetPath);
+    },
+    [isTrackingHost, router]
+  );
 
   return (
     <div className="min-h-dvh bg-neutral-50 text-neutral-900 flex flex-col justify-between">
@@ -235,31 +284,7 @@ export function OrderTrackingDetailClient({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                navigateToOrder(headerQuery);
-              }}
-              className="hidden md:flex items-center gap-1.5"
-            >
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={headerQuery}
-                  onChange={(e) => setHeaderQuery(e.target.value)}
-                  placeholder="Order ID or AWB..."
-                  aria-label="Search another Order ID or AWB"
-                  className="w-48 lg:w-60 rounded-lg border border-neutral-300 bg-white pl-8 pr-2.5 py-1.5 text-xs font-mono text-neutral-900 placeholder:font-sans placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus:ring-2 focus:ring-[#008069]/15"
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
-              >
-                Go
-              </button>
-            </form>
+            <HeaderOrderSearchForm onSearch={navigateToOrder} />
 
             <Link
               href={portalHomeHref}

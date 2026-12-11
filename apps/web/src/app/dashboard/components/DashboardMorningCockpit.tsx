@@ -22,7 +22,7 @@ function formatPriorityLabel(priority: string): string {
   }
 }
 
-export function DashboardMorningCockpit({
+export const DashboardMorningCockpit = React.memo(function DashboardMorningCockpit({
   myTasks,
   myCallQueue,
   busyTaskId,
@@ -196,4 +196,4 @@ export function DashboardMorningCockpit({
       </Panel>
     </div>
   );
-}
+});

@@ -6,7 +6,7 @@ import { WhatsAppLogoIcon } from "@cc/ui";
 import { Kpi } from "./DashboardPrimitives";
 import type { DashboardData } from "./types";
 
-export function DashboardKpiStrip({ data }: { data: DashboardData }) {
+export const DashboardKpiStrip = React.memo(function DashboardKpiStrip({ data }: { data: DashboardData }) {
   const { me, snapshot } = data;
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -51,4 +51,4 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
       />
     </div>
   );
-}
+});

@@ -13,7 +13,7 @@ export type AiOrbTheme = OrbTheme;
  * our light-mode cards even if a teammate uses OS Dark Mode. Pass theme="dark"
  * when placing inside a solid dark or brand-teal button.
  */
-export function AiThinkingOrb({
+export const AiThinkingOrb = React.memo(function AiThinkingOrb({
   state = "working",
   size = 20,
   theme = "light",
@@ -44,10 +44,10 @@ export function AiThinkingOrb({
       />
     </span>
   );
-}
+});
 
 /** Inline status row with an active dotted orb and accessible status text. */
-export function AiStatusRow({
+export const AiStatusRow = React.memo(function AiStatusRow({
   state = "working",
   label,
   theme = "light",
@@ -68,4 +68,4 @@ export function AiStatusRow({
       <span>{label}</span>
     </span>
   );
-}
+});

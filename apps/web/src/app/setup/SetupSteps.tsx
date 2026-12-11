@@ -3,7 +3,7 @@
 import React from "react";
 import { Check, Copy } from "lucide-react";
 
-export function DevAccountStepCard({
+export const DevAccountStepCard = React.memo(function DevAccountStepCard({
   hasDevAccount,
   currentUserRole,
   name,
@@ -127,9 +127,9 @@ export function DevAccountStepCard({
       </div>
     </section>
   );
-}
+});
 
-export function WebhookDetailsCard({
+export const WebhookDetailsCard = React.memo(function WebhookDetailsCard({
   webhookUrl,
   webhookVerifyToken,
   copied,
@@ -183,6 +183,6 @@ export function WebhookDetailsCard({
       </div>
     </section>
   );
-}
+});
 
 export { FacebookChecklistStep } from "./FacebookChecklistStep";

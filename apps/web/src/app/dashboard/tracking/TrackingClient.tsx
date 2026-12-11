@@ -216,13 +216,20 @@ export function TrackingClient({
     if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
     syncUrlParams(
       {
-        q: query.trim() || null,
         brand: brandFilter !== "ALL" ? brandFilter : null,
         stage: stageFilter !== "ALL" ? stageFilter : null,
       },
       "replace"
     );
-  }, [query, brandFilter, stageFilter]);
+  }, [brandFilter, stageFilter]);
+
+  useEffect(() => {
+    if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: query.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;

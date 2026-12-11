@@ -27,6 +27,10 @@ export function useMediaQuery(query: string, defaultValue = true): boolean {
   return matches;
 }
 
+export function useIsDesktopMd(): boolean {
+  return useMediaQuery("(min-width: 768px)", true);
+}
+
 export function useIsDesktopLg(): boolean {
   return useMediaQuery("(min-width: 1024px)", true);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, KeyRound, Mail, ShieldCheck, UserCircle2 } from "lucide-react";
 
@@ -40,6 +40,54 @@ function maskEmail(e: string): string {
   return `${name.slice(0, 2)}${"*".repeat(Math.max(1, name.length - 2))}@${domain}`;
 }
 
+const OtpExpiryCountdown = React.memo(function OtpExpiryCountdown({
+  expiresAt,
+  onExpire,
+}: {
+  expiresAt: number;
+  onExpire: () => void;
+}) {
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    expiresAt ? Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)) : 0
+  );
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+
+  useEffect(() => {
+    if (!expiresAt) return;
+    let expiredNotified = false;
+    const computeRemaining = () =>
+      Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+    const initial = computeRemaining();
+    setSecondsLeft(initial);
+    if (initial <= 0) {
+      expiredNotified = true;
+      onExpireRef.current();
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const rem = computeRemaining();
+      setSecondsLeft(rem);
+      if (rem <= 0) {
+        window.clearInterval(timer);
+        if (!expiredNotified) {
+          expiredNotified = true;
+          onExpireRef.current();
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAt]);
+
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
+  const ss = String(secondsLeft % 60).padStart(2, "0");
+  return (
+    <strong className="tabular-nums">
+      {mm}:{ss}
+    </strong>
+  );
+});
+
 export function ProfileClient({ initial }: { initial: Profile }) {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile>(initial);
@@ -58,7 +106,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
   const [oldOtp, setOldOtp] = useState("");
   const [newOtp, setNewOtp] = useState("");
   const [expiresAt, setExpiresAt] = useState<number>(0);
-  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [otpExpired, setOtpExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [emailErr, setEmailErr] = useState("");
   const [emailInfo, setEmailInfo] = useState("");
@@ -69,13 +117,9 @@ export function ProfileClient({ initial }: { initial: Profile }) {
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
-    if (step !== "ENTER_CODES" || !expiresAt) return;
-    const tick = () => setSecondsLeft(Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [step, expiresAt]);
+  const handleOtpExpire = useCallback(() => {
+    setOtpExpired(true);
+  }, []);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -120,6 +164,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
       setRequestId(data.requestId);
       setSentTo({ oldEmail: data.oldEmail, newEmail: data.newEmail });
       setExpiresAt(new Date(data.expiresAt).getTime());
+      setOtpExpired(false);
       setOldOtp("");
       setNewOtp("");
       setStep("ENTER_CODES");
@@ -191,9 +236,6 @@ export function ProfileClient({ initial }: { initial: Profile }) {
       setPwSaving(false);
     }
   }
-
-  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
-  const ss = String(secondsLeft % 60).padStart(2, "0");
 
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
@@ -345,9 +387,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
               <span>
                 We sent a code to <strong>{maskEmail(sentTo.oldEmail)}</strong> (current) and another to{" "}
                 <strong>{sentTo.newEmail}</strong> (new). They expire in{" "}
-                <strong className="tabular-nums">
-                  {mm}:{ss}
-                </strong>
+                <OtpExpiryCountdown expiresAt={expiresAt} onExpire={handleOtpExpire} />
                 .
               </span>
             </div>
@@ -386,7 +426,7 @@ export function ProfileClient({ initial }: { initial: Profile }) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
-                disabled={busy || oldOtp.length !== 6 || newOtp.length !== 6 || secondsLeft === 0}
+                disabled={busy || oldOtp.length !== 6 || newOtp.length !== 6 || otpExpired}
                 className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 disabled:opacity-50 cursor-pointer"
               >
                 {busy ? "Checking..." : "Verify and change email"}

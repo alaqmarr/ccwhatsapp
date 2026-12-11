@@ -113,11 +113,18 @@ export function CallQueueClient({
     syncUrlParams(
       {
         tab: tab !== "ACTIVE" ? tab : null,
-        q: search.trim() || null,
       },
       "replace"
     );
-  }, [tab, search]);
+  }, [tab]);
+
+  useEffect(() => {
+    if (!cqUrlHydratedRef.current || cqFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: search.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useUrlParamState(
     "modal",

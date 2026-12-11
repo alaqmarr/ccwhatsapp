@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   INITIAL_ADD_CONTACT_FORM,
@@ -29,16 +29,18 @@ export function AddContactModal({
   );
   const [savingContact, setSavingContact] = useState<boolean>(false);
   const [formError, setFormError] = useState<string>("");
+  const escapeStateRef = useRef({ onClose, savingContact });
+  escapeStateRef.current = { onClose, savingContact };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !savingContact) {
-        onClose();
+      if (e.key === "Escape" && !escapeStateRef.current.savingContact) {
+        escapeStateRef.current.onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, savingContact]);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

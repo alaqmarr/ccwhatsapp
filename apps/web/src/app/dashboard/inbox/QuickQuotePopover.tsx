@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Calculator, X } from "lucide-react";
 
 function formatInr(amount: number): string {
@@ -23,13 +23,16 @@ export function QuickQuotePopover({
   const [shipping, setShipping] = useState("0");
   const [deliveryTime, setDeliveryTime] = useState("4 to 5 working days");
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   const calc = useMemo(() => {
     const q = Math.max(1, Number(qty) || 1);

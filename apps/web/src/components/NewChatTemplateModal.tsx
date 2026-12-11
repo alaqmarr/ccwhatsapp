@@ -99,13 +99,20 @@ export function NewChatTemplateModal({
     }
   }, [open, initialMode, initialPhone, initialName, defaultReadyTplId]);
 
+  const threadsByPhoneKey = useMemo(() => {
+    const map = new Map<string, (typeof threads)[number]>();
+    for (const t of threads) {
+      const k = phoneMatchKey(t.customerPhone);
+      if (k && !map.has(k)) map.set(k, t);
+    }
+    return map;
+  }, [threads]);
+
   const existingMatch = useMemo(() => {
     const targetKey = phoneMatchKey(phone);
     if (targetKey.length < 8) return null;
-    return (
-      threads.find((t) => phoneMatchKey(t.customerPhone) === targetKey) || null
-    );
-  }, [phone, threads]);
+    return threadsByPhoneKey.get(targetKey) || null;
+  }, [phone, threadsByPhoneKey]);
 
   const isExistingCustomer = Boolean(existingMatch);
 

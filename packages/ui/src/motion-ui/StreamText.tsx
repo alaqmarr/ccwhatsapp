@@ -12,7 +12,7 @@ export interface StreamTextProps {
   onComplete?: () => void;
 }
 
-export function StreamText({
+export const StreamText = React.memo(function StreamText({
   text,
   animate = true,
   wordDelayMs = 26,
@@ -21,9 +21,16 @@ export function StreamText({
   className = "",
   onComplete,
 }: StreamTextProps) {
-  const tokens = useMemo(() => {
-    if (!text) return [];
-    return text.match(/\S+\s*/g) || [text];
+  const { tokens, endOffsets } = useMemo(() => {
+    if (!text) return { tokens: [] as string[], endOffsets: [] as number[] };
+    const matched = text.match(/\S+\s*/g) || [text];
+    const offsets: number[] = new Array(matched.length);
+    let cursor = 0;
+    for (let i = 0; i < matched.length; i++) {
+      cursor += matched[i].length;
+      offsets[i] = cursor;
+    }
+    return { tokens: matched, endOffsets: offsets };
   }, [text]);
 
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -80,7 +87,8 @@ export function StreamText({
   }
 
   const settledEnd = Math.max(0, visibleCount - Math.max(1, wordsPerStep));
-  const settledText = tokens.slice(0, settledEnd).join("");
+  const settledText =
+    settledEnd > 0 ? text.slice(0, endOffsets[settledEnd - 1]) : "";
   const fadingSlice = tokens.slice(settledEnd, visibleCount);
 
   return (
@@ -94,4 +102,4 @@ export function StreamText({
       {showCursor && <span className="cc-stream-cursor" aria-hidden="true" />}
     </span>
   );
-}
+});

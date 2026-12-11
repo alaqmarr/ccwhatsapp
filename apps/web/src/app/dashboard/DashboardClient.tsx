@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -63,57 +63,63 @@ export function DashboardClient({
     }
   }, [data, didAutoSelectTab]);
 
-  async function markCallbackDone(id: string) {
-    setBusyCb(id);
-    setActionError(null);
-    try {
-      const res = await fetch("/api/callback-requests", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status: "DONE" }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Could not mark callback as done.");
+  const markCallbackDone = useCallback(
+    async (id: string) => {
+      setBusyCb(id);
+      setActionError(null);
+      try {
+        const res = await fetch("/api/callback-requests", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, status: "DONE" }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || json?.ok === false) {
+          throw new Error(json?.error || "Could not mark callback as done.");
+        }
+        await invalidateDashboard();
+      } catch (err) {
+        setActionError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not mark callback as done. Please try again."
+        );
+      } finally {
+        setBusyCb(null);
       }
-      await invalidateDashboard();
-    } catch (err) {
-      setActionError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not mark callback as done. Please try again."
-      );
-    } finally {
-      setBusyCb(null);
-    }
-  }
+    },
+    [invalidateDashboard]
+  );
 
-  async function markTaskDone(id: string) {
-    setBusyTaskId(id);
-    setActionError(null);
-    try {
-      const res = await fetch("/api/tasks", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status: "DONE" }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Could not mark task as done.");
+  const markTaskDone = useCallback(
+    async (id: string) => {
+      setBusyTaskId(id);
+      setActionError(null);
+      try {
+        const res = await fetch("/api/tasks", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, status: "DONE" }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || json?.ok === false) {
+          throw new Error(json?.error || "Could not mark task as done.");
+        }
+        await invalidateDashboard();
+      } catch (err) {
+        setActionError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not mark task as done. Please try again."
+        );
+      } finally {
+        setBusyTaskId(null);
       }
-      await invalidateDashboard();
-    } catch (err) {
-      setActionError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not mark task as done. Please try again."
-      );
-    } finally {
-      setBusyTaskId(null);
-    }
-  }
+    },
+    [invalidateDashboard]
+  );
 
-  async function markNotificationsRead() {
+  const markNotificationsRead = useCallback(async () => {
     if (busyNotif) return;
     setBusyNotif(true);
     setActionError(null);
@@ -137,9 +143,9 @@ export function DashboardClient({
     } finally {
       setBusyNotif(false);
     }
-  }
+  }, [busyNotif, invalidateDashboard]);
 
-  async function archiveAllNotifications() {
+  const archiveAllNotifications = useCallback(async () => {
     if (busyNotif) return;
     setBusyNotif(true);
     setActionError(null);
@@ -163,9 +169,9 @@ export function DashboardClient({
     } finally {
       setBusyNotif(false);
     }
-  }
+  }, [busyNotif, invalidateDashboard]);
 
-  async function deleteAllNotifications() {
+  const deleteAllNotifications = useCallback(async () => {
     if (busyNotif) return;
     setBusyNotif(true);
     setActionError(null);
@@ -189,7 +195,7 @@ export function DashboardClient({
     } finally {
       setBusyNotif(false);
     }
-  }
+  }, [busyNotif, invalidateDashboard]);
 
   const tabCounts = useMemo<Record<LeadTabKey, number>>(() => {
     if (!data) return { MINE: 0, HOT: 0, WAITING: 0, ALL: 0, RECENT: 0 };
@@ -349,7 +355,7 @@ export function DashboardClient({
         myTasks={data.myTasks || []}
         myCallQueue={data.myCallQueue || []}
         busyTaskId={busyTaskId}
-        onMarkTaskDone={(id) => void markTaskDone(id)}
+        onMarkTaskDone={markTaskDone}
       />
 
       <div className="grid lg:grid-cols-3 gap-4 items-start">
@@ -357,7 +363,7 @@ export function DashboardClient({
           <DashboardLeadsAndCallbacks
             callRequests={data.callRequests}
             busyCb={busyCb}
-            onMarkCallbackDone={(id) => void markCallbackDone(id)}
+            onMarkCallbackDone={markCallbackDone}
             leads={leads}
             leadTab={leadTab}
             onChangeLeadTab={setLeadTab}
@@ -376,9 +382,9 @@ export function DashboardClient({
           notifications={data.notifications}
           unreadNotifications={data.unreadNotifications}
           busyNotif={busyNotif}
-          onMarkNotificationsRead={() => markNotificationsRead()}
-          onArchiveNotifications={() => archiveAllNotifications()}
-          onDeleteNotifications={() => deleteAllNotifications()}
+          onMarkNotificationsRead={markNotificationsRead}
+          onArchiveNotifications={archiveAllNotifications}
+          onDeleteNotifications={deleteAllNotifications}
           inboundLast7Days={data.inboundLast7Days}
           leadsByCategory={data.leadsByCategory}
         />

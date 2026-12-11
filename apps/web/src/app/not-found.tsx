@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { ClassicConceptsMark, ClassicEdgeMark, WhatsAppLogoIcon } from "@cc/ui";
+import { ClassicConceptsMark, ClassicEdgeMark, WhatsAppLogoIcon } from "@cc/ui/brand";
 
 export default function NotFoundPage() {
   return (

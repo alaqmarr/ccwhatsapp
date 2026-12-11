@@ -289,13 +289,28 @@ export const MessageTimeline = React.memo(function MessageTimeline({
     };
   }
 
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
   const handleScroll = () => {
-    const el = parentRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    isNearBottomRef.current = distanceFromBottom < 180;
-    const shouldShow = distanceFromBottom > 260;
-    setShowJumpBottom((prev) => (prev === shouldShow ? prev : shouldShow));
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = parentRef.current;
+      if (!el) return;
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      isNearBottomRef.current = distanceFromBottom < 180;
+      const shouldShow = distanceFromBottom > 260;
+      setShowJumpBottom((prev) => (prev === shouldShow ? prev : shouldShow));
+    });
   };
 
   useEffect(() => {

@@ -182,11 +182,18 @@ export function OrdersClient({
       {
         tab: activeTab === "QUOTATIONS" ? "QUOTATIONS" : null,
         status: statusFilter !== "ALL" ? statusFilter : null,
-        q: query.trim() || null,
       },
       "replace"
     );
-  }, [activeTab, statusFilter, query]);
+  }, [activeTab, statusFilter]);
+
+  useEffect(() => {
+    if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: query.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Check, Clock, FileText, Loader2, Paperclip, Send, X } from "lucide-react";
 import {
   AiThinkingOrb,
@@ -81,7 +81,7 @@ interface PendingActionData {
   }>;
 }
 
-export function InternalNoteAcrioActions({
+export const InternalNoteAcrioActions = React.memo(function InternalNoteAcrioActions({
   message: m,
   quotedReply,
   isBusy,
@@ -120,25 +120,30 @@ export function InternalNoteAcrioActions({
   const [schedBusyById, setSchedBusyById] = useState<Record<string, boolean>>({});
 
   const meta = m.metadata;
-  const rawScheduledTasks: ScheduledTaskCardItem[] =
-    meta && Array.isArray(meta.scheduledTasks) && meta.scheduledTasks.length > 0
-      ? (meta.scheduledTasks as ScheduledTaskCardItem[])
-      : meta && typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
-      ? [meta.scheduledTask as ScheduledTaskCardItem]
-      : [];
+  const scheduledTasksList = useMemo(() => {
+    const raw: ScheduledTaskCardItem[] =
+      meta && Array.isArray(meta.scheduledTasks) && meta.scheduledTasks.length > 0
+        ? (meta.scheduledTasks as ScheduledTaskCardItem[])
+        : meta && typeof meta.scheduledTask === "object" && meta.scheduledTask !== null
+        ? [meta.scheduledTask as ScheduledTaskCardItem]
+        : [];
+    return raw.filter((item) =>
+      Boolean(
+        item &&
+          (item.scheduledMessageText?.trim() ||
+            item.scheduledAttachment?.url ||
+            item.scheduledAction?.type)
+      )
+    );
+  }, [meta]);
 
-  const scheduledTasksList = rawScheduledTasks.filter((item) =>
-    Boolean(
-      item &&
-        (item.scheduledMessageText?.trim() ||
-          item.scheduledAttachment?.url ||
-          item.scheduledAction?.type)
-    )
+  const scheduledSyncKey = useMemo(
+    () =>
+      scheduledTasksList
+        .map((t) => `${t.id || ""}:${t.status || ""}:${t.dueAt || ""}`)
+        .join("|"),
+    [scheduledTasksList]
   );
-
-  const scheduledSyncKey = scheduledTasksList
-    .map((t) => `${t.id || ""}:${t.status || ""}:${t.dueAt || ""}`)
-    .join("|");
 
   useEffect(() => {
     setSchedLocalStatusById({});
@@ -781,4 +786,4 @@ export function InternalNoteAcrioActions({
         ))}
     </>
   );
-}
+});

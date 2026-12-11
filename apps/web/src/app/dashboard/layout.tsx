@@ -16,7 +16,10 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { setup, user } = await getAppBootContext();
+  const [{ setup, user }, pendingApprovals] = await Promise.all([
+    getAppBootContext(),
+    countPendingStaffApprovals(),
+  ]);
 
   if (!setup.hasDevAccount) {
     redirect("/setup");
@@ -31,9 +34,7 @@ export default async function DashboardLayout({
     redirect("/onboarding");
   }
 
-  const pendingCount = isSuperAdminCapable(user.role)
-    ? await countPendingStaffApprovals()
-    : 0;
+  const pendingCount = isSuperAdminCapable(user.role) ? pendingApprovals : 0;
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode="light">

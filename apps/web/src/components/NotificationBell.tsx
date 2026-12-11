@@ -167,21 +167,43 @@ function syncDocumentTitle() {
 }
 
 function syncChromePrefs() {
-  updateStore({ chromePrefs: getBrowserNotificationPreferences() });
+  const next = getBrowserNotificationPreferences();
+  const prev = storeState.chromePrefs;
+  if (
+    prev.supported === next.supported &&
+    prev.permission === next.permission &&
+    prev.enabled === next.enabled &&
+    prev.soundEnabled === next.soundEnabled
+  ) {
+    return;
+  }
+  updateStore({ chromePrefs: next });
 }
+
+let notifFetchController: AbortController | null = null;
+let notifDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function loadSharedNotifications(
   tabOverride?: "ACTIVE" | "ARCHIVED",
   showTabLoader = false
 ) {
   const activeTab = tabOverride || storeState.viewTab;
+  if (notifFetchController) {
+    notifFetchController.abort();
+  }
+  const controller = new AbortController();
+  notifFetchController = controller;
   if (showTabLoader) {
     updateStore({ loadingTab: true, errorMsg: null });
   }
   try {
     const qs = activeTab === "ARCHIVED" ? "?archived=1" : "";
-    const res = await fetch(`/api/notifications${qs}`, { cache: "no-store" });
+    const res = await fetch(`/api/notifications${qs}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
     const data = await res.json().catch(() => null);
+    if (controller.signal.aborted) return;
     if (!res.ok || !data?.ok) {
       throw new Error(
         data?.error || "Could not load notifications. Please try again."
@@ -195,6 +217,7 @@ async function loadSharedNotifications(
       errorMsg: null,
     });
   } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return;
     updateStore({
       loadingTab: false,
       errorMsg:
@@ -202,7 +225,19 @@ async function loadSharedNotifications(
           ? err.message
           : "Could not load notifications. Check your connection and try again.",
     });
+  } finally {
+    if (notifFetchController === controller) {
+      notifFetchController = null;
+    }
   }
+}
+
+function scheduleLoadSharedNotifications(delayMs = 300) {
+  if (notifDebounceTimer) clearTimeout(notifDebounceTimer);
+  notifDebounceTimer = setTimeout(() => {
+    notifDebounceTimer = null;
+    void loadSharedNotifications();
+  }, delayMs);
 }
 
 function acquireNotificationCoordinator(
@@ -304,7 +339,7 @@ function acquireNotificationCoordinator(
       (evt: MessageEvent) => {
         const payload = parseRealtimeEventPayload(evt);
         if (payload.staffId !== userId) return;
-        void loadSharedNotifications();
+        scheduleLoadSharedNotifications(300);
         if (payload.silent) return;
 
         const nType = String(payload.type || "MENTION");
@@ -379,6 +414,14 @@ function acquireNotificationCoordinator(
       }
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
+      if (notifDebounceTimer) {
+        clearTimeout(notifDebounceTimer);
+        notifDebounceTimer = null;
+      }
+      if (notifFetchController) {
+        notifFetchController.abort();
+        notifFetchController = null;
+      }
       unsubMention();
       unsubInbound();
       unsubAssigned();
@@ -497,16 +540,32 @@ export function NotificationBell({
   // The sidebar is its own stacking layer, so the dropdown renders on body.
   useEffect(() => {
     if (!open) return;
+    let rafId = 0;
     const place = () => {
       const r = btnRef.current?.getBoundingClientRect();
       const vw = window.innerWidth;
       const width = Math.min(384, vw - 16);
       const left = r ? Math.min(Math.max(8, r.left), vw - width - 8) : 12;
-      setPos({ top: (r ? r.bottom : 72) + 8, left, width });
+      const top = (r ? r.bottom : 72) + 8;
+      setPos((prev) =>
+        prev.top === top && prev.left === left && prev.width === width
+          ? prev
+          : { top, left, width }
+      );
+    };
+    const onResize = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        place();
+      });
     };
     place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    window.addEventListener("resize", onResize);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onResize);
+    };
   }, [open]);
 
   useEffect(() => {

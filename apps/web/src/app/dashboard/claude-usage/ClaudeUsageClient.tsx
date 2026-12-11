@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   AlertTriangle,
@@ -24,6 +24,7 @@ import {
   type ClaudeUsageAndSpendComparisonReport,
   type UsagePresetRange,
 } from "./claude-usage-types";
+import type { ClaudeUsageAttributionConfigDraft } from "./ClaudeUsageConfigDrawer";
 import { ClaudeUsageIntegrationCard } from "./ClaudeUsageIntegrationCard";
 import { ClaudeUsageSharedWorkspaceCard } from "./ClaudeUsageSharedWorkspaceCard";
 import {
@@ -132,35 +133,33 @@ export function ClaudeUsageClient({
     useCallback((next) => setShowConfigDrawer(next === "config"), []),
     { mode: "push", closeMode: "replace", skipInitialSync: true }
   );
-  const [sharedAdminKeyDraft, setSharedAdminKeyDraft] = useState<string>("");
-  const [acrioWorkspaceDraft, setAcrioWorkspaceDraft] = useState<string>(
-    initialData?.acrio?.identity?.workspaceId || ""
-  );
-  const [acroWorkspaceDraft, setAcroWorkspaceDraft] = useState<string>(
-    initialData?.acro?.identity?.workspaceId || ""
-  );
-  const [acrioKeyIdDraft, setAcrioKeyIdDraft] = useState<string>(
-    initialData?.acrio?.identity?.apiKeyId || ""
-  );
-  const [acroKeyIdDraft, setAcroKeyIdDraft] = useState<string>(
-    initialData?.acro?.identity?.apiKeyId || ""
-  );
-  const [acrioSharedOthersDraft, setAcrioSharedOthersDraft] =
-    useState<boolean>(
-      Boolean(initialData?.acrio?.identity?.sharedWithUnrelatedIntegrations)
-    );
-  const [acroSharedOthersDraft, setAcroSharedOthersDraft] = useState<boolean>(
-    Boolean(initialData?.acro?.identity?.sharedWithUnrelatedIntegrations)
-  );
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>("");
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fetchControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      fetchControllerRef.current?.abort();
     };
   }, []);
+
+  const initialDrawerConfig = useMemo(
+    () => ({
+      acrioWorkspaceId: report?.acrio?.identity?.workspaceId || "",
+      acrioApiKeyId: report?.acrio?.identity?.apiKeyId || "",
+      acrioSharedWithOthers: Boolean(
+        report?.acrio?.identity?.sharedWithUnrelatedIntegrations
+      ),
+      acroWorkspaceId: report?.acro?.identity?.workspaceId || "",
+      acroApiKeyId: report?.acro?.identity?.apiKeyId || "",
+      acroSharedWithOthers: Boolean(
+        report?.acro?.identity?.sharedWithUnrelatedIntegrations
+      ),
+    }),
+    [report]
+  );
 
   const fetchReport = useCallback(
     async (
@@ -169,6 +168,9 @@ export function ClaudeUsageClient({
       endStr = customEnd,
       forceRefresh = false
     ) => {
+      fetchControllerRef.current?.abort();
+      const controller = new AbortController();
+      fetchControllerRef.current = controller;
       setRefreshing(true);
       setLoadError("");
       try {
@@ -183,10 +185,12 @@ export function ClaudeUsageClient({
         }
         const res = await fetch(`/api/dev/claude-usage?${qs.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         const json = (await res
           .json()
           .catch(() => ({}))) as ClaudeUsageAndSpendComparisonReport;
+        if (controller.signal.aborted) return;
         if (!res.ok || !json.ok) {
           setLoadError(
             json.error ||
@@ -195,23 +199,16 @@ export function ClaudeUsageClient({
           return;
         }
         setReport(json);
-        setAcrioWorkspaceDraft(json.acrio.identity.workspaceId || "");
-        setAcroWorkspaceDraft(json.acro.identity.workspaceId || "");
-        setAcrioKeyIdDraft(json.acrio.identity.apiKeyId || "");
-        setAcroKeyIdDraft(json.acro.identity.apiKeyId || "");
-        setAcrioSharedOthersDraft(
-          json.acrio.identity.sharedWithUnrelatedIntegrations
-        );
-        setAcroSharedOthersDraft(
-          json.acro.identity.sharedWithUnrelatedIntegrations
-        );
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         setLoadError(
           "Network error while fetching Claude API Usage & Spend report."
         );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [preset, customStart, customEnd]
@@ -228,49 +225,47 @@ export function ClaudeUsageClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset]);
 
-  async function handleSaveAttributionConfig(e: React.FormEvent) {
-    e.preventDefault();
-    if (savingConfig) return;
-    setSavingConfig(true);
-    setStatusBanner("");
-    setLoadError("");
-    try {
-      const res = await fetch("/api/dev/claude-usage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          preset,
-          startingAt: preset === "custom" ? customStart : undefined,
-          endingAt: preset === "custom" ? customEnd : undefined,
-          sharedOrgAdminApiKey: sharedAdminKeyDraft.trim() || undefined,
-          acrioWorkspaceId: acrioWorkspaceDraft.trim(),
-          acroWorkspaceId: acroWorkspaceDraft.trim(),
-          acrioApiKeyId: acrioKeyIdDraft.trim(),
-          acroApiKeyId: acroKeyIdDraft.trim(),
-          acrioWorkspaceSharedWithOthers: acrioSharedOthersDraft,
-          acroWorkspaceSharedWithOthers: acroSharedOthersDraft,
-        }),
-      });
-      const json = (await res
-        .json()
-        .catch(() => ({}))) as ClaudeUsageAndSpendComparisonReport;
-      if (res.ok && json.ok) {
-        setReport(json);
-        setSharedAdminKeyDraft("");
-        setStatusBanner(
-          "Saved Anthropic Admin API & workspace/key attribution settings and refreshed report."
-        );
-        if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-        bannerTimerRef.current = setTimeout(() => setStatusBanner(""), 5000);
-      } else {
-        setLoadError(json.error || "Could not save configuration.");
+  const handleSaveAttributionConfig = useCallback(
+    async (draft: ClaudeUsageAttributionConfigDraft): Promise<boolean> => {
+      if (savingConfig) return false;
+      setSavingConfig(true);
+      setStatusBanner("");
+      setLoadError("");
+      try {
+        const res = await fetch("/api/dev/claude-usage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preset,
+            startingAt: preset === "custom" ? customStart : undefined,
+            endingAt: preset === "custom" ? customEnd : undefined,
+            ...draft,
+          }),
+        });
+        const json = (await res
+          .json()
+          .catch(() => ({}))) as ClaudeUsageAndSpendComparisonReport;
+        if (res.ok && json.ok) {
+          setReport(json);
+          setStatusBanner(
+            "Saved Anthropic Admin API & workspace/key attribution settings and refreshed report."
+          );
+          if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = setTimeout(() => setStatusBanner(""), 5000);
+          return true;
+        } else {
+          setLoadError(json.error || "Could not save configuration.");
+          return false;
+        }
+      } catch {
+        setLoadError("Network error while saving configuration.");
+        return false;
+      } finally {
+        setSavingConfig(false);
       }
-    } catch {
-      setLoadError("Network error while saving configuration.");
-    } finally {
-      setSavingConfig(false);
-    }
-  }
+    },
+    [customEnd, customStart, preset, savingConfig]
+  );
 
   return (
     <div className="p-4 sm:p-6 space-y-5 w-full">
@@ -500,23 +495,10 @@ export function ClaudeUsageClient({
 
       {showConfigDrawer && (
         <ClaudeUsageConfigDrawer
-          sharedAdminKeyDraft={sharedAdminKeyDraft}
-          setSharedAdminKeyDraft={setSharedAdminKeyDraft}
-          acrioWorkspaceDraft={acrioWorkspaceDraft}
-          setAcrioWorkspaceDraft={setAcrioWorkspaceDraft}
-          acrioKeyIdDraft={acrioKeyIdDraft}
-          setAcrioKeyIdDraft={setAcrioKeyIdDraft}
-          acrioSharedOthersDraft={acrioSharedOthersDraft}
-          setAcrioSharedOthersDraft={setAcrioSharedOthersDraft}
-          acroWorkspaceDraft={acroWorkspaceDraft}
-          setAcroWorkspaceDraft={setAcroWorkspaceDraft}
-          acroKeyIdDraft={acroKeyIdDraft}
-          setAcroKeyIdDraft={setAcroKeyIdDraft}
-          acroSharedOthersDraft={acroSharedOthersDraft}
-          setAcroSharedOthersDraft={setAcroSharedOthersDraft}
+          initialConfig={initialDrawerConfig}
           savingConfig={savingConfig}
           onClose={() => setShowConfigDrawer(false)}
-          onSave={(e) => void handleSaveAttributionConfig(e)}
+          onSave={handleSaveAttributionConfig}
         />
       )}
 

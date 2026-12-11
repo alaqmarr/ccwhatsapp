@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Archive, AtSign, Flame, Trash2 } from "lucide-react";
 import { ConfirmDialog, WhatsAppLogoIcon } from "@cc/ui";
 import { Panel } from "./DashboardPrimitives";
 import { ago, dayLabel, type Notif } from "./types";
 
-export function DashboardRightRail({
+export const DashboardRightRail = React.memo(function DashboardRightRail({
   notifications,
   unreadNotifications,
   busyNotif = false,
@@ -28,8 +28,14 @@ export function DashboardRightRail({
 }) {
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [confirmArchiveAll, setConfirmArchiveAll] = useState(false);
-  const maxInbound = Math.max(1, ...inboundLast7Days.map((d) => d.count));
-  const maxCat = Math.max(1, ...leadsByCategory.map((c) => c.count));
+  const maxInbound = useMemo(
+    () => Math.max(1, ...inboundLast7Days.map((d) => d.count)),
+    [inboundLast7Days]
+  );
+  const maxCat = useMemo(
+    () => Math.max(1, ...leadsByCategory.map((c) => c.count)),
+    [leadsByCategory]
+  );
 
   return (
     <div className="space-y-4">
@@ -218,4 +224,4 @@ export function DashboardRightRail({
       />
     </div>
   );
-}
+});

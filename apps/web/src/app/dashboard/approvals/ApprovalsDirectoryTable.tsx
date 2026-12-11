@@ -34,7 +34,193 @@ export type StatusFilter =
   | "SUSPENDED"
   | "UNVERIFIED_EMAIL";
 
-export function ApprovalsDirectoryTable({
+const ApprovalDirectoryRow = React.memo(function ApprovalDirectoryRow({
+  acc,
+  viewerRole,
+  draftRole,
+  isBusy,
+  onChangeRoleDraft,
+  onDecision,
+  onSuspendMember,
+  onToggleAssignments,
+  onToggleChatFilter,
+  onDeleteMember,
+}: {
+  acc: StaffAccountItem;
+  viewerRole: UserRole;
+  draftRole: UserRole;
+  isBusy: boolean;
+  onChangeRoleDraft: (id: string, role: UserRole) => void;
+  onDecision: (id: string, decision: "APPROVE" | "REJECT") => void;
+  onSuspendMember: (acc: StaffAccountItem) => void;
+  onToggleAssignments: (acc: StaffAccountItem) => void;
+  onToggleChatFilter: (acc: StaffAccountItem) => void;
+  onDeleteMember: (acc: StaffAccountItem) => void;
+}) {
+  const isProtectedDev = acc.role === "DEV" && viewerRole !== "DEV";
+  const isRejectedOrInactive =
+    acc.status === "REJECTED" ||
+    acc.status === "SUSPENDED" ||
+    acc.status === "UNVERIFIED_EMAIL";
+  const isRoleDirty = draftRole !== acc.role;
+
+  return (
+    <tr className={acc.status === "REJECTED" ? "bg-red-50/25" : undefined}>
+      <td className="py-3 pr-3">
+        <div className="font-semibold text-neutral-900">{acc.name}</div>
+        <div className="text-neutral-500">{acc.email}</div>
+      </td>
+      <td className="py-3 px-3 text-neutral-700">
+        <div>{acc.whatsappNumber}</div>
+        {acc.department && (
+          <div className="text-[11px] text-neutral-500">{acc.department}</div>
+        )}
+      </td>
+      <td className="py-3 px-3">
+        <RoleBadge role={acc.role} />
+      </td>
+      <td className="py-3 px-3">
+        <AccountStatusBadge status={acc.status} />
+      </td>
+      <td className="py-3 px-3">
+        <button
+          type="button"
+          disabled={isBusy || isProtectedDev}
+          onClick={() => onToggleAssignments(acc)}
+          title={
+            acc.assignmentsEnabled !== false
+              ? "Receiving generic 'assign' and A-Z auto leads. Click to turn off."
+              : "Skipped by generic 'assign' and auto leads (still receives explicit named assigns). Click to turn on."
+          }
+          className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            acc.assignmentsEnabled !== false
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+              : "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              acc.assignmentsEnabled !== false ? "bg-emerald-500" : "bg-rose-500"
+            }`}
+          />
+          <span>{acc.assignmentsEnabled !== false ? "On" : "Off"}</span>
+        </button>
+      </td>
+      <td className="py-3 px-3">
+        {acc.role === "DEV" || acc.role === "SUPERADMIN" ? (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span>Always On</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onToggleChatFilter(acc)}
+            title={
+              acc.chatFilterEnabled
+                ? "User can see the chat filter option in Inbox. Click to hide it."
+                : "Chat filter option is hidden for this user. Click to show it."
+            }
+            className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              acc.chatFilterEnabled
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                : "bg-neutral-100 text-neutral-700 border-neutral-300 hover:bg-neutral-200"
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                acc.chatFilterEnabled ? "bg-emerald-500" : "bg-neutral-400"
+              }`}
+            />
+            <span>{acc.chatFilterEnabled ? "Shown" : "Hidden"}</span>
+          </button>
+        )}
+      </td>
+      <td className="py-3 px-3 text-neutral-500">
+        {acc.approvedByName || "Initial Setup"}
+      </td>
+      <td className="py-3 pl-3 text-right">
+        {isProtectedDev ? (
+          <span className="inline-block px-2.5 py-1 rounded bg-neutral-100 text-neutral-500 text-[11px] font-medium">
+            Managed by Dev
+          </span>
+        ) : (
+          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+            <div className="inline-flex items-center gap-1.5">
+              {isRoleDirty && (
+                <span
+                  title="Unsaved role change"
+                  className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                />
+              )}
+              <select
+                aria-label={`Role for ${acc.name}`}
+                value={draftRole}
+                onChange={(e) =>
+                  onChangeRoleDraft(acc.id, e.target.value as UserRole)
+                }
+                className={`min-h-11 sm:min-h-8 rounded-md border bg-white px-2 py-1 text-xs ${
+                  isRoleDirty
+                    ? "border-amber-500 ring-2 ring-amber-400/40"
+                    : "border-neutral-300"
+                }`}
+              >
+                <option value="STAFF">Staff</option>
+                <option value="ADMIN">Admin</option>
+                <option value="MANAGER">Manager</option>
+                <option value="SUPERADMIN">Superadmin</option>
+                {viewerRole === "DEV" && <option value="DEV">Dev</option>}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBusy || (acc.status === "ACTIVE" && !isRoleDirty)}
+              onClick={() => onDecision(acc.id, "APPROVE")}
+              className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                acc.status !== "ACTIVE" || isRoleDirty
+                  ? "bg-[#008069] hover:bg-[#006b57] text-white"
+                  : "bg-neutral-900 text-white"
+              }`}
+            >
+              {acc.status === "ACTIVE" ? "Save Role" : "Activate"}
+            </button>
+
+            {acc.status === "ACTIVE" && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onSuspendMember(acc)}
+                className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium cursor-pointer"
+              >
+                <UserX className="w-3 h-3" />
+                <span>Pause</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => onDeleteMember(acc)}
+              className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-xs font-semibold cursor-pointer border ${
+                isRejectedOrInactive
+                  ? "bg-red-600 hover:bg-red-700 text-white border-red-600"
+                  : "bg-white hover:bg-red-50 text-red-700 border-red-200"
+              }`}
+              title="Permanently delete member"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Delete</span>
+            </button>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+});
+
+export const ApprovalsDirectoryTable = React.memo(function ApprovalsDirectoryTable({
   loading,
   loadError,
   refreshing,
@@ -44,7 +230,7 @@ export function ApprovalsDirectoryTable({
   setStatusFilter,
   viewerRole,
   roleDrafts,
-  setRoleDrafts,
+  onChangeRoleDraft,
   busyId,
   onRetry,
   onDecision,
@@ -62,7 +248,7 @@ export function ApprovalsDirectoryTable({
   setStatusFilter: (v: StatusFilter) => void;
   viewerRole: UserRole;
   roleDrafts: Record<string, UserRole>;
-  setRoleDrafts: React.Dispatch<React.SetStateAction<Record<string, UserRole>>>;
+  onChangeRoleDraft: (id: string, role: UserRole) => void;
   busyId: string;
   onRetry: () => void;
   onDecision: (
@@ -142,198 +328,25 @@ export function ApprovalsDirectoryTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-200">
-              {filteredDirectory.map((acc) => {
-                const isProtectedDev =
-                  acc.role === "DEV" && viewerRole !== "DEV";
-                const isRejectedOrInactive =
-                  acc.status === "REJECTED" ||
-                  acc.status === "SUSPENDED" ||
-                  acc.status === "UNVERIFIED_EMAIL";
-                const draftRole = roleDrafts[acc.id] || acc.role;
-                const isRoleDirty = draftRole !== acc.role;
-
-                return (
-                  <tr
-                    key={acc.id}
-                    className={
-                      acc.status === "REJECTED" ? "bg-red-50/25" : undefined
-                    }
-                  >
-                    <td className="py-3 pr-3">
-                      <div className="font-semibold text-neutral-900">
-                        {acc.name}
-                      </div>
-                      <div className="text-neutral-500">{acc.email}</div>
-                    </td>
-                    <td className="py-3 px-3 text-neutral-700">
-                      <div>{acc.whatsappNumber}</div>
-                      {acc.department && (
-                        <div className="text-[11px] text-neutral-500">
-                          {acc.department}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <RoleBadge role={acc.role} />
-                    </td>
-                    <td className="py-3 px-3">
-                      <AccountStatusBadge status={acc.status} />
-                    </td>
-                    <td className="py-3 px-3">
-                      <button
-                        type="button"
-                        disabled={busyId === acc.id || isProtectedDev}
-                        onClick={() => onToggleAssignments(acc)}
-                        title={
-                          acc.assignmentsEnabled !== false
-                            ? "Receiving generic 'assign' and A-Z auto leads. Click to turn off."
-                            : "Skipped by generic 'assign' and auto leads (still receives explicit named assigns). Click to turn on."
-                        }
-                        className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          acc.assignmentsEnabled !== false
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
-                            : "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
-                        }`}
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            acc.assignmentsEnabled !== false
-                              ? "bg-emerald-500"
-                              : "bg-rose-500"
-                          }`}
-                        />
-                        <span>
-                          {acc.assignmentsEnabled !== false ? "On" : "Off"}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="py-3 px-3">
-                      {acc.role === "DEV" || acc.role === "SUPERADMIN" ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          <span>Always On</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busyId === acc.id}
-                          onClick={() => onToggleChatFilter(acc)}
-                          title={
-                            acc.chatFilterEnabled
-                              ? "User can see the chat filter option in Inbox. Click to hide it."
-                              : "Chat filter option is hidden for this user. Click to show it."
-                          }
-                          className={`min-h-11 sm:min-h-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                            acc.chatFilterEnabled
-                              ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
-                              : "bg-neutral-100 text-neutral-700 border-neutral-300 hover:bg-neutral-200"
-                          }`}
-                        >
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              acc.chatFilterEnabled
-                                ? "bg-emerald-500"
-                                : "bg-neutral-400"
-                            }`}
-                          />
-                          <span>{acc.chatFilterEnabled ? "Shown" : "Hidden"}</span>
-                        </button>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-neutral-500">
-                      {acc.approvedByName || "Initial Setup"}
-                    </td>
-                    <td className="py-3 pl-3 text-right">
-                      {isProtectedDev ? (
-                        <span className="inline-block px-2.5 py-1 rounded bg-neutral-100 text-neutral-500 text-[11px] font-medium">
-                          Managed by Dev
-                        </span>
-                      ) : (
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <div className="inline-flex items-center gap-1.5">
-                            {isRoleDirty && (
-                              <span
-                                title="Unsaved role change"
-                                className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
-                              />
-                            )}
-                            <select
-                              aria-label={`Role for ${acc.name}`}
-                              value={draftRole}
-                              onChange={(e) =>
-                                setRoleDrafts((prev) => ({
-                                  ...prev,
-                                  [acc.id]: e.target.value as UserRole,
-                                }))
-                              }
-                              className={`min-h-11 sm:min-h-8 rounded-md border bg-white px-2 py-1 text-xs ${
-                                isRoleDirty
-                                  ? "border-amber-500 ring-2 ring-amber-400/40"
-                                  : "border-neutral-300"
-                              }`}
-                            >
-                              <option value="STAFF">Staff</option>
-                              <option value="ADMIN">Admin</option>
-                              <option value="MANAGER">Manager</option>
-                              <option value="SUPERADMIN">Superadmin</option>
-                              {viewerRole === "DEV" && (
-                                <option value="DEV">Dev</option>
-                              )}
-                            </select>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={
-                              busyId === acc.id ||
-                              (acc.status === "ACTIVE" && !isRoleDirty)
-                            }
-                            onClick={() => onDecision(acc.id, "APPROVE")}
-                            className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                              acc.status !== "ACTIVE" || isRoleDirty
-                                ? "bg-[#008069] hover:bg-[#006b57] text-white"
-                                : "bg-neutral-900 text-white"
-                            }`}
-                          >
-                            {acc.status === "ACTIVE" ? "Save Role" : "Activate"}
-                          </button>
-
-                          {acc.status === "ACTIVE" && (
-                            <button
-                              type="button"
-                              disabled={busyId === acc.id}
-                              onClick={() => onSuspendMember(acc)}
-                              className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium cursor-pointer"
-                            >
-                              <UserX className="w-3 h-3" />
-                              <span>Pause</span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={busyId === acc.id}
-                            onClick={() => onDeleteMember(acc)}
-                            className={`cc-btn cc-btn-sm min-h-11 sm:min-h-8 text-xs font-semibold cursor-pointer border ${
-                              isRejectedOrInactive
-                                ? "bg-red-600 hover:bg-red-700 text-white border-red-600"
-                                : "bg-white hover:bg-red-50 text-red-700 border-red-200"
-                            }`}
-                            title="Permanently delete member"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {filteredDirectory.map((acc) => (
+                <ApprovalDirectoryRow
+                  key={acc.id}
+                  acc={acc}
+                  viewerRole={viewerRole}
+                  draftRole={roleDrafts[acc.id] || acc.role}
+                  isBusy={busyId === acc.id}
+                  onChangeRoleDraft={onChangeRoleDraft}
+                  onDecision={onDecision}
+                  onSuspendMember={onSuspendMember}
+                  onToggleAssignments={onToggleAssignments}
+                  onToggleChatFilter={onToggleChatFilter}
+                  onDeleteMember={onDeleteMember}
+                />
+              ))}
             </tbody>
           </table>
         </div>
       )}
     </div>
   );
-}
+});

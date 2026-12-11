@@ -271,11 +271,18 @@ export function TasksClient({
         owner: ownerFilter !== "MINE" ? ownerFilter : null,
         status: statusFilter !== "PENDING" ? statusFilter : null,
         bucket: bucketFilter !== "ALL" ? bucketFilter : null,
-        q: search.trim() || null,
       },
       "replace"
     );
-  }, [ownerFilter, statusFilter, bucketFilter, search]);
+  }, [ownerFilter, statusFilter, bucketFilter]);
+
+  useEffect(() => {
+    if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: search.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;

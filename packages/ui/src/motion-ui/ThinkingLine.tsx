@@ -10,14 +10,17 @@ export interface ThinkingLineProps {
   className?: string;
 }
 
-export function ThinkingLine({
+const DEFAULT_STEPS = ["Working on it..."];
+
+export const ThinkingLine = React.memo(function ThinkingLine({
   steps,
   intervalMs = 2200,
   showTrack = false,
   size = "sm",
   className = "",
 }: ThinkingLineProps) {
-  const safeSteps = steps.length > 0 ? steps : ["Working on it..."];
+  const safeSteps = steps.length > 0 ? steps : DEFAULT_STEPS;
+  const stepsKey = steps.join("|");
   const [stepIdx, setStepIdx] = useState(0);
 
   useEffect(() => {
@@ -27,7 +30,7 @@ export function ThinkingLine({
       setStepIdx((prev) => (prev + 1) % safeSteps.length);
     }, Math.max(900, intervalMs));
     return () => window.clearInterval(timer);
-  }, [intervalMs, safeSteps.length, steps.join("|")]);
+  }, [intervalMs, safeSteps.length, stepsKey]);
 
   const currentLabel = safeSteps[stepIdx % safeSteps.length];
 
@@ -46,4 +49,4 @@ export function ThinkingLine({
       )}
     </div>
   );
-}
+});

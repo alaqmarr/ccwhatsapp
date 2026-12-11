@@ -1,48 +1,83 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { KeyRound, Save } from "lucide-react";
 
+export interface ClaudeUsageAttributionConfigDraft {
+  sharedOrgAdminApiKey?: string;
+  acrioWorkspaceId: string;
+  acrioApiKeyId: string;
+  acrioWorkspaceSharedWithOthers: boolean;
+  acroWorkspaceId: string;
+  acroApiKeyId: string;
+  acroWorkspaceSharedWithOthers: boolean;
+}
+
 export default function ClaudeUsageConfigDrawer({
-  sharedAdminKeyDraft,
-  setSharedAdminKeyDraft,
-  acrioWorkspaceDraft,
-  setAcrioWorkspaceDraft,
-  acrioKeyIdDraft,
-  setAcrioKeyIdDraft,
-  acrioSharedOthersDraft,
-  setAcrioSharedOthersDraft,
-  acroWorkspaceDraft,
-  setAcroWorkspaceDraft,
-  acroKeyIdDraft,
-  setAcroKeyIdDraft,
-  acroSharedOthersDraft,
-  setAcroSharedOthersDraft,
+  initialConfig,
   savingConfig,
   onClose,
   onSave,
 }: {
-  sharedAdminKeyDraft: string;
-  setSharedAdminKeyDraft: (v: string) => void;
-  acrioWorkspaceDraft: string;
-  setAcrioWorkspaceDraft: (v: string) => void;
-  acrioKeyIdDraft: string;
-  setAcrioKeyIdDraft: (v: string) => void;
-  acrioSharedOthersDraft: boolean;
-  setAcrioSharedOthersDraft: (v: boolean) => void;
-  acroWorkspaceDraft: string;
-  setAcroWorkspaceDraft: (v: string) => void;
-  acroKeyIdDraft: string;
-  setAcroKeyIdDraft: (v: string) => void;
-  acroSharedOthersDraft: boolean;
-  setAcroSharedOthersDraft: (v: boolean) => void;
+  initialConfig: {
+    acrioWorkspaceId: string;
+    acrioApiKeyId: string;
+    acrioSharedWithOthers: boolean;
+    acroWorkspaceId: string;
+    acroApiKeyId: string;
+    acroSharedWithOthers: boolean;
+  };
   savingConfig: boolean;
   onClose: () => void;
-  onSave: (e: React.FormEvent) => void;
+  onSave: (draft: ClaudeUsageAttributionConfigDraft) => Promise<boolean>;
 }) {
+  const [sharedAdminKeyDraft, setSharedAdminKeyDraft] = useState<string>("");
+  const [acrioWorkspaceDraft, setAcrioWorkspaceDraft] = useState<string>(
+    initialConfig.acrioWorkspaceId
+  );
+  const [acrioKeyIdDraft, setAcrioKeyIdDraft] = useState<string>(
+    initialConfig.acrioApiKeyId
+  );
+  const [acrioSharedOthersDraft, setAcrioSharedOthersDraft] =
+    useState<boolean>(initialConfig.acrioSharedWithOthers);
+  const [acroWorkspaceDraft, setAcroWorkspaceDraft] = useState<string>(
+    initialConfig.acroWorkspaceId
+  );
+  const [acroKeyIdDraft, setAcroKeyIdDraft] = useState<string>(
+    initialConfig.acroApiKeyId
+  );
+  const [acroSharedOthersDraft, setAcroSharedOthersDraft] = useState<boolean>(
+    initialConfig.acroSharedWithOthers
+  );
+
+  useEffect(() => {
+    setAcrioWorkspaceDraft(initialConfig.acrioWorkspaceId);
+    setAcrioKeyIdDraft(initialConfig.acrioApiKeyId);
+    setAcrioSharedOthersDraft(initialConfig.acrioSharedWithOthers);
+    setAcroWorkspaceDraft(initialConfig.acroWorkspaceId);
+    setAcroKeyIdDraft(initialConfig.acroApiKeyId);
+    setAcroSharedOthersDraft(initialConfig.acroSharedWithOthers);
+  }, [initialConfig]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const ok = await onSave({
+      sharedOrgAdminApiKey: sharedAdminKeyDraft.trim() || undefined,
+      acrioWorkspaceId: acrioWorkspaceDraft.trim(),
+      acroWorkspaceId: acroWorkspaceDraft.trim(),
+      acrioApiKeyId: acrioKeyIdDraft.trim(),
+      acroApiKeyId: acroKeyIdDraft.trim(),
+      acrioWorkspaceSharedWithOthers: acrioSharedOthersDraft,
+      acroWorkspaceSharedWithOthers: acroSharedOthersDraft,
+    });
+    if (ok) {
+      setSharedAdminKeyDraft("");
+    }
+  }
+
   return (
     <form
-      onSubmit={onSave}
+      onSubmit={(e) => void handleSubmit(e)}
       className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4"
     >
       <div className="flex items-center justify-between border-b border-neutral-100 pb-3">

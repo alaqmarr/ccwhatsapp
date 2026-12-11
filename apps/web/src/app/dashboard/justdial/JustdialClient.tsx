@@ -233,11 +233,18 @@ export function JustdialClient({
       {
         status: statusFilter !== "ALL" ? statusFilter : null,
         dnd: dndOnly ? "1" : null,
-        q: searchQuery.trim() || null,
       },
       "replace"
     );
-  }, [statusFilter, dndOnly, searchQuery]);
+  }, [statusFilter, dndOnly]);
+
+  useEffect(() => {
+    if (!jdUrlHydratedRef.current || jdFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: searchQuery.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (requestedLeadId && leads.some((l) => l.id === requestedLeadId)) {

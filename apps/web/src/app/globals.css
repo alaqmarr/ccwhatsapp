@@ -462,26 +462,46 @@
     }
   }
 
+  .cc-skeleton,
+  .cc-skeleton-green {
+    position: relative;
+    overflow: hidden;
+  }
+
   .cc-skeleton {
-    background: linear-gradient(
-      95deg,
-      #ebeef0 0%,
-      #f6f8f9 44%,
-      #ebeef0 86%
-    );
-    background-size: 220% 100%;
-    animation: ccShimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    background-color: #ebeef0;
   }
 
   .cc-skeleton-green {
+    background-color: #c2eac0;
+  }
+
+  .cc-skeleton::after,
+  .cc-skeleton-green::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    animation: ccShimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    pointer-events: none;
+  }
+
+  .cc-skeleton::after {
     background: linear-gradient(
       95deg,
-      #c2eac0 0%,
-      #dcf8d9 44%,
-      #c2eac0 86%
+      transparent 0%,
+      rgba(255, 255, 255, 0.58) 46%,
+      transparent 92%
     );
-    background-size: 220% 100%;
-    animation: ccShimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .cc-skeleton-green::after {
+    background: linear-gradient(
+      95deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.48) 46%,
+      transparent 92%
+    );
   }
 
   /* Concentric segmented control (R_outer = R_inner + track padding) */
@@ -584,19 +604,8 @@
   /* Cielo-inspired motion utilities (light mode, GPU-composited) */
   .cc-thinking-shimmer {
     display: inline-block;
-    background: linear-gradient(
-      90deg,
-      #4b5c66 0%,
-      #4b5c66 34%,
-      #008069 50%,
-      #4b5c66 66%,
-      #4b5c66 100%
-    );
-    background-size: 240% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: ccThinkingSweep 2.1s linear infinite;
+    color: #008069;
+    animation: ccThinkingSweep 1.9s ease-in-out infinite;
   }
 
   .cc-thinking-step-in {
@@ -722,10 +731,10 @@
 
 @keyframes ccShimmer {
   0% {
-    background-position: 200% 0;
+    transform: translateX(-100%);
   }
   100% {
-    background-position: -200% 0;
+    transform: translateX(100%);
   }
 }
 
@@ -762,11 +771,12 @@
 }
 
 @keyframes ccThinkingSweep {
-  0% {
-    background-position: 180% 0;
-  }
+  0%,
   100% {
-    background-position: -80% 0;
+    opacity: 0.68;
+  }
+  50% {
+    opacity: 1;
   }
 }
 
@@ -774,23 +784,19 @@
   from {
     opacity: 0;
     transform: translateY(5px);
-    filter: blur(2px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 
 @keyframes ccStreamTokenIn {
   from {
     opacity: 0;
-    filter: blur(2.5px);
   }
   to {
     opacity: 1;
-    filter: blur(0);
   }
 }
 
@@ -833,11 +839,18 @@
 
   .cc-skeleton,
   .cc-skeleton-green,
+  .cc-skeleton::after,
+  .cc-skeleton-green::after,
   .cc-live-dot::after,
   .cc-progress-indeterminate::after,
   .cc-stream-cursor,
   .cc-tracker-node-active::after {
     animation: none;
+  }
+
+  .cc-skeleton::after,
+  .cc-skeleton-green::after {
+    display: none;
   }
 
   button:active:not(:disabled),

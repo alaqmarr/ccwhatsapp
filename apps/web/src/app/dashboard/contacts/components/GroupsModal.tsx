@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 export function GroupsModal({
@@ -20,16 +20,18 @@ export function GroupsModal({
   const [targetListId, setTargetListId] = useState<string>("NEW");
   const [newBroadcastListName, setNewBroadcastListName] = useState<string>("");
   const [pushingToList, setPushingToList] = useState<boolean>(false);
+  const escapeStateRef = useRef({ onClose, pushingToList });
+  escapeStateRef.current = { onClose, pushingToList };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !pushingToList) {
-        onClose();
+      if (e.key === "Escape" && !escapeStateRef.current.pushingToList) {
+        escapeStateRef.current.onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, pushingToList]);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

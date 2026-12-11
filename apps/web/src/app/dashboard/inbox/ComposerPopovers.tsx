@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MapPin, Search, Truck, X } from "lucide-react";
 import {
   SHIPPING_PROVIDER_OPTIONS,
@@ -64,13 +64,16 @@ export function TrackOrderPopover({
   onInsertLinkOnly: (url: string) => void;
   onClose: () => void;
 }) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <>
@@ -344,13 +347,16 @@ export function LocationPinPopover({
   onSendNow: () => void;
   onClose: () => void;
 }) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <>
@@ -435,14 +441,36 @@ export function ShortLinksPopover({
 }) {
   const [query, setQuery] = useState("");
   const [brandFilter, setBrandFilter] = useState<"ALL" | "CC" | "CE53">("ALL");
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
+
+  const filteredLinks = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return links
+      .filter((lnk) => {
+        const isCe =
+          lnk.utmCampaign === "auto_classicedge53" ||
+          lnk.code.startsWith("ce53-");
+        const isCc =
+          lnk.utmCampaign === "auto_classicconcepts" ||
+          lnk.code.startsWith("cc-");
+        if (brandFilter === "CE53" && !isCe) return false;
+        if (brandFilter === "CC" && !isCc) return false;
+        if (!q) return true;
+        return `${lnk.title} ${lnk.code} ${lnk.targetUrl}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .slice(0, 60);
+  }, [brandFilter, links, query]);
 
   return (
     <>
@@ -497,24 +525,7 @@ export function ShortLinksPopover({
         />
       </div>
       <div className="max-h-48 overflow-y-auto divide-y divide-[#f0f2f5]">
-        {links
-          .filter((lnk) => {
-            const isCe =
-              lnk.utmCampaign === "auto_classicedge53" ||
-              lnk.code.startsWith("ce53-");
-            const isCc =
-              lnk.utmCampaign === "auto_classicconcepts" ||
-              lnk.code.startsWith("cc-");
-            if (brandFilter === "CE53" && !isCe) return false;
-            if (brandFilter === "CC" && !isCc) return false;
-            const q = query.trim().toLowerCase();
-            if (!q) return true;
-            return `${lnk.title} ${lnk.code} ${lnk.targetUrl}`
-              .toLowerCase()
-              .includes(q);
-          })
-          .slice(0, 60)
-          .map((lnk) => (
+        {filteredLinks.map((lnk) => (
             <button
               key={lnk.id}
               type="button"

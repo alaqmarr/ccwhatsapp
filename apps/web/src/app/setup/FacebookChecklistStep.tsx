@@ -9,7 +9,7 @@ import {
   type SetupStepsCompleted,
 } from "./types";
 
-export function FacebookChecklistStep({
+export const FacebookChecklistStep = React.memo(function FacebookChecklistStep({
   hasDevAccount,
   saving,
   mode,
@@ -294,4 +294,4 @@ export function FacebookChecklistStep({
       </div>
     </section>
   );
-}
+});

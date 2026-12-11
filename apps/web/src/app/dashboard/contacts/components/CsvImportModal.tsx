@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { UserCheck, X } from "lucide-react";
 import {
   formatRoleLabel,
@@ -46,21 +46,31 @@ export function CsvImportModal({
   const [staffMappings, setStaffMappings] = useState<Record<string, string>>({});
   const [importing, setImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string>("");
+  const deferredCsvText = useDeferredValue(csvText);
+  const fileReaderRef = useRef<FileReader | null>(null);
+  const escapeStateRef = useRef({ onClose, importing });
+  escapeStateRef.current = { onClose, importing };
 
   const staffInspection = useMemo(
-    () => inspectCsvStaffValues(csvText, staffList),
-    [csvText, staffList]
+    () => inspectCsvStaffValues(deferredCsvText, staffList),
+    [deferredCsvText, staffList]
   );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !importing) {
-        onClose();
+      if (e.key === "Escape" && !escapeStateRef.current.importing) {
+        escapeStateRef.current.onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [importing, onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (fileReaderRef.current && fileReaderRef.current.readyState === FileReader.LOADING) {
+        fileReaderRef.current.abort();
+      }
+      fileReaderRef.current = null;
+    };
+  }, []);
 
   function handleCsvFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -75,9 +85,19 @@ export function CsvImportModal({
       }
     }
 
+    if (fileReaderRef.current && fileReaderRef.current.readyState === FileReader.LOADING) {
+      fileReaderRef.current.abort();
+    }
     const reader = new FileReader();
+    fileReaderRef.current = reader;
     reader.onload = () => {
-      setCsvText(String(reader.result || ""));
+      if (fileReaderRef.current === reader) {
+        setCsvText(String(reader.result || ""));
+        fileReaderRef.current = null;
+      }
+    };
+    reader.onerror = () => {
+      if (fileReaderRef.current === reader) fileReaderRef.current = null;
     };
     reader.readAsText(file);
   }

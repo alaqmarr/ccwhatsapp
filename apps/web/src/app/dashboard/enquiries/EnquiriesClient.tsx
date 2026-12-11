@@ -139,11 +139,18 @@ export function EnquiriesClient({
       {
         brand: brandFilter !== "ALL" ? brandFilter : null,
         status: statusFilter !== "ALL" ? statusFilter : null,
-        q: searchQuery.trim() || null,
       },
       "replace"
     );
-  }, [brandFilter, statusFilter, searchQuery]);
+  }, [brandFilter, statusFilter]);
+
+  useEffect(() => {
+    if (!enqUrlHydratedRef.current || enqFromPopstateRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncUrlParams({ q: searchQuery.trim() || null }, "replace");
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [sendingChannel, setSendingChannel] = useState<
