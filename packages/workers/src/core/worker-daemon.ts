@@ -9,6 +9,8 @@ import {
   enqueueJob,
   failJob,
   recordWorkerHeartbeat,
+  requeueStaleProcessingJobs,
+  type QueuedJob,
 } from "@cc/queue";
 import { socketHub } from "@cc/sockets";
 import { requeueStaleStaffNoteJobs, runStaffNoteAnswerJob } from "@cc/workers/staff-notes";
@@ -16,6 +18,7 @@ import {
   executeBroadcastJob,
   processMarketingBroadcastQueue,
 } from "./broadcast-processor";
+import { processInboundAutomations } from "./inbound-ai-orchestrator";
 import { processWhatsAppStatusReceiptsBatch } from "./message-receipts";
 import { processWhatsAppWebhookPayload } from "@cc/workers/webhook/index";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
@@ -33,7 +36,24 @@ const globalWorkerRunner = globalThis as unknown as {
   __ccWakeBridgeAttached?: boolean;
   __ccLastMidnightBackupDate?: string;
   __ccBroadcastLoopTimer?: ReturnType<typeof setTimeout> | null;
+  __ccWorkerTimers?: ReturnType<typeof setInterval>[];
 };
+
+/**
+ * Clears any in-process worker timers so isolated tests (like Go PG wire tests)
+ * do not race against leaked interval loops from earlier test files.
+ */
+export function stopBackgroundWorkersForTest(): void {
+  if (globalWorkerRunner.__ccBroadcastLoopTimer) {
+    clearTimeout(globalWorkerRunner.__ccBroadcastLoopTimer);
+    globalWorkerRunner.__ccBroadcastLoopTimer = null;
+  }
+  for (const timer of globalWorkerRunner.__ccWorkerTimers || []) {
+    clearInterval(timer);
+  }
+  globalWorkerRunner.__ccWorkerTimers = [];
+  globalWorkerRunner.__ccBackgroundWorkersStarted = false;
+}
 
 function areInProcessWorkersDisabled(): boolean {
   const role = String(process.env.WORKER_ROLE || "").trim().toLowerCase();
@@ -122,50 +142,79 @@ export function triggerWorkerQueueDrain(): void {
   void drainPendingWorkerJobs().catch(() => {});
 }
 
+async function executeWorkerQueueJob(job: QueuedJob): Promise<void> {
+  if (job.queueName === "backup:midnight_gdrive") {
+    const source =
+      job.payload.triggerSource === "MANUAL_DEV"
+        ? "MANUAL_DEV"
+        : "MIDNIGHT_CRON";
+    const res = await executeMultiDatabaseBackup(source);
+    if (!res.ok) throw new Error(res.detailsMessage);
+  } else if (job.queueName === "whatsapp:broadcast") {
+    await executeBroadcastJob(job.payload);
+  } else if (job.queueName === "acrio:staff_note_answer") {
+    await runStaffNoteAnswerJob(job.payload);
+  } else if (job.queueName === "acrio:inbound_turn") {
+    await processInboundAutomations(job.payload as any);
+  } else if (job.queueName === "webhook:status_receipts") {
+    const statuses = Array.isArray(job.payload.statuses)
+      ? job.payload.statuses
+      : [];
+    await processWhatsAppStatusReceiptsBatch(statuses);
+  } else if (job.queueName === "webhook:events") {
+    await processWhatsAppWebhookPayload(
+      job.payload.payload,
+      String(job.payload.receivedAt || new Date().toISOString()),
+      { asyncStatusReceipts: false }
+    );
+  }
+}
+
+function isInteractiveFastQueue(queueName: string): boolean {
+  return (
+    queueName === "webhook:events" ||
+    queueName === "webhook:status_receipts" ||
+    queueName === "acrio:inbound_turn" ||
+    queueName === "acrio:staff_note_answer"
+  );
+}
+
 /**
- * Processes pending jobs across queues (`backup:midnight_gdrive`, `whatsapp:broadcast`, etc.)
+ * Processes pending jobs across queues (`webhook:events`, `acrio:inbound_turn`, `backup:midnight_gdrive`, `whatsapp:broadcast`, etc.)
  */
 export async function drainPendingWorkerJobs(): Promise<number> {
-  await requeueStaleStaffNoteJobs();
+  await Promise.all([
+    requeueStaleStaffNoteJobs().catch(() => {}),
+    requeueStaleProcessingJobs().catch(() => 0),
+  ]);
   let processed = 0;
 
-  for (let pass = 0; pass < 5; pass++) {
-    const jobs = await claimPendingJobs(undefined, 10);
+  for (let pass = 0; pass < 6; pass++) {
+    const jobs = await claimPendingJobs(undefined, 12);
     if (jobs.length === 0) break;
 
-    for (const job of jobs) {
+    const fastJobs = jobs.filter((j) => isInteractiveFastQueue(j.queueName));
+    const heavyJobs = jobs.filter((j) => !isInteractiveFastQueue(j.queueName));
+
+    const runOne = async (job: QueuedJob) => {
       try {
-        if (job.queueName === "backup:midnight_gdrive") {
-          const source =
-            job.payload.triggerSource === "MANUAL_DEV"
-              ? "MANUAL_DEV"
-              : "MIDNIGHT_CRON";
-          const res = await executeMultiDatabaseBackup(source);
-          if (!res.ok) throw new Error(res.detailsMessage);
-        } else if (job.queueName === "whatsapp:broadcast") {
-          await executeBroadcastJob(job.payload);
-        } else if (job.queueName === "acrio:staff_note_answer") {
-          await runStaffNoteAnswerJob(job.payload);
-        } else if (job.queueName === "webhook:status_receipts") {
-          const statuses = Array.isArray(job.payload.statuses)
-            ? job.payload.statuses
-            : [];
-          await processWhatsAppStatusReceiptsBatch(statuses);
-        } else if (job.queueName === "webhook:events") {
-          await processWhatsAppWebhookPayload(
-            job.payload.payload,
-            String(job.payload.receivedAt || new Date().toISOString()),
-            { asyncStatusReceipts: false }
-          );
-        }
+        await executeWorkerQueueJob(job);
         await completeJob(job.id);
         processed++;
       } catch (err: any) {
+        console.error("[ccwhatsapp-worker] Job failed:", job.queueName, job.id, err);
         await failJob(job, err?.message || "Worker job error");
       }
+    };
+
+    for (let i = 0; i < fastJobs.length; i += 4) {
+      await Promise.all(fastJobs.slice(i, i + 4).map(runOne));
+    }
+    for (const job of heavyJobs) {
+      await runOne(job);
     }
 
-    if (jobs.length < 10) break;
+    if (jobs.length < 12) break;
   }
 
   await recordWorkerHeartbeat("cc-primary-worker", "ONLINE", processed, {
@@ -227,14 +276,16 @@ export function ensureBackgroundWorkersRunning(): void {
   void drainPendingWorkerJobs();
   void runBroadcastQueueTick();
 
-  // Queue consumer loop
+  // Queue consumer loop (1.5s poll alongside instant Redis Pub/Sub queue_wake)
   const queueTimer = setInterval(() => {
+    if (areInProcessWorkersDisabled()) return;
     void drainPendingWorkerJobs().catch(() => {});
-  }, 6000);
+  }, 1500);
   queueTimer.unref();
 
   // Automatic P0 -> P1 -> P2 customer wait-time escalation loop (every 15 seconds)
   const escalationTimer = setInterval(() => {
+    if (areInProcessWorkersDisabled()) return;
     void checkAndEscalateWaitingChats().catch(() => {});
   }, 15000);
   escalationTimer.unref();
@@ -242,6 +293,7 @@ export function ensureBackgroundWorkersRunning(): void {
   // Due-time staff follow-up task reminder & scheduled send check (every 10 seconds)
   void checkAndSendDueTaskReminders().catch(() => {});
   const taskReminderTimer = setInterval(() => {
+    if (areInProcessWorkersDisabled()) return;
     void checkAndSendDueTaskReminders().catch(() => {});
   }, 10000);
   taskReminderTimer.unref();
@@ -249,12 +301,14 @@ export function ensureBackgroundWorkersRunning(): void {
   // Working-hours 1-hour unseen client message watcher (every 60 seconds)
   void checkAndRemindUnseenClientMessages().catch(() => {});
   const unseenReminderTimer = setInterval(() => {
+    if (areInProcessWorkersDisabled()) return;
     void checkAndRemindUnseenClientMessages().catch(() => {});
   }, 60000);
   unseenReminderTimer.unref();
 
   // Midnight IST Google Drive Backup + Morning/Evening Shift Digest loop
   const backupTimer = setInterval(async () => {
+    if (areInProcessWorkersDisabled()) return;
     void checkAndSendDailyShiftDigest().catch(() => {});
     try {
       await ensureDatabasesBootstrapped();
@@ -297,14 +351,25 @@ export function ensureBackgroundWorkersRunning(): void {
   // Periodic queue & expired session hygiene
   void pruneOldJobs();
   const pruneTimer = setInterval(() => {
+    if (areInProcessWorkersDisabled()) return;
     void pruneOldJobs();
   }, 6 * 60 * 60 * 1000);
   pruneTimer.unref();
+
+  globalWorkerRunner.__ccWorkerTimers = [
+    queueTimer,
+    escalationTimer,
+    taskReminderTimer,
+    unseenReminderTimer,
+    backupTimer,
+    pruneTimer,
+  ];
 
   // Cross-process worker wakeup bridge via Redis Pub/Sub socketHub
   if (!globalWorkerRunner.__ccWakeBridgeAttached) {
     globalWorkerRunner.__ccWakeBridgeAttached = true;
     socketHub.subscribe((evt) => {
+      if (areInProcessWorkersDisabled()) return;
       if (evt.type !== "queue:updated") return;
       const reason = String(
         (evt.payload as { reason?: unknown } | undefined)?.reason || ""

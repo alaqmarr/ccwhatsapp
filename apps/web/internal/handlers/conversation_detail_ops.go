@@ -339,6 +339,72 @@ func handleConvReturnToAcrioPG(ctx context.Context, a *runtime.App, w http.Respo
 			"escalationLevel": "P0",
 		})
 	}
+
+	if a.Pool != nil {
+		var lastDir, lastBody, lastMsgType string
+		var lastMetaRaw *string
+		if a.Pool.QueryRow(ctx, `
+			SELECT direction, COALESCE(body, ''), COALESCE(message_type, 'TEXT'), metadata_json
+			FROM conversations.messages
+			WHERE conversation_id = $1 AND direction IN ('INBOUND', 'OUTBOUND')
+			ORDER BY created_at DESC LIMIT 1
+		`, ac.ID).Scan(&lastDir, &lastBody, &lastMsgType, &lastMetaRaw) == nil && lastDir == "INBOUND" {
+			turnPayload := map[string]any{
+				"conversationId":    ac.ID,
+				"customerPhone":     ac.Conv.CustomerPhone,
+				"inboundText":       lastBody,
+				"isNewConversation": false,
+			}
+			upperMsgType := strings.ToUpper(strings.TrimSpace(lastMsgType))
+			if upperMsgType == "IMAGE" || upperMsgType == "DOCUMENT" || upperMsgType == "VIDEO" || upperMsgType == "AUDIO" {
+				metaObj := map[string]any{}
+				if lastMetaRaw != nil && strings.TrimSpace(*lastMetaRaw) != "" {
+					_ = json.Unmarshal([]byte(*lastMetaRaw), &metaObj)
+				}
+				mediaObj, _ := metaObj["media"].(map[string]any)
+				mediaID := firstNonEmptyStr(anyToStr(mediaObj["mediaId"]), anyToStr(mediaObj["media_id"]), anyToStr(metaObj["mediaId"]), anyToStr(metaObj["media_id"]))
+				mimeType := firstNonEmptyStr(anyToStr(mediaObj["mimeType"]), anyToStr(mediaObj["mime_type"]), anyToStr(metaObj["mimeType"]), anyToStr(metaObj["mime_type"]))
+				fileName := firstNonEmptyStr(anyToStr(mediaObj["filename"]), anyToStr(mediaObj["fileName"]), anyToStr(metaObj["filename"]), anyToStr(metaObj["fileName"]))
+				caption := firstNonEmptyStr(anyToStr(mediaObj["caption"]), anyToStr(metaObj["caption"]))
+				sha256Hex := firstNonEmptyStr(anyToStr(mediaObj["sha256"]), anyToStr(metaObj["sha256"]))
+				isSticker, _ := mediaObj["isSticker"].(bool)
+				if !isSticker {
+					isSticker, _ = metaObj["isSticker"].(bool)
+				}
+				attMap := map[string]any{
+					"mediaType": upperMsgType,
+					"isSticker": isSticker,
+				}
+				if mediaID != "" {
+					attMap["mediaId"] = mediaID
+				}
+				if mimeType != "" {
+					attMap["mimeType"] = mimeType
+				}
+				if fileName != "" {
+					attMap["filename"] = fileName
+				}
+				if caption != "" {
+					attMap["caption"] = caption
+				}
+				if sha256Hex != "" {
+					attMap["sha256"] = sha256Hex
+				}
+				turnPayload["attachment"] = attMap
+			}
+			if payloadBytes, err := json.Marshal(turnPayload); err == nil {
+				nowQueueISO := time.Now().UTC().Format(pgQueueISOLayout)
+				if _, err := a.Pool.Exec(ctx, `
+					INSERT INTO queue_jobs.jobs (
+						id, queue_name, payload_json, status, attempts, max_attempts, run_after, created_at
+					) VALUES ($1, 'acrio:inbound_turn', $2, 'PENDING', 0, 3, $3, $4)
+				`, randomHexID("job_", 5), string(payloadBytes), nowQueueISO, nowQueueISO); err == nil && a.Hub != nil {
+					a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+				}
+			}
+		}
+	}
+
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1093,11 +1159,12 @@ func handleConvAddInternalNotePG(ctx context.Context, a *runtime.App, w http.Res
 				"noteAttachment": attVal,
 			})
 			if err == nil {
+				nowQueueISO := time.Now().UTC().Format(pgQueueISOLayout)
 				_, _ = a.Pool.Exec(ctx, `
 					INSERT INTO queue_jobs.jobs (
 						id, queue_name, payload_json, status, attempts, max_attempts, run_after, created_at
 					) VALUES ($1, 'acrio:staff_note_answer', $2, 'PENDING', 0, 3, $3, $4)
-				`, randomHexID("job_", 5), string(jobPayload), ac.NowISO, ac.NowISO)
+				`, randomHexID("job_", 5), string(jobPayload), nowQueueISO, nowQueueISO)
 				if a.Hub != nil {
 					a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
 				}

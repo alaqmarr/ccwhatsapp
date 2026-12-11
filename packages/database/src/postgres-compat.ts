@@ -1044,45 +1044,64 @@ export function createPostgresCompatClient(
       const pool = getPoolForDomain(domain, databaseUrl);
       const conn: PoolClient = await pool.connect();
       let txClosed = false;
+      let txChain: Promise<void> = Promise.resolve();
+      const enqueueTxOp = <T>(fn: () => Promise<T>): Promise<T> => {
+        const nextOp = txChain.then(fn, fn);
+        txChain = nextOp.then(
+          () => undefined,
+          () => undefined
+        );
+        return nextOp;
+      };
       await conn.query("BEGIN");
 
       return {
         async execute(stmt: InStatement): Promise<ResultSet> {
-          if (txClosed) throw new Error("Transaction is closed");
-          return runOnPoolClient(conn, stmt);
+          return enqueueTxOp(async () => {
+            if (txClosed) throw new Error("Transaction is closed");
+            return runOnPoolClient(conn, stmt);
+          });
         },
         async batch(stmts: Array<InStatement>): Promise<Array<ResultSet>> {
-          if (txClosed) throw new Error("Transaction is closed");
-          const out: ResultSet[] = [];
-          for (const s of stmts) out.push(await runOnPoolClient(conn, s));
-          return out;
+          return enqueueTxOp(async () => {
+            if (txClosed) throw new Error("Transaction is closed");
+            const out: ResultSet[] = [];
+            for (const s of stmts) out.push(await runOnPoolClient(conn, s));
+            return out;
+          });
         },
         async executeMultiple(sql: string): Promise<void> {
-          if (txClosed) throw new Error("Transaction is closed");
-          for (const piece of splitSqlStatements(sql)) {
-            const t = translateSqliteSqlToPostgres(piece);
-            if (!t.isNoop) await conn.query(t.sql, t.params);
-          }
+          return enqueueTxOp(async () => {
+            if (txClosed) throw new Error("Transaction is closed");
+            for (const piece of splitSqlStatements(sql)) {
+              const t = translateSqliteSqlToPostgres(piece);
+              if (!t.isNoop) await conn.query(t.sql, t.params);
+            }
+          });
         },
         async rollback(): Promise<void> {
-          if (!txClosed) {
-            txClosed = true;
-            try {
-              await conn.query("ROLLBACK");
-            } finally {
-              conn.release();
+          return enqueueTxOp(async () => {
+            if (!txClosed) {
+              txClosed = true;
+              try {
+                await conn.query("ROLLBACK");
+              } finally {
+                conn.release();
+              }
             }
-          }
+          });
         },
         async commit(): Promise<void> {
-          if (!txClosed) {
-            txClosed = true;
-            try {
-              await conn.query("COMMIT");
-            } finally {
-              conn.release();
+          return enqueueTxOp(async () => {
+            if (!txClosed) {
+              txClosed = true;
+              try {
+                await conn.query("COMMIT");
+              } finally {
+                conn.release();
+              }
             }
-          }
+          });
         },
         close(): void {
           if (!txClosed) {

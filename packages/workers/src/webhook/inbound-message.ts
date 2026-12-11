@@ -231,19 +231,17 @@ export async function handleInboundMessage(
   let resolvedAdReferral = parsed.adReferral || null;
 
   try {
-    const [existingConv, origRes] = await Promise.all([
-      tx.execute({
-        sql: `SELECT id, status, assigned_staff_id FROM conversations WHERE customer_phone = ? LIMIT 1`,
-        args: [e164],
-      }),
-      contextWaId
-        ? tx.execute({
-            sql: `SELECT id, sender_name, sender_type, direction, message_type, body, metadata_json
-                  FROM messages WHERE wa_message_id = ? LIMIT 1`,
-            args: [contextWaId],
-          })
-        : Promise.resolve(null),
-    ]);
+    const existingConv = await tx.execute({
+      sql: `SELECT id, status, assigned_staff_id FROM conversations WHERE customer_phone = ? LIMIT 1`,
+      args: [e164],
+    });
+    const origRes = contextWaId
+      ? await tx.execute({
+          sql: `SELECT id, sender_name, sender_type, direction, message_type, body, metadata_json
+                FROM messages WHERE wa_message_id = ? LIMIT 1`,
+          args: [contextWaId],
+        })
+      : null;
 
     const metaObj = buildInboundMessageMeta(
       contextWaId,

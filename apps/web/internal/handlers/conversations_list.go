@@ -1337,6 +1337,33 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		}
 	}
 
+	if direction == "INBOUND" && a.Pool != nil {
+		isBtnClick, _ := body["isButtonClick"].(bool)
+		turnPayload := map[string]any{
+			"conversationId":    convID,
+			"customerPhone":     e164Phone,
+			"inboundText":       text,
+			"isNewConversation": isNew || prevStatus == "RESOLVED",
+			"isButtonClick":     isBtnClick,
+		}
+		if bp := strings.TrimSpace(anyToStr(body["buttonPayload"])); bp != "" {
+			turnPayload["buttonPayload"] = bp
+		}
+		if bt := strings.TrimSpace(anyToStr(body["buttonText"])); bt != "" {
+			turnPayload["buttonText"] = bt
+		}
+		if payloadBytes, err := json.Marshal(turnPayload); err == nil {
+			nowQueueISO := time.Now().UTC().Format(pgQueueISOLayout)
+			if _, err := a.Pool.Exec(ctx, `
+				INSERT INTO queue_jobs.jobs (
+					id, queue_name, payload_json, status, attempts, max_attempts, run_after, created_at
+				) VALUES ($1, 'acrio:inbound_turn', $2, 'PENDING', 0, 3, $3, $4)
+			`, randomHexID("job_", 5), string(payloadBytes), nowQueueISO, nowQueueISO); err == nil && a.Hub != nil {
+				a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+			}
+		}
+	}
+
 	if a.Hub != nil {
 		senderNm := customerName
 		if direction == "OUTBOUND" {

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -94,6 +95,8 @@ func HandleWebhookGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+const pgQueueISOLayout = "2006-01-02T15:04:05.000Z"
+
 func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	rawBody, err := runtime.ReadLimitedBody(r, 16<<20)
 	if err != nil {
@@ -127,7 +130,7 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+	nowISO := time.Now().UTC().Format(pgQueueISOLayout)
 	enqueued := false
 
 	if batches, statusOnly := extractStatusOnlyBatches(&parsed); statusOnly {
@@ -146,6 +149,8 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 					) VALUES ($1, 'webhook:status_receipts', $2, 'PENDING', 0, 3, $3, $4)
 				`, jobID, string(payloadBytes), nowISO, nowISO); err == nil {
 					enqueued = true
+				} else {
+					log.Printf("[whatsapp webhook] failed to enqueue webhook:status_receipts job: %v", err)
 				}
 			}
 		}
@@ -162,8 +167,18 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 				) VALUES ($1, 'webhook:events', $2, 'PENDING', 0, 3, $3, $4)
 			`, jobID, string(eventPayloadBytes), nowISO, nowISO); err == nil {
 				enqueued = true
+			} else {
+				log.Printf("[whatsapp webhook] failed to enqueue webhook:events job: %v", err)
 			}
 		}
+	}
+
+	if a.Pool != nil && !enqueued {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"error": "Failed to enqueue webhook event",
+		})
+		return
 	}
 
 	if enqueued {

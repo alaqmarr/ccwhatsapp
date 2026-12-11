@@ -12,7 +12,8 @@ export type QueueName =
   | "email:staff_otp"
   | "acrio:staff_note_answer"
   | "webhook:status_receipts"
-  | "webhook:events";
+  | "webhook:events"
+  | "acrio:inbound_turn";
 
 export interface QueuedJob<TPayload = Record<string, unknown>> {
   id: string;
@@ -48,6 +49,40 @@ export async function enqueueJob<TPayload = Record<string, unknown>>(
   return id;
 }
 
+export async function requeueStaleProcessingJobs(
+  staleAfterMs = 90_000
+): Promise<number> {
+  await ensureDatabasesBootstrapped();
+  const db = getRawLibSqlClient("queue_jobs");
+  const nowIso = new Date().toISOString();
+  const cutoffIso = new Date(Date.now() - Math.max(5_000, staleAfterMs)).toISOString();
+
+  const requeued = await db.execute({
+    sql: `UPDATE jobs
+          SET status = 'PENDING',
+              run_after = ?,
+              processed_at = NULL,
+              error_text = COALESCE(error_text, 'Recovered from stalled worker run')
+          WHERE status = 'PROCESSING'
+            AND COALESCE(processed_at, created_at) <= ?
+            AND attempts < max_attempts`,
+    args: [nowIso, cutoffIso],
+  });
+
+  await db.execute({
+    sql: `UPDATE jobs
+          SET status = 'FAILED',
+              processed_at = ?,
+              error_text = COALESCE(error_text, 'Exceeded max attempts after worker stall')
+          WHERE status = 'PROCESSING'
+            AND COALESCE(processed_at, created_at) <= ?
+            AND attempts >= max_attempts`,
+    args: [nowIso, cutoffIso],
+  });
+
+  return Number(requeued.rowsAffected ?? 0);
+}
+
 export async function claimPendingJobs(
   queueName?: QueueName,
   limit = 5
@@ -67,7 +102,11 @@ export async function claimPendingJobs(
     : await db.execute({
         sql: `SELECT * FROM jobs
               WHERE status = 'PENDING' AND run_after <= ?
-              ORDER BY created_at ASC
+              ORDER BY CASE
+                WHEN queue_name IN ('webhook:events', 'acrio:inbound_turn', 'acrio:staff_note_answer', 'webhook:status_receipts') THEN 0
+                ELSE 1
+              END ASC,
+              created_at ASC
               LIMIT ?`,
         args: [nowIso, limit],
       });
@@ -77,9 +116,9 @@ export async function claimPendingJobs(
     const id = String(row.id);
     const upd = await db.execute({
       sql: `UPDATE jobs
-            SET status = 'PROCESSING', attempts = attempts + 1
+            SET status = 'PROCESSING', attempts = attempts + 1, processed_at = ?
             WHERE id = ? AND status = 'PENDING'`,
-      args: [id],
+      args: [nowIso, id],
     });
     if ((upd.rowsAffected ?? 0) > 0) {
       let payload: Record<string, unknown> = {};

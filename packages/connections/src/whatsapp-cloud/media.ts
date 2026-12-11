@@ -421,10 +421,13 @@ function resolveVaultUploadPaths(mediaId: string): {
   uploadsDir: string;
   localMetaPath: string;
 } {
+  const explicitUploadsDir = process.env.UPLOADS_DIR?.trim();
   const dataDir = process.env.DATABASE_DATA_DIR?.trim();
-  const uploadsDir = dataDir
-    ? path.join(path.resolve(dataDir), "uploads")
-    : path.join(resolveMonorepoRoot(), "data", "uploads");
+  const uploadsDir = explicitUploadsDir
+    ? path.resolve(explicitUploadsDir)
+    : dataDir
+      ? path.join(path.resolve(dataDir), "uploads")
+      : path.join(resolveMonorepoRoot(), "data", "uploads");
   const safeId = String(mediaId || "").replace(/[^a-zA-Z0-9._-]+/g, "_");
   const localMetaPath = path.join(uploadsDir, `${safeId}.json`);
   return { uploadsDir, localMetaPath };

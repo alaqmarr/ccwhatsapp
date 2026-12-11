@@ -148,7 +148,12 @@ export function validateCustomerImageBuffer(params: {
     .split(";")[0]
     .trim()
     .toLowerCase();
-  if (declared && !ALLOWED_VISION_MIME_TYPES.has(declared)) {
+  const isGenericDeclared =
+    !declared ||
+    declared === "application/octet-stream" ||
+    declared === "binary/octet-stream" ||
+    declared === "image/*";
+  if (!isGenericDeclared && !ALLOWED_VISION_MIME_TYPES.has(declared)) {
     return {
       ok: false,
       safeFileName,
@@ -196,7 +201,12 @@ export async function fetchAndValidateWhatsAppImage(params: {
     .toLowerCase();
   const safeFileName = sanitizeImageFilename(att.filename);
 
-  if (declared && !ALLOWED_VISION_MIME_TYPES.has(declared)) {
+  const isGenericDeclared =
+    !declared ||
+    declared === "application/octet-stream" ||
+    declared === "binary/octet-stream" ||
+    declared === "image/*";
+  if (!isGenericDeclared && !ALLOWED_VISION_MIME_TYPES.has(declared)) {
     return {
       ok: false,
       safeFileName,

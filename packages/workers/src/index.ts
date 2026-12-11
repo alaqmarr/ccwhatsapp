@@ -95,6 +95,7 @@ export {
 export {
   drainPendingWorkerJobs,
   ensureBackgroundWorkersRunning,
+  stopBackgroundWorkersForTest,
   triggerBroadcastQueueTick,
   triggerWorkerQueueDrain,
 } from "./core/worker-daemon";

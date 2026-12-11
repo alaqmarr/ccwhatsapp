@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"ccwhatsapp-web/internal/runtime"
@@ -136,6 +139,68 @@ func parseClaudeJSONGo(raw string, dst any) bool {
 	return false
 }
 
+var (
+	siblingKeyMu       sync.Mutex
+	siblingKeyCache    = map[string]string{}
+	siblingKeyCachedAt time.Time
+)
+
+func resolveSiblingClassicConceptsAnthropicKey(repoRoot string, isAdmin bool) string {
+	siblingKeyMu.Lock()
+	defer siblingKeyMu.Unlock()
+	if time.Since(siblingKeyCachedAt) > 30*time.Second || len(siblingKeyCache) == 0 {
+		nextCache := map[string]string{}
+		rootDir := strings.TrimSpace(repoRoot)
+		if rootDir == "" {
+			rootDir = "."
+		}
+		candidates := []string{
+			filepath.Join(rootDir, "..", "classicconcepts", ".env.production"),
+			filepath.Join(rootDir, "..", "classicconcepts", ".env"),
+			filepath.Join(rootDir, "..", "classicconcepts", ".env.local"),
+		}
+		for _, p := range candidates {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			for _, rawLine := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+				line := strings.TrimSpace(rawLine)
+				if line == "" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				eq := strings.IndexByte(line, '=')
+				if eq <= 0 {
+					continue
+				}
+				k := strings.TrimSpace(strings.TrimPrefix(line[:eq], "export "))
+				if k != "ANTHROPIC_CLIENT_API_KEY" && k != "ANTHROPIC_ADMIN_API_KEY" && k != "ANTHROPIC_API_KEY" {
+					continue
+				}
+				v := strings.TrimSpace(line[eq+1:])
+				if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+					v = v[1 : len(v)-1]
+				}
+				if strings.HasPrefix(v, "sk-ant-") && nextCache[k] == "" {
+					nextCache[k] = v
+				}
+			}
+		}
+		siblingKeyCache = nextCache
+		siblingKeyCachedAt = time.Now()
+	}
+	if isAdmin {
+		if k := siblingKeyCache["ANTHROPIC_ADMIN_API_KEY"]; k != "" {
+			return k
+		}
+	} else {
+		if k := siblingKeyCache["ANTHROPIC_CLIENT_API_KEY"]; k != "" {
+			return k
+		}
+	}
+	return siblingKeyCache["ANTHROPIC_API_KEY"]
+}
+
 func resolveSharedAnthropicAPIKeyPG(ctx context.Context, a *runtime.App, role string) (apiKey string, source string) {
 	isAdmin := strings.EqualFold(strings.TrimSpace(role), "admin")
 	if a != nil && a.Cfg != nil {
@@ -168,6 +233,13 @@ func resolveSharedAnthropicAPIKeyPG(ctx context.Context, a *runtime.App, role st
 				}
 			}
 		}
+	}
+	repoRoot := ""
+	if a != nil && a.Cfg != nil {
+		repoRoot = a.Cfg.RepoRoot
+	}
+	if siblingKey := resolveSiblingClassicConceptsAnthropicKey(repoRoot, isAdmin); siblingKey != "" {
+		return siblingKey, "classicconcepts_env"
 	}
 	return "", "none"
 }

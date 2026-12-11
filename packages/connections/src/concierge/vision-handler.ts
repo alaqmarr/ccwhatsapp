@@ -20,7 +20,10 @@ import {
   recordAndBroadcastAiLog,
   formatWhatsAppOutboundText,
 } from "@cc/connections/initialise.acrio.ai";
-import { loadMetaWhatsAppSetupConfig } from "@cc/connections/whatsapp-cloud.acrio.ai";
+import {
+  loadMetaWhatsAppSetupConfig,
+  readLocalCachedMedia,
+} from "@cc/connections/whatsapp-cloud.acrio.ai";
 import {
   type AcrioConversationState,
   reconstructAcrioConversationState,
@@ -355,6 +358,19 @@ export async function processInboundMediaAndVision(ctx: {
             filename: analyzableImage.filename,
           })
         : await (async () => {
+            if (analyzableImage.mediaId && !params.mediaFetchImpl) {
+              const cachedLocal = await readLocalCachedMedia(analyzableImage.mediaId).catch(() => null);
+              if (cachedLocal && cachedLocal.buffer.byteLength > 0) {
+                const localVal = validateCustomerImageBuffer({
+                  buffer: cachedLocal.buffer,
+                  declaredMimeType: cachedLocal.mimeType || analyzableImage.mimeType,
+                  filename: cachedLocal.fileName || analyzableImage.filename,
+                });
+                if (localVal.ok) {
+                  return localVal;
+                }
+              }
+            }
             const metaCfg = await loadMetaWhatsAppSetupConfig();
             return fetchAndValidateWhatsAppImage({
               attachment: analyzableImage,

@@ -1403,3 +1403,56 @@ func TestTestingProcessForcesWhatsAppSandboxMode(t *testing.T) {
 		t.Fatalf("expected testing.Testing() to lock sendWhatsAppCloudTemplatePG in SANDBOX_SIMULATOR, got %+v", tplRes)
 	}
 }
+
+func TestDetectImageOrPdfMimeAndSiblingKeyFallback(t *testing.T) {
+	if got := detectImageOrPdfMimeGo([]byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10}); got != "image/jpeg" {
+		t.Fatalf("expected image/jpeg, got %q", got)
+	}
+	if got := detectImageOrPdfMimeGo([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}); got != "image/png" {
+		t.Fatalf("expected image/png, got %q", got)
+	}
+	if got := detectImageOrPdfMimeGo([]byte("RIFF\x00\x00\x00\x00WEBP")); got != "image/webp" {
+		t.Fatalf("expected image/webp, got %q", got)
+	}
+	if got := detectImageOrPdfMimeGo([]byte("%PDF-1.7\n")); got != "application/pdf" {
+		t.Fatalf("expected application/pdf, got %q", got)
+	}
+
+	tmpBase := t.TempDir()
+	ccwaRoot := filepath.Join(tmpBase, "ccwhatsapp")
+	siblingRoot := filepath.Join(tmpBase, "classicconcepts")
+	if err := os.MkdirAll(ccwaRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(siblingRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(siblingRoot, ".env.production"), []byte("ANTHROPIC_CLIENT_API_KEY=\"sk-ant-sibling-client-999\"\nANTHROPIC_ADMIN_API_KEY=\"sk-ant-sibling-admin-888\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	siblingKeyMu.Lock()
+	siblingKeyCache = map[string]string{}
+	siblingKeyCachedAt = time.Time{}
+	siblingKeyMu.Unlock()
+	t.Cleanup(func() {
+		siblingKeyMu.Lock()
+		siblingKeyCache = map[string]string{}
+		siblingKeyCachedAt = time.Time{}
+		siblingKeyMu.Unlock()
+	})
+
+	app := &runtime.App{
+		Cfg: &config.Config{
+			RepoRoot: ccwaRoot,
+		},
+	}
+	cKey, cSrc := resolveSharedAnthropicAPIKeyPG(context.Background(), app, "client")
+	if cKey != "sk-ant-sibling-client-999" || cSrc != "classicconcepts_env" {
+		t.Fatalf("expected client sibling key, got (%q, %q)", cKey, cSrc)
+	}
+	aKey, aSrc := resolveSharedAnthropicAPIKeyPG(context.Background(), app, "admin")
+	if aKey != "sk-ant-sibling-admin-888" || aSrc != "classicconcepts_env" {
+		t.Fatalf("expected admin sibling key, got (%q, %q)", aKey, aSrc)
+	}
+}

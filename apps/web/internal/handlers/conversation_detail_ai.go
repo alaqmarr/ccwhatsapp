@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -1022,6 +1023,26 @@ func handleConvTranscribeVoiceNotePG(ctx context.Context, a *runtime.App, w http
 	})
 }
 
+func detectImageOrPdfMimeGo(bin []byte) string {
+	if len(bin) >= 4 && bin[0] == 0x25 && bin[1] == 0x50 && bin[2] == 0x44 && bin[3] == 0x46 {
+		return "application/pdf"
+	}
+	if len(bin) >= 3 && bin[0] == 0xff && bin[1] == 0xd8 && bin[2] == 0xff {
+		return "image/jpeg"
+	}
+	if len(bin) >= 8 && bin[0] == 0x89 && bin[1] == 0x50 && bin[2] == 0x4e && bin[3] == 0x47 &&
+		bin[4] == 0x0d && bin[5] == 0x0a && bin[6] == 0x1a && bin[7] == 0x0a {
+		return "image/png"
+	}
+	if len(bin) >= 12 && string(bin[:4]) == "RIFF" && string(bin[8:12]) == "WEBP" {
+		return "image/webp"
+	}
+	if len(bin) >= 6 && (string(bin[:6]) == "GIF87a" || string(bin[:6]) == "GIF89a") {
+		return "image/gif"
+	}
+	return ""
+}
+
 func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
 	msgID := strings.TrimSpace(anyToStr(ac.Body["messageId"]))
 	if msgID == "" {
@@ -1050,7 +1071,23 @@ func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.R
 		return
 	}
 
-	baseMime := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	b64Data := base64.StdEncoding.EncodeToString(bin)
+	if len(b64Data) > 5*1024*1024 {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "This file is larger than 3.7 MB, so it cannot be scanned automatically. Please upload a smaller image or PDF.",
+		})
+		return
+	}
+
+	sniffedMime := detectImageOrPdfMimeGo(bin)
+	baseMime := sniffedMime
+	if baseMime == "" {
+		baseMime = strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+		if baseMime == "image/jpg" {
+			baseMime = "image/jpeg"
+		}
+	}
 	blockType := "image"
 	switch baseMime {
 	case "application/pdf":
@@ -1078,7 +1115,7 @@ func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.R
 						"source": map[string]any{
 							"type":       "base64",
 							"media_type": baseMime,
-							"data":       base64.StdEncoding.EncodeToString(bin),
+							"data":       b64Data,
 						},
 					},
 					{
@@ -1110,7 +1147,20 @@ func handleConvExtractMediaSpecsPG(ctx context.Context, a *runtime.App, w http.R
 	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("Spec extraction failed (HTTP %d).", resp.StatusCode)})
+		var errEnv struct {
+			Error struct {
+				Message string `json:"message"`
+				Type    string `json:"type"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(respBytes, &errEnv)
+		detail := strings.TrimSpace(errEnv.Error.Message)
+		log.Printf("[extract_media_specs] Anthropic HTTP %d (msgId=%s mime=%s): %s", resp.StatusCode, msgID, baseMime, firstNonEmptyStr(detail, string(respBytes)))
+		msg := fmt.Sprintf("Could not read this file right now (AI error %d).", resp.StatusCode)
+		if detail != "" {
+			msg = fmt.Sprintf("Could not read this file: %s", detail)
+		}
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": msg})
 		return
 	}
 

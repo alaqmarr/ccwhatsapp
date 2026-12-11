@@ -1817,6 +1817,33 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		if clearedEmail != nil && *clearedEmail != "" {
 			t.Fatalf("expected cleared email (NULL or ''), got %q", *clearedEmail)
 		}
+
+		// return_to_acrio on a human-assigned chat whose latest message is INBOUND enqueues acrio:inbound_turn
+		_, _ = pool.Exec(ctx, `
+			UPDATE conversations.conversations
+			SET status = 'ASSIGNED', assigned_staff_id = 'usr_s48_staff', assigned_staff_name = 'Staff S48', assigned_team_name = 'Sales Team'
+			WHERE id = $1
+		`, convID)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO conversations.messages (
+				id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, delivery_status, created_at
+			) VALUES ('msg_s50_reopen_in', $1, 'INBOUND', 'CUSTOMER', 'S50 Customer', 'TEXT', 'FREE_CHAT', 'Need acrylic podium CCP058 quote', 'DELIVERED', $2)
+			ON CONFLICT (id) DO NOTHING
+		`, convID, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+		retRec := httptest.NewRecorder()
+		HandleConversationDetailPOST(app, retRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/conversations/"+convID, bytes.NewBufferString(`{"action":"return_to_acrio"}`)), staffTok), convID)
+		if retRec.Code != http.StatusOK {
+			t.Fatalf("return_to_acrio expected 200, got %d %s", retRec.Code, retRec.Body.String())
+		}
+		var turnQueueName string
+		if err := pool.QueryRow(ctx, `
+			SELECT queue_name
+			FROM queue_jobs.jobs
+			WHERE queue_name = 'acrio:inbound_turn' AND status = 'PENDING' AND payload_json LIKE $1
+			LIMIT 1
+		`, "%"+convID+"%").Scan(&turnQueueName); err != nil || turnQueueName != "acrio:inbound_turn" {
+			t.Fatalf("expected return_to_acrio to enqueue acrio:inbound_turn job, err=%v q=%q", err, turnQueueName)
+		}
 	}
 }
 
