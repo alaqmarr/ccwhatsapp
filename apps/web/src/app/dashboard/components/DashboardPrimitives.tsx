@@ -29,7 +29,7 @@ export function Kpi({
 }) {
   const card = (
     <div
-      className={`rounded-xl bg-white border border-[#d1d7db]/80 px-3.5 py-3 h-full shadow-2xs ${
+      className={`min-w-0 rounded-xl bg-white border border-[#d1d7db]/80 px-3 sm:px-3.5 py-2.5 sm:py-3 h-full shadow-2xs ${
         href ? "cc-card-interactive cursor-pointer" : ""
       }`}
     >
@@ -45,7 +45,13 @@ export function Kpi({
       {hint && <div className="text-[11px] text-[#54656f] mt-0.5 truncate">{hint}</div>}
     </div>
   );
-  return href ? <Link href={href}>{card}</Link> : card;
+  return href ? (
+    <Link href={href} className="block min-w-0">
+      {card}
+    </Link>
+  ) : (
+    card
+  );
 }
 
 export function Panel({
@@ -60,11 +66,11 @@ export function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl bg-white cc-bubble-surface overflow-hidden">
-      <header className="px-4 py-3 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-2">
+    <section className="min-w-0 w-full max-w-full rounded-2xl bg-white cc-bubble-surface overflow-hidden">
+      <header className="px-3.5 sm:px-4 py-2.5 sm:py-3 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 min-w-0">
           {icon}
-          {title}
+          <span className="min-w-0 truncate">{title}</span>
         </h2>
         {right}
       </header>

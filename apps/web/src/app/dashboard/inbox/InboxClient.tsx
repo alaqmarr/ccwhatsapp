@@ -16,7 +16,12 @@ import type {
 } from "@/lib/inbox-server-data";
 import { mergeChatAndVaultSharedMedia } from "./inbox-helpers";
 import type { MyLeadItem } from "@/lib/leads-types";
-import { getDraftKey, MY_LEADS_THREAD_ID, useInboxStore } from "@/lib/inbox-store";
+import {
+  getDraftKey,
+  type InboxQuickFilter,
+  MY_LEADS_THREAD_ID,
+  useInboxStore,
+} from "@/lib/inbox-store";
 import {
   normalizeInboxAudienceTab,
   normalizeInboxQuickFilter,
@@ -413,6 +418,36 @@ export function InboxClient({
     void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(convId) });
   }, [detail, queryClient, rt, selectConversationInStore, selectedId, setAudienceTab, setMobilePane, syncProfileFields]);
 
+  const handleSelectQuickFilter = useCallback(
+    (nextFilter: InboxQuickFilter) => {
+      const cur = useInboxStore.getState();
+      const nextSig = `${cur.audienceTab}|${nextFilter}|${cur.teamFilter}|${cur.staffFilter}|${cur.searchQuery.trim()}`;
+      prevFilterSigRef.current = nextSig;
+      if (rt.selectedIdRef.current !== null || selectedId !== null) {
+        setSelectedId(null);
+        rt.selectedIdRef.current = null;
+      }
+      setMobilePane("LIST");
+      setQuickFilter(nextFilter);
+      syncUrlParams(
+        {
+          chat: null,
+          convo: null,
+          conversation: null,
+          conversationId: null,
+          id: null,
+          pane: null,
+          modal: null,
+          q: cur.searchQuery.trim() || null,
+          tab: cur.audienceTab === "STAFF_ADMIN" ? "staff" : null,
+          filter: nextFilter,
+        },
+        "replace"
+      );
+    },
+    [rt, selectedId, setMobilePane, setQuickFilter, setSelectedId]
+  );
+
   const activeInboxModal: string | null = showAssignModal
     ? "assign"
     : showResolveModal
@@ -455,6 +490,9 @@ export function InboxClient({
       } else if (urlPane === "chat") {
         setMobilePane("CHAT");
       }
+    }
+    if (sp.get("convo") || sp.get("conversation") || sp.get("conversationId")) {
+      syncUrlParams({ convo: null, conversation: null, conversationId: null }, "replace");
     }
     inboxUrlHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -561,7 +599,12 @@ export function InboxClient({
     syncUrlParams(
       {
         chat: null,
+        convo: null,
+        conversation: null,
+        conversationId: null,
+        id: null,
         pane: null,
+        modal: null,
         tab: audienceTab === "STAFF_ADMIN" ? "staff" : null,
         filter: quickFilter !== defaultFilter ? quickFilter : null,
       },
@@ -998,6 +1041,7 @@ export function InboxClient({
         teams={teams}
         onRefreshThreads={handleRefreshThreadsCb}
         onOpenNewChat={handleOpenNewChatCb}
+        onSelectQuickFilter={handleSelectQuickFilter}
         filteredThreads={rt.filteredThreads}
         selectedId={selectedId}
         bulkMode={bulkMode}

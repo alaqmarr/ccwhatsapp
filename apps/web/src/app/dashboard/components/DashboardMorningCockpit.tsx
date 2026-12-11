@@ -34,7 +34,7 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
   onMarkTaskDone: (taskId: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
       <Panel
         title={`My Tasks due (${myTasks.length})`}
         icon={<CheckSquare className="w-4 h-4 text-[#008069]" />}
@@ -62,7 +62,7 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
             {myTasks.map((t) => (
               <div
                 key={t.id}
-                className="px-4 py-2.5 flex items-center justify-between gap-3"
+                className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 min-w-0"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -138,7 +138,7 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
             {myCallQueue.map((c) => (
               <div
                 key={c.id}
-                className="px-4 py-2.5 flex items-center justify-between gap-3"
+                className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 min-w-0"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -160,17 +160,17 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
                       {ago(c.createdAt)}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 mt-0.5 truncate">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 mt-0.5 min-w-0">
                     {c.customerPhone && (
                       <a
                         href={`tel:${c.customerPhone}`}
-                        className="inline-flex items-center gap-1 font-medium text-[#008069] hover:underline"
+                        className="inline-flex items-center gap-1 font-medium text-[#008069] hover:underline shrink-0"
                       >
                         <Phone className="w-3 h-3" />
                         <span>{c.customerPhone}</span>
                       </a>
                     )}
-                    {c.productTopic && <span className="truncate">• {c.productTopic}</span>}
+                    {c.productTopic && <span className="truncate max-w-full">• {c.productTopic}</span>}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

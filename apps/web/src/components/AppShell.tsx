@@ -852,7 +852,7 @@ export function AppShell({
         />
       )}
       {/* Compact Sticky Mobile Top Bar (< lg) */}
-      <header className="lg:hidden h-14 lg:h-12 px-2.5 bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">
+      <header className="lg:hidden h-14 px-2.5 sm:px-3 max-w-full overflow-x-clip bg-white border-b border-neutral-200 flex items-center justify-between gap-2 shrink-0 z-30">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <button
             ref={mobileMenuBtnRef}
@@ -886,7 +886,7 @@ export function AppShell({
               <Link
                 href="/dashboard/inbox"
                 onMouseEnter={() => prefetchRoute("/dashboard/inbox")}
-                className="min-h-11 inline-flex items-center px-3 py-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap"
+                className="h-9 inline-flex items-center px-3 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap shadow-2xs"
               >
                 Chats
               </Link>

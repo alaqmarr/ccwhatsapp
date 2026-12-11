@@ -198,7 +198,7 @@ export const IssuesFindingsList = React.memo(function IssuesFindingsList({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                 {iss.sourceUrl && (
                   <a
                     href={iss.sourceUrl}

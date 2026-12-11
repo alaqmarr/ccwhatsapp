@@ -38,7 +38,7 @@ export const DashboardRightRail = React.memo(function DashboardRightRail({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 w-full space-y-4">
       <Panel
         title={`Mentions & ACRIO replies${unreadNotifications ? ` (${unreadNotifications})` : ""}`}
         icon={<AtSign className="w-4 h-4 text-amber-700" />}
@@ -153,7 +153,7 @@ export const DashboardRightRail = React.memo(function DashboardRightRail({
       </Panel>
 
       <Panel title="Customer messages, last 7 days" icon={<WhatsAppLogoIcon className="w-4 h-4 text-[#008069]" />}>
-        <div className="p-4 flex items-end gap-2 h-36">
+        <div className="px-3 sm:px-4 py-3.5 sm:py-4 flex items-end gap-1 sm:gap-2 h-36 min-w-0">
           {inboundLast7Days.map((d, idx) => {
             const isToday = idx === inboundLast7Days.length - 1;
             const pct = Math.max(6, (d.count / maxInbound) * 100);
@@ -161,12 +161,12 @@ export const DashboardRightRail = React.memo(function DashboardRightRail({
               <div
                 key={d.day}
                 title={`${dayLabel(d.day)}: ${d.count} incoming messages`}
-                className="group/bar flex-1 flex flex-col items-center justify-end gap-1.5 h-full"
+                className="group/bar flex-1 min-w-0 flex flex-col items-center justify-end gap-1 sm:gap-1.5 h-full"
               >
-                <span className="text-[11px] font-semibold text-neutral-600 group-hover/bar:text-neutral-900 transition-colors tabular-nums">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-neutral-600 group-hover/bar:text-neutral-900 transition-colors tabular-nums truncate max-w-full">
                   {d.count}
                 </span>
-                <div className="w-full flex-1 flex items-end">
+                <div className="w-full flex-1 flex items-end min-w-0">
                   <div
                     className={`w-full h-full origin-bottom rounded-t-md transition-colors ${
                       isToday
@@ -178,7 +178,7 @@ export const DashboardRightRail = React.memo(function DashboardRightRail({
                     }}
                   />
                 </div>
-                <span className={`text-[11px] tabular-nums ${isToday ? "font-bold text-neutral-900" : "text-neutral-600"}`}>
+                <span className={`text-[10px] sm:text-[11px] tabular-nums truncate max-w-full ${isToday ? "font-bold text-neutral-900" : "text-neutral-600"}`}>
                   {dayLabel(d.day)}
                 </span>
               </div>
@@ -188,15 +188,15 @@ export const DashboardRightRail = React.memo(function DashboardRightRail({
       </Panel>
 
       <Panel title="Leads & enquiries by topic" icon={<Flame className="w-4 h-4 text-rose-600" />}>
-        <div className="p-4 space-y-2.5">
+        <div className="p-3.5 sm:p-4 space-y-2.5 min-w-0">
           {leadsByCategory.length === 0 ? (
             <p className="text-xs text-neutral-600 text-center">No recent topic activity.</p>
           ) : (
             leadsByCategory.slice(0, 7).map((c) => (
-              <div key={c.category}>
-                <div className="flex justify-between text-[11px] text-neutral-600 mb-1">
-                  <span className="truncate font-medium">{c.category}</span>
-                  <span className="font-semibold tabular-nums text-neutral-900">{c.count}</span>
+              <div key={c.category} className="min-w-0">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-600 mb-1 min-w-0">
+                  <span className="truncate font-medium min-w-0">{c.category}</span>
+                  <span className="font-semibold tabular-nums text-neutral-900 shrink-0">{c.count}</span>
                 </div>
                 <div className="cc-progress-rail h-1.5">
                   <div

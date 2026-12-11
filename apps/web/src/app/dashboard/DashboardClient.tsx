@@ -247,8 +247,8 @@ export function DashboardClient({
                 <Skeleton key={idx} index={idx} height={88} />
               ))}
             </div>
-            <div className="grid lg:grid-cols-3 gap-4">
-              <div className="lg:col-span-2">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
+              <div className="lg:col-span-2 min-w-0">
                 <Skeleton height={280} />
               </div>
               <Skeleton height={280} />
@@ -263,15 +263,15 @@ export function DashboardClient({
   const recentEnquiries = data.recentEnquiries || [];
 
   return (
-    <div className="w-full px-4 sm:px-5 py-4 space-y-4">
+    <div className="w-full min-w-0 max-w-full overflow-x-hidden px-3 sm:px-5 py-3.5 sm:py-4 space-y-4">
       {isFetching && (
         <div
           aria-hidden="true"
           className="cc-progress-indeterminate rounded-full -mt-1"
         />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="min-w-0">
           <h1 className="font-display text-lg md:text-xl font-bold text-neutral-900">
             {greeting}, {data.viewer.name.split(" ")[0]}
           </h1>
@@ -280,7 +280,7 @@ export function DashboardClient({
             <span>Live workspace overview • Updated {ago(data.generatedAt)}</span>
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-auto min-w-0 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void refetch()}
@@ -363,8 +363,8 @@ export function DashboardClient({
         onMarkTaskDone={markTaskDone}
       />
 
-      <div className="grid lg:grid-cols-3 gap-4 items-start">
-        <div className="lg:col-span-2 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start min-w-0">
+        <div className="lg:col-span-2 min-w-0 space-y-4">
           <DashboardLeadsAndCallbacks
             callRequests={data.callRequests}
             busyCb={busyCb}

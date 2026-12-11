@@ -338,7 +338,7 @@ export const TaskRowCard = React.memo(function TaskRowCard({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0 pl-8 lg:pl-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full pl-8 lg:pl-0">
           <select
             aria-label="Assign task to team member"
             disabled={isRowBusy}

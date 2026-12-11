@@ -334,6 +334,7 @@ export function ThreadListPane({
   onSelect,
   onToggleBulk,
   onTogglePin,
+  onSelectQuickFilter,
 }: {
   audienceTab?: InboxAudienceTab;
   canUseChatFilters?: boolean;
@@ -359,6 +360,7 @@ export function ThreadListPane({
   onSelect: (id: string) => void;
   onToggleBulk: (id: string, ev?: React.MouseEvent) => void;
   onTogglePin: (id: string, nextPinned: boolean) => void;
+  onSelectQuickFilter?: (nextFilter: import("@/lib/inbox-store").InboxQuickFilter) => void;
 }) {
   const quickFilter = useInboxStore((s) => s.quickFilter);
   const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
@@ -580,10 +582,15 @@ export function ThreadListPane({
             <button
               type="button"
               onClick={() => {
-                setQuickFilter(defaultQuickFilter);
                 setTeamFilter("ALL");
                 setStaffFilter("ALL");
                 setSearchQuery("");
+                const resetFilter = canUseChatFilters ? "ALL" : "MINE";
+                if (onSelectQuickFilter) {
+                  onSelectQuickFilter(resetFilter);
+                } else {
+                  setQuickFilter(resetFilter);
+                }
               }}
               className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
             >

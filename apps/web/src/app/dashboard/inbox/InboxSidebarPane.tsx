@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Bell, X } from "lucide-react";
 import { ConfirmDialog } from "@cc/ui";
-import type { InboxAudienceTab, InboxMobilePane } from "@/lib/inbox-store";
+import type { InboxAudienceTab, InboxMobilePane, InboxQuickFilter } from "@/lib/inbox-store";
 import type {
   ConversationSummary,
   StaffOption,
@@ -35,6 +35,7 @@ export const InboxSidebarPane = React.memo(function InboxSidebarPane({
   teams,
   onRefreshThreads,
   onOpenNewChat,
+  onSelectQuickFilter,
   filteredThreads,
   selectedId,
   bulkMode,
@@ -75,6 +76,7 @@ export const InboxSidebarPane = React.memo(function InboxSidebarPane({
   teams: TeamOption[];
   onRefreshThreads: () => void;
   onOpenNewChat: () => void;
+  onSelectQuickFilter?: (nextFilter: InboxQuickFilter) => void;
   filteredThreads: ConversationSummary[];
   selectedId: string | null;
   bulkMode: boolean;
@@ -135,6 +137,7 @@ export const InboxSidebarPane = React.memo(function InboxSidebarPane({
         teams={teams}
         onRefreshThreads={onRefreshThreads}
         onOpenNewChat={onOpenNewChat}
+        onSelectQuickFilter={onSelectQuickFilter}
       />
 
       {showNotifPrompt && (
@@ -206,6 +209,7 @@ export const InboxSidebarPane = React.memo(function InboxSidebarPane({
         onSelect={onSelect}
         onToggleBulk={onToggleBulk}
         onTogglePin={onTogglePin}
+        onSelectQuickFilter={onSelectQuickFilter}
       />
 
       {bulkMode && selectedThreadIds.length > 0 && (

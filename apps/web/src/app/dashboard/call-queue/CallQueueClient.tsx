@@ -376,7 +376,7 @@ export function CallQueueClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="w-full sm:w-auto min-w-0 flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={refreshing}

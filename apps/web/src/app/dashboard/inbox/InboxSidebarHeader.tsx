@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
 import type { StaffOption, TeamOption } from "@/lib/inbox-server-data";
-import { useInboxStore } from "@/lib/inbox-store";
+import { type InboxQuickFilter, useInboxStore } from "@/lib/inbox-store";
 
 const STAFF_PILLS_FULL = [
   { key: "ALL", label: "All" },
@@ -60,6 +60,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
   teams,
   onRefreshThreads,
   onOpenNewChat,
+  onSelectQuickFilter,
 }: {
   customerThreadsCount: number;
   customerUnreadCount: number;
@@ -75,6 +76,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
   teams: TeamOption[];
   onRefreshThreads: () => void;
   onOpenNewChat: () => void;
+  onSelectQuickFilter?: (nextFilter: InboxQuickFilter) => void;
 }) {
   const audienceTab = useInboxStore((s) => s.audienceTab);
   const setAudienceTab = useInboxStore((s) => s.setAudienceTab);
@@ -89,6 +91,14 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
   const bulkMode = useInboxStore((s) => s.bulkMode);
   const setBulkMode = useInboxStore((s) => s.setBulkMode);
   const setSelectedThreadIds = useInboxStore((s) => s.setSelectedThreadIds);
+
+  const applyQuickFilter = (next: InboxQuickFilter) => {
+    if (onSelectQuickFilter) {
+      onSelectQuickFilter(next);
+    } else {
+      setQuickFilter(next);
+    }
+  };
 
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -122,8 +132,8 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
 
   return (
     <>
-      <div className="h-[60px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
-        <h1 className="font-display text-[19px] font-semibold tracking-[-0.025em] text-[#111b21] truncate">
+      <div className="h-12 lg:h-[60px] px-3 lg:px-3.5 bg-white lg:bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-2 shrink-0">
+        <h1 className="font-display text-base lg:text-[19px] font-semibold tracking-[-0.025em] text-[#111b21] truncate">
           Chats
         </h1>
 
@@ -145,7 +155,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
               title="Filter by staff, team, or status"
               aria-label="Filter chats"
               aria-expanded={showFiltersPanel}
-              className={`cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 ${
+              className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 ${
                 showFiltersPanel || hasExtraFilterActive
                   ? "bg-[#e8f5f0] text-[#008069]"
                   : "hover:bg-[#e9edef] text-[#54656f]"
@@ -153,7 +163,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
             >
               <SlidersHorizontal className="w-4 h-4" />
               {hasExtraFilterActive && (
-                <span className="absolute top-2 right-2 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-[#008069]" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#008069]" />
               )}
             </button>
           )}
@@ -164,7 +174,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
             title="More options"
             aria-label="More chat list options"
             aria-expanded={showMenu}
-            className="cc-press w-11 h-11 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35"
+            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
@@ -339,7 +349,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto cc-no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5">
           {(canUseChatFilters
             ? audienceTab === "STAFF_ADMIN"
               ? STAFF_PILLS_FULL
@@ -355,8 +365,8 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
                 ref={active ? activeFilterButtonRef : undefined}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setQuickFilter(pill.key)}
-                className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                onClick={() => applyQuickFilter(pill.key)}
+                className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
                     ? "bg-[#e8f5f0] text-[#008069] border border-[#008069]/30 font-semibold"
                     : "bg-[#f0f2f5] text-[#54656f] border border-transparent hover:bg-[#e9edef]"
@@ -473,7 +483,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
                       key={pill.key}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setQuickFilter(pill.key)}
+                      onClick={() => applyQuickFilter(pill.key)}
                       className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                         active
                           ? "bg-[#e8f5f0] text-[#008069] border border-[#008069]/30 font-semibold"
@@ -491,7 +501,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
                     onClick={() => {
                       setStaffFilter("ALL");
                       setTeamFilter("ALL");
-                      setQuickFilter("ALL");
+                      applyQuickFilter(canUseChatFilters ? "ALL" : "MINE");
                     }}
                     className="ml-auto text-[11px] font-semibold text-[#008069] hover:underline cursor-pointer"
                   >

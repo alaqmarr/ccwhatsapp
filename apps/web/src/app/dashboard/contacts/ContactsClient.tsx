@@ -208,7 +208,7 @@ export function ContactsClient({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
         <ContactGroupsSidebar
           id="contacts-groups-sidebar"
           mobileOpen={showMobileFilters}
@@ -225,7 +225,7 @@ export function ContactsClient({
           onDeleteGroup={ws.handleDeleteGroup}
         />
 
-        <div className="lg:col-span-9 bg-white rounded-xl border border-neutral-200/90 shadow-2xs overflow-hidden">
+        <div className="lg:col-span-9 min-w-0 bg-white rounded-xl border border-neutral-200/90 shadow-2xs overflow-hidden">
           <ContactFiltersBar
             searchQuery={ws.searchQuery}
             setSearchQuery={ws.setSearchQuery}

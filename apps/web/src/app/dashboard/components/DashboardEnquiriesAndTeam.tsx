@@ -66,7 +66,7 @@ export const DashboardEnquiriesAndTeam = React.memo(function DashboardEnquiriesA
               <Link
                 key={eq.id}
                 href="/dashboard/enquiries"
-                className="px-4 py-2.5 flex items-start justify-between gap-3 hover:bg-neutral-50"
+                className="px-3.5 sm:px-4 py-2.5 flex items-start justify-between gap-2.5 sm:gap-3 hover:bg-neutral-50 min-w-0 w-full overflow-hidden"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -119,9 +119,9 @@ export const DashboardEnquiriesAndTeam = React.memo(function DashboardEnquiriesA
               {team.map((t) => (
                 <div
                   key={t.staffId}
-                  className={`p-3.5 space-y-2 ${t.staffId === viewerId ? "bg-emerald-50/40" : ""}`}
+                  className={`p-3.5 space-y-2.5 min-w-0 ${t.staffId === viewerId ? "bg-emerald-50/40" : ""}`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-neutral-900 truncate">{t.name}</div>
                       <div className="text-[11px] text-neutral-600">{formatRoleLabel(t.role)}</div>
@@ -130,22 +130,22 @@ export const DashboardEnquiriesAndTeam = React.memo(function DashboardEnquiriesA
                       {t.openChats} open
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 text-[11px] text-neutral-600">
-                    <div>
-                      <div className="text-neutral-500">Today / 30d</div>
-                      <div className="font-semibold text-neutral-900 tabular-nums">
+                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] text-neutral-600 min-w-0">
+                    <div className="min-w-0 rounded-lg bg-neutral-50/90 border border-neutral-100 px-2 py-1.5">
+                      <div className="text-[10px] text-neutral-500 truncate">Today / 30d</div>
+                      <div className="font-semibold text-neutral-900 tabular-nums truncate">
                         {t.resolvedToday} / {t.resolved30d}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-neutral-500">Avg 1st reply</div>
-                      <div className="font-semibold text-neutral-900 tabular-nums">
+                    <div className="min-w-0 rounded-lg bg-neutral-50/90 border border-neutral-100 px-2 py-1.5">
+                      <div className="text-[10px] text-neutral-500 truncate">Avg reply</div>
+                      <div className="font-semibold text-neutral-900 tabular-nums truncate">
                         {fmtDuration(t.avgFirstResponseSec)}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-neutral-500">Replies 7d / Calls</div>
-                      <div className="font-semibold text-neutral-900 tabular-nums">
+                    <div className="min-w-0 rounded-lg bg-neutral-50/90 border border-neutral-100 px-2 py-1.5">
+                      <div className="text-[10px] text-neutral-500 truncate">7d / Calls</div>
+                      <div className="font-semibold text-neutral-900 tabular-nums truncate">
                         {t.replies7d} / {t.callbacksDone30d}
                       </div>
                     </div>

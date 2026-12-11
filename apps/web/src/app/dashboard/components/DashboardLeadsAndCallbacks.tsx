@@ -47,7 +47,7 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
         >
           <div className="divide-y divide-neutral-100">
             {callRequests.map((c) => (
-              <div key={c.id} className="px-4 py-2.5 flex flex-wrap items-center gap-3">
+              <div key={c.id} className="px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-neutral-900">
                     <span className="truncate">{c.customerName || c.customerPhone}</span>
@@ -101,7 +101,7 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
           <div
             role="tablist"
             aria-label="Filter customer chats"
-            className="cc-segmented flex-wrap max-w-full text-[11px]"
+            className="cc-segmented flex-nowrap sm:flex-wrap overflow-x-auto cc-no-scrollbar max-w-full text-[11px]"
           >
             {(
               [
@@ -118,7 +118,7 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
                 role="tab"
                 aria-selected={leadTab === key}
                 onClick={() => onChangeLeadTab(key)}
-                className={`cc-segmented-item px-2.5 py-1 font-semibold tabular-nums cursor-pointer ${
+                className={`cc-segmented-item px-2.5 py-1 font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
                   leadTab === key
                     ? "bg-white text-neutral-900 shadow-2xs"
                     : "text-neutral-600 hover:text-neutral-900"
@@ -149,10 +149,10 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
               <Link
                 key={l.id}
                 href={`/dashboard/inbox?chat=${encodeURIComponent(l.id)}`}
-                className="px-4 py-2.5 flex items-start gap-3 hover:bg-neutral-50"
+                className="px-3.5 sm:px-4 py-2.5 flex items-start gap-2.5 sm:gap-3 hover:bg-neutral-50 min-w-0 w-full overflow-hidden"
               >
                 <span
-                  className={`mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                  className={`mt-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold shrink-0 ${
                     l.status === "RESOLVED" ? "bg-neutral-100 text-neutral-600" : heatStyle[l.heat]
                   }`}
                 >

@@ -576,7 +576,7 @@ export function OrdersClient({
   );
 
   return (
-    <div className="w-full min-w-0 flex-1 px-4 sm:px-6 py-5 space-y-4 cc-page-in">
+    <div className="w-full min-w-0 flex-1 px-3 sm:px-6 py-4 sm:py-5 space-y-4 overflow-x-hidden cc-page-in">
       {(refreshing || savingOrder) && (
         <div
           aria-hidden="true"
@@ -599,9 +599,9 @@ export function OrdersClient({
       )}
 
       {/* Clean Header (Zero Decorative Eyebrow) */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 min-w-0">
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-neutral-900">
             Orders &amp; Quotations
           </h1>
           <p className="text-sm text-neutral-600 mt-0.5">
@@ -609,14 +609,14 @@ export function OrdersClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="w-full sm:w-auto min-w-0 flex flex-wrap items-center gap-2">
           {(data.apiIntegration?.canViewFullKey ||
             data.apiIntegration?.canRotateApiKey) && (
             <button
               type="button"
               onClick={() => setShowApiPanel((v) => !v)}
               aria-expanded={showApiPanel}
-              className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 border cursor-pointer ${
+              className={`cc-press cc-btn cc-btn-sm min-h-[40px] sm:min-h-8 border cursor-pointer ${
                 showApiPanel
                   ? "border-[#008069] bg-[#e8f5f0] text-[#008069]"
                   : "border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700"
@@ -630,7 +630,7 @@ export function OrdersClient({
           <button
             type="button"
             onClick={handleOpenAddOrder}
-            className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
+            className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-[40px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Order</span>
@@ -640,7 +640,7 @@ export function OrdersClient({
             type="button"
             onClick={() => void refreshData()}
             disabled={refreshing}
-            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[40px] sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
@@ -721,11 +721,11 @@ export function OrdersClient({
           </div>
 
           {activeTab === "ORDERS" && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-neutral-100">
+            <div className="flex items-center gap-1.5 overflow-x-auto cc-no-scrollbar flex-nowrap sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0 pt-2.5 border-t border-neutral-100">
               <button
                 type="button"
                 onClick={() => setStatusFilter("ALL")}
-                className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 tabular-nums cursor-pointer ${
+                className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-8 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   statusFilter === "ALL"
                     ? "bg-neutral-900 hover:bg-neutral-800 text-white"
                     : "cc-btn-secondary text-neutral-700"
@@ -739,7 +739,7 @@ export function OrdersClient({
                   type="button"
                   onClick={() => setStatusFilter(st.key)}
                   title={st.hint}
-                  className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 tabular-nums cursor-pointer ${
+                  className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-8 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                     statusFilter === st.key
                       ? "bg-[#008069] hover:bg-[#006b57] text-white"
                       : "cc-btn-secondary text-neutral-700"
@@ -825,14 +825,14 @@ export function OrdersClient({
                           setDetailError("");
                           setSelectedOrder(o);
                         }}
-                        className="flex-1 cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-secondary min-h-[40px] sm:min-h-8 min-w-0 cursor-pointer"
                       >
                         Details
                       </button>
                       <button
                         type="button"
                         onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary min-h-[40px] sm:min-h-8 min-w-0 cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                         <span>Template</span>
@@ -841,7 +841,7 @@ export function OrdersClient({
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
                           aria-label={`Open WhatsApp chat for ${o.custname}`}
-                          className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069]"
+                          className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] shrink-0 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069]"
                         >
                           <WhatsAppLogoIcon className="w-4 h-4" />
                         </Link>

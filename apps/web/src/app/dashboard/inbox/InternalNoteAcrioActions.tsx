@@ -306,7 +306,7 @@ export const InternalNoteAcrioActions = React.memo(function InternalNoteAcrioAct
                         </div>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                       {opt.mediaUrl && (
                         <a
                           href={opt.mediaUrl}

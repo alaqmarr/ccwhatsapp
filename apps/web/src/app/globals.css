@@ -220,6 +220,15 @@
     font-family: var(--font-display);
   }
 
+  .cc-no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .cc-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   .cc-page-title {
     font-family: var(--font-display);
     font-size: 24px;
