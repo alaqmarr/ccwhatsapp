@@ -5,7 +5,8 @@ import Link from "next/link";
 import { AlertTriangle, Clock, ExternalLink, TrendingUp, UserCheck } from "lucide-react";
 import type { AnalyticsResponse } from "./analytics-types";
 
-export default function AnalyticsBusinessInsights({
+const AnalyticsBusinessInsights = React.memo(
+  function AnalyticsBusinessInsights({
   data,
 }: {
   data: AnalyticsResponse;
@@ -328,4 +329,6 @@ export default function AnalyticsBusinessInsights({
       </div>
     </div>
   );
-}
+});
+
+export default AnalyticsBusinessInsights;

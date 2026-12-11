@@ -1,96 +1,199 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
+import { SHORTLINK_PUBLIC_ORIGIN } from "@cc/ui";
 import {
   ACTION_LABELS,
+  STARTER_PRESETS,
   TRIGGER_LABELS,
+  type AutomationRule,
   type TeamOption,
   type TemplateOption,
 } from "./automations-types";
 
-export function AutomationRuleBuilderPanel({
-  editingRuleId,
-  resetForm,
-  name,
-  setName,
-  priorityOrder,
-  setPriorityOrder,
-  description,
-  setDescription,
-  triggerType,
-  setTriggerType,
-  actionType,
-  setActionType,
-  triggerCondition,
-  setTriggerCondition,
-  teamId,
-  setTeamId,
-  teams,
-  templateName,
-  setTemplateName,
-  approvedTemplates,
-  smartCategory,
-  setSmartCategory,
-  priority,
-  setPriority,
-  replyText,
-  setReplyText,
-  stopFurtherAi,
-  setStopFurtherAi,
-  saving = false,
-  onSubmit,
-}: {
-  editingRuleId: string | null;
-  resetForm: () => void;
-  name: string;
-  setName: (v: string) => void;
-  priorityOrder: number;
-  setPriorityOrder: (v: number) => void;
-  description: string;
-  setDescription: (v: string) => void;
-  triggerType: string;
-  setTriggerType: (v: string) => void;
-  actionType: string;
-  setActionType: (v: string) => void;
-  triggerCondition: string;
-  setTriggerCondition: (v: string) => void;
-  teamId: string;
-  setTeamId: (v: string) => void;
-  teams: TeamOption[];
-  templateName: string;
-  setTemplateName: (v: string) => void;
-  approvedTemplates: TemplateOption[];
-  smartCategory: string;
-  setSmartCategory: (v: string) => void;
-  priority: string;
-  setPriority: (v: string) => void;
-  replyText: string;
-  setReplyText: (v: string) => void;
-  stopFurtherAi: boolean;
-  setStopFurtherAi: (v: boolean) => void;
-  saving?: boolean;
-  onSubmit: (e: React.FormEvent) => void;
-}) {
-  return (
-    <div className="lg:col-span-5 bg-white rounded-xl border border-neutral-200 p-4 sm:p-5 space-y-4 shadow-2xs lg:sticky lg:top-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-neutral-900">
-          {editingRuleId ? "Edit Auto-Reply Rule" : "Create Auto-Reply Rule"}
-        </h2>
-        {editingRuleId && (
-          <button
-            type="button"
-            onClick={resetForm}
-            className="min-h-11 sm:min-h-7 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Cancel Edit</span>
-          </button>
-        )}
-      </div>
+export const AutomationRuleBuilderPanel = React.memo(
+  function AutomationRuleBuilderPanel({
+    editingRule,
+    presetRequest,
+    teams,
+    approvedTemplates,
+    onCancelEdit,
+    onSaved,
+    onNotice,
+  }: {
+    editingRule: AutomationRule | null;
+    presetRequest: {
+      nonce: number;
+      preset: (typeof STARTER_PRESETS)[number];
+    } | null;
+    teams: TeamOption[];
+    approvedTemplates: TemplateOption[];
+    onCancelEdit: () => void;
+    onSaved: () => Promise<void>;
+    onNotice: (msg: string) => void;
+  }) {
+    const [name, setName] = useState<string>("");
+    const [description, setDescription] = useState<string>("");
+    const [triggerType, setTriggerType] = useState<string>("KEYWORD");
+    const [triggerCondition, setTriggerCondition] = useState<string>(
+      "podium, lectern, stage"
+    );
+    const [actionType, setActionType] = useState<string>("AUTO_REPLY");
+    const [replyText, setReplyText] = useState<string>(
+      `Hello! Thank you for messaging Classic Concepts. Share the size and quantity you need, or browse our short links (${SHORTLINK_PUBLIC_ORIGIN}) while we check your message.`
+    );
+    const [smartCategory, setSmartCategory] = useState<string>("Podiums & Stage");
+    const [priority, setPriority] = useState<string>("HIGH");
+    const [teamId, setTeamId] = useState<string>("team_sales");
+    const [templateName, setTemplateName] = useState<string>(
+      approvedTemplates[0]?.name || ""
+    );
+    const [priorityOrder, setPriorityOrder] = useState<number>(50);
+    const [stopFurtherAi, setStopFurtherAi] = useState<boolean>(true);
+    const [saving, setSaving] = useState<boolean>(false);
 
-      <form onSubmit={onSubmit} className="space-y-3 text-xs">
+    const resetLocalFields = useCallback(() => {
+      setName("");
+      setDescription("");
+      setTriggerType("KEYWORD");
+      setTriggerCondition("podium, lectern, stage");
+      setActionType("AUTO_REPLY");
+      setSmartCategory("Podiums & Stage");
+      setPriority("HIGH");
+      setTeamId("team_sales");
+      setPriorityOrder(50);
+      setStopFurtherAi(true);
+    }, []);
+
+    useEffect(() => {
+      if (!templateName && approvedTemplates[0]?.name) {
+        setTemplateName(approvedTemplates[0].name);
+      }
+    }, [approvedTemplates, templateName]);
+
+    useEffect(() => {
+      if (!editingRule) {
+        resetLocalFields();
+        return;
+      }
+      setName(editingRule.name);
+      setDescription(editingRule.description);
+      setTriggerType(editingRule.triggerType);
+      setTriggerCondition(editingRule.triggerCondition);
+      setActionType(editingRule.actionType);
+      const p = editingRule.actionPayload || {};
+      setReplyText(String(p.replyText || ""));
+      setSmartCategory(String(p.smartCategory || "General Enquiry"));
+      setPriority(String(p.priority || "NORMAL"));
+      setTeamId(String(p.teamId || "team_sales"));
+      setTemplateName(
+        String(p.templateName || approvedTemplates[0]?.name || "")
+      );
+      setPriorityOrder(Number(editingRule.priorityOrder ?? 50));
+      setStopFurtherAi(
+        p.stopFurtherAi !== undefined
+          ? Boolean(p.stopFurtherAi)
+          : editingRule.actionType !== "SMART_TAG"
+      );
+    }, [editingRule, approvedTemplates, resetLocalFields]);
+
+    useEffect(() => {
+      if (!presetRequest) return;
+      const { preset } = presetRequest;
+      setName(preset.name);
+      setDescription(preset.description);
+      setTriggerType(preset.triggerType);
+      setTriggerCondition(preset.triggerCondition);
+      setActionType(preset.actionType);
+      setReplyText(preset.replyText);
+      setSmartCategory(preset.smartCategory);
+      setPriority(preset.priority);
+      setStopFurtherAi(preset.stopFurtherAi);
+    }, [presetRequest]);
+
+    async function handleSaveRule(e: React.FormEvent) {
+      e.preventDefault();
+      if (saving) return;
+      const actionPayload: Record<string, unknown> = {
+        smartCategory,
+        priority,
+        stopFurtherAi,
+      };
+      if (actionType === "AUTO_REPLY" || actionType === "COMBO") {
+        actionPayload.replyText = replyText.trim();
+      }
+      if (actionType === "ASSIGN_TEAM" || actionType === "COMBO") {
+        actionPayload.teamId = teamId || "team_sales";
+      }
+      if (actionType === "SEND_APPROVED_TEMPLATE") {
+        actionPayload.templateName = templateName;
+      }
+
+      const cleanCondition =
+        triggerType === "FIRST_CONTACT" || triggerType === "ORDER_INQUIRY"
+          ? "*"
+          : triggerCondition.trim() || "*";
+
+      setSaving(true);
+      try {
+        const res = await fetch("/api/automations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: editingRule ? "update" : "create",
+            id: editingRule?.id || undefined,
+            name: name.trim(),
+            description: description.trim(),
+            triggerType,
+            triggerCondition: cleanCondition,
+            actionType,
+            actionPayload,
+            priorityOrder,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          onNotice(
+            editingRule ? "Rule updated." : "New auto-reply rule saved."
+          );
+          resetLocalFields();
+          onCancelEdit();
+          await onSaved();
+        } else {
+          onNotice(data.error || "Could not save rule.");
+        }
+      } catch {
+        onNotice("Network error while saving rule.");
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    const editingRuleId = editingRule?.id ?? null;
+
+    return (
+      <div className="lg:col-span-5 bg-white rounded-xl border border-neutral-200 p-4 sm:p-5 space-y-4 shadow-2xs lg:sticky lg:top-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-neutral-900">
+            {editingRuleId ? "Edit Auto-Reply Rule" : "Create Auto-Reply Rule"}
+          </h2>
+          {editingRuleId && (
+            <button
+              type="button"
+              onClick={() => {
+                resetLocalFields();
+                onCancelEdit();
+              }}
+              className="min-h-11 sm:min-h-7 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Cancel Edit</span>
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={(e) => void handleSaveRule(e)} className="space-y-3 text-xs">
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <div className="sm:col-span-3">
             <label htmlFor="auto-rule-name" className="block font-medium text-neutral-700 mb-1">
@@ -340,5 +443,6 @@ export function AutomationRuleBuilderPanel({
         </button>
       </form>
     </div>
-  );
-}
+    );
+  }
+);

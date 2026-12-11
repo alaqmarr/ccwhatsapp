@@ -4,7 +4,7 @@ import React from "react";
 import { ElementErrorState, MetricStatCard, StatCardsSkeleton } from "@cc/ui";
 import type { TemplateRecord } from "@/app/dashboard/templates/types";
 
-export function TemplateStatsRow({
+export const TemplateStatsRow = React.memo(function TemplateStatsRow({
   loading,
   loadError,
   templates,
@@ -64,4 +64,4 @@ export function TemplateStatsRow({
       />
     </div>
   );
-}
+});

@@ -1,28 +1,29 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { ElementErrorState, WhatsAppLogoIcon } from "@cc/ui";
 import type { TemplateRecord } from "@/app/dashboard/templates/types";
 
-export function TestTemplateModal({
+export const TestTemplateModal = React.memo(function TestTemplateModal({
   testModalTpl,
-  testPhone,
-  setTestPhone,
   sendingTest,
   testSendError,
   onClose,
   onSubmit,
 }: {
   testModalTpl: TemplateRecord;
-  testPhone: string;
-  setTestPhone: (v: string) => void;
   sendingTest: boolean;
   testSendError: string;
   onClose: () => void;
-  onSubmit: (e?: React.FormEvent) => Promise<void>;
+  onSubmit: (phone: string, e?: React.FormEvent) => Promise<void>;
 }) {
+  const [testPhone, setTestPhone] = useState("+91 98480 11223");
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const sendingTestRef = useRef(sendingTest);
+  onCloseRef.current = onClose;
+  sendingTestRef.current = sendingTest;
 
   useEffect(() => {
     const previouslyFocused =
@@ -39,14 +40,14 @@ export function TestTemplateModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !sendingTest) {
+      if (e.key === "Escape" && !sendingTestRef.current) {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, sendingTest]);
+  }, []);
 
   return (
     <div
@@ -59,7 +60,7 @@ export function TestTemplateModal({
       }}
     >
       <form
-        onSubmit={onSubmit}
+        onSubmit={(e) => void onSubmit(testPhone, e)}
         onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-neutral-200/80 p-4 sm:p-5 space-y-4 shadow-2xl text-xs cc-modal-in"
       >
@@ -92,7 +93,7 @@ export function TestTemplateModal({
           <ElementErrorState
             title="Test message failed"
             message={testSendError}
-            onRetry={() => void onSubmit()}
+            onRetry={() => void onSubmit(testPhone)}
             retrying={sendingTest}
             compact
           />
@@ -136,4 +137,4 @@ export function TestTemplateModal({
       </form>
     </div>
   );
-}
+});

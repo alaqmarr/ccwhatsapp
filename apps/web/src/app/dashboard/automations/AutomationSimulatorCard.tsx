@@ -1,31 +1,50 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { Play, ShieldCheck } from "lucide-react";
 import { AiThinkingOrb } from "@cc/ui";
 import { ACTION_LABELS, type DryRunResult } from "./automations-types";
 
-export function AutomationSimulatorCard({
-  simText,
-  setSimText,
-  simButtonPayload,
-  setSimButtonPayload,
-  simFirstContact,
-  setSimFirstContact,
-  simLoading,
-  simResult,
-  onRunSimulation,
+export const AutomationSimulatorCard = React.memo(function AutomationSimulatorCard({
+  onNotice,
 }: {
-  simText: string;
-  setSimText: (v: string) => void;
-  simButtonPayload: string;
-  setSimButtonPayload: (v: string) => void;
-  simFirstContact: boolean;
-  setSimFirstContact: (v: boolean) => void;
-  simLoading: boolean;
-  simResult: DryRunResult | null;
-  onRunSimulation: (e: React.FormEvent) => void;
+  onNotice: (msg: string) => void;
 }) {
+  const [simText, setSimText] = useState<string>(
+    "Hi, do you provide a GST tax invoice for 10 podiums?"
+  );
+  const [simButtonPayload, setSimButtonPayload] = useState<string>("");
+  const [simFirstContact, setSimFirstContact] = useState<boolean>(false);
+  const [simLoading, setSimLoading] = useState<boolean>(false);
+  const [simResult, setSimResult] = useState<DryRunResult | null>(null);
+
+  async function handleRunSimulation(e: React.FormEvent) {
+    e.preventDefault();
+    setSimLoading(true);
+    try {
+      const res = await fetch("/api/automations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "test_rule",
+          sampleText: simText,
+          isFirstContact: simFirstContact,
+          buttonPayload: simButtonPayload.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setSimResult(data.simulation || null);
+      } else {
+        onNotice(data.error || "Simulation failed.");
+      }
+    } catch {
+      onNotice("Network error while running test.");
+    } finally {
+      setSimLoading(false);
+    }
+  }
+
   return (
     <div className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5 space-y-3.5 shadow-2xs">
       <div className="flex items-center justify-between">
@@ -41,7 +60,7 @@ export function AutomationSimulatorCard({
         </div>
       </div>
 
-      <form onSubmit={onRunSimulation} className="space-y-2.5 text-xs">
+      <form onSubmit={(e) => void handleRunSimulation(e)} className="space-y-2.5 text-xs">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <input
             type="text"
@@ -163,4 +182,4 @@ export function AutomationSimulatorCard({
       )}
     </div>
   );
-}
+});

@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { AiLogsResponse } from "./ai-logs-types";
 
-export function AiLogsKpiStrip({
+export const AiLogsKpiStrip = React.memo(function AiLogsKpiStrip({
   data,
   hasActiveFilters,
 }: {
@@ -178,4 +178,4 @@ export function AiLogsKpiStrip({
       </div>
     </div>
   );
-}
+});

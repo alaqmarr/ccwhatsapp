@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Activity,
   Download,
@@ -29,15 +30,31 @@ import type {
 import { UtmKpiAndBrandStrip } from "./UtmKpiAndBrandStrip";
 import { UtmOverviewCharts } from "./UtmOverviewCharts";
 import { UtmCampaignTables } from "./UtmCampaignTables";
-import { UtmProductsAndLinks } from "./UtmProductsAndLinks";
-import { UtmAudienceTech } from "./UtmAudienceTech";
-import { UtmLiveEventsTable } from "./UtmLiveEventsTable";
-import { UtmLinkBuilderPanel } from "./UtmLinkBuilderPanel";
 import {
   getClientSearchParams,
   syncUrlParams,
   usePopstateSync,
 } from "@/lib/url-state";
+
+const UtmProductsAndLinks = dynamic(
+  () => import("./UtmProductsAndLinks").then((m) => m.UtmProductsAndLinks),
+  { ssr: false, loading: () => <TableRowsSkeleton rows={6} cols={5} /> }
+);
+
+const UtmAudienceTech = dynamic(
+  () => import("./UtmAudienceTech").then((m) => m.UtmAudienceTech),
+  { ssr: false, loading: () => <TableRowsSkeleton rows={6} cols={4} /> }
+);
+
+const UtmLiveEventsTable = dynamic(
+  () => import("./UtmLiveEventsTable").then((m) => m.UtmLiveEventsTable),
+  { ssr: false, loading: () => <TableRowsSkeleton rows={8} cols={6} /> }
+);
+
+const UtmLinkBuilderPanel = dynamic(
+  () => import("./UtmLinkBuilderPanel").then((m) => m.UtmLinkBuilderPanel),
+  { ssr: false, loading: () => <TableRowsSkeleton rows={5} cols={3} /> }
+);
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
   SHORTLINK_CLICK: "Shortlink Click",
@@ -57,6 +74,33 @@ type UtmSubTab =
   | "AUDIENCE"
   | "EVENTS"
   | "BUILDER";
+
+const UTM_TABS: Array<{
+  id: UtmSubTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "OVERVIEW", label: "Overview", icon: TrendingUp },
+  { id: "CAMPAIGNS", label: "Campaigns & UTMs", icon: SlidersHorizontal },
+  { id: "PRODUCTS_LINKS", label: "Products & Shortlinks", icon: Package },
+  { id: "AUDIENCE", label: "Audience & Tech", icon: Users },
+  { id: "EVENTS", label: "Live Event Log", icon: Activity },
+  { id: "BUILDER", label: "UTM Link Builder", icon: Link2 },
+];
+
+const BRAND_OPTIONS: Array<{ id: UtmBrandFilter; label: string }> = [
+  { id: "ALL", label: "All Brands" },
+  { id: "CLASSIC_CONCEPTS", label: "Classic Concepts" },
+  { id: "CLASSIC_EDGE_53", label: "Classic Edge 53" },
+];
+
+const RANGE_OPTIONS: Array<{ id: UtmRangeOption; label: string }> = [
+  { id: "24h", label: "24h" },
+  { id: "7d", label: "7d" },
+  { id: "30d", label: "30d" },
+  { id: "90d", label: "90d" },
+  { id: "all", label: "All" },
+];
 
 export function UtmAnalyticsClient({
   initialData,
@@ -299,32 +343,26 @@ export function UtmAnalyticsClient({
     "ACTIVE"
   );
 
-  const tabs: Array<{
-    id: UtmSubTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: "OVERVIEW", label: "Overview", icon: TrendingUp },
-    { id: "CAMPAIGNS", label: "Campaigns & UTMs", icon: SlidersHorizontal },
-    { id: "PRODUCTS_LINKS", label: "Products & Shortlinks", icon: Package },
-    { id: "AUDIENCE", label: "Audience & Tech", icon: Users },
-    { id: "EVENTS", label: "Live Event Log", icon: Activity },
-    { id: "BUILDER", label: "UTM Link Builder", icon: Link2 },
-  ];
+  const handleSelectBrand = useCallback((nextBrand: UtmBrandFilter) => {
+    setBrand(nextBrand);
+  }, []);
 
-  const brandOptions: Array<{ id: UtmBrandFilter; label: string }> = [
-    { id: "ALL", label: "All Brands" },
-    { id: "CLASSIC_CONCEPTS", label: "Classic Concepts" },
-    { id: "CLASSIC_EDGE_53", label: "Classic Edge 53" },
-  ];
+  const handleSelectChannel = useCallback((ch: string) => {
+    setChannel((prev) => (prev === ch ? "" : ch));
+  }, []);
 
-  const rangeOptions: Array<{ id: UtmRangeOption; label: string }> = [
-    { id: "24h", label: "24h" },
-    { id: "7d", label: "7d" },
-    { id: "30d", label: "30d" },
-    { id: "90d", label: "90d" },
-    { id: "all", label: "All" },
-  ];
+  const handleSelectCampaign = useCallback((cmp: string) => {
+    setCampaign((prev) => (prev === cmp ? "" : cmp));
+  }, []);
+
+  const handleSelectSourceMedium = useCallback((src: string, med: string) => {
+    setSource((prev) => (prev === src ? "" : src));
+    setMedium((prev) => (prev === med ? "" : med));
+  }, []);
+
+  const handleBuilderCreated = useCallback(() => {
+    void fetchData(true);
+  }, [fetchData]);
 
   return (
     <div className="p-4 sm:p-6 w-full space-y-5">
@@ -346,7 +384,7 @@ export function UtmAnalyticsClient({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
-              {brandOptions.map((opt) => (
+              {BRAND_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
@@ -363,7 +401,7 @@ export function UtmAnalyticsClient({
             </div>
 
             <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
-              {rangeOptions.map((opt) => (
+              {RANGE_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
@@ -524,7 +562,7 @@ export function UtmAnalyticsClient({
           aria-label="UTM Analytics sections"
           className="flex flex-wrap gap-1.5 pt-2 border-t border-neutral-100"
         >
-          {tabs.map((tab) => {
+          {UTM_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -571,19 +609,16 @@ export function UtmAnalyticsClient({
             <div className="space-y-6">
               <UtmKpiAndBrandStrip
                 data={data}
-                onSelectBrand={(nextBrand) => setBrand(nextBrand)}
+                onSelectBrand={handleSelectBrand}
               />
               <UtmOverviewCharts
                 data={data}
-                onSelectChannel={(ch) => setChannel(channel === ch ? "" : ch)}
+                onSelectChannel={handleSelectChannel}
               />
               <UtmCampaignTables
                 data={data}
-                onSelectCampaign={(cmp) => setCampaign(campaign === cmp ? "" : cmp)}
-                onSelectSourceMedium={(src, med) => {
-                  setSource(source === src ? "" : src);
-                  setMedium(medium === med ? "" : med);
-                }}
+                onSelectCampaign={handleSelectCampaign}
+                onSelectSourceMedium={handleSelectSourceMedium}
               />
             </div>
           )}
@@ -591,11 +626,8 @@ export function UtmAnalyticsClient({
           {activeTab === "CAMPAIGNS" && (
             <UtmCampaignTables
               data={data}
-              onSelectCampaign={(cmp) => setCampaign(campaign === cmp ? "" : cmp)}
-              onSelectSourceMedium={(src, med) => {
-                setSource(source === src ? "" : src);
-                setMedium(medium === med ? "" : med);
-              }}
+              onSelectCampaign={handleSelectCampaign}
+              onSelectSourceMedium={handleSelectSourceMedium}
             />
           )}
 
@@ -611,7 +643,7 @@ export function UtmAnalyticsClient({
             <UtmLinkBuilderPanel
               savedCampaigns={data.savedCampaigns}
               canDelete={canDeleteSavedCampaign}
-              onCreated={() => void fetchData(true)}
+              onCreated={handleBuilderCreated}
             />
           )}
         </div>

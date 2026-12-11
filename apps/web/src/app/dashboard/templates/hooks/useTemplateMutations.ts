@@ -40,7 +40,6 @@ export function useTemplateMutations(params: {
   aiBrand: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53";
   testModalTpl: TemplateRecord | null;
   setTestModalTpl: (tpl: TemplateRecord | null) => void;
-  testPhone: string;
   setActionError: (v: string) => void;
   notifySuccess: (msg: string) => void;
   loadTemplatesData: () => Promise<void>;
@@ -73,7 +72,6 @@ export function useTemplateMutations(params: {
     aiBrand,
     testModalTpl,
     setTestModalTpl,
-    testPhone,
     setActionError,
     notifySuccess,
     loadTemplatesData,
@@ -368,9 +366,10 @@ export function useTemplateMutations(params: {
   }, [editingId, buttons, setActionError, notifySuccess, loadTemplatesData]);
 
   const handleSendTestMessage = useCallback(
-    async (e?: React.FormEvent) => {
+    async (toPhone: string, e?: React.FormEvent) => {
       e?.preventDefault();
-      if (!testModalTpl || !testPhone.trim()) return;
+      const phoneTrimmed = toPhone.trim();
+      if (!testModalTpl || !phoneTrimmed) return;
       setSendingTest(true);
       setTestSendError("");
       try {
@@ -380,7 +379,7 @@ export function useTemplateMutations(params: {
           body: JSON.stringify({
             action: "send_test_template",
             templateId: testModalTpl.id,
-            toPhone: testPhone,
+            toPhone: phoneTrimmed,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -397,7 +396,7 @@ export function useTemplateMutations(params: {
         setSendingTest(false);
       }
     },
-    [testModalTpl, testPhone, setTestModalTpl, notifySuccess, loadTemplatesData]
+    [testModalTpl, setTestModalTpl, notifySuccess, loadTemplatesData]
   );
 
   return {

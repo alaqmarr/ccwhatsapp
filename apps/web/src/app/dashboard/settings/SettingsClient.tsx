@@ -25,7 +25,7 @@ import {
 } from "@cc/ui";
 import { formatDateTimeIst } from "@cc/ui/dates";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
-import { VoiceSttKeysCard } from "./VoiceSttKeysCard";
+import { VoiceSttKeysCard, type VoiceSttConfigState } from "./VoiceSttKeysCard";
 
 export interface PlatformSettingsState {
   ratingRedirectUrl: string;
@@ -41,6 +41,7 @@ export function SettingsClient({
   initialData: {
     ratingOrigin: string;
     settings: PlatformSettingsState;
+    voiceStt?: VoiceSttConfigState;
   };
 }) {
   const [settings, setSettings] = useState<PlatformSettingsState>(
@@ -62,21 +63,6 @@ export function SettingsClient({
   const ratingDirtyRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // WhatsApp Chat Export (.txt / .zip) Importer state
-  const [importPhone, setImportPhone] = useState("");
-  const [importName, setImportName] = useState("");
-  const [importBizSenders, setImportBizSenders] = useState("Classic Concepts, You");
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState("");
-  const [importResult, setImportResult] = useState<{
-    conversationId: string;
-    customerName: string;
-    customerPhone: string;
-    importedCount: number;
-    skippedDuplicates: number;
-  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -222,53 +208,6 @@ export function SettingsClient({
       copiedTimerRef.current = setTimeout(() => setCopied(false), 1800);
     } catch {
       showToast(`Copy link: ${ratingOrigin}`);
-    }
-  };
-
-  const handleImportChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setImportError("");
-    setImportResult(null);
-    if (!importPhone.trim()) {
-      setImportError("Please enter the customer's WhatsApp phone number.");
-      return;
-    }
-    if (!importFile) {
-      setImportError("Please choose a WhatsApp Export Chat (.txt or .zip) file.");
-      return;
-    }
-
-    setImporting(true);
-    try {
-      const form = new FormData();
-      form.append("customerPhone", importPhone.trim());
-      if (importName.trim()) form.append("customerName", importName.trim());
-      if (importBizSenders.trim()) {
-        form.append("businessSenderNames", importBizSenders.trim());
-      }
-      form.append("file", importFile);
-
-      const res = await fetch("/api/chats/import", {
-        method: "POST",
-        body: form,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        setImportError(data.error || "Could not import WhatsApp chat.");
-        return;
-      }
-      setImportResult({
-        conversationId: String(data.conversationId),
-        customerName: String(data.customerName || importName || importPhone),
-        customerPhone: String(data.customerPhone || importPhone),
-        importedCount: Number(data.importedCount ?? 0),
-        skippedDuplicates: Number(data.skippedDuplicates ?? 0),
-      });
-      showToast(`Imported ${data.importedCount ?? 0} messages.`);
-    } catch {
-      setImportError("Network error while importing WhatsApp chat.");
-    } finally {
-      setImporting(false);
     }
   };
 
@@ -511,7 +450,10 @@ export function SettingsClient({
         </form>
       </section>
 
-      <VoiceSttKeysCard onToast={showToast} />
+      <VoiceSttKeysCard
+        initialVoiceStt={initialData.voiceStt}
+        onToast={showToast}
+      />
 
       {/* Trusted Desk Numbers & WhatsApp Export Chat Importer */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -555,152 +497,7 @@ export function SettingsClient({
           </p>
         </section>
 
-        <section className="xl:col-span-7 rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4 shadow-2xs">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3.5">
-            <div className="space-y-1 max-w-xl">
-              <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-                <FileUp className="w-4 h-4 text-[#008069]" />
-                <span>Import WhatsApp Chat History (.txt / .zip)</span>
-              </h2>
-              <p className="text-xs text-neutral-600">
-                WhatsApp does not pull old chat history automatically after initial setup. Upload an exported chat here to bring customer history straight into your inbox.
-              </p>
-            </div>
-            <a
-              href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
-              target="_blank"
-              rel="noreferrer"
-              className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 text-[#008069]" />
-              <span>Staff Guide (PDF)</span>
-            </a>
-          </div>
-
-          {importError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
-            >
-              {importError}
-            </div>
-          )}
-
-          {importResult && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-3"
-            >
-              <div>
-                <div className="font-semibold">
-                  Imported {importResult.importedCount} message
-                  {importResult.importedCount === 1 ? "" : "s"} for {importResult.customerName}
-                </div>
-                <div className="text-[11px] text-emerald-800">
-                  {importResult.customerPhone}
-                  {importResult.skippedDuplicates > 0
-                    ? ` (${importResult.skippedDuplicates} duplicates skipped)`
-                    : ""}
-                </div>
-              </div>
-              <Link
-                href={`/dashboard/inbox?chat=${encodeURIComponent(importResult.conversationId)}`}
-                className="cc-press cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006e5a] text-white min-h-11 sm:min-h-8"
-              >
-                <WhatsAppLogoIcon className="w-3.5 h-3.5" />
-                <span>Open Chat</span>
-              </Link>
-            </div>
-          )}
-
-          <form onSubmit={handleImportChat} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label
-                  htmlFor="import-phone"
-                  className="block text-xs font-semibold text-neutral-800"
-                >
-                  Customer WhatsApp Number
-                </label>
-                <input
-                  id="import-phone"
-                  type="tel"
-                  value={importPhone}
-                  onChange={(e) => setImportPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="import-name"
-                  className="block text-xs font-semibold text-neutral-800"
-                >
-                  Customer Name (optional)
-                </label>
-                <input
-                  id="import-name"
-                  type="text"
-                  value={importName}
-                  onChange={(e) => setImportName(e.target.value)}
-                  placeholder="Detected from export if empty"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label
-                  htmlFor="import-biz-senders"
-                  className="block text-xs font-semibold text-neutral-800"
-                >
-                  Your Business Name in Export
-                </label>
-                <input
-                  id="import-biz-senders"
-                  type="text"
-                  value={importBizSenders}
-                  onChange={(e) => setImportBizSenders(e.target.value)}
-                  placeholder="Classic Concepts, You"
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="import-file"
-                  className="block text-xs font-semibold text-neutral-800"
-                >
-                  WhatsApp Export File (.txt or .zip)
-                </label>
-                <input
-                  id="import-file"
-                  type="file"
-                  accept=".txt,.zip,text/plain,application/zip"
-                  onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                  className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-neutral-800 hover:file:bg-neutral-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 cursor-pointer"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-neutral-500">
-                On phone: Open WhatsApp chat, tap Menu &rarr; More &rarr; Export Chat &rarr; Without Media.
-              </span>
-              <button
-                type="submit"
-                disabled={importing}
-                className="cc-press cc-btn bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-9 px-4 py-2 cursor-pointer disabled:opacity-60"
-              >
-                <FileUp className="w-3.5 h-3.5" />
-                <span>{importing ? "Importing..." : "Import Chat History"}</span>
-              </button>
-            </div>
-          </form>
-        </section>
+        <ChatHistoryImporterCard onToast={showToast} />
       </div>
 
       <ConfirmDialog
@@ -726,3 +523,219 @@ export function SettingsClient({
     </div>
   );
 }
+
+const ChatHistoryImporterCard = React.memo(function ChatHistoryImporterCard({
+  onToast,
+}: {
+  onToast: (msg: string) => void;
+}) {
+  const [importPhone, setImportPhone] = useState("");
+  const [importName, setImportName] = useState("");
+  const [importBizSenders, setImportBizSenders] = useState("Classic Concepts, You");
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [importResult, setImportResult] = useState<{
+    conversationId: string;
+    customerName: string;
+    customerPhone: string;
+    importedCount: number;
+    skippedDuplicates: number;
+  } | null>(null);
+
+  const handleImportChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setImportError("");
+    setImportResult(null);
+    if (!importPhone.trim()) {
+      setImportError("Please enter the customer's WhatsApp phone number.");
+      return;
+    }
+    if (!importFile) {
+      setImportError("Please choose a WhatsApp Export Chat (.txt or .zip) file.");
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const form = new FormData();
+      form.append("customerPhone", importPhone.trim());
+      if (importName.trim()) form.append("customerName", importName.trim());
+      if (importBizSenders.trim()) {
+        form.append("businessSenderNames", importBizSenders.trim());
+      }
+      form.append("file", importFile);
+
+      const res = await fetch("/api/chats/import", {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setImportError(data.error || "Could not import WhatsApp chat.");
+        return;
+      }
+      setImportResult({
+        conversationId: String(data.conversationId),
+        customerName: String(data.customerName || importName || importPhone),
+        customerPhone: String(data.customerPhone || importPhone),
+        importedCount: Number(data.importedCount ?? 0),
+        skippedDuplicates: Number(data.skippedDuplicates ?? 0),
+      });
+      onToast(`Imported ${data.importedCount ?? 0} messages.`);
+    } catch {
+      setImportError("Network error while importing WhatsApp chat.");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <section className="xl:col-span-7 rounded-2xl border border-neutral-200/85 bg-white p-5 sm:p-6 space-y-4 shadow-2xs">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-3.5">
+        <div className="space-y-1 max-w-xl">
+          <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
+            <FileUp className="w-4 h-4 text-[#008069]" />
+            <span>Import WhatsApp Chat History (.txt / .zip)</span>
+          </h2>
+          <p className="text-xs text-neutral-600">
+            WhatsApp does not pull old chat history automatically after initial setup. Upload an exported chat here to bring customer history straight into your inbox.
+          </p>
+        </div>
+        <a
+          href="/downloads/Classic-Concepts-Staff-Import-Export-Guide.pdf"
+          target="_blank"
+          rel="noreferrer"
+          className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 shrink-0"
+        >
+          <Download className="w-3.5 h-3.5 text-[#008069]" />
+          <span>Staff Guide (PDF)</span>
+        </a>
+      </div>
+
+      {importError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+        >
+          {importError}
+        </div>
+      )}
+
+      {importResult && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div>
+            <div className="font-semibold">
+              Imported {importResult.importedCount} message
+              {importResult.importedCount === 1 ? "" : "s"} for {importResult.customerName}
+            </div>
+            <div className="text-[11px] text-emerald-800">
+              {importResult.customerPhone}
+              {importResult.skippedDuplicates > 0
+                ? ` (${importResult.skippedDuplicates} duplicates skipped)`
+                : ""}
+            </div>
+          </div>
+          <Link
+            href={`/dashboard/inbox?chat=${encodeURIComponent(importResult.conversationId)}`}
+            className="cc-press cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006e5a] text-white min-h-11 sm:min-h-8"
+          >
+            <WhatsAppLogoIcon className="w-3.5 h-3.5" />
+            <span>Open Chat</span>
+          </Link>
+        </div>
+      )}
+
+      <form onSubmit={(e) => void handleImportChat(e)} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label
+              htmlFor="import-phone"
+              className="block text-xs font-semibold text-neutral-800"
+            >
+              Customer WhatsApp Number
+            </label>
+            <input
+              id="import-phone"
+              type="tel"
+              value={importPhone}
+              onChange={(e) => setImportPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="import-name"
+              className="block text-xs font-semibold text-neutral-800"
+            >
+              Customer Name (optional)
+            </label>
+            <input
+              id="import-name"
+              type="text"
+              value={importName}
+              onChange={(e) => setImportName(e.target.value)}
+              placeholder="Detected from export if empty"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label
+              htmlFor="import-biz-senders"
+              className="block text-xs font-semibold text-neutral-800"
+            >
+              Your Business Name in Export
+            </label>
+            <input
+              id="import-biz-senders"
+              type="text"
+              value={importBizSenders}
+              onChange={(e) => setImportBizSenders(e.target.value)}
+              placeholder="Classic Concepts, You"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#008069] focus-visible:ring-2 focus-visible:ring-[#008069]/30"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="import-file"
+              className="block text-xs font-semibold text-neutral-800"
+            >
+              WhatsApp Export File (.txt or .zip)
+            </label>
+            <input
+              id="import-file"
+              type="file"
+              accept=".txt,.zip,text/plain,application/zip"
+              onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-neutral-800 hover:file:bg-neutral-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <span className="text-[11px] text-neutral-500">
+            On phone: Open WhatsApp chat, tap Menu &rarr; More &rarr; Export Chat &rarr; Without Media.
+          </span>
+          <button
+            type="submit"
+            disabled={importing}
+            className="cc-press cc-btn bg-neutral-900 hover:bg-neutral-800 text-white min-h-11 sm:min-h-9 px-4 py-2 cursor-pointer disabled:opacity-60"
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            <span>{importing ? "Importing..." : "Import Chat History"}</span>
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+});

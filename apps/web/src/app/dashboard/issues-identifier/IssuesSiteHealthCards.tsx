@@ -4,7 +4,7 @@ import React from "react";
 import { ClassicConceptsMark, ClassicEdgeMark } from "@cc/ui";
 import type { EcosystemIssuesAuditReport } from "./issues-types";
 
-export function IssuesSiteHealthCards({
+export const IssuesSiteHealthCards = React.memo(function IssuesSiteHealthCards({
   report,
   siteFilter,
   onToggleSite,
@@ -117,4 +117,4 @@ export function IssuesSiteHealthCards({
       ))}
     </div>
   );
-}
+});

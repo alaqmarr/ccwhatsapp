@@ -10,7 +10,8 @@ import {
   type AnalyticsResponse,
 } from "./analytics-types";
 
-export default function AnalyticsPerformanceTables({
+const AnalyticsPerformanceTables = React.memo(
+  function AnalyticsPerformanceTables({
   data,
 }: {
   data: AnalyticsResponse;
@@ -273,4 +274,6 @@ export default function AnalyticsPerformanceTables({
       </div>
     </>
   );
-}
+});
+
+export default AnalyticsPerformanceTables;

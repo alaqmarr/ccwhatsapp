@@ -1,54 +1,146 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { ExternalLink, Save } from "lucide-react";
 import { CardListSkeleton, formatDateTimeIst } from "@cc/ui";
-import type { BackupLog, DbDiag } from "./dev-types";
+import type { BackupConfigData, BackupLog, DbDiag } from "./dev-types";
 
-export interface BackupFormState {
-  enabled: boolean;
-  setEnabled: (v: boolean) => void;
-  midnightHourIst: number;
-  setMidnightHourIst: (v: number) => void;
-  midnightMinuteIst: number;
-  setMidnightMinuteIst: (v: number) => void;
-  googleDriveFolderId: string;
-  setGoogleDriveFolderId: (v: string) => void;
-  googleServiceAccountEmail: string;
-  setGoogleServiceAccountEmail: (v: string) => void;
-  googlePrivateKey: string;
-  setGooglePrivateKey: (v: string) => void;
-  hasPrivateKey: boolean;
-  googleClientId: string;
-  setGoogleClientId: (v: string) => void;
-  googleClientSecret: string;
-  setGoogleClientSecret: (v: string) => void;
-  googleOauthRefreshToken: string;
-  setGoogleOauthRefreshToken: (v: string) => void;
-  hasOauthRefreshToken: boolean;
-  retentionDays: number;
-  setRetentionDays: (v: number) => void;
-  includeMainWebsiteDb: boolean;
-  setIncludeMainWebsiteDb: (v: boolean) => void;
-  savingBackup: boolean;
-  onSaveBackupConfig: (e: React.FormEvent) => void;
-}
-
-export default function DevBackupsTab({
+const DevBackupsTab = React.memo(function DevBackupsTab({
   loading,
   backupLogs,
   databases,
-  backupForm,
+  backupConfig,
+  onSavedBackup,
+  onActionError,
 }: {
   loading: boolean;
   backupLogs: BackupLog[];
   databases: DbDiag[];
-  backupForm: BackupFormState;
+  backupConfig?: BackupConfigData;
+  onSavedBackup: (msg: string) => Promise<void>;
+  onActionError: (msg: string) => void;
 }) {
+  const [enabled, setEnabled] = useState<boolean>(
+    backupConfig ? Boolean(backupConfig.enabled) : true
+  );
+  const [midnightHourIst, setMidnightHourIst] = useState<number>(
+    Number(backupConfig?.midnightHourIst ?? 0)
+  );
+  const [midnightMinuteIst, setMidnightMinuteIst] = useState<number>(
+    Number(backupConfig?.midnightMinuteIst ?? 0)
+  );
+  const [googleDriveFolderId, setGoogleDriveFolderId] = useState<string>(
+    backupConfig?.googleDriveFolderId || ""
+  );
+  const [googleServiceAccountEmail, setGoogleServiceAccountEmail] =
+    useState<string>(backupConfig?.googleServiceAccountEmail || "");
+  const [googlePrivateKey, setGooglePrivateKey] = useState<string>("");
+  const [hasPrivateKey, setHasPrivateKey] = useState<boolean>(
+    Boolean(backupConfig?.hasPrivateKey)
+  );
+  const [googleClientId, setGoogleClientId] = useState<string>(
+    backupConfig?.googleClientId || ""
+  );
+  const [googleClientSecret, setGoogleClientSecret] = useState<string>("");
+  const [googleOauthRefreshToken, setGoogleOauthRefreshToken] =
+    useState<string>("");
+  const [hasOauthRefreshToken, setHasOauthRefreshToken] = useState<boolean>(
+    Boolean(backupConfig?.hasOauthRefreshToken)
+  );
+  const [retentionDays, setRetentionDays] = useState<number>(
+    Number(backupConfig?.retentionDays ?? 30)
+  );
+  const [includeMainWebsiteDb, setIncludeMainWebsiteDb] = useState<boolean>(
+    backupConfig ? Boolean(backupConfig.includeMainWebsiteDb) : true
+  );
+  const [savingBackup, setSavingBackup] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!backupConfig) return;
+    setEnabled(Boolean(backupConfig.enabled));
+    setMidnightHourIst(Number(backupConfig.midnightHourIst ?? 0));
+    setMidnightMinuteIst(Number(backupConfig.midnightMinuteIst ?? 0));
+    setGoogleDriveFolderId(backupConfig.googleDriveFolderId || "");
+    setGoogleServiceAccountEmail(backupConfig.googleServiceAccountEmail || "");
+    setHasPrivateKey(Boolean(backupConfig.hasPrivateKey));
+    setGoogleClientId(backupConfig.googleClientId || "");
+    setHasOauthRefreshToken(Boolean(backupConfig.hasOauthRefreshToken));
+    setRetentionDays(Number(backupConfig.retentionDays ?? 30));
+    setIncludeMainWebsiteDb(Boolean(backupConfig.includeMainWebsiteDb));
+  }, [backupConfig]);
+
+  async function handleSaveBackupConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingBackup) return;
+    setSavingBackup(true);
+    onActionError("");
+    try {
+      const res = await fetch("/api/dev/backups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_config",
+          enabled,
+          midnightHourIst,
+          midnightMinuteIst,
+          googleDriveFolderId,
+          googleServiceAccountEmail,
+          googlePrivateKey,
+          googleClientId,
+          googleClientSecret,
+          googleOauthRefreshToken,
+          retentionDays,
+          includeMainWebsiteDb,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && out.ok) {
+        setGooglePrivateKey("");
+        setGoogleClientSecret("");
+        setGoogleOauthRefreshToken("");
+        await onSavedBackup("Saved midnight Google Drive backup settings.");
+      } else {
+        onActionError(out.error || "Could not save backup settings.");
+      }
+    } catch {
+      onActionError("Network error while saving backup settings.");
+    } finally {
+      setSavingBackup(false);
+    }
+  }
+
+  const backupForm = {
+    enabled,
+    setEnabled,
+    midnightHourIst,
+    setMidnightHourIst,
+    midnightMinuteIst,
+    setMidnightMinuteIst,
+    googleDriveFolderId,
+    setGoogleDriveFolderId,
+    googleServiceAccountEmail,
+    setGoogleServiceAccountEmail,
+    googlePrivateKey,
+    setGooglePrivateKey,
+    hasPrivateKey,
+    googleClientId,
+    setGoogleClientId,
+    googleClientSecret,
+    setGoogleClientSecret,
+    googleOauthRefreshToken,
+    setGoogleOauthRefreshToken,
+    hasOauthRefreshToken,
+    retentionDays,
+    setRetentionDays,
+    includeMainWebsiteDb,
+    setIncludeMainWebsiteDb,
+    savingBackup,
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
-        onSubmit={backupForm.onSaveBackupConfig}
+        onSubmit={(e) => void handleSaveBackupConfig(e)}
         className="lg:col-span-7 bg-white rounded-lg border border-neutral-200 p-5 space-y-4 text-xs"
       >
         <div className="flex items-center justify-between">
@@ -320,4 +412,6 @@ export default function DevBackupsTab({
       </div>
     </div>
   );
-}
+});
+
+export default DevBackupsTab;

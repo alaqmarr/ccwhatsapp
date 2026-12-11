@@ -18,6 +18,7 @@ import {
   TableRowsSkeleton,
 } from "@cc/ui";
 import type {
+  BackupConfigData,
   BackupLog,
   DbDiag,
   DevAnalyticsSlice,
@@ -102,91 +103,11 @@ export function DevClient({
   const [backupLogs, setBackupLogs] = useState<BackupLog[]>(
     initialData?.backupLogs ?? []
   );
+  const [backupConfig, setBackupConfig] = useState<
+    BackupConfigData | undefined
+  >(initialData?.backupConfig);
 
-  // DEV rate editor state
-  const [clientMkt, setClientMkt] = useState<string>(
-    String(initialData?.pricing?.rates?.marketingRateInr ?? 1.25)
-  );
-  const [clientOther, setClientOther] = useState<string>(
-    String(initialData?.pricing?.rates?.otherMessagesRateInr ?? 0.45)
-  );
-  const [clientFreeReq, setClientFreeReq] = useState<string>(
-    String(initialData?.pricing?.rates?.freeRequestRateInr ?? 0.25)
-  );
-  const [monthlyFee, setMonthlyFee] = useState<string>(
-    String(initialData?.pricing?.rates?.monthlyPlatformFeeInr ?? 5500)
-  );
-  const [monthlyMin, setMonthlyMin] = useState<string>(
-    String(initialData?.pricing?.rates?.monthlyMinimumBillInr ?? 6750)
-  );
-  const [metaMkt, setMetaMkt] = useState<string>(
-    String(initialData?.pricing?.rates?.actualMetaMarketingRateInr ?? 0.8631)
-  );
-  const [metaUtil, setMetaUtil] = useState<string>(
-    String(initialData?.pricing?.rates?.actualMetaUtilityRateInr ?? 0.115)
-  );
-  const [metaAuth, setMetaAuth] = useState<string>(
-    String(initialData?.pricing?.rates?.actualMetaAuthRateInr ?? 0.115)
-  );
-  const [metaServ, setMetaServ] = useState<string>(
-    String(initialData?.pricing?.rates?.actualMetaServiceRateInr ?? 0.0)
-  );
-  const [gstRatePct, setGstRatePct] = useState<string>(
-    String(initialData?.pricing?.rates?.gstRatePct ?? 18)
-  );
-  const [usdToInrRate, setUsdToInrRate] = useState<string>(
-    String(initialData?.pricing?.rates?.usdToInrRate ?? 93.4)
-  );
   const [savingRates, setSavingRates] = useState<boolean>(false);
-
-  // Create another DEV form state
-  const [newDevName, setNewDevName] = useState<string>("");
-  const [newDevEmail, setNewDevEmail] = useState<string>("");
-  const [newDevPhone, setNewDevPhone] = useState<string>("");
-  const [newDevPassword, setNewDevPassword] = useState<string>("");
-  const [creatingDev, setCreatingDev] = useState<boolean>(false);
-  const [devFormError, setDevFormError] = useState<string>("");
-
-  // Backup settings form
-  const [enabled, setEnabled] = useState<boolean>(
-    initialData?.backupConfig ? Boolean(initialData.backupConfig.enabled) : true
-  );
-  const [midnightHourIst, setMidnightHourIst] = useState<number>(
-    Number(initialData?.backupConfig?.midnightHourIst ?? 0)
-  );
-  const [midnightMinuteIst, setMidnightMinuteIst] = useState<number>(
-    Number(initialData?.backupConfig?.midnightMinuteIst ?? 0)
-  );
-  const [googleDriveFolderId, setGoogleDriveFolderId] = useState<string>(
-    initialData?.backupConfig?.googleDriveFolderId || ""
-  );
-  const [googleServiceAccountEmail, setGoogleServiceAccountEmail] =
-    useState<string>(
-      initialData?.backupConfig?.googleServiceAccountEmail || ""
-    );
-  const [googlePrivateKey, setGooglePrivateKey] = useState<string>("");
-  const [hasPrivateKey, setHasPrivateKey] = useState<boolean>(
-    Boolean(initialData?.backupConfig?.hasPrivateKey)
-  );
-  const [googleClientId, setGoogleClientId] = useState<string>(
-    initialData?.backupConfig?.googleClientId || ""
-  );
-  const [googleClientSecret, setGoogleClientSecret] = useState<string>("");
-  const [googleOauthRefreshToken, setGoogleOauthRefreshToken] =
-    useState<string>("");
-  const [hasOauthRefreshToken, setHasOauthRefreshToken] = useState<boolean>(
-    Boolean(initialData?.backupConfig?.hasOauthRefreshToken)
-  );
-  const [retentionDays, setRetentionDays] = useState<number>(
-    Number(initialData?.backupConfig?.retentionDays ?? 30)
-  );
-  const [includeMainWebsiteDb, setIncludeMainWebsiteDb] = useState<boolean>(
-    initialData?.backupConfig
-      ? Boolean(initialData.backupConfig.includeMainWebsiteDb)
-      : true
-  );
-
-  const [savingBackup, setSavingBackup] = useState<boolean>(false);
   const [runningBackup, setRunningBackup] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>("");
   const [actionError, setActionError] = useState<string>("");
@@ -194,11 +115,14 @@ export function DevClient({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>("");
   const skippedInitialFetchRef = useRef<boolean>(Boolean(initialData));
+  const lastFetchedRangeRef = useRef<string>("30d");
+  const analyticsAbortRef = useRef<AbortController | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      analyticsAbortRef.current?.abort();
     };
   }, []);
 
@@ -209,8 +133,34 @@ export function DevClient({
     bannerTimerRef.current = setTimeout(() => setStatusBanner(""), ms);
   }, []);
 
+  const fetchAnalyticsForRange = useCallback(async (selectedRange: string) => {
+    analyticsAbortRef.current?.abort();
+    const controller = new AbortController();
+    analyticsAbortRef.current = controller;
+    setRefreshing(true);
+    try {
+      const anaRes = await fetch(
+        `/api/analytics?scope=dev&range=${encodeURIComponent(selectedRange)}`,
+        { cache: "no-store", signal: controller.signal }
+      );
+      const anaJson = await anaRes.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      if (anaRes.ok && anaJson.ok) {
+        setAnalytics(anaJson);
+        lastFetchedRangeRef.current = selectedRange;
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+    } finally {
+      if (analyticsAbortRef.current === controller) {
+        analyticsAbortRef.current = null;
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
   const loadAllDevData = useCallback(
-    async (selectedRange = range) => {
+    async (selectedRange: string) => {
       setRefreshing(true);
       setLoadError("");
       try {
@@ -240,19 +190,11 @@ export function DevClient({
         }
 
         setPricing(priceJson);
-        setClientMkt(String(priceJson.rates.marketingRateInr ?? 1.25));
-        setClientOther(String(priceJson.rates.otherMessagesRateInr ?? 0.45));
-        setClientFreeReq(String(priceJson.rates.freeRequestRateInr ?? 0.25));
-        setMonthlyFee(String(priceJson.rates.monthlyPlatformFeeInr ?? 5500));
-        setMonthlyMin(String(priceJson.rates.monthlyMinimumBillInr ?? 6750));
-        setMetaMkt(String(priceJson.rates.actualMetaMarketingRateInr ?? 0.8631));
-        setMetaUtil(String(priceJson.rates.actualMetaUtilityRateInr ?? 0.115));
-        setMetaAuth(String(priceJson.rates.actualMetaAuthRateInr ?? 0.115));
-        setMetaServ(String(priceJson.rates.actualMetaServiceRateInr ?? 0.0));
-        setGstRatePct(String(priceJson.rates.gstRatePct ?? 18));
-        setUsdToInrRate(String(priceJson.rates.usdToInrRate ?? 93.4));
 
-        if (anaRes.ok && anaJson.ok) setAnalytics(anaJson);
+        if (anaRes.ok && anaJson.ok) {
+          setAnalytics(anaJson);
+          lastFetchedRangeRef.current = selectedRange;
+        }
         if (staffRes.ok && staffJson.ok) {
           setDevAccounts(
             (staffJson.staff || []).filter(
@@ -264,16 +206,7 @@ export function DevClient({
           setDatabases(bkpJson.databases || []);
           setBackupLogs(bkpJson.backupLogs || []);
           if (bkpJson.backupConfig) {
-            setEnabled(Boolean(bkpJson.backupConfig.enabled));
-            setMidnightHourIst(Number(bkpJson.backupConfig.midnightHourIst ?? 0));
-            setMidnightMinuteIst(Number(bkpJson.backupConfig.midnightMinuteIst ?? 0));
-            setGoogleDriveFolderId(bkpJson.backupConfig.googleDriveFolderId || "");
-            setGoogleServiceAccountEmail(bkpJson.backupConfig.googleServiceAccountEmail || "");
-            setHasPrivateKey(Boolean(bkpJson.backupConfig.hasPrivateKey));
-            setGoogleClientId(bkpJson.backupConfig.googleClientId || "");
-            setHasOauthRefreshToken(Boolean(bkpJson.backupConfig.hasOauthRefreshToken));
-            setRetentionDays(Number(bkpJson.backupConfig.retentionDays ?? 30));
-            setIncludeMainWebsiteDb(Boolean(bkpJson.backupConfig.includeMainWebsiteDb));
+            setBackupConfig(bkpJson.backupConfig as BackupConfigData);
           }
         }
       } catch {
@@ -285,160 +218,61 @@ export function DevClient({
         setRefreshing(false);
       }
     },
-    [range]
+    []
   );
 
   useEffect(() => {
     if (skippedInitialFetchRef.current) {
       skippedInitialFetchRef.current = false;
+      if (range !== lastFetchedRangeRef.current) {
+        void fetchAnalyticsForRange(range);
+      }
       return;
     }
-    void loadAllDevData(range);
+    void fetchAnalyticsForRange(range);
+  }, [fetchAnalyticsForRange, range]);
+
+  const handleRefreshAll = useCallback(async () => {
+    await loadAllDevData(range);
   }, [loadAllDevData, range]);
 
-  async function handleSaveDevRates(e: React.FormEvent) {
-    e.preventDefault();
-    if (savingRates) return;
-    setSavingRates(true);
-    setActionError("");
-    try {
-      const res = await fetch("/api/pricing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clientMarketingRateInr: Number(clientMkt),
-          clientOtherRateInr: Number(clientOther),
-          clientFreeRequestRateInr: Number(clientFreeReq),
-          monthlyPlatformFeeInr: Number(monthlyFee),
-          monthlyMinimumBillInr: Number(monthlyMin),
-          actualMetaMarketingRateInr: Number(metaMkt),
-          actualMetaUtilityRateInr: Number(metaUtil),
-          actualMetaAuthRateInr: Number(metaAuth),
-          actualMetaServiceRateInr: Number(metaServ),
-          gstRatePct: Number(gstRatePct),
-          usdToInrRate: Number(usdToInrRate),
-        }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (res.ok && out.ok) {
-        flashBanner("Updated client rates and actual Meta wholesale costs.");
-        await loadAllDevData(range);
-      } else {
-        setActionError(out.error || "Could not update rates.");
+  const handleApplyProfitableMarketingRate = useCallback(
+    async (targetRateInr: number) => {
+      if (savingRates) return;
+      setSavingRates(true);
+      setActionError("");
+      try {
+        const res = await fetch("/api/pricing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clientMarketingRateInr: targetRateInr }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (res.ok && out.ok) {
+          flashBanner(
+            `Updated Client Marketing Rate to ₹${targetRateInr.toFixed(2)} so every Marketing template stays profitable incl. GST.`,
+            4500
+          );
+          await loadAllDevData(range);
+        } else {
+          setActionError(out.error || "Could not update marketing rate.");
+        }
+      } catch {
+        setActionError("Network error while updating marketing rate.");
+      } finally {
+        setSavingRates(false);
       }
-    } catch {
-      setActionError("Network error while updating rates.");
-    } finally {
-      setSavingRates(false);
-    }
-  }
+    },
+    [flashBanner, loadAllDevData, range, savingRates]
+  );
 
-  async function handleApplyProfitableMarketingRate(targetRateInr: number) {
-    if (savingRates) return;
-    setSavingRates(true);
-    setActionError("");
-    try {
-      setClientMkt(String(targetRateInr));
-      const res = await fetch("/api/pricing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clientMarketingRateInr: targetRateInr }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (res.ok && out.ok) {
-        flashBanner(
-          `Updated Client Marketing Rate to ₹${targetRateInr.toFixed(2)} so every Marketing template stays profitable incl. GST.`,
-          4500
-        );
-        await loadAllDevData(range);
-      } else {
-        setActionError(out.error || "Could not update marketing rate.");
-      }
-    } catch {
-      setActionError("Network error while updating marketing rate.");
-    } finally {
-      setSavingRates(false);
-    }
-  }
-
-  async function handleCreateDevAccount(e: React.FormEvent) {
-    e.preventDefault();
-    if (creatingDev) return;
-    setDevFormError("");
-    setCreatingDev(true);
-    try {
-      const res = await fetch("/api/staff", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create_dev",
-          name: newDevName,
-          email: newDevEmail,
-          whatsappNumber: newDevPhone,
-          password: newDevPassword,
-        }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok || !out.ok) {
-        setDevFormError(out.error || "Could not create Dev account.");
-        return;
-      }
-      setNewDevName("");
-      setNewDevEmail("");
-      setNewDevPhone("");
-      setNewDevPassword("");
-      flashBanner(
-        `Created active DEV account for ${out.created?.name || newDevEmail}.`,
-        4500
-      );
+  const handleDevMessageAndReload = useCallback(
+    async (msg: string) => {
+      flashBanner(msg, 4500);
       await loadAllDevData(range);
-    } catch {
-      setDevFormError("Network error while creating Dev account.");
-    } finally {
-      setCreatingDev(false);
-    }
-  }
-
-  async function handleSaveBackupConfig(e: React.FormEvent) {
-    e.preventDefault();
-    if (savingBackup) return;
-    setSavingBackup(true);
-    setActionError("");
-    try {
-      const res = await fetch("/api/dev/backups", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save_config",
-          enabled,
-          midnightHourIst,
-          midnightMinuteIst,
-          googleDriveFolderId,
-          googleServiceAccountEmail,
-          googlePrivateKey,
-          googleClientId,
-          googleClientSecret,
-          googleOauthRefreshToken,
-          retentionDays,
-          includeMainWebsiteDb,
-        }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (res.ok && out.ok) {
-        setGooglePrivateKey("");
-        setGoogleClientSecret("");
-        setGoogleOauthRefreshToken("");
-        flashBanner("Saved midnight Google Drive backup settings.");
-        await loadAllDevData(range);
-      } else {
-        setActionError(out.error || "Could not save backup settings.");
-      }
-    } catch {
-      setActionError("Network error while saving backup settings.");
-    } finally {
-      setSavingBackup(false);
-    }
-  }
+    },
+    [flashBanner, loadAllDevData, range]
+  );
 
   async function handleRunBackupNow() {
     if (runningBackup) return;
@@ -621,50 +455,18 @@ export function DevClient({
           analytics={analytics}
           range={range}
           onRangeChange={setRange}
+          savingRates={savingRates}
           onApplyProfitableMarketingRate={handleApplyProfitableMarketingRate}
-          rateForm={{
-            clientMkt,
-            setClientMkt,
-            clientOther,
-            setClientOther,
-            clientFreeReq,
-            setClientFreeReq,
-            monthlyFee,
-            setMonthlyFee,
-            monthlyMin,
-            setMonthlyMin,
-            metaMkt,
-            setMetaMkt,
-            metaUtil,
-            setMetaUtil,
-            metaAuth,
-            setMetaAuth,
-            metaServ,
-            setMetaServ,
-            gstRatePct,
-            setGstRatePct,
-            usdToInrRate,
-            setUsdToInrRate,
-            savingRates,
-            onSaveDevRates: (e) => void handleSaveDevRates(e),
-          }}
+          onSavedRates={handleRefreshAll}
+          onFlashBanner={flashBanner}
+          onActionError={setActionError}
         />
       )}
 
       {activeTab === "devs" && (
         <DevAccountsTab
           devAccounts={devAccounts}
-          newDevName={newDevName}
-          setNewDevName={setNewDevName}
-          newDevEmail={newDevEmail}
-          setNewDevEmail={setNewDevEmail}
-          newDevPhone={newDevPhone}
-          setNewDevPhone={setNewDevPhone}
-          newDevPassword={newDevPassword}
-          setNewDevPassword={setNewDevPassword}
-          creatingDev={creatingDev}
-          devFormError={devFormError}
-          onCreateDevAccount={(e) => void handleCreateDevAccount(e)}
+          onAccountCreated={handleDevMessageAndReload}
         />
       )}
 
@@ -673,34 +475,9 @@ export function DevClient({
           loading={loading}
           backupLogs={backupLogs}
           databases={databases}
-          backupForm={{
-            enabled,
-            setEnabled,
-            midnightHourIst,
-            setMidnightHourIst,
-            midnightMinuteIst,
-            setMidnightMinuteIst,
-            googleDriveFolderId,
-            setGoogleDriveFolderId,
-            googleServiceAccountEmail,
-            setGoogleServiceAccountEmail,
-            googlePrivateKey,
-            setGooglePrivateKey,
-            hasPrivateKey,
-            googleClientId,
-            setGoogleClientId,
-            googleClientSecret,
-            setGoogleClientSecret,
-            googleOauthRefreshToken,
-            setGoogleOauthRefreshToken,
-            hasOauthRefreshToken,
-            retentionDays,
-            setRetentionDays,
-            includeMainWebsiteDb,
-            setIncludeMainWebsiteDb,
-            savingBackup,
-            onSaveBackupConfig: (e) => void handleSaveBackupConfig(e),
-          }}
+          backupConfig={backupConfig}
+          onSavedBackup={handleDevMessageAndReload}
+          onActionError={setActionError}
         />
       )}
     </div>

@@ -1,28 +1,33 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { ShieldCheck, X } from "lucide-react";
 import { WHATSAPP_PUBLIC_DOMAIN } from "@cc/ui";
 import type { QueueSafetySettings } from "@/app/dashboard/marketing/types";
 
-export function BroadcastQueueSettingsPanel({
-  safetySettings,
-  setSafetySettings,
-  savingSafety,
-  onClose,
-  onSubmit,
-}: {
-  safetySettings: QueueSafetySettings;
-  setSafetySettings: React.Dispatch<React.SetStateAction<QueueSafetySettings>>;
-  savingSafety: boolean;
-  onClose: () => void;
-  onSubmit: (e: React.FormEvent) => Promise<void>;
-}) {
-  return (
-    <form
-      onSubmit={onSubmit}
-      className="bg-white rounded-lg border border-emerald-200 p-5 space-y-4 text-xs"
-    >
+export const BroadcastQueueSettingsPanel = React.memo(
+  function BroadcastQueueSettingsPanel({
+    safetySettings,
+    savingSafety,
+    onClose,
+    onSubmit,
+  }: {
+    safetySettings: QueueSafetySettings;
+    savingSafety: boolean;
+    onClose: () => void;
+    onSubmit: (draft: QueueSafetySettings, e: React.FormEvent) => Promise<void>;
+  }) {
+    const [draft, setDraft] = useState<QueueSafetySettings>(safetySettings);
+
+    useEffect(() => {
+      setDraft(safetySettings);
+    }, [safetySettings]);
+
+    return (
+      <form
+        onSubmit={(e) => void onSubmit(draft, e)}
+        className="bg-white rounded-lg border border-emerald-200 p-5 space-y-4 text-xs"
+      >
       <div className="flex items-center justify-between gap-3 border-b border-neutral-100 pb-3">
         <div>
           <h2 className="text-sm font-semibold text-neutral-900 flex items-center gap-1.5">
@@ -53,9 +58,9 @@ export function BroadcastQueueSettingsPanel({
             type="number"
             min={10}
             max={100000}
-            value={safetySettings.dailyMarketingCap}
+            value={draft.dailyMarketingCap}
             onChange={(e) =>
-              setSafetySettings((prev) => ({
+              setDraft((prev) => ({
                 ...prev,
                 dailyMarketingCap: Number(e.target.value),
               }))
@@ -76,9 +81,9 @@ export function BroadcastQueueSettingsPanel({
             type="number"
             min={0}
             max={720}
-            value={safetySettings.skipRecentHours}
+            value={draft.skipRecentHours}
             onChange={(e) =>
-              setSafetySettings((prev) => ({
+              setDraft((prev) => ({
                 ...prev,
                 skipRecentHours: Number(e.target.value),
               }))
@@ -99,9 +104,9 @@ export function BroadcastQueueSettingsPanel({
             type="number"
             min={1}
             max={20}
-            value={safetySettings.autoPauseOnConsecutiveFailures}
+            value={draft.autoPauseOnConsecutiveFailures}
             onChange={(e) =>
-              setSafetySettings((prev) => ({
+              setDraft((prev) => ({
                 ...prev,
                 autoPauseOnConsecutiveFailures: Number(e.target.value),
               }))
@@ -122,9 +127,9 @@ export function BroadcastQueueSettingsPanel({
               <input
                 id="safety-quiet-hours"
                 type="checkbox"
-                checked={safetySettings.quietHoursEnabled}
+                checked={draft.quietHoursEnabled}
                 onChange={(e) =>
-                  setSafetySettings((prev) => ({
+                  setDraft((prev) => ({
                     ...prev,
                     quietHoursEnabled: e.target.checked,
                   }))
@@ -144,5 +149,6 @@ export function BroadcastQueueSettingsPanel({
         </div>
       </div>
     </form>
-  );
-}
+    );
+  }
+);

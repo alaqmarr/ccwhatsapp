@@ -18,7 +18,7 @@ import {
 
 const TEMPLATE_PAGE_SIZE = 40;
 
-export function TemplateLibraryTable({
+export const TemplateLibraryTable = React.memo(function TemplateLibraryTable({
   loading,
   loadError,
   canManage,
@@ -327,4 +327,4 @@ export function TemplateLibraryTable({
       )}
     </div>
   );
-}
+});

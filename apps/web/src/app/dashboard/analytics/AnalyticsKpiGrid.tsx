@@ -19,7 +19,7 @@ import {
 } from "@cc/ui";
 import { formatDuration, type AnalyticsResponse } from "./analytics-types";
 
-export function AnalyticsKpiGrid({
+export const AnalyticsKpiGrid = React.memo(function AnalyticsKpiGrid({
   data,
   isDev = false,
 }: {
@@ -323,4 +323,4 @@ export function AnalyticsKpiGrid({
       )}
     </>
   );
-}
+});

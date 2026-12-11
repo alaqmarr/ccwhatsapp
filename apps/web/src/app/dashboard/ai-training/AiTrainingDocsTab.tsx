@@ -11,47 +11,30 @@ import {
   type WebsiteDoc,
 } from "./ai-training-types";
 
-export default function AiTrainingDocsTab({
+const AiTrainingDocsTab = React.memo(function AiTrainingDocsTab({
   canManageDocs = true,
   companyDocs,
   websiteDocs,
-  docTitle,
-  setDocTitle,
-  docSlug,
-  setDocSlug,
-  slugManuallyEdited,
-  setSlugManuallyEdited,
-  docCategory,
-  setDocCategory,
-  docNumber,
-  setDocNumber,
-  docKeywords,
-  setDocKeywords,
-  docUploading,
-  setDocUploading,
   notify,
   onReload,
 }: {
   canManageDocs?: boolean;
   companyDocs: CompanyDoc[];
   websiteDocs: WebsiteDoc[];
-  docTitle: string;
-  setDocTitle: (v: string) => void;
-  docSlug: string;
-  setDocSlug: (v: string) => void;
-  slugManuallyEdited: boolean;
-  setSlugManuallyEdited: (v: boolean) => void;
-  docCategory: "COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE";
-  setDocCategory: (v: "COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE") => void;
-  docNumber: string;
-  setDocNumber: (v: string) => void;
-  docKeywords: string;
-  setDocKeywords: (v: string) => void;
-  docUploading: boolean;
-  setDocUploading: (v: boolean) => void;
   notify: (msg: string) => void;
   onReload: () => Promise<void>;
 }) {
+  const [docTitle, setDocTitle] = useState("GST Certificate");
+  const [docSlug, setDocSlug] = useState("gst-certificate");
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
+  const [docCategory, setDocCategory] = useState<
+    "COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE"
+  >("COMPLIANCE");
+  const [docNumber, setDocNumber] = useState("");
+  const [docKeywords, setDocKeywords] = useState(
+    "gst, gstin, tax certificate, gst certificate"
+  );
+  const [docUploading, setDocUploading] = useState(false);
   const [pendingDeleteDoc, setPendingDeleteDoc] = useState<CompanyDoc | null>(null);
   const [deletingDoc, setDeletingDoc] = useState<boolean>(false);
 
@@ -395,4 +378,6 @@ export default function AiTrainingDocsTab({
       />
     </div>
   );
-}
+});
+
+export default AiTrainingDocsTab;

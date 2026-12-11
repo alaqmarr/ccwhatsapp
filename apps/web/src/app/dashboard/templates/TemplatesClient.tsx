@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useCallback } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Plus, RefreshCw } from "lucide-react";
@@ -33,6 +33,44 @@ export function TemplatesClient({
   initialData?: TemplatesInitialData;
 }) {
   const ws = useTemplatesWorkspace(initialData);
+  const {
+    loadTemplatesData,
+    setActionError,
+    setTestModalTpl,
+    setTestSendError,
+    applyStarterPreset,
+    handleSyncFromMeta,
+    confirmDeleteTemplate,
+    setPendingDeleteTemplate,
+  } = ws;
+
+  const handleRetryLoad = useCallback(() => {
+    void loadTemplatesData();
+  }, [loadTemplatesData]);
+
+  const handleClearActionError = useCallback(() => {
+    setActionError("");
+  }, [setActionError]);
+
+  const handleOpenTestModal = useCallback(
+    (tpl: Parameters<typeof setTestModalTpl>[0]) => {
+      setTestModalTpl(tpl);
+      setTestSendError("");
+    },
+    [setTestModalTpl, setTestSendError]
+  );
+
+  const handleCloseTestModal = useCallback(() => {
+    setTestModalTpl(null);
+  }, [setTestModalTpl]);
+
+  const handleConfirmDelete = useCallback(() => {
+    void confirmDeleteTemplate();
+  }, [confirmDeleteTemplate]);
+
+  const handleCancelDelete = useCallback(() => {
+    setPendingDeleteTemplate(null);
+  }, [setPendingDeleteTemplate]);
 
   return (
     <div
@@ -61,7 +99,7 @@ export function TemplatesClient({
               <button
                 type="button"
                 disabled={ws.syncingMeta}
-                onClick={() => void ws.handleSyncFromMeta()}
+                onClick={() => void handleSyncFromMeta()}
                 className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw
@@ -75,7 +113,7 @@ export function TemplatesClient({
               </button>
               <button
                 type="button"
-                onClick={() => ws.applyStarterPreset("HOSPITALITY")}
+                onClick={() => applyStarterPreset("HOSPITALITY")}
                 className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -99,7 +137,7 @@ export function TemplatesClient({
         <ElementErrorState
           title="Action could not be completed"
           message={ws.actionError}
-          onRetry={() => ws.setActionError("")}
+          onRetry={handleClearActionError}
           compact
         />
       )}
@@ -108,7 +146,7 @@ export function TemplatesClient({
         loading={ws.loading}
         loadError={ws.loadError}
         templates={ws.templates}
-        onRetry={() => void ws.loadTemplatesData()}
+        onRetry={handleRetryLoad}
       />
 
       {!ws.loading && !ws.canManage && !ws.loadError ? (
@@ -186,23 +224,18 @@ export function TemplatesClient({
         setCatFilter={ws.setCatFilter}
         statusFilter={ws.statusFilter}
         setStatusFilter={ws.setStatusFilter}
-        onRetry={() => void ws.loadTemplatesData()}
+        onRetry={handleRetryLoad}
         onEditTemplate={ws.loadTemplateIntoEditor}
-        onOpenTestModal={(tpl) => {
-          ws.setTestModalTpl(tpl);
-          ws.setTestSendError("");
-        }}
+        onOpenTestModal={handleOpenTestModal}
         onRowAction={ws.handleRowAction}
       />
 
       {ws.testModalTpl && (
         <TestTemplateModal
           testModalTpl={ws.testModalTpl}
-          testPhone={ws.testPhone}
-          setTestPhone={ws.setTestPhone}
           sendingTest={ws.sendingTest}
           testSendError={ws.testSendError}
-          onClose={() => ws.setTestModalTpl(null)}
+          onClose={handleCloseTestModal}
           onSubmit={ws.handleSendTestMessage}
         />
       )}
@@ -215,8 +248,8 @@ export function TemplatesClient({
         destructive
         holdToConfirm
         busy={ws.deletingTemplate}
-        onConfirm={() => void ws.confirmDeleteTemplate()}
-        onCancel={() => ws.setPendingDeleteTemplate(null)}
+        onConfirm={handleConfirmDelete}
+        onCancel={handleCancelDelete}
       />
     </div>
   );

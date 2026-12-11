@@ -16,7 +16,7 @@ import {
   type TemplateRecord,
 } from "@/app/dashboard/templates/types";
 
-export function TemplateButtonsEditor({
+export const TemplateButtonsEditor = React.memo(function TemplateButtonsEditor({
   buttons,
   setButtons,
   customLinks,
@@ -552,4 +552,4 @@ export function TemplateButtonsEditor({
       )}
     </div>
   );
-}
+});

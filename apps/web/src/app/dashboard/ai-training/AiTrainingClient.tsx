@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, FileText, FlaskConical, Megaphone, RefreshCw, ShieldAlert } from "lucide-react";
 import { AiThinkingOrb, CardListSkeleton, ConfirmDialog, ElementErrorState } from "@cc/ui";
@@ -16,7 +16,6 @@ import type {
   CompanyDoc,
   CtwaAdMapping,
   RecentQuestionItem,
-  SimTurn,
   TrainingExample,
   TrainingRule,
   WebsiteDoc,
@@ -50,43 +49,16 @@ export function AiTrainingClient({
   const [adMappings, setAdMappings] = useState<CtwaAdMapping[]>(initialData?.adMappings ?? []);
   const [companyDocs, setCompanyDocs] = useState<CompanyDoc[]>(initialData?.documents ?? []);
   const [websiteDocs, setWebsiteDocs] = useState<WebsiteDoc[]>(initialData?.websiteDocuments ?? []);
-  const [docTitle, setDocTitle] = useState("GST Certificate");
-  const [docSlug, setDocSlug] = useState("gst-certificate");
-  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
-  const [docCategory, setDocCategory] = useState<"COMPLIANCE" | "CATALOGUE" | "BANKING" | "COMPANY_PROFILE">("COMPLIANCE");
-  const [docNumber, setDocNumber] = useState("");
-  const [docKeywords, setDocKeywords] = useState("gst, gstin, tax certificate, gst certificate");
-  const [docUploading, setDocUploading] = useState(false);
   const [products, setProducts] = useState<CatalogProductOption[]>(initialData?.products ?? []);
   const [recentQuestions, setRecentQuestions] = useState<RecentQuestionItem[]>(
     initialData?.recentCustomerQuestions ?? []
   );
   const [loading, setLoading] = useState(!initialData);
-  const [saving, setSaving] = useState(false);
+  const [simBusy, setSimBusy] = useState(false);
   const [toast, setToast] = useState("");
 
-  // Q&A & Action Instruction editor
   const [editExId, setEditExId] = useState<string | null>(null);
-  const [exGuidanceType, setExGuidanceType] = useState<"INSTRUCTION" | "FIXED_ANSWER">("INSTRUCTION");
-  const [exTitle, setExTitle] = useState("");
-  const [exCategory, setExCategory] = useState("Handling & Routing");
-  const [exQuestion, setExQuestion] = useState("");
-  const [exAnswer, setExAnswer] = useState("");
-  const [exDoNotSay, setExDoNotSay] = useState("");
-  const [exProductSlug, setExProductSlug] = useState("");
-  const [exPriority, setExPriority] = useState<"HIGH" | "NORMAL">("HIGH");
-
-  // Rule editor
   const [editRuleId, setEditRuleId] = useState<string | null>(null);
-  const [ruleTitle, setRuleTitle] = useState("");
-  const [ruleText, setRuleText] = useState("");
-  const [ruleScope, setRuleScope] = useState<"BOTH" | "CUSTOMER_CHAT" | "STAFF_COPILOT">("BOTH");
-
-  // Simulator state
-  const [simTurns, setSimTurns] = useState<SimTurn[]>([]);
-  const [simInput, setSimInput] = useState("");
-  const [simState, setSimState] = useState<Record<string, unknown> | undefined>(undefined);
-  const [simBusy, setSimBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     kind: "example" | "rule";
     id: string;
@@ -183,9 +155,6 @@ export function AiTrainingClient({
     if (match) {
       pendingEditRuleRef.current = null;
       setEditRuleId(match.id);
-      setRuleTitle(match.title);
-      setRuleText(match.ruleText);
-      setRuleScope(match.scope);
       setTab("RULES");
     }
   }, [rules]);
@@ -211,9 +180,6 @@ export function AiTrainingClient({
       const match = rules.find((r) => r.id === rlId);
       if (match) {
         setEditRuleId(match.id);
-        setRuleTitle(match.title);
-        setRuleText(match.ruleText);
-        setRuleScope(match.scope);
       }
     } else {
       pendingEditRuleRef.current = null;
@@ -237,164 +203,98 @@ export function AiTrainingClient({
     );
   }, [tab, editExId, editRuleId]);
 
-  function resetExampleForm(defaultMode: "INSTRUCTION" | "FIXED_ANSWER" = "INSTRUCTION") {
-    setEditExId(null);
-    setExGuidanceType(defaultMode);
-    setExTitle("");
-    setExCategory(defaultMode === "INSTRUCTION" ? "Handling & Routing" : "Product Knowledge");
-    setExQuestion("");
-    setExAnswer("");
-    setExDoNotSay("");
-    setExProductSlug("");
-    setExPriority("HIGH");
-  }
-
-  function startEditExample(ex: TrainingExample) {
+  const startEditExample = useCallback((ex: TrainingExample) => {
     setEditExId(ex.id);
-    setExGuidanceType(ex.guidanceType === "INSTRUCTION" ? "INSTRUCTION" : "FIXED_ANSWER");
-    setExTitle(ex.title);
-    setExCategory(ex.category);
-    setExQuestion(ex.customerQuestion);
-    setExAnswer(ex.idealAnswer);
-    setExDoNotSay(ex.doNotSay);
-    setExProductSlug(ex.productSlug);
-    setExPriority(ex.priority);
     setTab("QA");
-  }
+  }, []);
 
-  async function saveExample(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await fetch("/api/ai-training", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "upsert_example",
-          id: editExId || undefined,
-          title: exTitle,
-          category: exCategory,
-          guidanceType: exGuidanceType,
-          customerQuestion: exQuestion,
-          idealAnswer: exAnswer,
-          doNotSay: exDoNotSay,
-          productSlug: exProductSlug,
-          priority: exPriority,
-          isEnabled: true,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Could not save training entry.");
-        return;
-      }
-      notify(
-        editExId
-          ? exGuidanceType === "INSTRUCTION"
-            ? "Action instruction updated."
-            : "Fixed answer updated."
-          : exGuidanceType === "INSTRUCTION"
-          ? "Action instruction saved."
-          : "Fixed answer saved."
-      );
-      resetExampleForm(exGuidanceType);
-      await loadData();
-    } catch {
-      notify("Network error while saving training entry.");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const cancelEditExample = useCallback(() => {
+    setEditExId(null);
+  }, []);
 
-  async function toggleExample(ex: TrainingExample) {
-    if (togglingId) return;
-    setTogglingId(ex.id);
-    try {
-      const res = await fetch("/api/ai-training", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "upsert_example", ...ex, isEnabled: !ex.isEnabled }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Could not update training entry.");
-        return;
-      }
-      await loadData();
-    } catch {
-      notify("Network error while updating training entry.");
-    } finally {
-      setTogglingId("");
-    }
-  }
-
-  async function removeExample(id: string) {
-    setPendingDelete({ kind: "example", id });
-  }
-
-  function resetRuleForm() {
+  const cancelEditRule = useCallback(() => {
     setEditRuleId(null);
-    setRuleTitle("");
-    setRuleText("");
-    setRuleScope("BOTH");
-  }
+  }, []);
 
-  async function saveRule(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await fetch("/api/ai-training", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "upsert_rule",
-          id: editRuleId || undefined,
-          title: ruleTitle,
-          ruleText,
-          scope: ruleScope,
-          isEnabled: true,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Could not save rule.");
-        return;
+  const startEditRule = useCallback((r: TrainingRule) => {
+    setEditRuleId(r.id);
+  }, []);
+
+  const toggleExample = useCallback(
+    async (ex: TrainingExample) => {
+      if (togglingId) return;
+      setTogglingId(ex.id);
+      const nextEnabled = !ex.isEnabled;
+      try {
+        const res = await fetch("/api/ai-training", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "upsert_example",
+            ...ex,
+            isEnabled: nextEnabled,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Could not update training entry.");
+          return;
+        }
+        setExamples((prev) =>
+          prev.map((item) =>
+            item.id === ex.id ? { ...item, isEnabled: nextEnabled } : item
+          )
+        );
+      } catch {
+        notify("Network error while updating training entry.");
+      } finally {
+        setTogglingId("");
       }
-      notify(editRuleId ? "AI rule updated." : "AI rule saved.");
-      resetRuleForm();
-      await loadData();
-    } catch {
-      notify("Network error while saving rule.");
-    } finally {
-      setSaving(false);
-    }
-  }
+    },
+    [notify, togglingId]
+  );
 
-  async function toggleRule(r: TrainingRule) {
-    if (togglingId) return;
-    setTogglingId(r.id);
-    try {
-      const res = await fetch("/api/ai-training", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "upsert_rule", ...r, isEnabled: !r.isEnabled }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        notify(data.error || "Could not update rule.");
-        return;
+  const removeExample = useCallback((id: string) => {
+    setPendingDelete({ kind: "example", id });
+  }, []);
+
+  const toggleRule = useCallback(
+    async (r: TrainingRule) => {
+      if (togglingId) return;
+      setTogglingId(r.id);
+      const nextEnabled = !r.isEnabled;
+      try {
+        const res = await fetch("/api/ai-training", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "upsert_rule",
+            ...r,
+            isEnabled: nextEnabled,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          notify(data.error || "Could not update rule.");
+          return;
+        }
+        setRules((prev) =>
+          prev.map((item) =>
+            item.id === r.id ? { ...item, isEnabled: nextEnabled } : item
+          )
+        );
+      } catch {
+        notify("Network error while updating rule.");
+      } finally {
+        setTogglingId("");
       }
-      await loadData();
-    } catch {
-      notify("Network error while updating rule.");
-    } finally {
-      setTogglingId("");
-    }
-  }
+    },
+    [notify, togglingId]
+  );
 
-  async function removeRule(id: string) {
+  const removeRule = useCallback((id: string) => {
     setPendingDelete({ kind: "rule", id });
-  }
+  }, []);
 
   async function confirmDeleteItem() {
     if (!pendingDelete || deletingItem) return;
@@ -414,10 +314,10 @@ export function AiTrainingClient({
       }
       if (pendingDelete.kind === "example") {
         notify("Training example removed.");
-        if (editExId === pendingDelete.id) resetExampleForm();
+        if (editExId === pendingDelete.id) setEditExId(null);
       } else {
         notify("Rule removed.");
-        if (editRuleId === pendingDelete.id) resetRuleForm();
+        if (editRuleId === pendingDelete.id) setEditRuleId(null);
       }
       setPendingDelete(null);
       await loadData();
@@ -428,49 +328,14 @@ export function AiTrainingClient({
     }
   }
 
-  async function sendSimulatorTurn(e: React.FormEvent) {
-    e.preventDefault();
-    const q = simInput.trim();
-    if (!q || simBusy) return;
-    setSimBusy(true);
-    setSimInput("");
-    const priorTurns = simTurns.map((t) => ({ role: t.role, text: t.text }));
-    setSimTurns((prev) => [...prev, { role: "customer", text: q }]);
-
-    try {
-      const res = await fetch("/api/ai-training", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "simulate", question: q, turns: priorTurns, state: simState }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok || !data.result) {
-        notify(data.error || "Simulator run failed.");
-        return;
-      }
-      const r = data.result;
-      setSimState(r.nextState);
-      setSimTurns((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: String(r.replyText || ""),
-          meta: {
-            needsHumanHandoff: Boolean(r.needsHumanHandoff),
-            smartCategory: String(r.smartCategory || ""),
-            activeProduct: r.nextState?.activeProduct || null,
-            productHistory: Array.isArray(r.nextState?.productHistory)
-              ? r.nextState.productHistory
-              : [],
-          },
-        },
-      ]);
-    } catch {
-      notify("Network error while running simulator turn.");
-    } finally {
-      setSimBusy(false);
-    }
-  }
+  const editingExample = useMemo(
+    () => (editExId ? examples.find((e) => e.id === editExId) ?? null : null),
+    [editExId, examples]
+  );
+  const editingRule = useMemo(
+    () => (editRuleId ? rules.find((r) => r.id === editRuleId) ?? null : null),
+    [editRuleId, rules]
+  );
 
   return (
     <div className="p-4 sm:p-6 w-full space-y-6">
@@ -491,7 +356,7 @@ export function AiTrainingClient({
               state="shaping"
               size={20}
               theme="light"
-              paused={!loading && !saving && !simBusy}
+              paused={!loading && !simBusy}
               label="ACRIO AI Training Studio"
             />
           </div>
@@ -607,91 +472,35 @@ export function AiTrainingClient({
           examples={examples}
           products={products}
           recentQuestions={recentQuestions}
+          editingExample={editingExample}
           togglingId={togglingId}
-          form={{
-            editExId,
-            exGuidanceType,
-            setExGuidanceType,
-            exTitle,
-            setExTitle,
-            exCategory,
-            setExCategory,
-            exQuestion,
-            setExQuestion,
-            exAnswer,
-            setExAnswer,
-            exDoNotSay,
-            setExDoNotSay,
-            exProductSlug,
-            setExProductSlug,
-            exPriority,
-            setExPriority,
-            saving,
-            onSaveExample: (e) => void saveExample(e),
-            onResetForm: resetExampleForm,
-            onLoadRecentQuestion: (rq, mode) => {
-              setEditExId(null);
-              setExGuidanceType(mode);
-              setExTitle(
-                mode === "INSTRUCTION"
-                  ? `Handle: ${rq.question.slice(0, 38)}`
-                  : `FAQ: ${rq.question.slice(0, 40)}`
-              );
-              setExQuestion(rq.question);
-              setExAnswer("");
-              setExCategory(
-                mode === "INSTRUCTION" ? "Handling & Routing" : "Mistake Fix"
-              );
-              notify(
-                mode === "INSTRUCTION"
-                  ? "Loaded message to write an action instruction."
-                  : "Loaded message to set a fixed answer."
-              );
-            },
-          }}
+          notify={notify}
+          onSaved={loadData}
+          onCancelEdit={cancelEditExample}
           onStartEditExample={startEditExample}
-          onToggleExample={(ex) => void toggleExample(ex)}
-          onRemoveExample={(id) => void removeExample(id)}
+          onToggleExample={toggleExample}
+          onRemoveExample={removeExample}
         />
       )}
 
       {tab === "RULES" && (
         <AiTrainingRulesTab
           rules={rules}
-          editRuleId={editRuleId}
-          ruleTitle={ruleTitle}
-          setRuleTitle={setRuleTitle}
-          ruleText={ruleText}
-          setRuleText={setRuleText}
-          ruleScope={ruleScope}
-          setRuleScope={setRuleScope}
-          saving={saving}
+          editingRule={editingRule}
           togglingId={togglingId}
-          onSaveRule={(e) => void saveRule(e)}
-          onResetRuleForm={resetRuleForm}
-          onStartEditRule={(r) => {
-            setEditRuleId(r.id);
-            setRuleTitle(r.title);
-            setRuleText(r.ruleText);
-            setRuleScope(r.scope);
-          }}
-          onToggleRule={(r) => void toggleRule(r)}
-          onRemoveRule={(id) => void removeRule(id)}
+          notify={notify}
+          onSaved={loadData}
+          onCancelEdit={cancelEditRule}
+          onStartEditRule={startEditRule}
+          onToggleRule={toggleRule}
+          onRemoveRule={removeRule}
         />
       )}
 
       {tab === "SIMULATOR" && (
         <AiTrainingSimulatorTab
-          simTurns={simTurns}
-          simInput={simInput}
-          setSimInput={setSimInput}
-          simState={simState}
-          simBusy={simBusy}
-          onSendTurn={(e) => void sendSimulatorTurn(e)}
-          onReset={() => {
-            setSimTurns([]);
-            setSimState(undefined);
-          }}
+          notify={notify}
+          onBusyChange={setSimBusy}
         />
       )}
 
@@ -700,20 +509,6 @@ export function AiTrainingClient({
           canManageDocs={canEdit}
           companyDocs={companyDocs}
           websiteDocs={websiteDocs}
-          docTitle={docTitle}
-          setDocTitle={setDocTitle}
-          docSlug={docSlug}
-          setDocSlug={setDocSlug}
-          slugManuallyEdited={slugManuallyEdited}
-          setSlugManuallyEdited={setSlugManuallyEdited}
-          docCategory={docCategory}
-          setDocCategory={setDocCategory}
-          docNumber={docNumber}
-          setDocNumber={setDocNumber}
-          docKeywords={docKeywords}
-          setDocKeywords={setDocKeywords}
-          docUploading={docUploading}
-          setDocUploading={setDocUploading}
           notify={notify}
           onReload={loadData}
         />

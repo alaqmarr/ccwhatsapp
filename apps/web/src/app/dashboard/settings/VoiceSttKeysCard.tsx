@@ -28,13 +28,17 @@ export interface VoiceSttConfigState {
   updatedByName: string | null;
 }
 
-export function VoiceSttKeysCard({
+export const VoiceSttKeysCard = React.memo(function VoiceSttKeysCard({
+  initialVoiceStt,
   onToast,
 }: {
+  initialVoiceStt?: VoiceSttConfigState;
   onToast: (msg: string) => void;
 }) {
-  const [status, setStatus] = useState<VoiceSttConfigState | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<VoiceSttConfigState | null>(
+    initialVoiceStt ?? null
+  );
+  const [loading, setLoading] = useState(!initialVoiceStt);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -49,6 +53,13 @@ export function VoiceSttKeysCard({
   const applyServerStatus = useCallback((next: VoiceSttConfigState) => {
     setStatus(next);
   }, []);
+
+  useEffect(() => {
+    if (initialVoiceStt) {
+      setStatus(initialVoiceStt);
+      setLoading(false);
+    }
+  }, [initialVoiceStt]);
 
   useEffect(() => {
     let active = true;
@@ -68,7 +79,9 @@ export function VoiceSttKeysCard({
         if (active) setLoading(false);
       }
     }
-    void load();
+    if (!initialVoiceStt) {
+      void load();
+    }
 
     const unsub = subscribeRealtimeEvent("settings:updated", (ev) => {
       try {
@@ -89,7 +102,7 @@ export function VoiceSttKeysCard({
       active = false;
       unsub();
     };
-  }, [applyServerStatus]);
+  }, [applyServerStatus, initialVoiceStt]);
 
   async function handleSaveVoiceSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -397,4 +410,4 @@ export function VoiceSttKeysCard({
       />
     </section>
   );
-}
+});

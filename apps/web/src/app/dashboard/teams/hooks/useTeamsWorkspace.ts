@@ -19,16 +19,26 @@ export function useTeamsWorkspace({
   initialActiveStaff,
   initialCanManage,
   initialSyncInfo,
+  initialCanManageSmtp,
+  initialSmtpSummary,
+  initialEmailLogs,
+  initialEcosystemHealth,
 }: {
   initialTeams: TeamItem[];
   initialActiveStaff: StaffOption[];
   initialCanManage: boolean;
   initialSyncInfo: SyncInfo;
+  initialCanManageSmtp?: boolean;
+  initialSmtpSummary?: SmtpSummary | null;
+  initialEmailLogs?: EmailDispatchLog[];
+  initialEcosystemHealth?: EcosystemHealth | null;
 }) {
   const [teams, setTeams] = useState<TeamItem[]>(initialTeams);
   const [activeStaff, setActiveStaff] = useState<StaffOption[]>(initialActiveStaff);
   const [canManage, setCanManage] = useState<boolean>(initialCanManage);
-  const [canManageSmtp, setCanManageSmtp] = useState<boolean>(false);
+  const [canManageSmtp, setCanManageSmtp] = useState<boolean>(
+    Boolean(initialCanManageSmtp)
+  );
   const [toast, setToast] = useState<string>("");
 
   const [syncInfo, setSyncInfo] = useState<SyncInfo>(initialSyncInfo);
@@ -36,19 +46,16 @@ export function useTeamsWorkspace({
   const [reloadError, setReloadError] = useState<string>("");
   const [reloading, setReloading] = useState<boolean>(false);
 
-  const [smtpSummary, setSmtpSummary] = useState<SmtpSummary | null>(null);
-  const [emailLogs, setEmailLogs] = useState<EmailDispatchLog[]>([]);
-  const [ecosystemHealth, setEcosystemHealth] = useState<EcosystemHealth | null>(null);
-
-  const [smtpHost, setSmtpHost] = useState<string>("smtp.gmail.com");
-  const [smtpPort, setSmtpPort] = useState<number>(587);
-  const [smtpUser, setSmtpUser] = useState<string>("");
-  const [smtpPass, setSmtpPass] = useState<string>("");
-  const [smtpFrom, setSmtpFrom] = useState<string>(
-    "Classic Concepts WhatsApp <noreply@classicconcepts.in>"
+  const [smtpSummary, setSmtpSummary] = useState<SmtpSummary | null>(
+    initialSmtpSummary ?? null
   );
+  const [emailLogs, setEmailLogs] = useState<EmailDispatchLog[]>(
+    initialEmailLogs ?? []
+  );
+  const [ecosystemHealth, setEcosystemHealth] =
+    useState<EcosystemHealth | null>(initialEcosystemHealth ?? null);
+
   const [savingSmtp, setSavingSmtp] = useState<boolean>(false);
-  const [testEmailTarget, setTestEmailTarget] = useState<string>("");
   const [sendingTestEmail, setSendingTestEmail] = useState<boolean>(false);
   const [runningEscalation, setRunningEscalation] = useState<boolean>(false);
   const [savingAiKey, setSavingAiKey] = useState<boolean>(false);
@@ -94,16 +101,6 @@ export function useTeamsWorkspace({
         }
         if (tData.smtpSummary) {
           setSmtpSummary(tData.smtpSummary);
-          if (
-            tData.smtpSummary.host &&
-            !String(tData.smtpSummary.host).includes("Shared Ecosystem")
-          ) {
-            setSmtpHost(tData.smtpSummary.host);
-            setSmtpPort(Number(tData.smtpSummary.port || 587));
-          }
-          if (tData.smtpSummary.from) {
-            setSmtpFrom(tData.smtpSummary.from);
-          }
         }
         if (Array.isArray(tData.emailLogs)) {
           setEmailLogs(tData.emailLogs);
@@ -127,10 +124,6 @@ export function useTeamsWorkspace({
       setReloading(false);
     }
   }, []);
-
-  useEffect(() => {
-    void reloadSilently();
-  }, [reloadSilently]);
 
   const handleRefreshCatalog = useCallback(async () => {
     setSyncing(true);
@@ -499,8 +492,13 @@ export function useTeamsWorkspace({
   }, [pendingDeleteTeam, deletingTeam, reloadSilently, showNotice]);
 
   const handleSaveSmtpConfig = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
+    async (input: {
+      host: string;
+      port: number;
+      user: string;
+      pass: string;
+      from: string;
+    }): Promise<boolean> => {
       setSavingSmtp(true);
       try {
         const res = await fetch("/api/teams", {
@@ -508,33 +506,33 @@ export function useTeamsWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "save_smtp_config",
-            host: smtpHost.trim(),
-            port: smtpPort,
-            user: smtpUser.trim(),
-            pass: smtpPass.trim() || undefined,
-            from: smtpFrom.trim() || undefined,
+            host: input.host.trim(),
+            port: input.port,
+            user: input.user.trim(),
+            pass: input.pass.trim() || undefined,
+            from: input.from.trim() || undefined,
           }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {
-          setSmtpPass("");
           await reloadSilently();
           showNotice(data.message || "Assignment email settings saved.");
-        } else {
-          showNotice(data.error || "Could not save email settings.");
+          return true;
         }
+        showNotice(data.error || "Could not save email settings.");
+        return false;
       } catch {
         showNotice("Network error while saving email settings.");
+        return false;
       } finally {
         setSavingSmtp(false);
       }
     },
-    [smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, reloadSilently, showNotice]
+    [reloadSilently, showNotice]
   );
 
   const handleSendTestEmail = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
+    async (toEmail: string) => {
       setSendingTestEmail(true);
       try {
         const res = await fetch("/api/teams", {
@@ -542,7 +540,7 @@ export function useTeamsWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "send_test_email",
-            toEmail: testEmailTarget.trim() || undefined,
+            toEmail: toEmail.trim() || undefined,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -556,7 +554,7 @@ export function useTeamsWorkspace({
         setSendingTestEmail(false);
       }
     },
-    [testEmailTarget, reloadSilently, showNotice]
+    [reloadSilently, showNotice]
   );
 
   return {
@@ -573,19 +571,7 @@ export function useTeamsWorkspace({
     smtpSummary,
     emailLogs,
     ecosystemHealth,
-    smtpHost,
-    setSmtpHost,
-    smtpPort,
-    setSmtpPort,
-    smtpUser,
-    setSmtpUser,
-    smtpPass,
-    setSmtpPass,
-    smtpFrom,
-    setSmtpFrom,
     savingSmtp,
-    testEmailTarget,
-    setTestEmailTarget,
     sendingTestEmail,
     runningEscalation,
     savingAiKey,

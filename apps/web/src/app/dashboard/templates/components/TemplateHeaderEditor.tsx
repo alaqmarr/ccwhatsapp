@@ -7,7 +7,7 @@ import type {
   LocationHeader,
 } from "@/app/dashboard/templates/types";
 
-export function TemplateHeaderEditor({
+export const TemplateHeaderEditor = React.memo(function TemplateHeaderEditor({
   headerType,
   setHeaderType,
   headerText,
@@ -176,4 +176,4 @@ export function TemplateHeaderEditor({
       )}
     </div>
   );
-}
+});

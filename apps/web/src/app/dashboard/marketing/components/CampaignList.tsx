@@ -21,7 +21,7 @@ import {
   type BroadcastItem,
 } from "@/app/dashboard/marketing/types";
 
-export function CampaignList({
+export const CampaignList = React.memo(function CampaignList({
   initialLoading,
   loadError,
   refreshing,
@@ -277,4 +277,4 @@ export function CampaignList({
       )}
     </div>
   );
-}
+});

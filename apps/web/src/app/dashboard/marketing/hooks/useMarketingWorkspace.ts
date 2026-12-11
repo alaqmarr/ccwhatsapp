@@ -11,10 +11,9 @@ import {
 } from "@/lib/url-state";
 import {
   DEFAULT_QUEUE_SAFETY_SETTINGS,
-  type AcrioPreview,
   type BroadcastItem,
+  type BroadcastLaunchInput,
   type MarketingInitialPayload,
-  type PacingMode,
   type QueueSafetySettings,
   type RecipientQueueRow,
 } from "@/app/dashboard/marketing/types";
@@ -58,27 +57,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   const [feedback, setFeedback] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
-  const [safetyDraft, setSafetyDraft] = useState<QueueSafetySettings>(
-    initialData?.queueSettings ?? DEFAULT_QUEUE_SAFETY_SETTINGS
-  );
   const [savingSafety, setSavingSafety] = useState<boolean>(false);
-
-  const [bcName, setBcName] = useState<string>("");
-  const [bcListId, setBcListId] = useState<string>(
-    initialData?.lists?.[0]?.id || ""
-  );
-  const [bcTemplateId, setBcTemplateId] = useState<string>(() => {
-    const tpls = initialData?.templates ?? [];
-    const approved = tpls.find((t) => t.approvalStatus === "APPROVED");
-    return approved?.id || tpls[0]?.id || "";
-  });
-  const [bcPacingMode, setBcPacingMode] = useState<PacingMode>(
-    initialData?.queueSettings?.defaultPacingMode || "SAFE_STEADY"
-  );
-  const [bcSkipRecentHours, setBcSkipRecentHours] = useState<number>(
-    Number(initialData?.queueSettings?.skipRecentHours ?? 24)
-  );
-  const [bcScheduledFor, setBcScheduledFor] = useState<string>("");
   const [launching, setLaunching] = useState<boolean>(false);
   const [busyCampaignId, setBusyCampaignId] = useState<string>("");
 
@@ -91,13 +70,7 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
     name: string;
   } | null>(null);
   const [deletingList, setDeletingList] = useState<boolean>(false);
-
-  const [acrioPrompt, setAcrioPrompt] = useState<string>(
-    "Hotels, banquets, and repeat buyers with orders over Rs 20000"
-  );
-  const [acrioPreview, setAcrioPreview] = useState<AcrioPreview | null>(null);
-  const [listNameDraft, setListNameDraft] = useState<string>("");
-  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [previewError, setPreviewError] = useState<string>("");
   const [savingList, setSavingList] = useState<boolean>(false);
 
@@ -154,24 +127,9 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
   const queueSettings =
     payload?.queueSettings ?? DEFAULT_QUEUE_SAFETY_SETTINGS;
 
-  useEffect(() => {
-    if (payload?.queueSettings) {
-      setSafetyDraft(payload.queueSettings);
-    }
-  }, [payload?.queueSettings]);
-
-  useEffect(() => {
-    if (!bcListId && lists[0]?.id) {
-      setBcListId(lists[0].id);
-    }
-  }, [bcListId, lists]);
-
-  useEffect(() => {
-    if (!bcTemplateId && templates.length > 0) {
-      const approved = templates.find((t) => t.approvalStatus === "APPROVED");
-      setBcTemplateId(approved?.id || templates[0]?.id || "");
-    }
-  }, [bcTemplateId, templates]);
+  const invalidateOverview = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["marketing", "overview"] });
+  }, [queryClient]);
 
   const recipientsQuery = useQuery({
     queryKey: ["marketing", "recipients", inspectBroadcast?.id ?? ""],
@@ -280,29 +238,26 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
   );
 
   const handleLaunchBroadcast = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!bcListId || !bcTemplateId || launching) return;
+    async (input: BroadcastLaunchInput): Promise<boolean> => {
+      if (!input.listId || !input.templateId || launching) return false;
       setLaunching(true);
       try {
-        const scheduledIso = parseLocalIstToUtcIso(bcScheduledFor);
+        const scheduledIso = parseLocalIstToUtcIso(input.scheduledFor);
         const res = await fetch("/api/marketing", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "launch_broadcast",
-            name: bcName,
-            listId: bcListId,
-            templateId: bcTemplateId,
-            pacingMode: bcPacingMode,
-            skipRecentHours: bcSkipRecentHours,
+            name: input.name,
+            listId: input.listId,
+            templateId: input.templateId,
+            pacingMode: input.pacingMode,
+            skipRecentHours: input.skipRecentHours,
             scheduledFor: scheduledIso,
           }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {
-          setBcName("");
-          setBcScheduledFor("");
           const skippedNote =
             Number(data.skippedCount) > 0
               ? ` (${data.skippedCount} skipped due to opt-out or recent message cooldown)`
@@ -313,26 +268,18 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
           await queryClient.invalidateQueries({
             queryKey: ["marketing", "overview"],
           });
-        } else {
-          flashMessage(data.error || "Could not queue broadcast.", true);
+          return true;
         }
+        flashMessage(data.error || "Could not queue broadcast.", true);
+        return false;
       } catch {
         flashMessage("Network error while queueing broadcast.", true);
+        return false;
       } finally {
         setLaunching(false);
       }
     },
-    [
-      bcListId,
-      bcTemplateId,
-      bcName,
-      bcPacingMode,
-      bcSkipRecentHours,
-      bcScheduledFor,
-      launching,
-      flashMessage,
-      queryClient,
-    ]
+    [launching, flashMessage, queryClient]
   );
 
   const handleCampaignControl = useCallback(
@@ -394,7 +341,10 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
   }, [pendingCancelBroadcast, handleCampaignControl]);
 
   const handleSaveSafetySettings = useCallback(
-    async (e: React.FormEvent): Promise<boolean> => {
+    async (
+      draft: QueueSafetySettings,
+      e: React.FormEvent
+    ): Promise<boolean> => {
       e.preventDefault();
       setSavingSafety(true);
       try {
@@ -403,12 +353,11 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "update_queue_settings",
-            ...safetyDraft,
+            ...draft,
           }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {
-          if (data.queueSettings) setSafetyDraft(data.queueSettings);
           flashMessage("Saved anti-spam broadcast protection settings.");
           await queryClient.invalidateQueries({
             queryKey: ["marketing", "overview"],
@@ -424,71 +373,8 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
         setSavingSafety(false);
       }
     },
-    [safetyDraft, flashMessage, queryClient]
+    [flashMessage, queryClient]
   );
-
-  const handleAcrioPreview = useCallback(
-    async (e?: React.FormEvent) => {
-      e?.preventDefault();
-      if (!acrioPrompt.trim()) return;
-      setPreviewLoading(true);
-      setPreviewError("");
-      try {
-        const res = await fetch("/api/marketing", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "acrio_preview_segment",
-            prompt: acrioPrompt,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.ok && data.preview) {
-          setAcrioPreview(data.preview);
-          setListNameDraft(data.preview.suggestedName);
-        } else {
-          setPreviewError(data.error || "Could not match contacts right now.");
-        }
-      } catch {
-        setPreviewError("Network error while matching contacts. Try again.");
-      } finally {
-        setPreviewLoading(false);
-      }
-    },
-    [acrioPrompt]
-  );
-
-  const handleSaveAcrioList = useCallback(async () => {
-    if (!acrioPreview || savingList) return;
-    setSavingList(true);
-    try {
-      const res = await fetch("/api/marketing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save_acrio_list",
-          name: listNameDraft || acrioPreview.suggestedName,
-          description: acrioPreview.description,
-          acrioPrompt,
-          memberPhones: acrioPreview.matchedCustomers.map((c) => c.phone),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        flashMessage("Customer list saved.");
-        setAcrioPreview(null);
-        await queryClient.invalidateQueries({
-          queryKey: ["marketing", "overview"],
-        });
-      } else {
-        flashMessage(data.error || "Permission required to save lists.", true);
-      }
-    } catch {
-      flashMessage("Network error while saving customer list.", true);
-    } finally {
-      setSavingList(false);
-    }
-  }, [acrioPreview, savingList, listNameDraft, acrioPrompt, flashMessage, queryClient]);
 
   const handleDeleteList = useCallback(
     async (listId: string, name: string) => {
@@ -609,21 +495,9 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
     hasActiveQueue,
     feedback,
     errorMsg,
-    safetyDraft,
-    setSafetyDraft,
+    flashMessage,
+    invalidateOverview,
     savingSafety,
-    bcName,
-    setBcName,
-    bcListId,
-    setBcListId,
-    bcTemplateId,
-    setBcTemplateId,
-    bcPacingMode,
-    setBcPacingMode,
-    bcSkipRecentHours,
-    setBcSkipRecentHours,
-    bcScheduledFor,
-    setBcScheduledFor,
     launching,
     busyCampaignId,
     inspectBroadcast,
@@ -635,14 +509,6 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
         ? recipientsQuery.error.message
         : "",
     refetchRecipients: () => recipientsQuery.refetch(),
-    acrioPrompt,
-    setAcrioPrompt,
-    acrioPreview,
-    listNameDraft,
-    setListNameDraft,
-    previewLoading,
-    previewError,
-    savingList,
     syncingCatalogLinks,
     refreshAll,
     handleLaunchBroadcast,
@@ -651,8 +517,6 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
     setPendingCancelBroadcast,
     confirmCancelBroadcast,
     handleSaveSafetySettings,
-    handleAcrioPreview,
-    handleSaveAcrioList,
     handleDeleteList,
     pendingDeleteList,
     setPendingDeleteList,

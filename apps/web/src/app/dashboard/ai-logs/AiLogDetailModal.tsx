@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Copy, X } from "lucide-react";
 import type { AiTraceLogEntry } from "./ai-logs-types";
@@ -17,6 +17,8 @@ export default function AiLogDetailModal({
   onClose: () => void;
 }) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const previouslyFocused =
@@ -33,13 +35,13 @@ export default function AiLogDetailModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, []);
 
-  const jsonText = JSON.stringify(entry, null, 2);
+  const jsonText = useMemo(() => JSON.stringify(entry, null, 2), [entry]);
   const modalTree = (
     <div
       onClick={onClose}

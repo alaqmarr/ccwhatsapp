@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -25,7 +25,7 @@ import {
   type TemplateCategory,
 } from "@/app/dashboard/templates/types";
 
-export function TemplatePreviewPane({
+export const TemplatePreviewPane = React.memo(function TemplatePreviewPane({
   isDev,
   category,
   headerType,
@@ -51,6 +51,10 @@ export function TemplatePreviewPane({
   const [previewTab, setPreviewTab] = useState<"PHONE" | "JSON">("PHONE");
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const formattedJson = useMemo(
+    () => JSON.stringify(liveMetaJsonPreview, null, 2),
+    [liveMetaJsonPreview]
+  );
 
   useEffect(() => {
     return () => {
@@ -103,9 +107,7 @@ export function TemplatePreviewPane({
                 type="button"
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(
-                      JSON.stringify(liveMetaJsonPreview, null, 2)
-                    );
+                    await navigator.clipboard.writeText(formattedJson);
                     setCopiedJson(true);
                     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
                     copyTimerRef.current = setTimeout(() => setCopiedJson(false), 1800);
@@ -129,7 +131,7 @@ export function TemplatePreviewPane({
               </button>
             </div>
             <pre className="text-[11px] font-mono overflow-x-auto max-h-[460px] leading-relaxed">
-              {JSON.stringify(liveMetaJsonPreview, null, 2)}
+              {formattedJson}
             </pre>
           </div>
         ) : (
@@ -167,6 +169,8 @@ export function TemplatePreviewPane({
                       <img
                         src={headerMediaUrl}
                         alt="Header preview"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -264,4 +268,4 @@ export function TemplatePreviewPane({
       </div>
     </div>
   );
-}
+});

@@ -28,7 +28,7 @@ function DeltaTag({ delta }: { delta: number | null }) {
   );
 }
 
-export function UtmKpiAndBrandStrip({
+export const UtmKpiAndBrandStrip = React.memo(function UtmKpiAndBrandStrip({
   data,
   onSelectBrand,
 }: {
@@ -318,4 +318,4 @@ export function UtmKpiAndBrandStrip({
       </div>
     </div>
   );
-}
+});

@@ -3,7 +3,7 @@
 import React, { useMemo } from "react";
 import type { UtmAnalyticsPayload } from "@/lib/loaders/utm-analytics/types";
 
-export function UtmOverviewCharts({
+export const UtmOverviewCharts = React.memo(function UtmOverviewCharts({
   data,
   onSelectChannel,
 }: {
@@ -176,4 +176,4 @@ export function UtmOverviewCharts({
       </section>
     </div>
   );
-}
+});

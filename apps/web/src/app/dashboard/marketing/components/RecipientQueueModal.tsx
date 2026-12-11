@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import {
   ElementErrorState,
@@ -15,7 +15,9 @@ import {
   type RecipientQueueRow,
 } from "@/app/dashboard/marketing/types";
 
-export function RecipientQueueModal({
+const RECIPIENT_PAGE_SIZE = 50;
+
+export const RecipientQueueModal = React.memo(function RecipientQueueModal({
   inspectBroadcast,
   recipientRows,
   recipientsLoading,
@@ -31,6 +33,13 @@ export function RecipientQueueModal({
   onClose: () => void;
 }) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [visibleCount, setVisibleCount] = useState(RECIPIENT_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(RECIPIENT_PAGE_SIZE);
+  }, [inspectBroadcast.id]);
 
   useEffect(() => {
     const previouslyFocused =
@@ -49,12 +58,18 @@ export function RecipientQueueModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, []);
+
+  const visibleRows = useMemo(
+    () => recipientRows.slice(0, visibleCount),
+    [recipientRows, visibleCount]
+  );
+  const remainingRowsCount = Math.max(0, recipientRows.length - visibleRows.length);
 
   return (
     <div
@@ -133,7 +148,7 @@ export function RecipientQueueModal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-200">
-                  {recipientRows.map((r) => (
+                  {visibleRows.map((r) => (
                     <tr key={r.id}>
                       <td className="py-2.5 pr-3">
                         <div className="font-medium text-neutral-900">
@@ -185,10 +200,25 @@ export function RecipientQueueModal({
                   ))}
                 </tbody>
               </table>
+              {remainingRowsCount > 0 && (
+                <div className="mt-3 pt-3 border-t border-neutral-200 flex items-center justify-between gap-3 text-xs text-neutral-600">
+                  <span>
+                    Showing {visibleRows.length} of {recipientRows.length} recipients
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((c) => c + RECIPIENT_PAGE_SIZE)}
+                    className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 font-medium text-neutral-800 cursor-pointer"
+                  >
+                    Load {Math.min(RECIPIENT_PAGE_SIZE, remainingRowsCount)} More (
+                    {remainingRowsCount} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
       </div>
     </div>
   );
-}
+});

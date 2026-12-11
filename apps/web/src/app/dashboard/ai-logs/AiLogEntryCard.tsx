@@ -9,14 +9,14 @@ import {
   type AiTraceLogEntry,
 } from "./ai-logs-types";
 
-export function AiLogEntryCard({
+export const AiLogEntryCard = React.memo(function AiLogEntryCard({
   entry,
-  copiedId,
+  isCopied,
   onCopyText,
   onInspect,
 }: {
   entry: AiTraceLogEntry;
-  copiedId: string;
+  isCopied: boolean;
   onCopyText: (id: string, text: string) => void;
   onInspect: (entry: AiTraceLogEntry) => void;
 }) {
@@ -261,7 +261,7 @@ export function AiLogEntryCard({
                 className="inline-flex items-center gap-1 min-h-11 sm:min-h-7 px-2 text-[11px] text-neutral-600 hover:text-neutral-900 cursor-pointer"
               >
                 <Copy className="w-3 h-3" />
-                {copiedId === entry.id ? "Copied" : "Copy"}
+                {isCopied ? "Copied" : "Copy"}
               </button>
             </div>
             <div className="rounded-xl bg-[#efeae2] border border-stone-300 p-3.5 text-xs text-neutral-900 whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed shadow-inner min-h-[160px]">
@@ -283,4 +283,4 @@ export function AiLogEntryCard({
       </div>
     </div>
   );
-}
+});

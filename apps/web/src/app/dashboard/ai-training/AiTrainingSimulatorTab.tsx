@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2, FlaskConical, RotateCcw, Send } from "lucide-react";
 import { AiThinkingOrb, StreamText, ThinkingLine } from "@cc/ui";
 import type { SimTurn } from "./ai-training-types";
@@ -43,23 +43,79 @@ function formatContextValue(val: unknown): string {
   return String(val);
 }
 
-export default function AiTrainingSimulatorTab({
-  simTurns,
-  simInput,
-  setSimInput,
-  simState,
-  simBusy,
-  onSendTurn,
-  onReset,
+const AiTrainingSimulatorTab = React.memo(function AiTrainingSimulatorTab({
+  notify,
+  onBusyChange,
 }: {
-  simTurns: SimTurn[];
-  simInput: string;
-  setSimInput: (v: string) => void;
-  simState: Record<string, unknown> | undefined;
-  simBusy: boolean;
-  onSendTurn: (e: React.FormEvent) => void;
-  onReset: () => void;
+  notify: (msg: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
+  const [simTurns, setSimTurns] = useState<SimTurn[]>([]);
+  const [simInput, setSimInput] = useState("");
+  const [simState, setSimState] = useState<Record<string, unknown> | undefined>(
+    undefined
+  );
+  const [simBusy, setSimBusy] = useState(false);
+
+  useEffect(() => {
+    onBusyChange?.(simBusy);
+    return () => onBusyChange?.(false);
+  }, [onBusyChange, simBusy]);
+
+  async function sendSimulatorTurn(e: React.FormEvent) {
+    e.preventDefault();
+    const q = simInput.trim();
+    if (!q || simBusy) return;
+    setSimBusy(true);
+    setSimInput("");
+    const priorTurns = simTurns.map((t) => ({ role: t.role, text: t.text }));
+    setSimTurns((prev) => [...prev, { role: "customer", text: q }]);
+
+    try {
+      const res = await fetch("/api/ai-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "simulate",
+          question: q,
+          turns: priorTurns,
+          state: simState,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.result) {
+        notify(data.error || "Simulator run failed.");
+        return;
+      }
+      const r = data.result;
+      setSimState(r.nextState);
+      setSimTurns((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: String(r.replyText || ""),
+          meta: {
+            needsHumanHandoff: Boolean(r.needsHumanHandoff),
+            smartCategory: String(r.smartCategory || ""),
+            activeProduct: r.nextState?.activeProduct || null,
+            productHistory: Array.isArray(r.nextState?.productHistory)
+              ? r.nextState.productHistory
+              : [],
+          },
+        },
+      ]);
+    } catch {
+      notify("Network error while running simulator turn.");
+    } finally {
+      setSimBusy(false);
+    }
+  }
+
+  function handleReset() {
+    setSimTurns([]);
+    setSimState(undefined);
+  }
+
   const stateEntries = Object.entries(
     simState && Object.keys(simState).length > 0
       ? simState
@@ -78,7 +134,7 @@ export default function AiTrainingSimulatorTab({
           </div>
           <button
             type="button"
-            onClick={onReset}
+            onClick={handleReset}
             className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 text-[11px] font-medium cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3 h-3" />
@@ -193,7 +249,7 @@ export default function AiTrainingSimulatorTab({
         </div>
 
         <form
-          onSubmit={onSendTurn}
+          onSubmit={(e) => void sendSimulatorTurn(e)}
           className="p-3 bg-white border-t border-neutral-200 flex items-center gap-2"
         >
           <input
@@ -238,4 +294,6 @@ export default function AiTrainingSimulatorTab({
       </div>
     </div>
   );
-}
+});
+
+export default AiTrainingSimulatorTab;

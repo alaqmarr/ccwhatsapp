@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, CheckCircle2, Mail, Send, ShieldCheck } from "lucide-react";
 import {
@@ -17,24 +17,12 @@ import {
   type SyncInfo,
 } from "@/app/dashboard/teams/types";
 
-export function EmailDispatchPanel({
+export const EmailDispatchPanel = React.memo(function EmailDispatchPanel({
   canManage,
   canManageSmtp,
   smtpSummary,
   emailLogs,
-  smtpHost,
-  setSmtpHost,
-  smtpPort,
-  setSmtpPort,
-  smtpUser,
-  setSmtpUser,
-  smtpPass,
-  setSmtpPass,
-  smtpFrom,
-  setSmtpFrom,
   savingSmtp,
-  testEmailTarget,
-  setTestEmailTarget,
   sendingTestEmail,
   onSaveSmtpConfig,
   onSendTestEmail,
@@ -44,24 +32,64 @@ export function EmailDispatchPanel({
   canManageSmtp?: boolean;
   smtpSummary: SmtpSummary | null;
   emailLogs: EmailDispatchLog[];
-  smtpHost: string;
-  setSmtpHost: (v: string) => void;
-  smtpPort: number;
-  setSmtpPort: (v: number) => void;
-  smtpUser: string;
-  setSmtpUser: (v: string) => void;
-  smtpPass: string;
-  setSmtpPass: (v: string) => void;
-  smtpFrom: string;
-  setSmtpFrom: (v: string) => void;
   savingSmtp: boolean;
-  testEmailTarget: string;
-  setTestEmailTarget: (v: string) => void;
   sendingTestEmail: boolean;
-  onSaveSmtpConfig: (e: React.FormEvent) => Promise<void>;
-  onSendTestEmail: (e: React.FormEvent) => Promise<void>;
+  onSaveSmtpConfig: (input: {
+    host: string;
+    port: number;
+    user: string;
+    pass: string;
+    from: string;
+  }) => Promise<boolean>;
+  onSendTestEmail: (toEmail: string) => Promise<void>;
   onReload: () => Promise<void>;
 }) {
+  const [smtpHost, setSmtpHost] = useState<string>(
+    smtpSummary?.host && !String(smtpSummary.host).includes("Shared Ecosystem")
+      ? smtpSummary.host
+      : "smtp.gmail.com"
+  );
+  const [smtpPort, setSmtpPort] = useState<number>(
+    Number(smtpSummary?.port || 587)
+  );
+  const [smtpUser, setSmtpUser] = useState<string>("");
+  const [smtpPass, setSmtpPass] = useState<string>("");
+  const [smtpFrom, setSmtpFrom] = useState<string>(
+    smtpSummary?.from || "Classic Concepts WhatsApp <noreply@classicconcepts.in>"
+  );
+  const [testEmailTarget, setTestEmailTarget] = useState<string>("");
+
+  useEffect(() => {
+    if (!smtpSummary) return;
+    if (
+      smtpSummary.host &&
+      !String(smtpSummary.host).includes("Shared Ecosystem")
+    ) {
+      setSmtpHost(smtpSummary.host);
+      setSmtpPort(Number(smtpSummary.port || 587));
+    }
+    if (smtpSummary.from) {
+      setSmtpFrom(smtpSummary.from);
+    }
+  }, [smtpSummary]);
+
+  const handleSaveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await onSaveSmtpConfig({
+      host: smtpHost,
+      port: smtpPort,
+      user: smtpUser,
+      pass: smtpPass,
+      from: smtpFrom,
+    });
+    if (ok) setSmtpPass("");
+  };
+
+  const handleSendTestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSendTestEmail(testEmailTarget);
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className="lg:col-span-5 space-y-4">
@@ -102,7 +130,7 @@ export function EmailDispatchPanel({
           )}
 
           {(canManageSmtp ?? canManage) && (
-            <form onSubmit={onSaveSmtpConfig} className="space-y-3 text-xs">
+            <form onSubmit={(e) => void handleSaveSubmit(e)} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="sm:col-span-2">
                   <label htmlFor="smtp-host" className="block font-medium text-neutral-700 mb-1">
@@ -187,7 +215,7 @@ export function EmailDispatchPanel({
           )}
 
           <form
-            onSubmit={onSendTestEmail}
+            onSubmit={(e) => void handleSendTestSubmit(e)}
             className="pt-3 border-t border-neutral-100 space-y-2 text-xs"
           >
             <label htmlFor="test-email-target" className="block font-semibold text-neutral-800">
@@ -305,9 +333,9 @@ export function EmailDispatchPanel({
       </div>
     </div>
   );
-}
+});
 
-export function EcosystemBridgesPanel({
+export const EcosystemBridgesPanel = React.memo(function EcosystemBridgesPanel({
   ecosystemHealth,
   syncInfo,
 }: {
@@ -395,4 +423,4 @@ export function EcosystemBridgesPanel({
       </div>
     </div>
   );
-}
+});

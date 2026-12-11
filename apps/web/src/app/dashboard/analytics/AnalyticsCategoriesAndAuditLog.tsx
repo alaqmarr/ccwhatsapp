@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Search } from "lucide-react";
 import { formatShortLinkUrl } from "@cc/ui";
@@ -15,22 +15,37 @@ import {
   type AnalyticsResponse,
 } from "./analytics-types";
 
-export default function AnalyticsCategoriesAndAuditLog({
-  data,
-  filteredLogs,
-  logSearch,
-  onLogSearchChange,
-  outcomeFilter,
-  onOutcomeFilterChange,
-}: {
-  data: AnalyticsResponse;
-  filteredLogs: AnalyticsResponse["assignmentLogs"];
-  logSearch: string;
-  onLogSearchChange: (val: string) => void;
-  outcomeFilter: string;
-  onOutcomeFilterChange: (val: string) => void;
-}) {
-  return (
+const AUDIT_LOG_PAGE_SIZE = 50;
+
+const AnalyticsCategoriesAndAuditLog = React.memo(
+  function AnalyticsCategoriesAndAuditLog({
+    data,
+    filteredLogs,
+    logSearch,
+    onLogSearchChange,
+    outcomeFilter,
+    onOutcomeFilterChange,
+  }: {
+    data: AnalyticsResponse;
+    filteredLogs: AnalyticsResponse["assignmentLogs"];
+    logSearch: string;
+    onLogSearchChange: (val: string) => void;
+    outcomeFilter: string;
+    onOutcomeFilterChange: (val: string) => void;
+  }) {
+    const [visibleLogCount, setVisibleLogCount] = useState(AUDIT_LOG_PAGE_SIZE);
+
+    useEffect(() => {
+      setVisibleLogCount(AUDIT_LOG_PAGE_SIZE);
+    }, [logSearch, outcomeFilter, filteredLogs.length]);
+
+    const visibleLogs = useMemo(
+      () => filteredLogs.slice(0, visibleLogCount),
+      [filteredLogs, visibleLogCount]
+    );
+    const remainingLogsCount = Math.max(0, filteredLogs.length - visibleLogs.length);
+
+    return (
     <>
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <section className="xl:col-span-4 bg-white rounded-2xl border border-neutral-200/80 cc-bubble-surface p-5 space-y-4">
@@ -204,14 +219,14 @@ export default function AnalyticsCategoriesAndAuditLog({
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredLogs.length === 0 ? (
+              {visibleLogs.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-neutral-500">
                     No assignment records match your filter.
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map((log) => {
+                visibleLogs.map((log) => {
                   const isSys = log.toStaffId === "ACRIO";
                   return (
                     <tr key={log.id} className="hover:bg-neutral-50/80">
@@ -295,6 +310,7 @@ export default function AnalyticsCategoriesAndAuditLog({
                       <td className="py-3 px-4 text-right">
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(log.conversationId)}`}
+                          prefetch={false}
                           className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 text-[11px]"
                         >
                           <span>Open Chat</span>
@@ -308,7 +324,24 @@ export default function AnalyticsCategoriesAndAuditLog({
             </tbody>
           </table>
         </div>
+        {remainingLogsCount > 0 && (
+          <div className="px-5 py-3 border-t border-neutral-200 bg-neutral-50 flex items-center justify-between gap-3 text-xs text-neutral-600">
+            <span>
+              Showing {visibleLogs.length} of {filteredLogs.length} assignment records
+            </span>
+            <button
+              type="button"
+              onClick={() => setVisibleLogCount((c) => c + AUDIT_LOG_PAGE_SIZE)}
+              className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 font-medium text-neutral-800 cursor-pointer"
+            >
+              Load {Math.min(AUDIT_LOG_PAGE_SIZE, remainingLogsCount)} More ({remainingLogsCount} remaining)
+            </button>
+          </div>
+        )}
       </section>
     </>
-  );
-}
+    );
+  }
+);
+
+export default AnalyticsCategoriesAndAuditLog;

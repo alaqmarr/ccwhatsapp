@@ -1,25 +1,22 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { Bot, Loader2 } from "lucide-react";
 import {
   QUICK_DIAGNOSTIC_PROMPTS,
   type EcosystemIssuesAuditReport,
 } from "./issues-types";
 
-export function IssuesAcrioConsole({
-  acrioPrompt,
-  setAcrioPrompt,
+export const IssuesAcrioConsole = React.memo(function IssuesAcrioConsole({
   askingAcrio,
   report,
   onAskAcrio,
 }: {
-  acrioPrompt: string;
-  setAcrioPrompt: (v: string) => void;
   askingAcrio: boolean;
   report: EcosystemIssuesAuditReport | null;
-  onAskAcrio: (promptText?: string) => void;
+  onAskAcrio: (promptText: string) => void;
 }) {
+  const [acrioPrompt, setAcrioPrompt] = useState("");
   return (
     <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-3.5">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -41,7 +38,10 @@ export function IssuesAcrioConsole({
             key={preset}
             type="button"
             disabled={askingAcrio}
-            onClick={() => onAskAcrio(preset)}
+            onClick={() => {
+              setAcrioPrompt(preset);
+              onAskAcrio(preset);
+            }}
             className="min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded-lg bg-neutral-50 hover:bg-[#e8f5f0] text-neutral-700 hover:text-[#008069] border border-neutral-200 hover:border-[#a7dfd0] text-xs font-medium transition-colors text-left cursor-pointer"
           >
             {preset}
@@ -52,7 +52,7 @@ export function IssuesAcrioConsole({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onAskAcrio();
+          onAskAcrio(acrioPrompt);
         }}
         className="flex flex-col sm:flex-row gap-2"
       >
@@ -89,4 +89,4 @@ export function IssuesAcrioConsole({
       )}
     </div>
   );
-}
+});

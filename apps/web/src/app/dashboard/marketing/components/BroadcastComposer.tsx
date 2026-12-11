@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock } from "lucide-react";
 import {
@@ -13,12 +13,14 @@ import {
   estimateSafeQueueDuration,
   formatDurationLabel,
   formatTemplateCategory,
+  type BroadcastLaunchInput,
   type MarketingListItem,
   type PacingMode,
+  type QueueSafetySettings,
   type TemplateItem,
 } from "@/app/dashboard/marketing/types";
 
-export function BroadcastComposer({
+export const BroadcastComposer = React.memo(function BroadcastComposer({
   initialLoading,
   loadError,
   refreshing,
@@ -27,18 +29,7 @@ export function BroadcastComposer({
   lists,
   templates,
   approvedTemplates,
-  bcName,
-  setBcName,
-  bcListId,
-  setBcListId,
-  bcTemplateId,
-  setBcTemplateId,
-  bcPacingMode,
-  setBcPacingMode,
-  bcSkipRecentHours,
-  setBcSkipRecentHours,
-  bcScheduledFor,
-  setBcScheduledFor,
+  queueSettings,
   launching,
   onRetry,
   onSubmit,
@@ -51,22 +42,51 @@ export function BroadcastComposer({
   lists: MarketingListItem[];
   templates: TemplateItem[];
   approvedTemplates: TemplateItem[];
-  bcName: string;
-  setBcName: (v: string) => void;
-  bcListId: string;
-  setBcListId: (v: string) => void;
-  bcTemplateId: string;
-  setBcTemplateId: (v: string) => void;
-  bcPacingMode: PacingMode;
-  setBcPacingMode: (v: PacingMode) => void;
-  bcSkipRecentHours: number;
-  setBcSkipRecentHours: (v: number) => void;
-  bcScheduledFor: string;
-  setBcScheduledFor: (v: string) => void;
+  queueSettings: QueueSafetySettings;
   launching: boolean;
   onRetry: () => void;
-  onSubmit: (e: React.FormEvent) => Promise<void>;
+  onSubmit: (input: BroadcastLaunchInput) => Promise<boolean>;
 }) {
+  const [bcName, setBcName] = useState<string>("");
+  const [bcListId, setBcListId] = useState<string>(lists[0]?.id || "");
+  const [bcTemplateId, setBcTemplateId] = useState<string>(
+    () => approvedTemplates[0]?.id || templates[0]?.id || ""
+  );
+  const [bcPacingMode, setBcPacingMode] = useState<PacingMode>(
+    queueSettings.defaultPacingMode || "SAFE_STEADY"
+  );
+  const [bcSkipRecentHours, setBcSkipRecentHours] = useState<number>(
+    Number(queueSettings.skipRecentHours ?? 24)
+  );
+  const [bcScheduledFor, setBcScheduledFor] = useState<string>("");
+
+  useEffect(() => {
+    if (!bcListId && lists[0]?.id) {
+      setBcListId(lists[0].id);
+    }
+  }, [bcListId, lists]);
+
+  useEffect(() => {
+    if (!bcTemplateId && templates.length > 0) {
+      setBcTemplateId(approvedTemplates[0]?.id || templates[0]?.id || "");
+    }
+  }, [approvedTemplates, bcTemplateId, templates]);
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await onSubmit({
+      name: bcName,
+      listId: bcListId,
+      templateId: bcTemplateId,
+      pacingMode: bcPacingMode,
+      skipRecentHours: bcSkipRecentHours,
+      scheduledFor: bcScheduledFor,
+    });
+    if (ok) {
+      setBcName("");
+      setBcScheduledFor("");
+    }
+  };
   const selectedList = lists.find((l) => l.id === bcListId);
   const selectedTpl =
     approvedTemplates.find((t) => t.id === bcTemplateId) ||
@@ -99,7 +119,7 @@ export function BroadcastComposer({
           retrying={refreshing}
         />
       ) : (
-        <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
+        <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-3.5 text-xs">
           <div>
             <label htmlFor="bc-name" className="block font-medium text-neutral-700 mb-1">
               Campaign Name
@@ -275,4 +295,4 @@ export function BroadcastComposer({
       )}
     </div>
   );
-}
+});

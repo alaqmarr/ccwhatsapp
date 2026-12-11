@@ -5,7 +5,7 @@ import { Megaphone, Pencil, Plus, Trash2 } from "lucide-react";
 import { formatDateTimeShortIst } from "@cc/ui";
 import type { CatalogProductOption, CtwaAdMapping } from "./ai-training-types";
 
-export default function AiTrainingAdMapsTab({
+const AiTrainingAdMapsTab = React.memo(function AiTrainingAdMapsTab({
   adMappings,
   products,
   canEdit,
@@ -304,4 +304,6 @@ export default function AiTrainingAdMapsTab({
       </div>
     </div>
   );
-}
+});
+
+export default AiTrainingAdMapsTab;

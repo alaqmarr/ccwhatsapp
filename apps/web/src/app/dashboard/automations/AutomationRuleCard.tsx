@@ -8,7 +8,7 @@ import {
   type AutomationRule,
 } from "./automations-types";
 
-export function AutomationRuleCard({
+export const AutomationRuleCard = React.memo(function AutomationRuleCard({
   rule,
   toggling = false,
   onEdit,
@@ -110,4 +110,4 @@ export function AutomationRuleCard({
       </div>
     </div>
   );
-}
+});

@@ -40,7 +40,7 @@ interface TeamRosterPanelProps {
   ) => Promise<void>;
 }
 
-export function TeamRosterPanel({
+export const TeamRosterPanel = React.memo(function TeamRosterPanel({
   teams,
   activeStaff,
   canManage,
@@ -297,4 +297,4 @@ export function TeamRosterPanel({
       })}
     </div>
   );
-}
+});

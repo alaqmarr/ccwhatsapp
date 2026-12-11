@@ -66,6 +66,15 @@ export interface RecipientQueueRow {
   sentAt: string | null;
 }
 
+export interface BroadcastLaunchInput {
+  name: string;
+  listId: string;
+  templateId: string;
+  pacingMode: PacingMode;
+  skipRecentHours: number;
+  scheduledFor: string;
+}
+
 export interface QueueSafetySettings {
   defaultPacingMode: PacingMode;
   delaySeconds: number;

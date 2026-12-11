@@ -25,7 +25,7 @@ function BrandPill({ brand }: { brand: string }) {
   );
 }
 
-export function UtmCampaignTables({
+export const UtmCampaignTables = React.memo(function UtmCampaignTables({
   data,
   onSelectCampaign,
   onSelectSourceMedium,
@@ -272,4 +272,4 @@ export function UtmCampaignTables({
       </div>
     </div>
   );
-}
+});

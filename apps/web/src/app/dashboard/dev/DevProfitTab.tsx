@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MetricStatCard } from "@cc/ui";
 import {
@@ -8,26 +8,136 @@ import {
   type DevAnalyticsSlice,
   type DevPricingPayload,
 } from "./dev-types";
-import {
-  DevRateAndLedgerSection,
-  type RateFormState,
-} from "./DevRateAndLedgerSection";
+import { DevRateAndLedgerSection } from "./DevRateAndLedgerSection";
 
-export default function DevProfitTab({
+const DevProfitTab = React.memo(function DevProfitTab({
   pricing,
   analytics,
   range,
   onRangeChange,
-  rateForm,
+  savingRates,
   onApplyProfitableMarketingRate,
+  onSavedRates,
+  onFlashBanner,
+  onActionError,
 }: {
   pricing: DevPricingPayload;
   analytics: DevAnalyticsSlice | null;
   range: string;
   onRangeChange: (r: string) => void;
-  rateForm: RateFormState;
+  savingRates: boolean;
   onApplyProfitableMarketingRate?: (targetRateInr: number) => void;
+  onSavedRates: () => Promise<void>;
+  onFlashBanner: (msg: string, ms?: number) => void;
+  onActionError: (msg: string) => void;
 }) {
+  const [clientMkt, setClientMkt] = useState<string>(
+    String(pricing.rates.marketingRateInr ?? 1.25)
+  );
+  const [clientOther, setClientOther] = useState<string>(
+    String(pricing.rates.otherMessagesRateInr ?? 0.45)
+  );
+  const [clientFreeReq, setClientFreeReq] = useState<string>(
+    String(pricing.rates.freeRequestRateInr ?? 0.25)
+  );
+  const [monthlyFeeInput, setMonthlyFeeInput] = useState<string>(
+    String(pricing.rates.monthlyPlatformFeeInr ?? 5500)
+  );
+  const [monthlyMin, setMonthlyMin] = useState<string>(
+    String(pricing.rates.monthlyMinimumBillInr ?? 6750)
+  );
+  const [metaMkt, setMetaMkt] = useState<string>(
+    String(pricing.rates.actualMetaMarketingRateInr ?? 0.8631)
+  );
+  const [metaUtil, setMetaUtil] = useState<string>(
+    String(pricing.rates.actualMetaUtilityRateInr ?? 0.115)
+  );
+  const [metaAuth, setMetaAuth] = useState<string>(
+    String(pricing.rates.actualMetaAuthRateInr ?? 0.115)
+  );
+  const [metaServ, setMetaServ] = useState<string>(
+    String(pricing.rates.actualMetaServiceRateInr ?? 0.0)
+  );
+  const [gstRatePct, setGstRatePct] = useState<string>(
+    String(pricing.rates.gstRatePct ?? 18)
+  );
+  const [usdToInrRate, setUsdToInrRate] = useState<string>(
+    String(pricing.rates.usdToInrRate ?? 93.4)
+  );
+  const [savingLocal, setSavingLocal] = useState<boolean>(false);
+
+  useEffect(() => {
+    setClientMkt(String(pricing.rates.marketingRateInr ?? 1.25));
+    setClientOther(String(pricing.rates.otherMessagesRateInr ?? 0.45));
+    setClientFreeReq(String(pricing.rates.freeRequestRateInr ?? 0.25));
+    setMonthlyFeeInput(String(pricing.rates.monthlyPlatformFeeInr ?? 5500));
+    setMonthlyMin(String(pricing.rates.monthlyMinimumBillInr ?? 6750));
+    setMetaMkt(String(pricing.rates.actualMetaMarketingRateInr ?? 0.8631));
+    setMetaUtil(String(pricing.rates.actualMetaUtilityRateInr ?? 0.115));
+    setMetaAuth(String(pricing.rates.actualMetaAuthRateInr ?? 0.115));
+    setMetaServ(String(pricing.rates.actualMetaServiceRateInr ?? 0.0));
+    setGstRatePct(String(pricing.rates.gstRatePct ?? 18));
+    setUsdToInrRate(String(pricing.rates.usdToInrRate ?? 93.4));
+  }, [pricing]);
+
+  const handleSaveDevRates = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (savingLocal || savingRates) return;
+      setSavingLocal(true);
+      onActionError("");
+      try {
+        const res = await fetch("/api/pricing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            clientMarketingRateInr: Number(clientMkt),
+            clientOtherRateInr: Number(clientOther),
+            clientFreeRequestRateInr: Number(clientFreeReq),
+            monthlyPlatformFeeInr: Number(monthlyFeeInput),
+            monthlyMinimumBillInr: Number(monthlyMin),
+            actualMetaMarketingRateInr: Number(metaMkt),
+            actualMetaUtilityRateInr: Number(metaUtil),
+            actualMetaAuthRateInr: Number(metaAuth),
+            actualMetaServiceRateInr: Number(metaServ),
+            gstRatePct: Number(gstRatePct),
+            usdToInrRate: Number(usdToInrRate),
+          }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (res.ok && out.ok) {
+          onFlashBanner(
+            "Updated client rates and actual Meta wholesale costs."
+          );
+          await onSavedRates();
+        } else {
+          onActionError(out.error || "Could not update rates.");
+        }
+      } catch {
+        onActionError("Network error while updating rates.");
+      } finally {
+        setSavingLocal(false);
+      }
+    },
+    [
+      clientMkt,
+      clientOther,
+      clientFreeReq,
+      monthlyFeeInput,
+      monthlyMin,
+      metaMkt,
+      metaUtil,
+      metaAuth,
+      metaServ,
+      gstRatePct,
+      usdToInrRate,
+      savingLocal,
+      savingRates,
+      onActionError,
+      onFlashBanner,
+      onSavedRates,
+    ]
+  );
   const activeGstPct = pricing.rates.gstRatePct ?? 18;
   const gstMult = 1 + activeGstPct / 100;
   const mktWithGst = pricing.rates.actualMetaMarketingRateInr * gstMult;
@@ -130,7 +240,7 @@ export default function DevProfitTab({
           {onApplyProfitableMarketingRate && (
             <button
               type="button"
-              disabled={rateForm.savingRates}
+              disabled={savingLocal || savingRates}
               onClick={() => onApplyProfitableMarketingRate(Number(Math.max(1.15, recommendedMktInclGst).toFixed(2)))}
               className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold text-xs shrink-0 cursor-pointer"
             >
@@ -500,8 +610,35 @@ export default function DevProfitTab({
         mktWithGst={mktWithGst}
         utilWithGst={utilWithGst}
         gstMult={gstMult}
-        rateForm={rateForm}
+        rateForm={{
+          clientMkt,
+          setClientMkt,
+          clientOther,
+          setClientOther,
+          clientFreeReq,
+          setClientFreeReq,
+          monthlyFee: monthlyFeeInput,
+          setMonthlyFee: setMonthlyFeeInput,
+          monthlyMin,
+          setMonthlyMin,
+          metaMkt,
+          setMetaMkt,
+          metaUtil,
+          setMetaUtil,
+          metaAuth,
+          setMetaAuth,
+          metaServ,
+          setMetaServ,
+          gstRatePct,
+          setGstRatePct,
+          usdToInrRate,
+          setUsdToInrRate,
+          savingRates: savingLocal || savingRates,
+          onSaveDevRates: (e) => void handleSaveDevRates(e),
+        }}
       />
     </div>
   );
-}
+});
+
+export default DevProfitTab;

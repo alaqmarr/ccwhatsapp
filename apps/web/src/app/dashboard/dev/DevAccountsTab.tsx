@@ -1,41 +1,65 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { Plus } from "lucide-react";
 import { AccountStatusBadge, formatDateIst } from "@cc/ui";
 import type { StaffMemberRecord } from "./dev-types";
 
-export default function DevAccountsTab({
+const DevAccountsTab = React.memo(function DevAccountsTab({
   devAccounts,
-  newDevName,
-  setNewDevName,
-  newDevEmail,
-  setNewDevEmail,
-  newDevPhone,
-  setNewDevPhone,
-  newDevPassword,
-  setNewDevPassword,
-  creatingDev,
-  devFormError,
-  onCreateDevAccount,
+  onAccountCreated,
 }: {
   devAccounts: StaffMemberRecord[];
-  newDevName: string;
-  setNewDevName: (v: string) => void;
-  newDevEmail: string;
-  setNewDevEmail: (v: string) => void;
-  newDevPhone: string;
-  setNewDevPhone: (v: string) => void;
-  newDevPassword: string;
-  setNewDevPassword: (v: string) => void;
-  creatingDev: boolean;
-  devFormError: string;
-  onCreateDevAccount: (e: React.FormEvent) => void;
+  onAccountCreated: (msg: string) => Promise<void>;
 }) {
+  const [newDevName, setNewDevName] = useState<string>("");
+  const [newDevEmail, setNewDevEmail] = useState<string>("");
+  const [newDevPhone, setNewDevPhone] = useState<string>("");
+  const [newDevPassword, setNewDevPassword] = useState<string>("");
+  const [creatingDev, setCreatingDev] = useState<boolean>(false);
+  const [devFormError, setDevFormError] = useState<string>("");
+
+  async function handleCreateDevAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (creatingDev) return;
+    setDevFormError("");
+    setCreatingDev(true);
+    try {
+      const res = await fetch("/api/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_dev",
+          name: newDevName,
+          email: newDevEmail,
+          whatsappNumber: newDevPhone,
+          password: newDevPassword,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) {
+        setDevFormError(out.error || "Could not create Dev account.");
+        return;
+      }
+      const createdEmail = newDevEmail;
+      setNewDevName("");
+      setNewDevEmail("");
+      setNewDevPhone("");
+      setNewDevPassword("");
+      await onAccountCreated(
+        `Created active DEV account for ${out.created?.name || createdEmail}.`
+      );
+    } catch {
+      setDevFormError("Network error while creating Dev account.");
+    } finally {
+      setCreatingDev(false);
+    }
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
-        onSubmit={onCreateDevAccount}
+        onSubmit={(e) => void handleCreateDevAccount(e)}
         className="lg:col-span-5 bg-white rounded-lg border border-neutral-200 p-5 space-y-4 text-xs"
       >
         <div>
@@ -177,4 +201,6 @@ export default function DevAccountsTab({
       </div>
     </div>
   );
-}
+});
+
+export default DevAccountsTab;

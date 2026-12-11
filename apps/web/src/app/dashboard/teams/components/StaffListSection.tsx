@@ -37,7 +37,7 @@ interface StaffListSectionProps {
   ) => Promise<void>;
 }
 
-export function StaffListSection({
+export const StaffListSection = React.memo(function StaffListSection({
   team,
   tier,
   title,
@@ -54,7 +54,9 @@ export function StaffListSection({
   onToggleEmailAlerts,
   onUpdateCapacity,
 }: StaffListSectionProps) {
-  const [quickAddSelectedIds, setQuickAddSelectedIds] = useState<string[]>([]);
+  const [quickAddSelectedIds, setQuickAddSelectedIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [quickAddQuery, setQuickAddQuery] = useState<string>("");
   const [quickAddMaxChats, setQuickAddMaxChats] = useState<number>(15);
   const [savingQuickAdd, setSavingQuickAdd] = useState<boolean>(false);
@@ -76,26 +78,26 @@ export function StaffListSection({
   });
 
   const openQuickAdd = () => {
-    setQuickAddSelectedIds([]);
+    setQuickAddSelectedIds(new Set());
     setQuickAddQuery("");
     setQuickAddMaxChats(15);
     onToggleQuickAdd(true);
   };
 
   const closeQuickAdd = () => {
-    setQuickAddSelectedIds([]);
+    setQuickAddSelectedIds(new Set());
     setQuickAddQuery("");
     onToggleQuickAdd(false);
   };
 
   const submitQuickAdd = async () => {
-    if (quickAddSelectedIds.length === 0) return;
+    if (quickAddSelectedIds.size === 0) return;
     setSavingQuickAdd(true);
     try {
       const ok = await onQuickAddBulk(
         team.id,
         tier,
-        quickAddSelectedIds,
+        Array.from(quickAddSelectedIds),
         quickAddMaxChats
       );
       if (ok) {
@@ -141,13 +143,13 @@ export function StaffListSection({
         <div className="p-3 bg-white border-b border-neutral-200 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-neutral-700">
-              Select staff for {title} ({quickAddSelectedIds.length} chosen)
+              Select staff for {title} ({quickAddSelectedIds.size} chosen)
             </span>
             <div className="flex items-center gap-2 text-[11px]">
               <button
                 type="button"
                 onClick={() =>
-                  setQuickAddSelectedIds(eligibleStaff.map((s) => s.id))
+                  setQuickAddSelectedIds(new Set(eligibleStaff.map((s) => s.id)))
                 }
                 className="font-semibold text-[#008069] hover:underline cursor-pointer"
               >
@@ -156,7 +158,7 @@ export function StaffListSection({
               <span className="text-neutral-300">•</span>
               <button
                 type="button"
-                onClick={() => setQuickAddSelectedIds([])}
+                onClick={() => setQuickAddSelectedIds(new Set())}
                 className="text-neutral-500 hover:text-neutral-800 cursor-pointer"
               >
                 Clear
@@ -182,7 +184,7 @@ export function StaffListSection({
           ) : (
             <div className="max-h-44 overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded-lg">
               {eligibleStaff.map((s) => {
-                const checked = quickAddSelectedIds.includes(s.id);
+                const checked = quickAddSelectedIds.has(s.id);
                 const otherTier = existingOtherTierByStaffId.get(s.id);
                 return (
                   <label
@@ -196,13 +198,16 @@ export function StaffListSection({
                         type="checkbox"
                         checked={checked}
                         onChange={(e) => {
-                          if (e.target.checked) {
-                            setQuickAddSelectedIds((prev) => [...prev, s.id]);
-                          } else {
-                            setQuickAddSelectedIds((prev) =>
-                              prev.filter((id) => id !== s.id)
-                            );
-                          }
+                          const isChecked = e.target.checked;
+                          setQuickAddSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            if (isChecked) {
+                              next.add(s.id);
+                            } else {
+                              next.delete(s.id);
+                            }
+                            return next;
+                          });
                         }}
                         className="rounded border-neutral-300 accent-[#008069]"
                       />
@@ -253,13 +258,13 @@ export function StaffListSection({
               </button>
               <button
                 type="button"
-                disabled={savingQuickAdd || quickAddSelectedIds.length === 0}
+                disabled={savingQuickAdd || quickAddSelectedIds.size === 0}
                 onClick={() => void submitQuickAdd()}
                 className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 disabled:opacity-40 cursor-pointer"
               >
                 {savingQuickAdd
                   ? "Adding..."
-                  : `Add ${quickAddSelectedIds.length || ""} to ${title}`}
+                  : `Add ${quickAddSelectedIds.size || ""} to ${title}`}
               </button>
             </div>
           </div>
@@ -434,4 +439,4 @@ export function StaffListSection({
       </div>
     </div>
   );
-}
+});

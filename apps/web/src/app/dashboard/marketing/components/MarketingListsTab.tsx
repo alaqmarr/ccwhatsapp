@@ -1,27 +1,19 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { CardListSkeleton, ElementErrorState } from "@cc/ui";
 import type { AcrioPreview, MarketingListItem } from "@/app/dashboard/marketing/types";
 
-export function MarketingListsTab({
+export const MarketingListsTab = React.memo(function MarketingListsTab({
   initialLoading,
   loadError,
   refreshing,
   canSendBroadcasts,
   lists,
-  acrioPrompt,
-  setAcrioPrompt,
-  acrioPreview,
-  listNameDraft,
-  setListNameDraft,
-  previewLoading,
-  previewError,
-  savingList,
   onRetry,
-  onAcrioPreview,
-  onSaveAcrioList,
+  onFlashMessage,
+  onOverviewChanged,
   onDeleteList,
 }: {
   initialLoading: boolean;
@@ -29,19 +21,81 @@ export function MarketingListsTab({
   refreshing: boolean;
   canSendBroadcasts: boolean;
   lists: MarketingListItem[];
-  acrioPrompt: string;
-  setAcrioPrompt: (v: string) => void;
-  acrioPreview: AcrioPreview | null;
-  listNameDraft: string;
-  setListNameDraft: (v: string) => void;
-  previewLoading: boolean;
-  previewError: string;
-  savingList: boolean;
   onRetry: () => void;
-  onAcrioPreview: (e?: React.FormEvent) => Promise<void>;
-  onSaveAcrioList: () => Promise<void>;
+  onFlashMessage: (msg: string, isError?: boolean) => void;
+  onOverviewChanged: () => Promise<void>;
   onDeleteList: (listId: string, name: string) => Promise<void>;
 }) {
+  const [acrioPrompt, setAcrioPrompt] = useState<string>(
+    "Hotels, banquets, and repeat buyers with orders over Rs 20000"
+  );
+  const [acrioPreview, setAcrioPreview] = useState<AcrioPreview | null>(null);
+  const [listNameDraft, setListNameDraft] = useState<string>("");
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+  const [previewError, setPreviewError] = useState<string>("");
+  const [savingList, setSavingList] = useState<boolean>(false);
+
+  const onAcrioPreview = useCallback(
+    async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (!acrioPrompt.trim()) return;
+      setPreviewLoading(true);
+      setPreviewError("");
+      try {
+        const res = await fetch("/api/marketing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "acrio_preview_segment",
+            prompt: acrioPrompt,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok && data.preview) {
+          setAcrioPreview(data.preview);
+          setListNameDraft(data.preview.suggestedName);
+        } else {
+          setPreviewError(data.error || "Could not match contacts right now.");
+        }
+      } catch {
+        setPreviewError("Network error while matching contacts. Try again.");
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    [acrioPrompt]
+  );
+
+  const onSaveAcrioList = useCallback(async () => {
+    if (!acrioPreview || savingList) return;
+    setSavingList(true);
+    try {
+      const res = await fetch("/api/marketing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_acrio_list",
+          name: listNameDraft || acrioPreview.suggestedName,
+          description: acrioPreview.description,
+          acrioPrompt,
+          memberPhones: acrioPreview.matchedCustomers.map((c) => c.phone),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        onFlashMessage("Customer list saved.");
+        setAcrioPreview(null);
+        await onOverviewChanged();
+      } else {
+        onFlashMessage(data.error || "Permission required to save lists.", true);
+      }
+    } catch {
+      onFlashMessage("Network error while saving customer list.", true);
+    } finally {
+      setSavingList(false);
+    }
+  }, [acrioPreview, acrioPrompt, listNameDraft, onFlashMessage, onOverviewChanged, savingList]);
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-6 bg-white rounded-lg border border-neutral-200 p-5 space-y-4">
@@ -197,4 +251,4 @@ export function MarketingListsTab({
       </div>
     </div>
   );
-}
+});

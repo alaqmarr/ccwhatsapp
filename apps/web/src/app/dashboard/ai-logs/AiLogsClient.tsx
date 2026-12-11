@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertTriangle,
@@ -32,6 +32,8 @@ const AiLogDetailModal = dynamic(() => import("./AiLogDetailModal"), {
   ssr: false,
 });
 
+const EMPTY_ENTRIES: AiTraceLogEntry[] = [];
+
 export function AiLogsClient({
   initialData,
 }: {
@@ -43,6 +45,7 @@ export function AiLogsClient({
   const [outcomeFilter, setOutcomeFilter] = useState<string>("ALL");
   const [cacheFilter, setCacheFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [clearing, setClearing] = useState<boolean>(false);
   const [clearError, setClearError] = useState<string>("");
@@ -63,11 +66,18 @@ export function AiLogsClient({
     };
   }, []);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [searchQuery]);
+
   const isDefaultFilters =
     websiteFilter === "ALL" &&
     outcomeFilter === "ALL" &&
     cacheFilter === "ALL" &&
-    searchQuery.trim() === "";
+    debouncedSearch.trim() === "";
 
   const logsQuery = useQuery<AiLogsResponse>({
     queryKey: [
@@ -75,18 +85,19 @@ export function AiLogsClient({
       websiteFilter,
       outcomeFilter,
       cacheFilter,
-      searchQuery,
+      debouncedSearch,
     ],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const qs = new URLSearchParams({
         website: websiteFilter,
         outcome: outcomeFilter,
         cache: cacheFilter,
-        search: searchQuery,
+        search: debouncedSearch,
         limit: "200",
       });
       const res = await fetch(`/api/dev/ai-logs?${qs.toString()}`, {
         cache: "no-store",
+        signal,
       });
       const json: AiLogsResponse = await res.json();
       if (!res.ok || !json.ok) {
@@ -95,6 +106,7 @@ export function AiLogsClient({
       return json;
     },
     initialData: isDefaultFilters ? initialData : undefined,
+    placeholderData: keepPreviousData,
     staleTime: 10_000,
     refetchOnWindowFocus: autoRefresh,
   });
@@ -137,7 +149,7 @@ export function AiLogsClient({
   }, [autoRefresh, queryClient, viewMode]);
 
   const data = logsQuery.data ?? null;
-  const entries = Array.isArray(data?.entries) ? data.entries : [];
+  const entries = Array.isArray(data?.entries) ? data.entries : EMPTY_ENTRIES;
 
   useEffect(() => {
     const sp = getClientSearchParams();
@@ -149,7 +161,10 @@ export function AiLogsClient({
     const cacheParam = sp.get("cache")?.trim();
     if (cacheParam) setCacheFilter(cacheParam);
     const qParam = sp.get("q");
-    if (qParam && qParam.trim()) setSearchQuery(qParam);
+    if (qParam && qParam.trim()) {
+      setSearchQuery(qParam);
+      setDebouncedSearch(qParam);
+    }
     const logId = sp.get("log")?.trim();
     if (logId) pendingInspectLogIdRef.current = logId;
     logsUrlHydratedRef.current = true;
@@ -171,7 +186,9 @@ export function AiLogsClient({
     setWebsiteFilter(params.get("website")?.trim() || "ALL");
     setOutcomeFilter(params.get("outcome")?.trim() || "ALL");
     setCacheFilter(params.get("cache")?.trim() || "ALL");
-    setSearchQuery(params.get("q") || "");
+    const qVal = params.get("q") || "";
+    setSearchQuery(qVal);
+    setDebouncedSearch(qVal);
     const logId = params.get("log")?.trim() || null;
     if (logId) {
       const match = entries.find((e) => e.id === logId) || null;
@@ -193,11 +210,11 @@ export function AiLogsClient({
         website: websiteFilter !== "ALL" ? websiteFilter : null,
         outcome: outcomeFilter !== "ALL" ? outcomeFilter : null,
         cache: cacheFilter !== "ALL" ? cacheFilter : null,
-        q: searchQuery.trim() || null,
+        q: debouncedSearch.trim() || null,
       },
       "replace"
     );
-  }, [viewMode, websiteFilter, outcomeFilter, cacheFilter, searchQuery]);
+  }, [viewMode, websiteFilter, outcomeFilter, cacheFilter, debouncedSearch]);
 
   useEffect(() => {
     if (!logsUrlHydratedRef.current || logsFromPopstateRef.current) return;
@@ -240,7 +257,7 @@ export function AiLogsClient({
     }
   }
 
-  async function handleCopyText(id: string, text: string) {
+  const handleCopyText = useCallback(async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
@@ -249,7 +266,11 @@ export function AiLogsClient({
     } catch {
       // Ignore clipboard errors
     }
-  }
+  }, []);
+
+  const handleCloseInspect = useCallback(() => {
+    setInspectedEntry(null);
+  }, []);
 
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-5">
@@ -419,7 +440,7 @@ export function AiLogsClient({
             <AiLogEntryCard
               key={entry.id}
               entry={entry}
-              copiedId={copiedId}
+              isCopied={copiedId === entry.id}
               onCopyText={handleCopyText}
               onInspect={setInspectedEntry}
             />
@@ -432,7 +453,7 @@ export function AiLogsClient({
           entry={inspectedEntry}
           copiedId={copiedId}
           onCopy={handleCopyText}
-          onClose={() => setInspectedEntry(null)}
+          onClose={handleCloseInspect}
         />
       )}
 
@@ -499,7 +520,7 @@ function VirtualizedAiLogEntries({
             >
               <AiLogEntryCard
                 entry={entry}
-                copiedId={copiedId}
+                isCopied={copiedId === entry.id}
                 onCopyText={onCopyText}
                 onInspect={onInspect}
               />

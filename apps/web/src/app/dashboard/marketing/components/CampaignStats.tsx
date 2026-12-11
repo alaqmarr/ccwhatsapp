@@ -10,7 +10,7 @@ import type {
   TemplateItem,
 } from "@/app/dashboard/marketing/types";
 
-export function CampaignStats({
+export const CampaignStats = React.memo(function CampaignStats({
   initialLoading,
   loadError,
   refreshing,
@@ -71,4 +71,4 @@ export function CampaignStats({
       />
     </div>
   );
-}
+});

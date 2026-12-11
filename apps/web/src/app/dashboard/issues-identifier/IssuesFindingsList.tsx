@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -19,7 +19,9 @@ import {
 } from "./issues-types";
 import type { IssuesAutoFixType } from "./IssuesSystemHealthPanel";
 
-export function IssuesFindingsList({
+const FINDINGS_PAGE_SIZE = 40;
+
+export const IssuesFindingsList = React.memo(function IssuesFindingsList({
   severityFilter,
   setSeverityFilter,
   categoryFilter,
@@ -46,6 +48,18 @@ export function IssuesFindingsList({
   fixing: string | null;
   onAutoFix: (fixType: IssuesAutoFixType) => void;
 }) {
+  const [visibleCount, setVisibleCount] = useState(FINDINGS_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(FINDINGS_PAGE_SIZE);
+  }, [severityFilter, categoryFilter, siteFilter, searchQuery]);
+
+  const visibleIssues = useMemo(
+    () => filteredIssues.slice(0, visibleCount),
+    [filteredIssues, visibleCount]
+  );
+  const remainingCount = Math.max(0, filteredIssues.length - visibleIssues.length);
+
   return (
     <div className="bg-white border border-neutral-200 rounded-xl shadow-2xs overflow-hidden">
       <div className="p-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3 bg-neutral-50/60">
@@ -141,7 +155,7 @@ export function IssuesFindingsList({
         </div>
       ) : (
         <div className="divide-y divide-neutral-100">
-          {filteredIssues.map((iss) => (
+          {visibleIssues.map((iss) => (
             <div
               key={iss.id}
               className="p-4 hover:bg-neutral-50/80 transition-colors flex flex-col lg:flex-row lg:items-start justify-between gap-3"
@@ -234,6 +248,20 @@ export function IssuesFindingsList({
           ))}
         </div>
       )}
+      {remainingCount > 0 && !loading && (
+        <div className="px-4 py-3 border-t border-neutral-200 bg-neutral-50 flex items-center justify-between gap-3 text-xs text-neutral-600">
+          <span>
+            Showing {visibleIssues.length} of {filteredIssues.length} findings
+          </span>
+          <button
+            type="button"
+            onClick={() => setVisibleCount((c) => c + FINDINGS_PAGE_SIZE)}
+            className="min-h-11 sm:min-h-8 px-3 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 font-medium text-neutral-800 cursor-pointer"
+          >
+            Load {Math.min(FINDINGS_PAGE_SIZE, remainingCount)} More ({remainingCount} remaining)
+          </button>
+        </div>
+      )}
     </div>
   );
-}
+});

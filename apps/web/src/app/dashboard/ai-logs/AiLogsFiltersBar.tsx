@@ -3,7 +3,7 @@
 import React from "react";
 import { Search, X } from "lucide-react";
 
-export function AiLogsFiltersBar({
+export const AiLogsFiltersBar = React.memo(function AiLogsFiltersBar({
   viewMode,
   setViewMode,
   entriesCount,
@@ -128,4 +128,4 @@ export function AiLogsFiltersBar({
       </div>
     </div>
   );
-}
+});

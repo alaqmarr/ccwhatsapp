@@ -3,7 +3,7 @@
 import React, { useMemo } from "react";
 import { formatDuration, type AnalyticsResponse } from "./analytics-types";
 
-export default function AnalyticsVolumeCharts({
+const AnalyticsVolumeCharts = React.memo(function AnalyticsVolumeCharts({
   data,
 }: {
   data: AnalyticsResponse;
@@ -115,4 +115,6 @@ export default function AnalyticsVolumeCharts({
       </section>
     </div>
   );
-}
+});
+
+export default AnalyticsVolumeCharts;

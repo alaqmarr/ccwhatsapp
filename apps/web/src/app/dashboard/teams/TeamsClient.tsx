@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useUrlParamState } from "@/lib/url-state";
 import dynamic from "next/dynamic";
 import {
@@ -17,6 +17,9 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, ElementErrorState } from "@cc/ui";
 import type {
+  EcosystemHealth,
+  EmailDispatchLog,
+  SmtpSummary,
   StaffOption,
   SyncInfo,
   TeamItem,
@@ -52,23 +55,47 @@ export function TeamsClient({
   initialActiveStaff,
   initialCanManage,
   initialSyncInfo,
+  initialCanManageSmtp,
+  initialSmtpSummary,
+  initialEmailLogs,
+  initialEcosystemHealth,
 }: {
   initialTeams: TeamItem[];
   initialActiveStaff: StaffOption[];
   initialCanManage: boolean;
   initialSyncInfo: SyncInfo;
+  initialCanManageSmtp?: boolean;
+  initialSmtpSummary?: SmtpSummary | null;
+  initialEmailLogs?: EmailDispatchLog[];
+  initialEcosystemHealth?: EcosystemHealth | null;
 }) {
   const ws = useTeamsWorkspace({
     initialTeams,
     initialActiveStaff,
     initialCanManage,
     initialSyncInfo,
+    initialCanManageSmtp,
+    initialSmtpSummary,
+    initialEmailLogs,
+    initialEcosystemHealth,
   });
 
   const [activeView, setActiveView] = useState<TeamsViewTab>("TEAMS");
   const [showAiPanel, setShowAiPanel] = useState<boolean>(false);
-  const [aiKeyInput, setAiKeyInput] = useState<string>("");
   const [showNewTeamModal, setShowNewTeamModal] = useState<boolean>(false);
+
+  const { reloadSilently, smtpSummary, reloading, ecosystemHealth } = ws;
+
+  useEffect(() => {
+    if (
+      (activeView === "EMAIL_DISPATCH" && !smtpSummary) ||
+      (activeView === "BRIDGES" && !ecosystemHealth)
+    ) {
+      if (!reloading) {
+        void reloadSilently();
+      }
+    }
+  }, [activeView, ecosystemHealth, reloadSilently, reloading, smtpSummary]);
 
   const validTeamsTab = (v: string | null): TeamsViewTab | null => {
     const up = (v || "").toUpperCase();
@@ -100,14 +127,13 @@ export function TeamsClient({
 
   const totalOnlineResponders = ws.activeStaff.length;
 
-  async function onSubmitAiKey(e: React.FormEvent) {
-    e.preventDefault();
-    const ok = await ws.handleSaveSharedAiKey(aiKeyInput);
-    if (ok) {
-      setAiKeyInput("");
-      setShowAiPanel(false);
-    }
-  }
+  const handleCloseAiPanel = useCallback(() => {
+    setShowAiPanel(false);
+  }, []);
+
+  const handleCloseNewTeamModal = useCallback(() => {
+    setShowNewTeamModal(false);
+  }, []);
 
   return (
     <div className="w-full p-3.5 sm:p-4 lg:p-6 space-y-4 sm:space-y-5 bg-neutral-50 min-h-dvh">
@@ -293,49 +319,12 @@ export function TeamsClient({
       </div>
 
       {showAiPanel && ws.canManage && (
-        <form
-          onSubmit={onSubmitAiKey}
-          className="bg-white rounded-xl border border-neutral-200 p-4 space-y-3 shadow-2xs"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">
-                Shared AI Assistant Key for ACRIO
-              </h2>
-              <p className="text-xs text-neutral-600 mt-0.5">
-                Used for ACRIO WhatsApp replies, website form evaluation, and template drafting.{" "}
-                {ws.syncInfo?.aiConnected
-                  ? `Active (${ws.syncInfo.aiMaskedKey}).`
-                  : "Paste your AI key below."}
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Close AI key panel"
-              onClick={() => setShowAiPanel(false)}
-              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded text-neutral-500 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="password"
-              aria-label="Shared AI Assistant Key"
-              value={aiKeyInput}
-              onChange={(e) => setAiKeyInput(e.target.value)}
-              placeholder="Paste AI key..."
-              className="flex-1 px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
-            />
-            <button
-              type="submit"
-              disabled={ws.savingAiKey}
-              className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer"
-            >
-              {ws.savingAiKey ? "Saving..." : "Save API Key"}
-            </button>
-          </div>
-        </form>
+        <AiKeyConfigPanel
+          syncInfo={ws.syncInfo}
+          savingAiKey={ws.savingAiKey}
+          onClose={handleCloseAiPanel}
+          onSaveSharedAiKey={ws.handleSaveSharedAiKey}
+        />
       )}
 
       {activeView === "TEAMS" && (
@@ -360,19 +349,7 @@ export function TeamsClient({
           canManageSmtp={ws.canManageSmtp}
           smtpSummary={ws.smtpSummary}
           emailLogs={ws.emailLogs}
-          smtpHost={ws.smtpHost}
-          setSmtpHost={ws.setSmtpHost}
-          smtpPort={ws.smtpPort}
-          setSmtpPort={ws.setSmtpPort}
-          smtpUser={ws.smtpUser}
-          setSmtpUser={ws.setSmtpUser}
-          smtpPass={ws.smtpPass}
-          setSmtpPass={ws.setSmtpPass}
-          smtpFrom={ws.smtpFrom}
-          setSmtpFrom={ws.setSmtpFrom}
           savingSmtp={ws.savingSmtp}
-          testEmailTarget={ws.testEmailTarget}
-          setTestEmailTarget={ws.setTestEmailTarget}
           sendingTestEmail={ws.sendingTestEmail}
           onSaveSmtpConfig={ws.handleSaveSmtpConfig}
           onSendTestEmail={ws.handleSendTestEmail}
@@ -390,7 +367,7 @@ export function TeamsClient({
       {showNewTeamModal && (
         <TeamMemberModal
           creatingTeam={ws.creatingTeam}
-          onClose={() => setShowNewTeamModal(false)}
+          onClose={handleCloseNewTeamModal}
           onCreateTeam={ws.handleCreateTeam}
         />
       )}
@@ -425,3 +402,72 @@ export function TeamsClient({
     </div>
   );
 }
+
+const AiKeyConfigPanel = React.memo(function AiKeyConfigPanel({
+  syncInfo,
+  savingAiKey,
+  onClose,
+  onSaveSharedAiKey,
+}: {
+  syncInfo: SyncInfo;
+  savingAiKey: boolean;
+  onClose: () => void;
+  onSaveSharedAiKey: (apiKey: string) => Promise<boolean>;
+}) {
+  const [aiKeyInput, setAiKeyInput] = useState<string>("");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const ok = await onSaveSharedAiKey(aiKeyInput);
+    if (ok) {
+      setAiKeyInput("");
+      onClose();
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      className="bg-white rounded-xl border border-neutral-200 p-4 space-y-3 shadow-2xs"
+    >
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-neutral-900">
+            Shared AI Assistant Key for ACRIO
+          </h2>
+          <p className="text-xs text-neutral-600 mt-0.5">
+            Used for ACRIO WhatsApp replies, website form evaluation, and template drafting.{" "}
+            {syncInfo?.aiConnected
+              ? `Active (${syncInfo.aiMaskedKey}).`
+              : "Paste your AI key below."}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Close AI key panel"
+          onClick={onClose}
+          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded text-neutral-500 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="password"
+          aria-label="Shared AI Assistant Key"
+          value={aiKeyInput}
+          onChange={(e) => setAiKeyInput(e.target.value)}
+          placeholder="Paste AI key..."
+          className="flex-1 px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
+        />
+        <button
+          type="submit"
+          disabled={savingAiKey}
+          className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer"
+        >
+          {savingAiKey ? "Saving..." : "Save API Key"}
+        </button>
+      </div>
+    </form>
+  );
+});

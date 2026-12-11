@@ -35,17 +35,25 @@ export function IssuesIdentifierClient({
   const [scanning, setScanning] = useState(false);
   const [fixing, setFixing] = useState<string | null>(null);
   const [askingAcrio, setAskingAcrio] = useState(false);
-  const [acrioPrompt, setAcrioPrompt] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMsg, setErrorMsg] = useState(initialError || "");
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const auditAbortRef = useRef<AbortController | null>(null);
 
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [siteFilter, setSiteFilter] = useState<string>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const issUrlHydratedRef = useRef(false);
   const issFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [searchQuery]);
 
   useEffect(() => {
     const sp = getClientSearchParams();
@@ -56,7 +64,10 @@ export function IssuesIdentifierClient({
     const cat = sp.get("category")?.trim();
     if (cat) setCategoryFilter(cat);
     const qParam = sp.get("q");
-    if (qParam && qParam.trim()) setSearchQuery(qParam);
+    if (qParam && qParam.trim()) {
+      setSearchQuery(qParam);
+      setDebouncedSearch(qParam);
+    }
     issUrlHydratedRef.current = true;
   }, []);
 
@@ -65,7 +76,9 @@ export function IssuesIdentifierClient({
     setSeverityFilter(params.get("severity")?.trim() || "ALL");
     setSiteFilter(params.get("site")?.trim() || "ALL");
     setCategoryFilter(params.get("category")?.trim() || "ALL");
-    setSearchQuery(params.get("q") || "");
+    const qVal = params.get("q") || "";
+    setSearchQuery(qVal);
+    setDebouncedSearch(qVal);
     setTimeout(() => {
       issFromPopstateRef.current = false;
     }, 0);
@@ -78,37 +91,46 @@ export function IssuesIdentifierClient({
         severity: severityFilter !== "ALL" ? severityFilter : null,
         site: siteFilter !== "ALL" ? siteFilter : null,
         category: categoryFilter !== "ALL" ? categoryFilter : null,
-        q: searchQuery.trim() || null,
+        q: debouncedSearch.trim() || null,
       },
       "replace"
     );
-  }, [severityFilter, siteFilter, categoryFilter, searchQuery]);
+  }, [severityFilter, siteFilter, categoryFilter, debouncedSearch]);
 
   useEffect(() => {
     return () => {
       if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      auditAbortRef.current?.abort();
     };
   }, []);
 
   const runAudit = useCallback(async (forceFresh = false) => {
+    auditAbortRef.current?.abort();
+    const controller = new AbortController();
+    auditAbortRef.current = controller;
     setScanning(true);
     setErrorMsg("");
     try {
       const res = await fetch(
         `/api/dev/issues-identifier${forceFresh ? "?fresh=1" : ""}`,
-        { cache: "no-store" }
+        { cache: "no-store", signal: controller.signal }
       );
       const data = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
       if (!res.ok || !data?.ok) {
         setErrorMsg(data?.error || "Could not run Issues Identifier scan.");
         return;
       }
       setReport(data.report);
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
       setErrorMsg("Network error while scanning ecosystem.");
     } finally {
-      setLoading(false);
-      setScanning(false);
+      if (auditAbortRef.current === controller) {
+        auditAbortRef.current = null;
+        setLoading(false);
+        setScanning(false);
+      }
     }
   }, []);
 
@@ -118,57 +140,66 @@ export function IssuesIdentifierClient({
     }
   }, [initialData, initialError, runAudit]);
 
-  const handleAutoFix = async (fixType: IssuesAutoFixType) => {
-    if (fixing) return;
-    setFixing(fixType);
-    setStatusMessage("");
-    setErrorMsg("");
-    try {
-      const res = await fetch("/api/dev/issues-identifier", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "auto_fix", fixType }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) {
-        setErrorMsg(data?.error || "Auto-fix failed.");
-        return;
+  const handleAutoFix = useCallback(
+    async (fixType: IssuesAutoFixType) => {
+      if (fixing) return;
+      setFixing(fixType);
+      setStatusMessage("");
+      setErrorMsg("");
+      try {
+        const res = await fetch("/api/dev/issues-identifier", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "auto_fix", fixType }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setErrorMsg(data?.error || "Auto-fix failed.");
+          return;
+        }
+        if (data.report) setReport(data.report);
+        setStatusMessage(data.message || "Auto-fix completed.");
+        if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+        statusTimerRef.current = setTimeout(() => setStatusMessage(""), 6000);
+      } catch {
+        setErrorMsg("Network error while running auto-fix.");
+      } finally {
+        setFixing(null);
       }
-      if (data.report) setReport(data.report);
-      setStatusMessage(data.message || "Auto-fix completed.");
-      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
-      statusTimerRef.current = setTimeout(() => setStatusMessage(""), 6000);
-    } catch {
-      setErrorMsg("Network error while running auto-fix.");
-    } finally {
-      setFixing(null);
-    }
-  };
+    },
+    [fixing]
+  );
 
-  const handleAskAcrio = async (promptText?: string) => {
-    const q = (promptText ?? acrioPrompt).trim();
-    if (!q || askingAcrio) return;
-    if (promptText) setAcrioPrompt(promptText);
-    setAskingAcrio(true);
-    setErrorMsg("");
-    try {
-      const res = await fetch("/api/dev/issues-identifier", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "ask_acrio", prompt: q }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) {
-        setErrorMsg(data?.error || "ACRIO analysis failed.");
-        return;
+  const handleAskAcrio = useCallback(
+    async (promptText: string) => {
+      const q = promptText.trim();
+      if (!q || askingAcrio) return;
+      setAskingAcrio(true);
+      setErrorMsg("");
+      try {
+        const res = await fetch("/api/dev/issues-identifier", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "ask_acrio", prompt: q }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setErrorMsg(data?.error || "ACRIO analysis failed.");
+          return;
+        }
+        if (data.report) setReport(data.report);
+      } catch {
+        setErrorMsg("Network error while asking ACRIO.");
+      } finally {
+        setAskingAcrio(false);
       }
-      if (data.report) setReport(data.report);
-    } catch {
-      setErrorMsg("Network error while asking ACRIO.");
-    } finally {
-      setAskingAcrio(false);
-    }
-  };
+    },
+    [askingAcrio]
+  );
+
+  const handleToggleSite = useCallback((site: string) => {
+    setSiteFilter((prev) => (prev === site ? "ALL" : site));
+  }, []);
 
   const handleExportJson = () => {
     if (!report) return;
@@ -322,9 +353,7 @@ export function IssuesIdentifierClient({
         <IssuesSiteHealthCards
           report={report}
           siteFilter={siteFilter}
-          onToggleSite={(site) =>
-            setSiteFilter((prev) => (prev === site ? "ALL" : site))
-          }
+          onToggleSite={handleToggleSite}
         />
       )}
 
@@ -332,16 +361,14 @@ export function IssuesIdentifierClient({
         <IssuesSystemHealthPanel
           systemHealth={report.systemHealth}
           fixing={fixing}
-          onAutoFix={(f) => void handleAutoFix(f)}
+          onAutoFix={handleAutoFix}
         />
       )}
 
       <IssuesAcrioConsole
-        acrioPrompt={acrioPrompt}
-        setAcrioPrompt={setAcrioPrompt}
         askingAcrio={askingAcrio}
         report={report}
-        onAskAcrio={(p) => void handleAskAcrio(p)}
+        onAskAcrio={handleAskAcrio}
       />
 
       <IssuesFindingsList
@@ -356,7 +383,7 @@ export function IssuesIdentifierClient({
         loading={loading}
         filteredIssues={filteredIssues}
         fixing={fixing}
-        onAutoFix={(f) => void handleAutoFix(f)}
+        onAutoFix={handleAutoFix}
       />
     </div>
   );

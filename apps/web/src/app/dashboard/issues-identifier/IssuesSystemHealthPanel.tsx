@@ -20,7 +20,7 @@ function formatHeartbeatAge(ageSeconds: number): string {
   return `${hrs}h ${mins % 60}m ago`;
 }
 
-export function IssuesSystemHealthPanel({
+export const IssuesSystemHealthPanel = React.memo(function IssuesSystemHealthPanel({
   systemHealth,
   fixing,
   onAutoFix,
@@ -238,4 +238,4 @@ export function IssuesSystemHealthPanel({
       )}
     </div>
   );
-}
+});

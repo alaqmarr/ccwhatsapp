@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   getClientSearchParams,
   syncUrlParams,
@@ -66,9 +73,18 @@ export function AnalyticsClient({
   const [manualError, setManualError] = useState<string>("");
 
   const [logSearch, setLogSearch] = useState<string>("");
+  const deferredLogSearch = useDeferredValue(logSearch);
+  const [debouncedLogSearch, setDebouncedLogSearch] = useState<string>("");
   const [outcomeFilter, setOutcomeFilter] = useState<string>("ALL");
   const analyticsUrlHydratedRef = useRef(false);
   const analyticsFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedLogSearch(logSearch);
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [logSearch]);
 
   useEffect(() => {
     const sp = getClientSearchParams();
@@ -81,7 +97,10 @@ export function AnalyticsClient({
     const oc = sp.get("outcome");
     if (oc && oc.trim()) setOutcomeFilter(oc.trim());
     const qParam = sp.get("q");
-    if (qParam && qParam.trim()) setLogSearch(qParam);
+    if (qParam && qParam.trim()) {
+      setLogSearch(qParam);
+      setDebouncedLogSearch(qParam);
+    }
     analyticsUrlHydratedRef.current = true;
   }, []);
 
@@ -95,7 +114,9 @@ export function AnalyticsClient({
     );
     setTeamFilter(params.get("team")?.trim() || "ALL");
     setOutcomeFilter(params.get("outcome")?.trim() || "ALL");
-    setLogSearch(params.get("q") || "");
+    const qVal = params.get("q") || "";
+    setLogSearch(qVal);
+    setDebouncedLogSearch(qVal);
     setTimeout(() => {
       analyticsFromPopstateRef.current = false;
     }, 0);
@@ -108,11 +129,11 @@ export function AnalyticsClient({
         range: range !== "30d" ? range : null,
         team: teamFilter !== "ALL" ? teamFilter : null,
         outcome: outcomeFilter !== "ALL" ? outcomeFilter : null,
-        q: logSearch.trim() || null,
+        q: debouncedLogSearch.trim() || null,
       },
       "replace"
     );
-  }, [range, teamFilter, outcomeFilter, logSearch]);
+  }, [range, teamFilter, outcomeFilter, debouncedLogSearch]);
 
   const analyticsQuery = useQuery<AnalyticsResponse, Error>({
     queryKey: dashboardKeys.analytics(range, teamFilter),
@@ -157,6 +178,7 @@ export function AnalyticsClient({
 
   const filteredLogs = useMemo(() => {
     const list = data?.assignmentLogs || [];
+    const q = deferredLogSearch.trim().toLowerCase();
     return list.filter((item) => {
       if (outcomeFilter !== "ALL") {
         if (outcomeFilter === "SYSTEM" && item.toStaffId !== "ACRIO") return false;
@@ -169,14 +191,13 @@ export function AnalyticsClient({
           return false;
         }
       }
-      if (logSearch.trim()) {
-        const q = logSearch.toLowerCase();
+      if (q) {
         const hay = `${item.customerName} ${item.customerPhone} ${item.toStaffName} ${item.toTeamName} ${item.assignedByName} ${item.reason} ${item.escalationLevel}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [data, logSearch, outcomeFilter]);
+  }, [data, deferredLogSearch, outcomeFilter]);
 
   return (
     <div className="w-full px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 sm:space-y-6 bg-neutral-50 text-neutral-900">

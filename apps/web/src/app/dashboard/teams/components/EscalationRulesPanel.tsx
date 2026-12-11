@@ -4,7 +4,7 @@ import React from "react";
 import { ArrowRight, Clock } from "lucide-react";
 import type { TeamItem, TeamTimerPatch } from "@/app/dashboard/teams/types";
 
-export function EscalationRulesPanel({
+export const EscalationRulesPanel = React.memo(function EscalationRulesPanel({
   team,
   canManage,
   onUpdateTeamTimers,
@@ -72,4 +72,4 @@ export function EscalationRulesPanel({
       </span>
     </div>
   );
-}
+});

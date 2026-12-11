@@ -136,7 +136,6 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
   ]);
 
   const [testModalTpl, setTestModalTpl] = useState<TemplateRecord | null>(null);
-  const [testPhone, setTestPhone] = useState<string>("+91 98480 11223");
 
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const editorTopRef = useRef<HTMLDivElement | null>(null);
@@ -161,8 +160,14 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
       )
     ).sort((a, b) => a - b);
 
-    setVariablesSchema((prev) =>
-      indices.map((idx) => {
+    setVariablesSchema((prev) => {
+      if (
+        prev.length === indices.length &&
+        prev.every((p, i) => p.index === indices[i])
+      ) {
+        return prev;
+      }
+      return indices.map((idx) => {
         const existing = prev.find((p) => p.index === idx);
         if (existing) return existing;
         if (category === "AUTHENTICATION" && idx === 1) {
@@ -195,8 +200,8 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
           sourceField: "custom",
           sampleValue: "ready for dispatch",
         };
-      })
-    );
+      });
+    });
   }, [bodyText, headerText, headerType, category]);
 
   const notifySuccess = useCallback((msg: string) => {
@@ -234,7 +239,6 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
     aiBrand,
     testModalTpl,
     setTestModalTpl,
-    testPhone,
     setActionError,
     notifySuccess,
     loadTemplatesData,
@@ -569,12 +573,12 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
   );
 
   const filteredTemplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return templates.filter((t) => {
       if (catFilter !== "ALL" && t.category !== catFilter) return false;
       if (statusFilter !== "ALL" && t.approvalStatus !== statusFilter)
         return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (q) {
         const hay =
           `${t.name} ${t.bodyText} ${t.headerText || ""} ${t.category}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -636,8 +640,6 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
     setVariablesSchema,
     testModalTpl,
     setTestModalTpl,
-    testPhone,
-    setTestPhone,
     bodyRef,
     editorTopRef,
     liveChecks,
