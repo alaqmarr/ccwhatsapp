@@ -39,6 +39,7 @@ export function invalidateMetaWhatsAppSetupConfigCache(): void {
 
 export async function loadMetaWhatsAppSetupConfig(): Promise<Record<string, unknown>> {
   const bypassCache =
+    process.env.WHATSAPP_FORCE_SANDBOX === "1" ||
     process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1" ||
     process.env.NODE_ENV === "test";
   if (!bypassCache && metaSetupConfigCache && metaSetupConfigCache.expiresAt > Date.now()) {

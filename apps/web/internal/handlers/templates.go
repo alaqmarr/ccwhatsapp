@@ -276,7 +276,10 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-	invalidateMarketingCachePG(a)
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any
@@ -290,6 +293,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	switch action {
 	case "sync_meta":
 		res := syncTemplatesFromMetaCloudPG(ctx, a)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"syncedCount": res["syncedCount"]})
 		}
@@ -334,6 +338,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		}
 		upBytes, _ := json.Marshal(existingBtns)
 		_, _ = a.Pool.Exec(ctx, `UPDATE marketing.templates SET buttons_json = $1, updated_at = $2 WHERE id = $3`, string(upBytes), nowISO, tplID)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"templateId": tplID})
 		}
@@ -539,6 +544,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				tplDef.CodeExpirationMinutes, user.Name, nowISO, nowISO)
 		}
 
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"templateId": targetID, "status": approvalStatus})
 		}
@@ -587,6 +593,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'GREEN', 'DRAFT', $15, $16, 0, $17, $18, $19)
 		`, newID, cloneName, lang, cat, hType, hText, hMedia, hLocJSON, bodyText, fText,
 			cLabel, cURL, btnsJSON, varsJSON, allowCat, codeExp, user.Name, nowISO, nowISO)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"templateId": newID, "status": "DRAFT"})
 		}
@@ -611,6 +618,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			msg = "Template resumed and active again."
 		}
 		_, _ = a.Pool.Exec(ctx, `UPDATE marketing.templates SET approval_status = $1, updated_at = $2 WHERE id = $3`, next, nowISO, tplID)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"templateId": tplID, "status": next})
 		}
@@ -619,6 +627,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	case "delete_template":
 		tplID := strings.TrimSpace(jdCleanStr(body["templateId"], 120))
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM marketing.templates WHERE id = $1`, tplID)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"templateId": tplID, "status": "DELETED"})
 		}

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   downloadAndPersistMetaMediaToDisk,
+  downloadExternalAdThumbnailToDisk,
   hasConfiguredVoiceSttKeyAsync,
   readLocalCachedMedia,
   transcribeVoiceNoteMedia,
@@ -227,6 +228,7 @@ export async function handleInboundMessage(
   let prevStaffId: string | null = null;
   let resetToAcrio = false;
   let priorOutboundMarkedRead = 0;
+  let resolvedAdReferral = parsed.adReferral || null;
 
   try {
     const [existingConv, origRes] = await Promise.all([
@@ -257,6 +259,45 @@ export async function handleInboundMessage(
     convId = isNew
       ? `conv_${crypto.randomUUID().slice(0, 8)}`
       : String(existingConv.rows[0].id);
+
+    // If Meta sent `referral` on a `request_welcome` event right before the user's opening text, carry it forward onto the opening text message.
+    let effectiveAdReferral = parsed.adReferral || null;
+    if (
+      !effectiveAdReferral &&
+      !isNew &&
+      parsed.rawType !== "request_welcome" &&
+      parsed.rawType !== "reaction" &&
+      parsed.rawType !== "system"
+    ) {
+      const welcomeCutoffIso = new Date(
+        new Date(msgTimestampIso).getTime() - 120 * 1000
+      ).toISOString();
+      const recentWelcomeRes = await tx
+        .execute({
+          sql: `SELECT body, metadata_json
+                FROM messages
+                WHERE conversation_id = ?
+                  AND direction = 'INBOUND'
+                  AND created_at >= ?
+                ORDER BY created_at DESC
+                LIMIT 3`,
+          args: [convId, welcomeCutoffIso],
+        })
+        .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      const latestRow = recentWelcomeRes.rows[0];
+      if (latestRow?.metadata_json && /^\[(?:Customer opened WhatsApp chat|Opened chat from )/i.test(String(latestRow.body || ""))) {
+        try {
+          const prevMeta = JSON.parse(String(latestRow.metadata_json)) as Record<string, unknown>;
+          if (prevMeta?.adReferral && typeof prevMeta.adReferral === "object") {
+            effectiveAdReferral = prevMeta.adReferral as typeof parsed.adReferral;
+            metaObj.adReferral = effectiveAdReferral;
+          }
+        } catch {
+          // Ignore malformed prior metadata
+        }
+      }
+    }
+    resolvedAdReferral = effectiveAdReferral;
 
     const friendlyPreview = formatInboundPreviewText(parsed);
 
@@ -516,8 +557,55 @@ export async function handleInboundMessage(
         : undefined,
   });
 
-  // Emoji reactions and WhatsApp system notices should stay visible in chat without triggering bot/AI replies
-  if (parsed.rawType === "reaction" || parsed.rawType === "system") {
+  const adThumbSource = resolvedAdReferral;
+  if (adThumbSource) {
+    const adThumbRemote =
+      adThumbSource.thumbnailUrl || adThumbSource.imageUrl || "";
+    if (/^https?:\/\//i.test(adThumbRemote)) {
+      void downloadExternalAdThumbnailToDisk({
+        sourceUrl: adThumbRemote,
+        adSourceId: adThumbSource.sourceId,
+      })
+        .then(async (saved) => {
+          if (!saved.ok || !saved.localUrl) return;
+          const convClient = getRawLibSqlClient("conversations");
+          const rowRes = await convClient.execute({
+            sql: `SELECT metadata_json FROM messages WHERE id = ? LIMIT 1`,
+            args: [inboundMsgId],
+          });
+          let nextMeta: Record<string, unknown> = {};
+          const rawJson = rowRes.rows[0]?.metadata_json;
+          if (rawJson) {
+            try {
+              nextMeta = JSON.parse(String(rawJson)) as Record<string, unknown>;
+            } catch {
+              nextMeta = {};
+            }
+          }
+          const existingAd =
+            nextMeta.adReferral && typeof nextMeta.adReferral === "object"
+              ? (nextMeta.adReferral as Record<string, unknown>)
+              : { ...adThumbSource };
+          nextMeta.adReferral = {
+            ...existingAd,
+            localThumbnailUrl: saved.localUrl,
+          };
+          await convClient.execute({
+            sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+            args: [JSON.stringify(nextMeta), inboundMsgId],
+          });
+          socketHub.emit("conversation:updated", { conversationId: convId });
+        })
+        .catch(() => {});
+    }
+  }
+
+  // Emoji reactions, WhatsApp system notices, and passive chat-open events should stay visible without triggering premature AI replies
+  if (
+    parsed.rawType === "reaction" ||
+    parsed.rawType === "system" ||
+    parsed.rawType === "request_welcome"
+  ) {
     return;
   }
 
@@ -531,7 +619,7 @@ export async function handleInboundMessage(
     buttonText: parsed.buttonText || undefined,
     replyToWaMessageId: contextWaId || undefined,
     waMessageId: inboundWaMessageId || undefined,
-    adReferral: parsed.adReferral || null,
+    adReferral: resolvedAdReferral,
     attachment: parsed.mediaMeta
       ? {
           mediaType: parsed.messageType,

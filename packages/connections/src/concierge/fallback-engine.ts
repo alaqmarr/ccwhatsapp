@@ -331,10 +331,16 @@ export function buildConciergeFallbackReply(ctx: {
       salesTeamPingNote = `ACRIO Sales Ping: Customer shared Classic Concepts / Classic Edge link for "${prodTitle.slice(0, 90)}". Please confirm pricing, sizes, and lead time.`;
       smartCategory = "Custom Fabrication";
       priority = "HIGH";
-    } else if (adReferral && adTitle) {
-      fallbackReply = `${greetOnce}Thanks for reaching out from our *${adReferral.platformLabel || "Meta Ad"}* about *${adTitle}*!\n\nWe manufacture custom acrylic displays and products to your exact size and finish. Please share your required *size, quantity, and delivery city* so our Sales Team can share exact options and pricing right away.`;
+    } else if (adReferral) {
+      const adPlatform = adReferral.platformLabel || "Meta Ad";
+      const topicPhrase = adTitle
+        ? ` about *${adTitle}*`
+        : adReferral.sourceId
+        ? ` (Ad ID ${adReferral.sourceId})`
+        : "";
+      fallbackReply = `${greetOnce}Thanks for reaching out from our *${adPlatform}*${topicPhrase}!\n\nWe manufacture custom acrylic displays and products to your exact size and finish. Please share your required *size, quantity, and delivery city* so our Sales Team can share exact options and pricing right away.`;
       needsSalesTeamPing = true;
-      salesTeamPingNote = `ACRIO Sales Ping: Customer messaged from ${adReferral.platformLabel || "Meta Ad"} ("${adTitle}")${adReferral.sourceId ? ` [Ad ID: ${adReferral.sourceId}]` : ""}. Please share details and pricing.`;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer messaged from ${adPlatform}${adTitle ? ` ("${adTitle}")` : ""}${adReferral.sourceId ? ` [Ad ID: ${adReferral.sourceId}]` : ""}. Please share details and pricing.`;
       smartCategory = "Custom Fabrication";
       priority = "HIGH";
     } else if (intentInfo.requiresProductLookup && isAcrylicEnquiry) {

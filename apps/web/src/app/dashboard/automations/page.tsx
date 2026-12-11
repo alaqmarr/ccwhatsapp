@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import AutomationsLoading from "./loading";
 import { AutomationsDataBoundary } from "./AutomationsDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function AutomationsPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<AutomationsLoading />}>
-      <AutomationsDataBoundary />
-    </Suspense>
-  );
+  return <AutomationsDataBoundary />;
 }

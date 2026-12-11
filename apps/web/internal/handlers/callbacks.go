@@ -113,33 +113,36 @@ func HandleCallbackRequestsPATCH(a *runtime.App, w http.ResponseWriter, r *http.
 		return
 	}
 
-	if a.Pool != nil {
-		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-		if assignedID != "" {
-			_, _ = a.Pool.Exec(r.Context(), `
-				UPDATE conversations.callback_requests
-				SET assigned_staff_id = $1, assigned_staff_name = $2, updated_at = $3
-				WHERE id = $4
-			`, assignedID, strings.TrimSpace(body.AssignedStaffName), nowISO, id)
-		}
-		if status != "" {
-			var handledBy *string
-			if status == "DONE" {
-				h := strings.TrimSpace(user.Name)
-				if h == "" {
-					h = strings.TrimSpace(user.Email)
-				}
-				if h == "" {
-					h = "staff"
-				}
-				handledBy = &h
-			}
-			_, _ = a.Pool.Exec(r.Context(), `
-				UPDATE conversations.callback_requests
-				SET status = $1, handled_by = $2, updated_at = $3
-				WHERE id = $4
-			`, status, handledBy, nowISO, id)
-		}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
 	}
+	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+	if assignedID != "" {
+		_, _ = a.Pool.Exec(r.Context(), `
+			UPDATE conversations.callback_requests
+			SET assigned_staff_id = $1, assigned_staff_name = $2, updated_at = $3
+			WHERE id = $4
+		`, assignedID, strings.TrimSpace(body.AssignedStaffName), nowISO, id)
+	}
+	if status != "" {
+		var handledBy *string
+		if status == "DONE" {
+			h := strings.TrimSpace(user.Name)
+			if h == "" {
+				h = strings.TrimSpace(user.Email)
+			}
+			if h == "" {
+				h = "staff"
+			}
+			handledBy = &h
+		}
+		_, _ = a.Pool.Exec(r.Context(), `
+			UPDATE conversations.callback_requests
+			SET status = $1, handled_by = $2, updated_at = $3
+			WHERE id = $4
+		`, status, handledBy, nowISO, id)
+	}
+	invalidateDashboardCachePG(a)
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

@@ -374,6 +374,7 @@ func HandleUtmCampaignsPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		       COALESCE(created_at, ''), COALESCE(updated_at, '')
 		FROM marketing.utm_saved_campaigns WHERE id = $1 LIMIT 1
 	`, campID))
+	invalidateUtmAnalyticsCachePG(a)
 	if sErr != nil || saved == nil {
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok": true,
@@ -419,5 +420,6 @@ func HandleUtmCampaignsDELETE(a *runtime.App, w http.ResponseWriter, r *http.Req
 	}
 	tag, err := a.Pool.Exec(r.Context(), `DELETE FROM marketing.utm_saved_campaigns WHERE id = $1`, id)
 	deleted := err == nil && tag.RowsAffected() > 0
+	invalidateUtmAnalyticsCachePG(a)
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }

@@ -418,11 +418,9 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	cutoff30 := now.Add(-30 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 
 	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusOK, map[string]any{
-			"ok":         true,
-			"generatedAt": nowISO,
-			"viewer":     map[string]any{"id": user.ID, "name": user.Name, "role": user.Role},
-			"canSeeTeam": canSeeTeam,
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":    false,
+			"error": "Database unavailable.",
 		})
 		return
 	}

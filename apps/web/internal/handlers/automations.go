@@ -276,15 +276,11 @@ func HandleAutomationsGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 
 func HandleAutomationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "automations:manage", user.Status) {
+	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
 			"ok":    false,
-			"error": "Manager or Admin permission required.",
+			"error": "Active staff access required.",
 		})
-		return
-	}
-	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
 
@@ -295,6 +291,17 @@ func HandleAutomationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	}
 
 	action := firstNonEmptyStr(jdCleanStr(body["action"], 64), "toggle")
+	if action != "test_rule" && !auth.HasPermission(user.Role, "automations:manage", user.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Manager or Admin permission required.",
+		})
+		return
+	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+		return
+	}
 	ctx := r.Context()
 
 	switch action {

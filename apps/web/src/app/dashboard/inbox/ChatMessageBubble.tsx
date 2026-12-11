@@ -6,6 +6,7 @@ import {
   Copy,
   CornerUpLeft,
   ExternalLink,
+  Film,
   Languages,
   Loader2,
   MapPin,
@@ -94,6 +95,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 }) {
   const [hideTranslation, setHideTranslation] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [failedAdThumbUrl, setFailedAdThumbUrl] = useState<string | null>(null);
   const isOutbound = m.direction === "OUTBOUND";
   const quotedReply = extractQuotedReply(m, allMessages);
   const ctaButton = extractCtaButton(m);
@@ -115,6 +117,34 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
 
   const isAcrioBubble = m.billingCategory === "ACRIO";
   const isTemplateBubble = m.messageType === "TEMPLATE";
+  const tplPreview = isTemplateBubble
+    ? (m.metadata?.templatePreview as
+        | {
+            name?: string;
+            category?: string;
+            headerType?: string;
+            headerText?: string | null;
+            headerMediaUrl?: string | null;
+            bodyText?: string | null;
+            footerText?: string | null;
+            buttons?: Array<{
+              type?: string;
+              text?: string;
+              url?: string;
+              phoneNumber?: string;
+            }>;
+          }
+        | undefined)
+    : undefined;
+  const tplRawBody = isOutbound ? sanitizeLeakedAiJsonText(m.body) : m.body;
+  const isGenericTemplatePlaceholder =
+    /^(?:WhatsApp (?:utility|marketing|authentication)?\s*template message sent(?: to customer)?\.?|WhatsApp message sent from business account\.?|Template message: .*)$/i.test(
+      tplRawBody.trim()
+    );
+  const displayTemplateBody =
+    isTemplateBubble && isGenericTemplatePlaceholder && tplPreview?.bodyText?.trim()
+      ? tplPreview.bodyText.trim()
+      : tplRawBody;
   const isAcrioSender =
     isAcrioBubble || /^acrio\b/i.test(String(m.senderName || "").trim());
   const replyAvatarPhotoUrl =
@@ -240,32 +270,76 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           (() => {
             const ad = (m.metadata?.adReferral || {}) as {
               platformLabel?: string;
+              sourceType?: string;
               sourceId?: string;
               sourceUrl?: string;
               headline?: string;
               body?: string;
+              welcomeMessage?: string;
+              mediaType?: string;
               imageUrl?: string;
+              videoUrl?: string;
               thumbnailUrl?: string;
+              localThumbnailUrl?: string;
+              referredProduct?: {
+                catalogId?: string;
+                productRetailerId?: string;
+              };
             };
-            const thumb = ad.thumbnailUrl || ad.imageUrl || "";
+            const primaryThumb = ad.localThumbnailUrl || "";
+            const remoteThumb = ad.thumbnailUrl || ad.imageUrl || "";
+            const thumb =
+              primaryThumb && failedAdThumbUrl !== primaryThumb
+                ? primaryThumb
+                : remoteThumb;
+            const thumbBroken = !thumb || failedAdThumbUrl === thumb;
             const safeAdUrl =
               ad.sourceUrl && /^https?:\/\//i.test(ad.sourceUrl) ? ad.sourceUrl : "";
+            const safeVideoUrl =
+              ad.videoUrl && /^https?:\/\//i.test(ad.videoUrl) ? ad.videoUrl : "";
+            const isVideoAd =
+              String(ad.mediaType || "").toLowerCase() === "video" || Boolean(safeVideoUrl);
+            const fallbackBody =
+              ad.welcomeMessage ||
+              (ad.referredProduct?.productRetailerId
+                ? `Customer clicked WhatsApp catalog item (${ad.referredProduct.productRetailerId}).`
+                : !ad.headline && !ad.body
+                ? "Customer clicked this ad to start the chat."
+                : "");
             return (
               <div className="mb-1.5 rounded-lg border border-black/10 bg-[#f7f8fa] px-2.5 py-2 flex items-start gap-2.5 text-left">
-                {thumb && (
+                {!thumbBroken ? (
                   <img
                     src={thumb}
                     alt={ad.headline || "Ad preview"}
+                    referrerPolicy="no-referrer"
                     className="w-12 h-12 rounded-md object-cover border border-black/10 shrink-0 bg-neutral-100"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
+                    onError={() => {
+                      setFailedAdThumbUrl(thumb);
                     }}
                   />
+                ) : (
+                  <div className="w-12 h-12 rounded-md border border-black/10 shrink-0 bg-emerald-50 text-[#008069] flex items-center justify-center">
+                    {isVideoAd ? (
+                      <Film className="w-5 h-5" />
+                    ) : (
+                      <Megaphone className="w-5 h-5" />
+                    )}
+                  </div>
                 )}
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#008069]">
-                    <Megaphone className="w-3 h-3 shrink-0" />
+                    {isVideoAd ? (
+                      <Film className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <Megaphone className="w-3 h-3 shrink-0" />
+                    )}
                     <span>{ad.platformLabel || "Meta Ad"}</span>
+                    {isVideoAd && (
+                      <span className="rounded bg-emerald-100 px-1 py-0.2 text-[9.5px] font-semibold text-[#008069]">
+                        Video
+                      </span>
+                    )}
                     {ad.sourceId && (
                       <span className="font-mono text-[10px] text-[#54656f]">
                         • ID {ad.sourceId}
@@ -277,22 +351,40 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       {ad.headline}
                     </div>
                   )}
-                  {ad.body && (
+                  {(ad.body || fallbackBody) && (
                     <div className="text-[11.5px] text-[#54656f] line-clamp-2 leading-snug">
-                      {ad.body}
+                      {ad.body || fallbackBody}
                     </div>
                   )}
-                  {safeAdUrl && (
-                    <a
-                      href={safeAdUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] hover:underline pt-0.5"
-                    >
-                      <span>View Ad</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                  {ad.referredProduct?.productRetailerId && (
+                    <div className="text-[10.5px] font-mono text-[#54656f]">
+                      Product ID: {ad.referredProduct.productRetailerId}
+                    </div>
                   )}
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                    {safeAdUrl && (
+                      <a
+                        href={safeAdUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] hover:underline"
+                      >
+                        <span>View Ad</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {safeVideoUrl && (
+                      <a
+                        href={safeVideoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] hover:underline"
+                      >
+                        <span>Watch Ad Video</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -462,7 +554,111 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 : "WhatsApp did not deliver this attachment format (for example view-once media, a poll, or an edited message). Ask the customer to resend as a regular photo, PDF, or text message."}
             </div>
           </div>
-        ) : msgMedia && isStandaloneMediaPlaceholder(m.body, msgMedia.mediaType) ? null : (
+        ) : msgMedia && isStandaloneMediaPlaceholder(m.body, msgMedia.mediaType) ? null : isTemplateBubble ? (
+          <div className="mt-0.5 rounded-lg border border-black/10 bg-white/80 px-3 py-2 text-[#111b21] space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#54656f]">
+              <span className="font-medium text-[#111b21] truncate">
+                {String(
+                  tplPreview?.name ||
+                    m.templateName ||
+                    (m.billingCategory === "UTILITY"
+                      ? "Utility Template"
+                      : m.billingCategory === "AUTHENTICATION"
+                        ? "Auth Template"
+                        : "WhatsApp Template")
+                ).replace(/_/g, " ")}
+              </span>
+              {(tplPreview?.category || m.billingCategory) && (
+                <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-700 border border-neutral-200">
+                  {(tplPreview?.category || m.billingCategory) === "UTILITY"
+                    ? "Utility"
+                    : (tplPreview?.category || m.billingCategory) === "AUTHENTICATION"
+                      ? "Auth"
+                      : "Marketing"}
+                </span>
+              )}
+            </div>
+            {!msgMedia && tplPreview?.headerMediaUrl && (
+              <div className="overflow-hidden rounded-md border border-black/10 bg-neutral-50">
+                {String(tplPreview.headerType || "").toUpperCase() === "IMAGE" ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={tplPreview.headerMediaUrl}
+                    alt={String(tplPreview.name || "Template media")}
+                    className="max-h-44 w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <a
+                    href={tplPreview.headerMediaUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 text-[12px] font-medium text-[#008069] hover:underline"
+                  >
+                    <span className="truncate">Open attached template file</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                )}
+              </div>
+            )}
+            {tplPreview?.headerText && (
+              <p className="text-[13px] font-semibold leading-snug text-[#111b21]">
+                {tplPreview.headerText}
+              </p>
+            )}
+            <WhatsAppFormattedText
+              text={displayTemplateBody}
+              className="text-[14px] leading-[20px] font-normal tracking-normal"
+              onPhoneClick={onOpenNewChatWithPhone}
+            />
+            {tplPreview?.footerText && (
+              <p className="text-[11px] leading-snug text-[#54656f]">
+                {tplPreview.footerText}
+              </p>
+            )}
+            {!ctaButton && Array.isArray(tplPreview?.buttons) && tplPreview.buttons.length > 0 && (
+              <div className="pt-1.5 mt-1 border-t border-black/10 space-y-1">
+                {tplPreview.buttons.map((btn, idx) => {
+                  const btnText = String(btn.text || "Open");
+                  const btnType = String(btn.type || "").toUpperCase();
+                  if (btnType === "URL" && btn.url && /^https?:\/\//i.test(btn.url)) {
+                    return (
+                      <a
+                        key={`${btnText}-${idx}`}
+                        href={btn.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-center gap-1.5 w-full rounded-md border border-[#008069]/25 bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#008069] hover:bg-[#f0f9f6] transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{btnText}</span>
+                      </a>
+                    );
+                  }
+                  if (btnType === "PHONE_NUMBER" && btn.phoneNumber) {
+                    return (
+                      <a
+                        key={`${btnText}-${idx}`}
+                        href={`tel:${btn.phoneNumber}`}
+                        className="flex items-center justify-center gap-1.5 w-full rounded-md border border-[#008069]/25 bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#008069] hover:bg-[#f0f9f6] transition-colors"
+                      >
+                        <span className="truncate">{btnText} ({btn.phoneNumber})</span>
+                      </a>
+                    );
+                  }
+                  return (
+                    <div
+                      key={`${btnText}-${idx}`}
+                      className="flex items-center justify-center w-full rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[12px] font-medium text-neutral-700"
+                    >
+                      <span className="truncate">{btnText}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
           <WhatsAppFormattedText
             text={isOutbound ? sanitizeLeakedAiJsonText(m.body) : m.body}
             className="text-[14px] leading-[20px] font-normal tracking-normal"

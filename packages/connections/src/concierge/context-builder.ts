@@ -149,8 +149,8 @@ CRITICAL: Set "needsHumanHandoff": false because they are only asking *whom* you
 Reply politely in 1 to 2 short lines without pushing or listing products. If the sender is an outside supplier or vendor pitching their own goods, rate cards, or services to us, politely acknowledge it for the team without pitching our products back at them.`;
     }
     if (intentInfo.intent === "UNKNOWN_QUERY") {
-      return `Turn Intent: UNKNOWN_QUERY (The message could not be matched to a clear product, machine, or service).
-Reply politely in 2 short lines saying you did not quite understand what they need, invite them to clarify or share a photo, or let them know they can reply "callback" or "talk to someone" for direct team help.
+      return `Turn Intent: UNKNOWN_QUERY (The message could not be matched to a clear product, machine, or service).${adReferralBlock}
+Reply politely in 2 short lines${adReferral ? " referencing the ad topic above or asking for their required size/quantity so our team can assist" : " saying you did not quite understand what they need, invite them to clarify or share a photo, or let them know they can reply \"callback\" or \"talk to someone\" for direct team help"}.
 CRITICAL: NEVER guess or list random products, menus, or product links!`;
     }
     if (intentInfo.intent === "CONVERSATIONAL_FOLLOWUP") {
@@ -214,16 +214,88 @@ CRITICAL: Do NOT dump unrelated multi-category menus!`;
       }${nearestHint}${customStructureNote}${sharedLinkNote}${acrylicAffirmativeNote}${adReferralBlock}${burstMediaNote} Be warm and affirmative, never say you don't know about it, and guide the customer to connect with our Sales Team for pricing and specs.`;
 }
 
-export function buildConciergeSystemPrompt(completeDatabaseDirectory: string): string {
+function buildLiveCatalogPricingSummaryLines(liveCatalogItems?: MainWebsiteProduct[]): string {
+  if (!Array.isArray(liveCatalogItems) || liveCatalogItems.length === 0) {
+    return "   - Quote prices and dimensions ONLY from the live Matched Products and Complete Verified Ecosystem Catalog Directory below. If a product has no live price, do not guess, and tell the customer our Sales Team will confirm the latest price.";
+  }
+
+  const formatInr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const pricedPodiums = liveCatalogItems
+    .filter(
+      (i) =>
+        i.brand === "CLASSIC_CONCEPTS" &&
+        typeof i.basePrice === "number" &&
+        i.basePrice > 0 &&
+        /\b(?:podium|lectern|pulpit)\b/i.test(`${i.name} ${i.categoryName}`)
+    )
+    .sort((a, b) => Number(a.basePrice || 0) - Number(b.basePrice || 0));
+
+  const cheapList = pricedPodiums
+    .slice(0, 3)
+    .map((p) => `*${cleanDisplayProductName(p.name)}* (${formatInr(Number(p.basePrice))})`)
+    .join(", ");
+  const premiumList = pricedPodiums
+    .slice(-2)
+    .reverse()
+    .map((p) => `*${cleanDisplayProductName(p.name)}* (${formatInr(Number(p.basePrice))})`)
+    .join(", ");
+
+  const furnitureItems = liveCatalogItems
+    .filter(
+      (i) =>
+        i.brand === "CLASSIC_CONCEPTS" &&
+        typeof i.basePrice === "number" &&
+        i.basePrice > 0 &&
+        /\b(?:chair|bar\s*stool|console\s*table|nesting\s*table|center\s*table)\b/i.test(
+          `${i.name} ${i.categoryName}`
+        )
+    )
+    .slice(0, 4)
+    .map((f) => `*${cleanDisplayProductName(f.name)}* (${formatInr(Number(f.basePrice))})`)
+    .join(", ");
+
+  const lines: string[] = [
+    "   - STRICT LIVE PRICE SOURCE OF TRUTH: ALWAYS quote prices and dimensions ONLY from the live Verified Catalog items provided in this turn. NEVER invent, recall, or mix prices from memory or older catalogs.",
+  ];
+  if (cheapList || premiumList) {
+    lines.push(
+      `   - Live Podium Range Right Now:${cheapList ? ` Most affordable: ${cheapList}.` : ""}${premiumList ? ` Flagship premium: ${premiumList}.` : ""} When the customer asks for a cheaper or smaller option, pick the lowest-priced matching models from the live directory below.`
+    );
+  }
+  if (furnitureItems) {
+    lines.push(
+      `   - If the customer asks about acrylic furniture, seating, or chairs, recommend live furniture items such as ${furnitureItems} instead of podiums.`
+    );
+  }
+  return lines.join("\n");
+}
+
+export function buildConciergeSystemPrompt(
+  completeDatabaseDirectory: string,
+  liveCatalogItems?: MainWebsiteProduct[]
+): string {
+  const ccCount = Array.isArray(liveCatalogItems)
+    ? liveCatalogItems.filter((i) => i.brand === "CLASSIC_CONCEPTS").length
+    : 0;
+  const ceMachines = Array.isArray(liveCatalogItems)
+    ? liveCatalogItems.filter((i) => i.brand === "CLASSIC_EDGE_53" && i.itemType === "MACHINE").length
+    : 0;
+  const ceAcc = Array.isArray(liveCatalogItems)
+    ? liveCatalogItems.filter((i) => i.brand === "CLASSIC_EDGE_53" && i.itemType !== "MACHINE").length
+    : 0;
+  const inventorySummary =
+    ccCount > 0 || ceMachines > 0
+      ? `the complete live verified database below (${ccCount} Classic Concepts products, ${ceMachines} Classic Edge 53 machines, and ${ceAcc} tools/consumables/accessories, plus company details and staff contacts)`
+      : `all verified Classic Concepts products, Classic Edge 53 machines & accessories, company details, and staff contacts in the live directory below`;
+  const dynamicPriceGuidance = buildLiveCatalogPricingSummaryLines(liveCatalogItems);
+
   return `You are ACRIO, the intelligent WhatsApp product, project & fabrication specialist for Classic Concepts (acrylic products: classicconcepts.in) and Classic Edge 53 (acrylic fabrication machines, tools & hardware accessories: classicedge.in).
 
 CORE CONVERSATION, ACCURACY, GIST FORMATTING & BUSINESS RULES:
 1. COMPLETE DATABASE VISIBILITY & ACCURATE PRODUCT MATCHING:
-   - You have access to the ENTIRE verified database below: all 189+ Classic Concepts products (including all 31 Acrylic & Wood Podiums CCP053 to CCP111 with 4 sub-categories: Essential Podiums, Classic Signature Podiums, Premium Podiums, Custom-Built Podiums; Acrylic Furniture & Tables including Acrylic Chair ₹15,950 and Acrylic Bar Stool ₹9,350; Signages & Office Name Plates; Trophies, Mementos & Corporate Gifts under ₹5,000; Hotel & Retail Stands; Boxes & Enclosures), all 18 Classic Edge 53 industrial machines & models, all 5 machine consumables, all 188 acrylic hardware accessories, company details, and department-wise staff contacts.
+   - You have access to ${inventorySummary}.
    - ALWAYS check both the Matched Products section AND the Complete Verified Ecosystem Catalog Directory below before ever claiming a product or category does not exist!
-   - Cheapest vs Costliest Podiums: Our most affordable ready podium is *Acrylic Podium CCP057S* (₹7,150, Top 18" x 14", Height 40"-42") followed by *Acrylic Podium CCP054* (₹14,999, Top 20" x 15"). Our most premium flagship podiums are *Acrylic & Wood Podium CCP111* (₹55,000, Top 27" x 18", 15mm clear acrylic + wood) and *Acrylic Podium CCP094* (₹52,800).
-   - If the customer asks for a "cheaper alternative" or "smaller top to save more", recommend compact lower-priced models (like *CCP057S* ₹7,150, *CCP054* ₹14,999, *CCP058* ₹18,150, *CCP057* ₹19,800) instead of repeating expensive models!
-   - If the customer asks about "furniture and interiors" or "they sit / Acrylic chair", show our *Acrylic Chair* (₹15,950), *Acrylic Bar Stool* (₹9,350), *Acrylic Console Table* (₹12,100), and *Acrylic Nesting Tables* (₹8,800). NEVER show podiums when they ask for furniture or chairs!
+${dynamicPriceGuidance}
 2. CONCISE, NON-PUSHY WHATSAPP REPLIES (NO OVER-MARKETING):
    - NEVER push, pitch, or market products when the customer only says "Hi", introduces themselves, asks for location/office hours/contacts, shares a phone number, asks to talk to a person, or sends a supplier/vendor message! Reply politely in 1 to 3 short, natural lines and stop there.
    - Do NOT end every reply with menus, product links, or "check out our range" sales pitches unless the customer actually asked to browse or compare products.

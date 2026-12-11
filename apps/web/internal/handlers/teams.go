@@ -32,11 +32,9 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusOK, map[string]any{
-			"ok":          true,
-			"teams":       []any{},
-			"activeStaff": []any{},
-			"canManage":   canManageTeamsRole(user.Role),
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":    false,
+			"error": "Database unavailable.",
 		})
 		return
 	}
@@ -295,11 +293,13 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		staffRaw = []rawStaff{}
 	}
 
+		canManageSmtp := user.Role == "DEV" || user.Role == "SUPERADMIN"
 		return map[string]any{
 			"ok":              true,
 			"teams":           teamsOut,
 			"activeStaff":     staffRaw,
 			"canManage":       canManage,
+			"canManageSmtp":   canManageSmtp,
 			"smtpSummary":     smtpSummary,
 			"emailLogs":       emailLogs,
 			"ecosystemHealth": ecoHealth,
@@ -585,6 +585,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		port := int(anyToInt64Default(body["port"], 587))
 		_ = saveSmtpConfigPG(r.Context(), a, host, port, smtpUser, anyToStr(body["pass"]), anyToStr(body["from"]))
+		invalidateTeamsCachePG(a)
 		summary := getSmtpConfigSummaryPG(r.Context(), a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":          true,
@@ -602,6 +603,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			DispatchType:  "SMTP_TEST",
 		})
 		status := http.StatusBadRequest
+		invalidateTeamsCachePG(a)
 		msg := firstNonEmptyStr(res.Error, "Could not send test email.")
 		if res.Ok {
 			status = http.StatusOK

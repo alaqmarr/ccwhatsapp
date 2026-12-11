@@ -197,7 +197,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(dest);
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next();
+  if (pathname.startsWith("/dashboard")) {
+    res.headers.set("X-Accel-Buffering", "no");
+  }
+  return res;
 }
 
 export const config = {

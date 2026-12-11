@@ -79,8 +79,9 @@ export async function fetchOrdersData(): Promise<OrdersDashboardPayload> {
   return json as OrdersDashboardPayload;
 }
 
-export async function fetchEnquiriesData(): Promise<EnquiriesInitialData> {
-  const res = await fetch("/api/enquiries?limit=300", { cache: "no-store" });
+export async function fetchEnquiriesData(sync = false): Promise<EnquiriesInitialData> {
+  const url = sync ? "/api/enquiries?limit=300&sync=1" : "/api/enquiries?limit=300";
+  const res = await fetch(url, { cache: "no-store" });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json?.ok) {
     throw new Error(
@@ -223,7 +224,7 @@ export function prefetchDashboardRouteData(
     case "/dashboard/enquiries":
       void queryClient.prefetchQuery({
         queryKey: dashboardKeys.enquiries,
-        queryFn: fetchEnquiriesData,
+        queryFn: () => fetchEnquiriesData(false),
         staleTime: DASHBOARD_STALE_TIME_MS,
       });
       return;

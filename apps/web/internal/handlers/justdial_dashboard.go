@@ -233,9 +233,8 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		})
 		return
 	}
-	invalidateJustdialCachePG(a)
 	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
 
@@ -325,6 +324,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 			})
 		}
 		saved, _ := getJustdialLeadByIDPG(ctx, a, recordID)
+		invalidateJustdialCachePG(a)
 		if a.Hub != nil && saved != nil {
 			a.Hub.Emit("justdial:updated", map[string]any{
 				"action": "inserted",
@@ -361,6 +361,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		}
 		_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.justdial_leads SET status = $1, updated_at = $2 WHERE id = $3`, nextStatus, nowISO, id)
 		updated, _ := getJustdialLeadByIDPG(ctx, a, id)
+		invalidateJustdialCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("justdial:updated", map[string]any{"action": "updated", "id": id, "leadid": existing.LeadID, "status": nextStatus})
 		}
@@ -376,6 +377,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 				nowISO, id)
 		}
 		updated, _ := getJustdialLeadByIDPG(ctx, a, id)
+		invalidateJustdialCachePG(a)
 		st := existing.Status
 		if updated != nil {
 			st = updated.Status
@@ -401,6 +403,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.justdial_leads SET assigned_staff_id = $1, assigned_staff_name = $2, updated_at = $3 WHERE id = $4`,
 			staffIDPtr, staffName, nowISO, id)
 		updated, _ := getJustdialLeadByIDPG(ctx, a, id)
+		invalidateJustdialCachePG(a)
 		st := existing.Status
 		if updated != nil {
 			st = updated.Status
@@ -415,6 +418,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		notes := strings.TrimSpace(jdCleanStr(body["notes"], 2000))
 		_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.justdial_leads SET notes = $1, updated_at = $2 WHERE id = $3`, notes, nowISO, id)
 		updated, _ := getJustdialLeadByIDPG(ctx, a, id)
+		invalidateJustdialCachePG(a)
 		st := existing.Status
 		if updated != nil {
 			st = updated.Status
@@ -536,6 +540,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		`, conversationID, nextClaimID, nextClaimName, nextClaimAt, nowISO, id)
 
 		updated, _ := getJustdialLeadByIDPG(ctx, a, id)
+		invalidateJustdialCachePG(a)
 		st := existing.Status
 		if updated != nil {
 			st = updated.Status
@@ -560,6 +565,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 			return
 		}
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM crm_orders.justdial_leads WHERE id = $1`, id)
+		invalidateJustdialCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("justdial:updated", map[string]any{"action": "deleted", "id": id, "leadid": existing.LeadID})
 		}

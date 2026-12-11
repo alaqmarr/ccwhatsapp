@@ -83,7 +83,31 @@ type App struct {
 var (
 	sharedOnce sync.Once
 	sharedApp  *App
+
+	extInvalidatorMu sync.RWMutex
+	extInvalidatorFn func(a *App, eventType string)
 )
+
+// RegisterExternalEventInvalidator registers a callback invoked whenever an external worker event arrives over Redis Pub/Sub.
+func RegisterExternalEventInvalidator(fn func(a *App, eventType string)) {
+	extInvalidatorMu.Lock()
+	extInvalidatorFn = fn
+	extInvalidatorMu.Unlock()
+}
+
+func attachExternalEventInvalidator(app *App) {
+	if app == nil || app.Hub == nil {
+		return
+	}
+	app.Hub.OnExternalEvent = func(eventType string) {
+		extInvalidatorMu.RLock()
+		fn := extInvalidatorFn
+		extInvalidatorMu.RUnlock()
+		if fn != nil {
+			fn(app, eventType)
+		}
+	}
+}
 
 // Shared returns the single process-wide Go runtime instance shared by all route.go handlers.
 func Shared() *App {
@@ -126,11 +150,10 @@ func Shared() *App {
 				client := redis.NewClient(opts)
 				pCtx, pCancel := context.WithTimeout(ctx, 1*time.Second)
 				if err := client.Ping(pCtx).Err(); err != nil {
-					_ = client.Close()
-				} else {
-					rdb = client
+					log.Printf("[go-routes] Redis initial ping warning (reconnecting automatically): %v", err)
 				}
 				pCancel()
+				rdb = client
 			}
 		}
 
@@ -148,6 +171,7 @@ func Shared() *App {
 			LocalPresence: make(map[string]map[string]ChatPresenceViewer),
 			SessionCache:  make(map[string]cachedSessionEntry),
 		}
+		attachExternalEventInvalidator(sharedApp)
 	})
 	return sharedApp
 }
@@ -163,7 +187,7 @@ func NewForTest(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client, sessi
 	if hub == nil {
 		hub = sse.NewHub(rdb)
 	}
-	return &App{
+	app := &App{
 		Cfg:           cfg,
 		Pool:          pool,
 		Redis:         rdb,
@@ -174,6 +198,8 @@ func NewForTest(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client, sessi
 		LocalPresence: make(map[string]map[string]ChatPresenceViewer),
 		SessionCache:  make(map[string]cachedSessionEntry),
 	}
+	attachExternalEventInvalidator(app)
+	return app
 }
 
 func hashSessionTokenKey(tok string) string {

@@ -375,20 +375,22 @@ func readAiTraceLogsForAnalyticsPG(ctx context.Context, a *runtime.App, sinceUTC
 }
 
 type liveAnthropicActualCostsSnapshot struct {
-	Configured         bool
-	OrganizationName   *string
-	WorkspaceID        *string
-	WorkspaceName      *string
-	StartingAtUtc      string
-	EndingAtUtc        string
-	WorkspaceSpendUsd  float64
-	BaseInr            float64
-	GstInr             float64
-	TotalWithGstInr    float64
-	ClientKeyUsd       float64
-	ClientKeyWithGst   float64
-	AdminKeyUsd        float64
-	AdminKeyWithGst    float64
+	Configured              bool     `json:"configured"`
+	OrganizationName        *string  `json:"organizationName,omitempty"`
+	WorkspaceID             *string  `json:"workspaceId,omitempty"`
+	WorkspaceName           *string  `json:"workspaceName,omitempty"`
+	StartingAtUtc           string   `json:"startingAtUtc"`
+	EndingAtUtc             string   `json:"endingAtUtc"`
+	WorkspaceSpendUsd       float64  `json:"workspaceSpendUsd"`
+	OrganizationSpendUsd    *float64 `json:"organizationSpendUsd,omitempty"`
+	OtherWorkspacesSpendUsd *float64 `json:"otherWorkspacesSpendUsd,omitempty"`
+	BaseInr                 float64  `json:"baseInr"`
+	GstInr                  float64  `json:"gstInr"`
+	TotalWithGstInr         float64  `json:"totalWithGstInr"`
+	ClientKeyUsd            float64  `json:"clientKeyUsd"`
+	ClientKeyWithGst        float64  `json:"clientKeyWithGst"`
+	AdminKeyUsd             float64  `json:"adminKeyUsd"`
+	AdminKeyWithGst         float64  `json:"adminKeyWithGst"`
 }
 
 type cachedLiveAnthropicEntry struct {

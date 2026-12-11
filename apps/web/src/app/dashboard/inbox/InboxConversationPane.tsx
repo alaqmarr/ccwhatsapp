@@ -374,6 +374,7 @@ export function InboxConversationPane({
 
   const [otherViewers, setOtherViewers] = useState<HeaderPresenceViewer[]>([]);
   const lastTypingPingRef = useRef(0);
+  const typingIdleTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const convId = activeConv?.id;
@@ -405,7 +406,7 @@ export function InboxConversationPane({
 
     ping("VIEWING");
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && Date.now() - lastTypingPingRef.current >= 5000) {
         ping("VIEWING");
       }
     }, 15_000);
@@ -428,6 +429,10 @@ export function InboxConversationPane({
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      if (typingIdleTimerRef.current) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
       unsub();
       void fetch("/api/presence", {
         method: "POST",
@@ -441,6 +446,20 @@ export function InboxConversationPane({
   const reportTypingActivity = useCallback(() => {
     const convId = activeConvIdRef.current;
     if (!convId || isMyLeadsSelected) return;
+    if (typingIdleTimerRef.current) {
+      window.clearTimeout(typingIdleTimerRef.current);
+    }
+    typingIdleTimerRef.current = window.setTimeout(() => {
+      typingIdleTimerRef.current = null;
+      if (activeConvIdRef.current === convId && document.visibilityState === "visible") {
+        void fetch("/api/presence", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId: convId, state: "VIEWING" }),
+        }).catch(() => {});
+      }
+    }, 5500);
+
     const now = Date.now();
     if (now - lastTypingPingRef.current < 4000) return;
     lastTypingPingRef.current = now;

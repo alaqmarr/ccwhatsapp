@@ -44,6 +44,9 @@ func maskProviderKey(raw string) string {
 	if clean == "" {
 		return ""
 	}
+	if len(clean) <= 4 {
+		return "***"
+	}
 	if len(clean) <= 12 {
 		return clean[:4] + "..."
 	}

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"testing"
 	"time"
 
 	"ccwhatsapp-web/internal/auth"
@@ -117,7 +118,24 @@ func detectCanonicalUploadMimeAndExt(rawMime, fileName string, buf []byte) (stri
 		}
 	}
 
-	if len(buf) >= 8 && buf[4] == 0x66 && buf[5] == 0x74 && buf[6] == 0x79 && buf[7] == 0x70 {
+	if len(buf) >= 12 && buf[4] == 0x66 && buf[5] == 0x74 && buf[6] == 0x79 && buf[7] == 0x70 {
+		brand := strings.ToLower(string(buf[8:12]))
+		switch brand {
+		case "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1":
+			return "image/heic", "heic"
+		case "avif", "avis":
+			return "image/avif", "avif"
+		case "m4a ", "m4b ":
+			return "audio/mp4", "m4a"
+		case "qt  ":
+			return "video/mp4", "mov"
+		}
+		if extLower == "heic" || strings.HasPrefix(base, "image/heic") || extLower == "heif" || strings.HasPrefix(base, "image/heif") {
+			return "image/heic", "heic"
+		}
+		if extLower == "avif" || strings.HasPrefix(base, "image/avif") {
+			return "image/avif", "avif"
+		}
 		if extLower == "m4a" || strings.HasPrefix(base, "audio/") {
 			return "audio/mp4", "m4a"
 		}
@@ -179,8 +197,12 @@ func classifyUploadMediaType(mimeType, fileName string) string {
 }
 
 func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPath, mimeType, fileName, extHint string) string {
+	useSandbox := testing.Testing() ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX") == "1" ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS") == "1" ||
+		(a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test"))
 	fb := a.GetFacebookConfig(ctx)
-	if fb.Mode != "LIVE_META_CLOUD" || fb.PhoneNumberID == "" || fb.SystemUserAccessToken == "" {
+	if useSandbox || fb.Mode != "LIVE_META_CLOUD" || fb.PhoneNumberID == "" || fb.SystemUserAccessToken == "" {
 		b := make([]byte, 3)
 		_, _ = rand.Read(b)
 		return fmt.Sprintf("sim_media_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(b))
@@ -253,6 +275,98 @@ func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPat
 		return strings.TrimSpace(resJSON.ID)
 	}
 	return ""
+}
+
+func extractLocalMediaIDFromURLOrID(mediaID, mediaURL string) string {
+	id := strings.TrimSpace(mediaID)
+	if id != "" && !strings.HasPrefix(id, "sim_") {
+		return id
+	}
+	u := strings.TrimSpace(mediaURL)
+	if idx := strings.Index(u, "/api/media/"); idx >= 0 {
+		rest := u[idx+len("/api/media/"):]
+		if qIdx := strings.IndexAny(rest, "?#"); qIdx >= 0 {
+			rest = rest[:qIdx]
+		}
+		rest = strings.TrimSpace(rest)
+		if rest != "" && !strings.Contains(rest, "/") && !strings.Contains(rest, "..") {
+			return rest
+		}
+	}
+	return id
+}
+
+func isPublicHTTPSMediaURLGo(raw string) bool {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	return (strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://")) &&
+		!strings.Contains(low, "localhost") && !strings.Contains(low, "127.0.0.1")
+}
+
+func isMetaNumericMediaID(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// ensureMetaWaMediaIDForLocalPG ensures a valid Meta Graph media ID exists when sending a local
+// vault file in LIVE_META_CLOUD mode by uploading the stored local file if waMediaID is absent or synthetic.
+func ensureMetaWaMediaIDForLocalPG(ctx context.Context, a *runtime.App, waMediaID, mediaID, mediaURL, mimeType, fileName string) (resolvedWaID string, canSendInLive bool) {
+	wa := strings.TrimSpace(waMediaID)
+	if testing.Testing() ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX") == "1" ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS") == "1" ||
+		(a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test")) {
+		return wa, true
+	}
+	if isMetaNumericMediaID(wa) {
+		return wa, true
+	}
+	if a == nil {
+		return wa, isPublicHTTPSMediaURLGo(mediaURL)
+	}
+	fb := a.GetFacebookConfig(ctx)
+	if fb.Mode != "LIVE_META_CLOUD" || strings.TrimSpace(fb.PhoneNumberID) == "" || strings.TrimSpace(fb.SystemUserAccessToken) == "" {
+		return wa, true
+	}
+	if isPublicHTTPSMediaURLGo(mediaURL) {
+		return wa, true
+	}
+	localID := extractLocalMediaIDFromURLOrID(mediaID, mediaURL)
+	if a.Cfg == nil || a.Cfg.UploadsDir == "" || localID == "" {
+		return "", false
+	}
+	metaPath := filepath.Join(a.Cfg.UploadsDir, localID+".json")
+	rawMeta, err := os.ReadFile(metaPath)
+	if err != nil {
+		return "", false
+	}
+	var meta localMediaMeta
+	if json.Unmarshal(rawMeta, &meta) != nil || strings.TrimSpace(meta.StoredFileName) == "" {
+		return "", false
+	}
+	cleanStored := filepath.Base(strings.TrimSpace(meta.StoredFileName))
+	if cleanStored == "" || cleanStored == "." || cleanStored == ".." {
+		return "", false
+	}
+	binPath := filepath.Join(a.Cfg.UploadsDir, cleanStored)
+	st, err := os.Stat(binPath)
+	if err != nil || st.IsDir() {
+		return "", false
+	}
+	useMime := firstNonEmptyStr(strings.TrimSpace(mimeType), strings.TrimSpace(meta.MimeType), "application/octet-stream")
+	useName := firstNonEmptyStr(strings.TrimSpace(fileName), strings.TrimSpace(meta.FileName), "attachment")
+	extHint := strings.TrimPrefix(filepath.Ext(useName), ".")
+	uploadedID := uploadBinaryToMetaCloudFromFile(ctx, a, binPath, useMime, useName, extHint)
+	if uploadedID == "" {
+		return "", false
+	}
+	return uploadedID, true
 }
 
 func urlPathEscapeSafe(s string) string {

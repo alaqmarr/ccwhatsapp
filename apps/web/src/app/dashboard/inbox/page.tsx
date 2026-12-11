@@ -1,4 +1,4 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
@@ -6,7 +6,6 @@ import {
   normalizeInboxAudienceTab,
   normalizeInboxQuickFilter,
 } from "@/lib/inbox-filter-helpers";
-import InboxLoading from "./loading";
 import { InboxDataBoundary } from "./InboxDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -29,15 +28,13 @@ export default async function InboxPage({
   const initialAudienceTab = normalizeInboxAudienceTab(sp?.tab);
 
   return (
-    <Suspense fallback={<InboxLoading />}>
-      <InboxDataBoundary
-        userId={user.id}
-        userName={user.name}
-        userRole={user.role}
-        selectedConversationId={sp?.chat}
-        initialFilter={initialFilter}
-        initialAudienceTab={initialAudienceTab}
-      />
-    </Suspense>
+    <InboxDataBoundary
+      userId={user.id}
+      userName={user.name}
+      userRole={user.role}
+      selectedConversationId={sp?.chat}
+      initialFilter={initialFilter}
+      initialAudienceTab={initialAudienceTab}
+    />
   );
 }

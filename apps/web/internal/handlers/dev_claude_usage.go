@@ -614,25 +614,35 @@ func buildClaudeUsageAndSpendComparisonPG(ctx context.Context, a *runtime.App, p
 		if hasAdm {
 			admPrefixPtr = maskKeyPrefixPtrGo(admKey)
 		}
+		sharedWsWithOther := isSharedWs || strings.EqualFold(strings.TrimSpace(savedCfg["ANTHROPIC_WORKSPACE_SHARED"]), "true")
+		if e != nil && wsID != "" {
+			for kid, km := range e.APIKeysMap {
+				if kid != keyID && km.WorkspaceID == wsID && km.Status != "archived" {
+					sharedWsWithOther = true
+					break
+				}
+			}
+		}
 		ident := anthIntegrationIdentityDTO{
-			Integration:           integ,
-			Label:                 label,
-			Description:           desc,
-			RuntimeKeyConfigured:  rtKey != "",
-			RuntimeKeyPrefix:      maskKeyPrefixPtrGo(rtKey),
-			RuntimeKeySource:      rtSrc,
-			RuntimeKeyType:        classifyKeyTypeGo(rtKey),
-			OrganizationID:        strPtrNonEmpty(orgID),
-			OrganizationName:      orgNamePtr,
-			AdminAPIKeyConfigured: hasAdm,
-			AdminAPIKeyPrefix:     admPrefixPtr,
-			AdminAPIKeyEnvVar:     admEnv,
-			WorkspaceID:           strPtrNonEmpty(wsID),
-			WorkspaceName:         wsNamePtr,
-			WorkspaceEnvVar:       wsEnv,
-			APIKeyID:              strPtrNonEmpty(keyID),
-			APIKeyName:            keyNamePtr,
-			APIKeyIDEnvVar:        kidEnv,
+			Integration:                     integ,
+			Label:                           label,
+			Description:                     desc,
+			RuntimeKeyConfigured:            rtKey != "",
+			RuntimeKeyPrefix:                maskKeyPrefixPtrGo(rtKey),
+			RuntimeKeySource:                rtSrc,
+			RuntimeKeyType:                  classifyKeyTypeGo(rtKey),
+			OrganizationID:                  strPtrNonEmpty(orgID),
+			OrganizationName:                orgNamePtr,
+			AdminAPIKeyConfigured:           hasAdm,
+			AdminAPIKeyPrefix:               admPrefixPtr,
+			AdminAPIKeyEnvVar:               admEnv,
+			WorkspaceID:                     strPtrNonEmpty(wsID),
+			WorkspaceName:                   wsNamePtr,
+			WorkspaceEnvVar:                 wsEnv,
+			APIKeyID:                        strPtrNonEmpty(keyID),
+			APIKeyName:                      keyNamePtr,
+			APIKeyIDEnvVar:                  kidEnv,
+			SharedWithUnrelatedIntegrations: sharedWsWithOther,
 		}
 		out := anthIntegrationSummaryDTO{
 			Integration:   integ,

@@ -328,6 +328,7 @@ export function TeamsClient({
       {activeView === "EMAIL_DISPATCH" && (
         <EmailDispatchPanel
           canManage={ws.canManage}
+          canManageSmtp={ws.canManageSmtp}
           smtpSummary={ws.smtpSummary}
           emailLogs={ws.emailLogs}
           smtpHost={ws.smtpHost}

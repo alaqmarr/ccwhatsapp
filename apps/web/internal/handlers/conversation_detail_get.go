@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,6 +28,219 @@ type detailMessageDTO struct {
 	DeliveryStatus  string         `json:"deliveryStatus"`
 	CreatedAt       string         `json:"createdAt"`
 	Metadata        map[string]any `json:"metadata"`
+}
+
+func hydrateTemplatePreviewsForMessagesPG(ctx context.Context, a *runtime.App, custPhone string, msgs []detailMessageDTO) {
+	if a == nil || a.Pool == nil || len(msgs) == 0 {
+		return
+	}
+	stageTemplateFallback := func(stage string) string {
+		switch strings.ToLower(strings.TrimSpace(stage)) {
+		case "pending", "confirmed", "ordered", "received":
+			return "order_confirmed"
+		case "production", "in_production", "manufacturing":
+			return "cc_production_started"
+		case "ready", "ready_for_dispatch", "packed":
+			return "cc_ready_for_dispatch"
+		case "dispatched", "shipped", "in_transit":
+			return "cc_order_dispatched"
+		case "delivered", "completed":
+			return "cc_delivery_review"
+		default:
+			return ""
+		}
+	}
+
+	needIdx := make([]int, 0)
+	waLookupIDs := make([]string, 0)
+	waIDSeen := map[string]struct{}{}
+	for i := range msgs {
+		m := &msgs[i]
+		if m.Metadata != nil && m.Metadata["templatePreview"] != nil {
+			continue
+		}
+		isTpl := strings.EqualFold(m.MessageType, "TEMPLATE") ||
+			(m.TemplateName != nil && strings.TrimSpace(*m.TemplateName) != "") ||
+			m.Body == "WhatsApp message sent from business account." ||
+			strings.HasPrefix(m.Body, "WhatsApp utility template message sent") ||
+			strings.HasPrefix(m.Body, "WhatsApp marketing template message sent") ||
+			strings.HasPrefix(m.Body, "WhatsApp authentication template message sent")
+		if !isTpl {
+			continue
+		}
+		needIdx = append(needIdx, i)
+		if (m.TemplateName == nil || strings.TrimSpace(*m.TemplateName) == "") && m.WaMessageID != nil {
+			wid := strings.TrimSpace(*m.WaMessageID)
+			if wid != "" {
+				if _, ok := waIDSeen[wid]; !ok {
+					waIDSeen[wid] = struct{}{}
+					waLookupIDs = append(waLookupIDs, wid)
+				}
+			}
+		}
+	}
+	if len(needIdx) == 0 {
+		return
+	}
+
+	resolvedByWaID := map[string]string{}
+	if len(waLookupIDs) > 0 {
+		rows, err := a.Pool.Query(ctx, `
+			SELECT r.wa_message_id, t.name
+			FROM marketing.broadcast_recipients r
+			INNER JOIN marketing.broadcast_campaigns c ON c.id = r.broadcast_id
+			INNER JOIN marketing.templates t ON t.id = c.template_id
+			WHERE r.wa_message_id = ANY($1)
+		`, waLookupIDs)
+		if err == nil {
+			for rows.Next() {
+				var wid, tname string
+				if rows.Scan(&wid, &tname) == nil && strings.TrimSpace(tname) != "" {
+					resolvedByWaID[wid] = strings.TrimSpace(tname)
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	tplNameSet := map[string]struct{}{}
+	tplNames := make([]string, 0)
+	addTplName := func(n string) {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			return
+		}
+		if _, ok := tplNameSet[n]; !ok {
+			tplNameSet[n] = struct{}{}
+			tplNames = append(tplNames, n)
+		}
+	}
+
+	custSuffix := phoneSuffix10(custPhone)
+	fallbackStaffMatchChecked := false
+	fallbackStaffIsStaff := false
+	fallbackOrderStageChecked := false
+	fallbackOrderTemplate := ""
+	resolveHistoricalUtilityTemplate := func() string {
+		if custSuffix == "" {
+			return ""
+		}
+		if !fallbackStaffMatchChecked {
+			fallbackStaffMatchChecked = true
+			var staffID string
+			if a.Pool.QueryRow(ctx, `
+				SELECT id FROM core_auth.users
+				WHERE status = 'ACTIVE'
+				  AND regexp_replace(COALESCE(whatsapp_number, ''), '[^0-9]', '', 'g') LIKE '%' || $1
+				LIMIT 1
+			`, custSuffix).Scan(&staffID) == nil && staffID != "" {
+				fallbackStaffIsStaff = true
+			}
+		}
+		if fallbackStaffIsStaff {
+			return "cc_staff_assignment_notice"
+		}
+		if !fallbackOrderStageChecked {
+			fallbackOrderStageChecked = true
+			var oStatus string
+			if a.Pool.QueryRow(ctx, `
+				SELECT COALESCE(orderstatus, 'pending')
+				FROM crm_orders.customer_orders
+				WHERE customer_phone = $1
+				   OR regexp_replace(COALESCE(customer_phone, ''), '[^0-9]', '', 'g') LIKE '%' || $2
+				ORDER BY updated_at DESC NULLS LAST, ordered_at DESC NULLS LAST
+				LIMIT 1
+			`, custPhone, custSuffix).Scan(&oStatus) == nil {
+				fallbackOrderTemplate = stageTemplateFallback(oStatus)
+			}
+		}
+		return fallbackOrderTemplate
+	}
+
+	msgResolvedTpl := make(map[int]string, len(needIdx))
+	for _, idx := range needIdx {
+		m := &msgs[idx]
+		var resolved string
+		if m.TemplateName != nil && strings.TrimSpace(*m.TemplateName) != "" {
+			resolved = strings.TrimSpace(*m.TemplateName)
+		} else if m.WaMessageID != nil {
+			if matched := resolvedByWaID[strings.TrimSpace(*m.WaMessageID)]; matched != "" {
+				resolved = matched
+			}
+		}
+		if resolved == "" && m.Metadata != nil {
+			if v, ok := m.Metadata["orderStage"]; ok && v != nil {
+				resolved = stageTemplateFallback(fmt.Sprintf("%v", v))
+			}
+		}
+		if resolved == "" && (strings.HasPrefix(m.Body, "WhatsApp utility template message sent") || strings.EqualFold(m.BillingCategory, "UTILITY")) {
+			resolved = resolveHistoricalUtilityTemplate()
+		}
+		if resolved != "" {
+			msgResolvedTpl[idx] = resolved
+			addTplName(resolved)
+		}
+	}
+	if len(tplNames) == 0 {
+		return
+	}
+
+	previewsByName := map[string]map[string]any{}
+	tRows, err := a.Pool.Query(ctx, `
+		SELECT name, COALESCE(category, 'MARKETING'), COALESCE(header_type, 'NONE'),
+		       header_text, header_media_url, COALESCE(body_text, ''), footer_text,
+		       COALESCE(buttons_json, '[]')
+		FROM marketing.templates
+		WHERE name = ANY($1)
+	`, tplNames)
+	if err == nil {
+		for tRows.Next() {
+			var (
+				name, cat, hType, bodyText, btnsJSON string
+				hText, hMedia, fText                 *string
+			)
+			if tRows.Scan(&name, &cat, &hType, &hText, &hMedia, &bodyText, &fText, &btnsJSON) == nil {
+				p := map[string]any{
+					"name":       name,
+					"category":   cat,
+					"headerType": hType,
+					"bodyText":   bodyText,
+				}
+				if hText != nil && strings.TrimSpace(*hText) != "" {
+					p["headerText"] = strings.TrimSpace(*hText)
+				}
+				if hMedia != nil && strings.TrimSpace(*hMedia) != "" {
+					p["headerMediaUrl"] = strings.TrimSpace(*hMedia)
+				}
+				if fText != nil && strings.TrimSpace(*fText) != "" {
+					p["footerText"] = strings.TrimSpace(*fText)
+				}
+				if btns := parseTemplateButtonsForPreview(btnsJSON); len(btns) > 0 {
+					p["buttons"] = btns
+				}
+				previewsByName[name] = p
+			}
+		}
+		tRows.Close()
+	}
+
+	for _, idx := range needIdx {
+		tpl := msgResolvedTpl[idx]
+		if tpl == "" {
+			continue
+		}
+		m := &msgs[idx]
+		if m.TemplateName == nil || strings.TrimSpace(*m.TemplateName) == "" {
+			tplCopy := tpl
+			m.TemplateName = &tplCopy
+		}
+		if preview, ok := previewsByName[tpl]; ok && len(preview) > 0 {
+			if m.Metadata == nil {
+				m.Metadata = map[string]any{}
+			}
+			m.Metadata["templatePreview"] = preview
+		}
+	}
 }
 
 func scanDetailMessageRows(rows interface {
@@ -222,7 +436,7 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 				customerEmail                              string
 			)
 			err := a.Pool.QueryRow(gCtx, `
-				SELECT id, phone, name, email, company_name, COALESCE(organization_type, 'Business'),
+				SELECT id, COALESCE(phone, ''), COALESCE(name, ''), email, company_name, COALESCE(organization_type, 'Business'),
 				       city, gst_number, COALESCE(acrio_segment, 'Active Lead'),
 				       COALESCE(lifetime_value_inr, 0), COALESCE(total_orders_count, 0),
 				       COALESCE(notes, ''), preferred_staff_id, preferred_staff_name, tags_json
@@ -257,11 +471,12 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 
 			lookupSFX := phoneSuffix10(customerPhone)
 			enqQuery := `
-				SELECT id, external_id, brand, brand_label, customer_name, customer_email, customer_phone,
-				       COALESCE(product_name, ''), COALESCE(source, 'Website Form'), message,
+				SELECT id, COALESCE(external_id, ''), COALESCE(brand, 'CLASSIC_CONCEPTS'), COALESCE(brand_label, 'Classic Concepts'),
+				       COALESCE(customer_name, ''), COALESCE(customer_email, ''), COALESCE(customer_phone, ''),
+				       COALESCE(product_name, ''), COALESCE(source, 'Website Form'), COALESCE(message, ''),
 				       COALESCE(status, 'New'), COALESCE(ai_suggested_reply, ''), COALESCE(last_reply_text, ''),
 				       COALESCE(last_reply_channel, ''), COALESCE(replied_by_name, ''), replied_at,
-				       conversation_id, created_at, updated_at
+				       conversation_id, COALESCE(created_at, ''), COALESCE(updated_at, '')
 				FROM crm_orders.ecosystem_enquiries
 				WHERE customer_phone = $1
 			`
@@ -293,6 +508,9 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 							"externalId":       extID,
 							"brand":            br,
 							"brandLabel":       brLbl,
+							"name":             cName,
+							"email":            cEmail,
+							"phone":            cPhone,
 							"customerName":     cName,
 							"customerEmail":    cEmail,
 							"customerPhone":    cPhone,
@@ -317,9 +535,9 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 
 		g.Go(func() error {
 			rows, err := a.Pool.Query(gCtx, `
-				SELECT id, order_number, COALESCE(items_summary, ''), COALESCE(quantity, 1),
+				SELECT id, COALESCE(order_number, ''), COALESCE(items_summary, ''), COALESCE(quantity, 1),
 				       COALESCE(total_amount_inr, 0), COALESCE(payment_status, 'PAID'),
-				       COALESCE(fulfillment_status, 'PENDING'), invoice_url, ordered_at
+				       COALESCE(fulfillment_status, 'PENDING'), invoice_url, COALESCE(ordered_at, '')
 				FROM crm_orders.customer_orders
 				WHERE customer_phone = $1
 				ORDER BY ordered_at DESC
@@ -354,7 +572,7 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 
 		g.Go(func() error {
 			rows, err := a.Pool.Query(gCtx, `
-				SELECT id, relation_type, summary, handled_by, occurred_at
+				SELECT id, COALESCE(relation_type, ''), COALESCE(summary, ''), COALESCE(handled_by, ''), COALESCE(occurred_at, '')
 				FROM crm_orders.customer_relations
 				WHERE customer_phone = $1
 				ORDER BY occurred_at DESC
@@ -458,8 +676,10 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 
 	if modeParam == "older" && beforeCursor != "" {
 		rows, err := a.Pool.Query(ctx, `
-			SELECT id, direction, sender_type, sender_name, message_type, billing_category,
-			       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
+			SELECT id, COALESCE(direction, 'INBOUND'), COALESCE(sender_type, 'CUSTOMER'), COALESCE(sender_name, ''),
+			       COALESCE(message_type, 'TEXT'), COALESCE(billing_category, 'FREE_CHAT'),
+			       COALESCE(body, ''), template_name, wa_message_id, COALESCE(delivery_status, 'SENT'),
+			       COALESCE(created_at, ''), metadata_json
 			FROM (
 				SELECT id, direction, sender_type, sender_name, message_type, billing_category,
 				       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
@@ -480,6 +700,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 			return
 		}
 		msgs := scanDetailMessageRows(rows)
+		hydrateTemplatePreviewsForMessagesPG(ctx, a, "", msgs)
 		hasOlder := len(msgs) > 150
 		if hasOlder {
 			msgs = msgs[len(msgs)-150:]
@@ -637,8 +858,10 @@ func loadConversationDetailBundleByRowPG(
 
 	g.Go(func() error {
 		rows, qErr := a.Pool.Query(gCtx, `
-			SELECT id, direction, sender_type, sender_name, message_type, billing_category,
-			       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
+			SELECT id, COALESCE(direction, 'INBOUND'), COALESCE(sender_type, 'CUSTOMER'), COALESCE(sender_name, ''),
+			       COALESCE(message_type, 'TEXT'), COALESCE(billing_category, 'FREE_CHAT'),
+			       COALESCE(body, ''), template_name, wa_message_id, COALESCE(delivery_status, 'SENT'),
+			       COALESCE(created_at, ''), metadata_json
 			FROM (
 				SELECT id, direction, sender_type, sender_name, message_type, billing_category,
 				       body, template_name, wa_message_id, delivery_status, created_at, metadata_json
@@ -731,6 +954,8 @@ func loadConversationDetailBundleByRowPG(
 	}
 
 	_ = g.Wait()
+
+	hydrateTemplatePreviewsForMessagesPG(ctx, a, custPhone, messages)
 
 	hasOlderMessages := len(messages) > 250
 	if hasOlderMessages {

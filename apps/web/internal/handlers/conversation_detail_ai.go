@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -530,6 +531,28 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 		reqIDs = reqIDs[:10]
 	}
 
+	type noteCapItem struct {
+		MessageID       string
+		AttachmentIndex int
+		Text            string
+	}
+	var noteCaps []noteCapItem
+	if rawCaps, ok := ac.Body["noteAttachmentCaptions"].([]any); ok {
+		for _, item := range rawCaps {
+			if m, ok := item.(map[string]any); ok {
+				mid := strings.TrimSpace(anyToStr(m["messageId"]))
+				txt := strings.TrimSpace(anyToStr(m["text"]))
+				idx := 0
+				if iv, ok := anyToFloat64(m["attachmentIndex"]); ok {
+					idx = int(iv)
+				}
+				if mid != "" && txt != "" {
+					noteCaps = append(noteCaps, noteCapItem{MessageID: mid, AttachmentIndex: idx, Text: txt})
+				}
+			}
+		}
+	}
+
 	type msgRow struct {
 		id      string
 		body    string
@@ -616,6 +639,51 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2 AND conversation_id = $3`, string(mb), r.id, ac.ID)
 	}
 
+	for _, capItem := range noteCaps {
+		if translatedCount >= 8 {
+			break
+		}
+		var metaRaw *string
+		if a.Pool.QueryRow(ctx, `SELECT metadata_json FROM conversations.messages WHERE id = $1 AND conversation_id = $2 LIMIT 1`, capItem.MessageID, ac.ID).Scan(&metaRaw) != nil {
+			continue
+		}
+		meta := map[string]any{}
+		if metaRaw != nil && strings.TrimSpace(*metaRaw) != "" {
+			_ = json.Unmarshal([]byte(*metaRaw), &meta)
+		}
+		attTrans, _ := meta["attachmentTranslations"].(map[string]any)
+		if attTrans == nil {
+			attTrans = map[string]any{}
+		}
+		idxKey := strconv.Itoa(capItem.AttachmentIndex)
+		if existing, ok := attTrans[idxKey].(map[string]any); ok && !force {
+			en := anyToStr(existing["englishText"])
+			if isGenuineEnglishCandidateGo(capItem.Text, en) {
+				if attTransByMsgID[capItem.MessageID] == nil {
+					attTransByMsgID[capItem.MessageID] = map[string]any{}
+				}
+				attTransByMsgID[capItem.MessageID][idxKey] = existing
+				continue
+			}
+		}
+		hint := detectLangHintGo(capItem.Text)
+		tr := translateToEnglishClaudeGo(ctx, a, capItem.Text, hint)
+		translatedCount++
+		if tr == nil {
+			failedIDs = append(failedIDs, capItem.MessageID)
+			continue
+		}
+		tr["direction"] = "INBOUND_TO_EN"
+		attTrans[idxKey] = tr
+		meta["attachmentTranslations"] = attTrans
+		mb, _ := json.Marshal(meta)
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2 AND conversation_id = $3`, string(mb), capItem.MessageID, ac.ID)
+		if attTransByMsgID[capItem.MessageID] == nil {
+			attTransByMsgID[capItem.MessageID] = map[string]any{}
+		}
+		attTransByMsgID[capItem.MessageID][idxKey] = tr
+	}
+
 	var customerLang any
 	if det := detectConversationCustomerLangPG(ctx, a, ac.ID); det != nil {
 		customerLang = map[string]any{
@@ -632,7 +700,7 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 		"customerLanguage":              customerLang,
 		"failedIds":                     failedIDs,
 	}
-	if force && len(reqIDs) > 0 && len(translations) == 0 {
+	if force && (len(reqIDs) > 0 || len(noteCaps) > 0) && len(translations) == 0 && len(attTransByMsgID) == 0 {
 		resp["error"] = "Translation service is busy or unavailable right now. Please try again."
 	}
 	runtime.WriteJSON(w, http.StatusOK, resp)
@@ -899,6 +967,7 @@ func handleConvTranscribeVoiceNotePG(ctx context.Context, a *runtime.App, w http
 	engSummary := sanitizePlainEnglishGo(rawTranscript)
 	engTranslation := engSummary
 	detectedLang := hint.LanguageName
+	var keySpecs []string
 	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
 	if apiKey != "" {
 		sys := "Clean and translate this voice note transcript into simple everyday English for Classic Concepts staff. Fix phonetic errors on acrylic specs carefully without inventing numbers. Zero em-dashes or AI buzzwords. Return ONLY JSON: {\"detectedLanguage\":\"...\",\"englishSummary\":\"2 crisp sentences\",\"englishTranslation\":\"Complete English translation\",\"keySpecs\":[]}"
@@ -921,6 +990,11 @@ func handleConvTranscribeVoiceNotePG(ctx context.Context, a *runtime.App, w http
 				detectedLang = firstNonEmptyStr(strings.TrimSpace(parsed.DetectedLanguage), detectedLang)
 				engSummary = firstNonEmptyStr(sanitizePlainEnglishGo(parsed.EnglishSummary), engSummary)
 				engTranslation = firstNonEmptyStr(sanitizePlainEnglishGo(parsed.EnglishTranslation), engSummary)
+				for _, s := range parsed.KeySpecs {
+					if cs := sanitizePlainEnglishGo(strings.TrimSpace(s)); cs != "" {
+						keySpecs = append(keySpecs, cs)
+					}
+				}
 			}
 		}
 	}
@@ -932,6 +1006,7 @@ func handleConvTranscribeVoiceNotePG(ctx context.Context, a *runtime.App, w http
 		"englishTranslation": engTranslation,
 		"detectedLanguage":   detectedLang,
 		"needsTranslation":   hint.IsNonEnglish,
+		"keySpecs":           keySpecs,
 		"transcribedAt":      time.Now().UTC().Format(time.RFC3339Nano),
 		"model":              sttModel,
 	}

@@ -53,6 +53,8 @@ type Hub struct {
 	publishCh     chan string
 
 	seq uint64
+
+	OnExternalEvent func(eventType string)
 }
 
 func NewHub(rdb *redis.Client) *Hub {
@@ -154,6 +156,9 @@ func (h *Hub) handleRedisMessage(raw string) {
 	}
 	frame := formatSSEFrame(meta.Type, env.Event)
 	h.deliverBytes(meta.Type, targetUserID, frame)
+	if h.OnExternalEvent != nil {
+		h.OnExternalEvent(meta.Type)
+	}
 }
 
 func formatSSEFrame(eventType string, jsonPayload []byte) []byte {

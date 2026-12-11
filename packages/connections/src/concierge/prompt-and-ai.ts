@@ -281,7 +281,7 @@ ${rawText}`;
       projectPlan.isMultiItemOrTotalling ||
       intentInfo.intent === "PRODUCT_COMPARISON";
     const turnEffort: "low" | "medium" = isComplexReasoningTurn ? "medium" : "low";
-    const systemPrompt = buildConciergeSystemPrompt(compactDatabaseDirectory);
+    const systemPrompt = buildConciergeSystemPrompt(compactDatabaseDirectory, allItems);
     const aiCall = await callClaudeHaikuMessagesDetailed({
       apiKey,
       maxTokens: isComplexReasoningTurn ? 2600 : 1800,

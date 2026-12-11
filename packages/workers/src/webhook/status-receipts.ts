@@ -2,6 +2,7 @@ import {
   processWhatsAppStatusReceiptsBatch,
   recordExternalOutboundEcho,
 } from "@cc/workers/core/message-receipts";
+import { extractAdReferral } from "./parse-inbound";
 
 export async function handleStatusReceipts(statuses: any[]): Promise<void> {
   await processWhatsAppStatusReceiptsBatch(statuses);
@@ -51,6 +52,7 @@ export async function handleSmbMessageEchoes(
       }
     }
 
+    const echoReferral = extractAdReferral(item);
     await recordExternalOutboundEcho({
       waMessageId,
       toPhone,
@@ -58,6 +60,7 @@ export async function handleSmbMessageEchoes(
       messageType: templateName ? "TEMPLATE" : rawType.toUpperCase(),
       templateName,
       timestampIso: tsIso,
+      extraMetadata: echoReferral ? { adReferral: echoReferral } : null,
     }).catch((err) => {
       console.error("[WA] handleSmbMessageEchoes failed:", err);
     });

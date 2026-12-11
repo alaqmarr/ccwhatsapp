@@ -64,7 +64,7 @@ export async function fetchGoApiOnServer<T>(
       method: "GET",
       headers: reqHeaders,
       cache: "no-store",
-      signal: AbortSignal.timeout(opts?.timeoutMs ?? 12_000),
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? 2_500),
     });
     if (!res.ok) {
       return fallback();

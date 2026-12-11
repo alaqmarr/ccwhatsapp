@@ -80,6 +80,7 @@ export interface WebsiteDoc {
 }
 
 export interface AiTrainingInitialData {
+  canEdit?: boolean;
   examples: TrainingExample[];
   rules: TrainingRule[];
   products: CatalogProductOption[];

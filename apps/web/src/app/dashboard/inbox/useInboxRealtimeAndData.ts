@@ -559,7 +559,12 @@ export function useInboxRealtimeAndData({
     if (!selectedId || !shouldIncludeDrawer || !detail || detail.drawerHydrated !== false) {
       return;
     }
-    if (hydratingDrawerForRef.current === selectedId) return;
+    if (
+      hydratingDrawerForRef.current === selectedId ||
+      queryClient.isFetching({ queryKey: inboxKeys.detail(selectedId) }) > 0
+    ) {
+      return;
+    }
     hydratingDrawerForRef.current = selectedId;
     let cancelled = false;
     void fetchConversationDrawer(selectedId)

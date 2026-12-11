@@ -220,6 +220,9 @@ func normalizeInboxTemplateVarsGo(name string, headerText *string, bodyText stri
 		}
 	}
 	if len(indices) == 0 {
+		if raw == nil {
+			return []waTemplateVarSpecDTO{}
+		}
 		return raw
 	}
 	sort.Ints(indices)
@@ -408,7 +411,7 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	)
 
 	const convSelectCols = `
-		c.id, c.customer_phone, c.customer_name, c.customer_id,
+		c.id, COALESCE(c.customer_phone, ''), COALESCE(c.customer_name, ''), c.customer_id,
 		COALESCE(c.status, 'OPEN'), COALESCE(c.priority, 'NORMAL'),
 		COALESCE(c.smart_category, 'General Enquiry'),
 		c.assigned_staff_id, c.assigned_staff_name,
@@ -444,6 +447,7 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 
 	g, gCtx := errgroup.WithContext(ctx)
 
+	var threadsQueryErr error
 	g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT `+convSelectCols+`
@@ -455,7 +459,8 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 			LIMIT 80
 		`)
 		if err != nil {
-			return nil
+			threadsQueryErr = err
+			return err
 		}
 		defer rows.Close()
 		hasRequested := requestedChatID == ""
@@ -511,7 +516,7 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 
 	g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, name, category, COALESCE(language, 'en'), header_text,
+			SELECT id, COALESCE(name, ''), COALESCE(category, 'UTILITY'), COALESCE(language, 'en'), header_text,
 			       COALESCE(header_type, 'NONE'), header_media_url,
 			       COALESCE(body_text, ''), footer_text, cta_url,
 			       COALESCE(buttons_json, '[]'), COALESCE(variables_schema_json, '[]')
@@ -619,6 +624,13 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	})
 
 	_ = g.Wait()
+	if threadsQueryErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"error": "Failed to load inbox threads.",
+		})
+		return
+	}
 
 	missingIDs := make([]string, 0)
 	for _, entry := range rawThreads {

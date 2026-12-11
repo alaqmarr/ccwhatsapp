@@ -432,10 +432,17 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	if len(whereParts) > 0 {
 		whereSQL = "WHERE " + strings.Join(whereParts, " AND ")
 	}
-	limitPh := addArg(limit)
+	sqlLimit := limit
+	if mineOnly || staffFilter != "ALL" || audienceTabFilter != "ALL" {
+		sqlLimit = limit * 4
+		if sqlLimit < 600 {
+			sqlLimit = 600
+		}
+	}
+	limitPh := addArg(sqlLimit)
 
 	querySQL := fmt.Sprintf(`
-		SELECT c.id, c.customer_phone, c.customer_name, c.customer_id,
+		SELECT c.id, COALESCE(c.customer_phone, ''), COALESCE(c.customer_name, ''), c.customer_id,
 		       COALESCE(c.status, 'OPEN'), COALESCE(c.priority, 'NORMAL'),
 		       COALESCE(c.smart_category, 'General Enquiry'),
 		       c.assigned_staff_id, c.assigned_staff_name,
@@ -601,6 +608,9 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		items = append(items, c)
+		if len(items) >= limit {
+			break
+		}
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1050,6 +1060,9 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	var waMessageID *string
 	sandboxMode := false
 	sendSucceeded := true
+	var sendErrText string
+	var sendErrDetails string
+	var sendMetaCode int
 	forceSandbox, _ := body["forceSandbox"].(bool)
 
 	if direction == "OUTBOUND" {
@@ -1072,7 +1085,7 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 				if len(rawVars) > 0 {
 					params := make([]map[string]any, 0, len(rawVars))
 					for _, rv := range rawVars {
-						params = append(params, map[string]any{"type": "text", "text": anyToStr(rv)})
+						params = append(params, map[string]any{"type": "text", "text": cleanDetailTemplateParamText(rv)})
 					}
 					templateComponents = append(templateComponents, map[string]any{
 						"type":       "body",
@@ -1116,7 +1129,14 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 						if hasBtn {
 							continue
 						}
-						if btnType == "URL" && (anyToStr(btn["urlType"]) == "DYNAMIC" || reConvDynamicButton.MatchString(anyToStr(btn["url"]))) {
+						if btnType == "COPY_CODE" {
+							templateComponents = append(templateComponents, map[string]any{
+								"type":       "button",
+								"sub_type":   "copy_code",
+								"index":      idxStr,
+								"parameters": []map[string]any{{"type": "coupon_code", "coupon_code": firstNonEmptyStr(strings.TrimSpace(anyToStr(btn["exampleCode"])), "CLASSIC10")}},
+							})
+						} else if btnType == "URL" && (anyToStr(btn["urlType"]) == "DYNAMIC" || reConvDynamicButton.MatchString(anyToStr(btn["url"]))) {
 							suffix := firstNonEmptyStr(
 								strings.TrimSpace(anyToStr(body["buttonUrlSuffix"])),
 								strings.TrimSpace(anyToStr(body["orderno"])),
@@ -1128,7 +1148,7 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 								"type":       "button",
 								"sub_type":   "url",
 								"index":      idxStr,
-								"parameters": []map[string]any{{"type": "text", "text": suffix}},
+								"parameters": []map[string]any{{"type": "text", "text": cleanDetailTemplateParamText(suffix)}},
 							})
 						}
 					}
@@ -1146,6 +1166,8 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 				SkipAutoChatRecord: true,
 			})
 			sendSucceeded = sendRes.Ok
+			sendErrText = sendRes.Error
+			sendMetaCode = sendRes.MetaErrorCode
 			deliveryStatus = firstNonEmptyStr(sendRes.DeliveryStatus, "SENT")
 			if sendRes.WaMessageID != "" {
 				wID := sendRes.WaMessageID
@@ -1159,6 +1181,8 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 				ForceSandbox: forceSandbox,
 			})
 			sendSucceeded = sendRes.Ok
+			sendErrText = sendRes.Error
+			sendMetaCode = sendRes.MetaErrorCode
 			deliveryStatus = firstNonEmptyStr(sendRes.DeliveryStatus, "SENT")
 			if sendRes.WaMessageID != "" {
 				wID := sendRes.WaMessageID
@@ -1190,14 +1214,32 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	}
 
 	orderNoRef := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["orderno"])), strings.TrimSpace(anyToStr(body["orderNumber"])))
-	var metadataObj map[string]any
-	var metadataJSON *string
-	if isTemplate && orderNoRef != "" {
-		metadataObj = map[string]any{
-			"orderno":        orderNoRef,
-			"orderUpdateKey": strings.ToUpper(orderNoRef) + ":" + templateName,
-			"triggerSource":  "MANUAL_TEMPLATE_DIALOG",
+	metadataObj := map[string]any{}
+	if isTemplate {
+		metadataObj["languageCode"] = firstNonEmptyStr(strings.TrimSpace(anyToStr(body["languageCode"])), strings.TrimSpace(tplLang), "en")
+		if orderNoRef != "" {
+			metadataObj["orderno"] = orderNoRef
+			metadataObj["orderUpdateKey"] = strings.ToUpper(orderNoRef) + ":" + templateName
+			metadataObj["triggerSource"] = "MANUAL_TEMPLATE_DIALOG"
 		}
+		if tp := loadTemplatePreviewMetaPG(ctx, a, templateName); len(tp) > 0 {
+			metadataObj["templatePreview"] = tp
+		}
+	}
+	if !sendSucceeded {
+		errSum, errSug := explainMetaWhatsAppErrorGo(sendMetaCode, sendErrText)
+		if sendMetaCode > 0 {
+			metadataObj["errorCode"] = strconv.Itoa(sendMetaCode)
+		}
+		sendErrText = firstNonEmptyStr(errSum, sendErrText, "Message failed to send on WhatsApp.")
+		sendErrDetails = errSug
+		metadataObj["errorMessage"] = sendErrText
+		if errSug != "" {
+			metadataObj["errorDetails"] = errSug
+		}
+	}
+	var metadataJSON *string
+	if len(metadataObj) > 0 {
 		if b, err := json.Marshal(metadataObj); err == nil {
 			s := string(b)
 			metadataJSON = &s
@@ -1310,6 +1352,23 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 			"text":           text,
 		})
 		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": convID})
+	}
+
+	if direction == "OUTBOUND" && !sendSucceeded {
+		var metaCodeVal any
+		if sendMetaCode > 0 {
+			metaCodeVal = sendMetaCode
+		}
+		runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
+			"ok":             false,
+			"error":          firstNonEmptyStr(sendErrText, "Message failed to send on WhatsApp."),
+			"errorDetails":   sendErrDetails,
+			"metaErrorCode":  metaCodeVal,
+			"conversationId": convID,
+			"messageId":      msgID,
+			"deliveryStatus": deliveryStatus,
+		})
+		return
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{

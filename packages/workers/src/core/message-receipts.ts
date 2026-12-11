@@ -41,6 +41,61 @@ function canAdvanceDeliveryStatus(currentRaw: string, nextRaw: string): boolean 
   return nextRank > curRank;
 }
 
+async function loadTemplatePreviewByName(templateName: string): Promise<{
+  category: string;
+  preview: Record<string, unknown>;
+} | null> {
+  const cleanName = String(templateName || "").trim();
+  if (!cleanName) return null;
+  try {
+    const mkt = getRawLibSqlClient("marketing");
+    const res = await mkt.execute({
+      sql: `SELECT name, COALESCE(category, 'MARKETING') AS category,
+                   COALESCE(header_type, 'NONE') AS header_type,
+                   header_text, header_media_url, COALESCE(body_text, '') AS body_text,
+                   footer_text, COALESCE(buttons_json, '[]') AS buttons_json
+            FROM templates
+            WHERE name = ?
+            LIMIT 1`,
+      args: [cleanName],
+    });
+    const row = res.rows[0];
+    if (!row) return null;
+    let buttons: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = JSON.parse(String(row.buttons_json || "[]"));
+      if (Array.isArray(parsed)) {
+        buttons = parsed
+          .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object"))
+          .map((b) => ({
+            ...(b.type ? { type: String(b.type) } : {}),
+            ...(b.text ? { text: String(b.text) } : {}),
+            ...(b.url ? { url: String(b.url) } : {}),
+            ...(b.phone_number || b.phoneNumber
+              ? { phoneNumber: String(b.phone_number || b.phoneNumber) }
+              : {}),
+          }));
+      }
+    } catch {
+      buttons = [];
+    }
+    const category = String(row.category || "MARKETING").toUpperCase();
+    const preview: Record<string, unknown> = {
+      name: String(row.name || cleanName),
+      category,
+      headerType: String(row.header_type || "NONE"),
+      bodyText: String(row.body_text || ""),
+      ...(row.header_text ? { headerText: String(row.header_text) } : {}),
+      ...(row.header_media_url ? { headerMediaUrl: String(row.header_media_url) } : {}),
+      ...(row.footer_text ? { footerText: String(row.footer_text) } : {}),
+      ...(buttons.length > 0 ? { buttons } : {}),
+    };
+    return { category, preview };
+  } catch {
+    return null;
+  }
+}
+
 async function findOrCreateConversationAndCustomerForExternalPhone(params: {
   conv: ReturnType<typeof getRawLibSqlClient>;
   crm: ReturnType<typeof getRawLibSqlClient>;
@@ -486,6 +541,7 @@ export async function applyWhatsAppMessageReceipt(params: {
           messageType = "TEMPLATE";
           templateName = mapped.templateName;
           body = `Order update sent on WhatsApp for order ${orderno} (${mapped.stageLabel}).`;
+          const tplLoaded = await loadTemplatePreviewByName(mapped.templateName);
           metaObj = {
             externalOutbound: true,
             syncedFromMetaStatus: true,
@@ -493,15 +549,36 @@ export async function applyWhatsAppMessageReceipt(params: {
             orderno,
             orderStage: mapped.stageKey,
             orderUpdateKey: `${orderno.toUpperCase()}:${mapped.templateName}`,
+            ...(tplLoaded?.preview ? { templatePreview: tplLoaded.preview } : {}),
             ...errorFields,
           };
         } else if (billingCategory !== "FREE_CHAT") {
           messageType = "TEMPLATE";
           body = `WhatsApp ${billingCategory.toLowerCase()} template message sent to customer.`;
+          if (billingCategory === "UTILITY" && suffix) {
+            try {
+              const authDb = getRawLibSqlClient("core_auth");
+              const staffMatch = await authDb.execute({
+                sql: `SELECT id FROM users
+                      WHERE status = 'ACTIVE'
+                        AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(whatsapp_number, ''), '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+                      LIMIT 1`,
+                args: [`%${suffix}`],
+              });
+              if (staffMatch.rows[0]?.id) {
+                senderName = "Staff Alert";
+                templateName = "cc_staff_assignment_notice";
+              }
+            } catch {
+              // Optional staff lookup fallback
+            }
+          }
+          const tplLoaded = templateName ? await loadTemplatePreviewByName(templateName) : null;
           metaObj = {
             externalOutbound: true,
             syncedFromMetaStatus: true,
             pricingCategory: billingCategory,
+            ...(tplLoaded?.preview ? { templatePreview: tplLoaded.preview } : {}),
             ...errorFields,
           };
         }
@@ -775,6 +852,7 @@ export async function recordExternalOutboundEcho(params: {
   messageType?: string;
   templateName?: string | null;
   timestampIso?: string | null;
+  extraMetadata?: Record<string, unknown> | null;
 }): Promise<{ recorded: boolean; conversationId: string | null }> {
   const waId = String(params.waMessageId || "").trim();
   const normalizedPhone = normalizeWhatsAppPhone(params.toPhone);
@@ -874,7 +952,11 @@ export async function recordExternalOutboundEcho(params: {
       tplName ? "UTILITY" : "FREE_CHAT",
       body,
       tplName,
-      JSON.stringify({ externalOutbound: true, syncedFromEcho: true }),
+      JSON.stringify({
+        externalOutbound: true,
+        syncedFromEcho: true,
+        ...(params.extraMetadata || {}),
+      }),
       nowIso,
     ],
   });

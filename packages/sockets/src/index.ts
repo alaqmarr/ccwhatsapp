@@ -55,6 +55,7 @@ class RealtimeSocketHub {
   private subClient: Redis | null = null;
   private pubReady = false;
   private subReady = false;
+  private pendingPubQueue: string[] = [];
 
   private deliverLocal(event: RealtimeEvent): void {
     this.recentEvents.push(event);
@@ -106,6 +107,12 @@ class RealtimeSocketHub {
       });
       pub.on("ready", () => {
         this.pubReady = true;
+        if (this.pendingPubQueue.length > 0 && this.pubClient) {
+          const batch = this.pendingPubQueue.splice(0, this.pendingPubQueue.length);
+          for (const raw of batch) {
+            void this.pubClient.publish(SOCKET_PUBSUB_CHANNEL, raw).catch(() => {});
+          }
+        }
       });
 
       sub.on("error", () => {
@@ -166,14 +173,16 @@ class RealtimeSocketHub {
     this.deliverLocal(event as RealtimeEvent);
     this.ensureRedisBridge();
 
+    const envelope: PubSubEnvelope = {
+      origin: this.instanceId,
+      event: event as RealtimeEvent,
+    };
+    const serialized = JSON.stringify(envelope);
+
     if (this.pubReady && this.pubClient) {
-      const envelope: PubSubEnvelope = {
-        origin: this.instanceId,
-        event: event as RealtimeEvent,
-      };
-      void this.pubClient
-        .publish(SOCKET_PUBSUB_CHANNEL, JSON.stringify(envelope))
-        .catch(() => {});
+      void this.pubClient.publish(SOCKET_PUBSUB_CHANNEL, serialized).catch(() => {});
+    } else if (this.bridgeInitStarted && this.pendingPubQueue.length < 100) {
+      this.pendingPubQueue.push(serialized);
     }
 
     return event;

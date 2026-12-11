@@ -11,6 +11,7 @@ export {
   WHATSAPP_SUPPORTED_AUDIO_MIMES,
   detectCanonicalFileMimeAndExt,
   downloadAndPersistMetaMediaToDisk,
+  downloadExternalAdThumbnailToDisk,
   readLocalCachedMedia,
   resolveAudioContainerMimeAndExt,
   tryTranscodeAudioToOgg,

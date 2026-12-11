@@ -50,6 +50,7 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		UploadsDir:           t.TempDir(),
 		DatabaseURL:          dsn,
 		RedisDisabled:        true,
+		WhatsAppForceSandbox: true,
 		TrackingPublicOrigin: "https://track.ccapl.cc",
 	}
 	app := runtime.NewForTest(cfg, pool, nil, nil, sse.NewHub(nil))
@@ -1496,7 +1497,7 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 200 GET /api/internal/website-enquiry, got %d %s", weGet.Code, weGet.Body.String())
 		}
 
-		wePostReq := httptest.NewRequest(http.MethodPost, "/api/internal/website-enquiry", bytes.NewBufferString(`{"enquiryId":"s48_we_1","brand":"CLASSIC_CONCEPTS","customerName":"Meera Form","customerPhone":"9848088002","productName":"Acrylic Podium","message":"Need 2 podiums for conference"}`))
+		wePostReq := httptest.NewRequest(http.MethodPost, "/api/internal/website-enquiry", bytes.NewBufferString(`{"enquiryId":"s48_we_1","brand":"CLASSIC_CONCEPTS","customerName":"Meera Form","customerPhone":"9618443558","productName":"Acrylic Podium","message":"Need 2 podiums for conference"}`))
 		wePostReq.Header.Set("x-cc-bridge-key", "s48_bridge_key")
 		wePost := httptest.NewRecorder()
 		HandleWebsiteEnquiryPOST(app, wePost, wePostReq)
@@ -1725,6 +1726,96 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleJustdialDashboardGET(app, jdRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/justdial?limit=300", nil), staffTok))
 		if jdRec.Code != http.StatusOK || !strings.Contains(jdRec.Body.String(), `"staffList"`) || !strings.Contains(jdRec.Body.String(), `"integration"`) {
 			t.Fatalf("justdial GET expected 200 with staffList and integration, got %d %s", jdRec.Code, jdRec.Body.String())
+		}
+	}
+
+	// 30. Round 5 Inbox Ops, Pending Action Notes, Attach Doc, Email Clear, Teams SMTP Flag
+	{
+		// canManageSmtp is false for STAFF, true for DEV
+		tmStaffRec := httptest.NewRecorder()
+		HandleTeamsGET(app, tmStaffRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/teams", nil), staffTok))
+		if tmStaffRec.Code != http.StatusOK || !strings.Contains(tmStaffRec.Body.String(), `"canManageSmtp":false`) {
+			t.Fatalf("expected canManageSmtp=false for staff, got %d %s", tmStaffRec.Code, tmStaffRec.Body.String())
+		}
+		tmDevRec := httptest.NewRecorder()
+		HandleTeamsGET(app, tmDevRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/teams", nil), devTok))
+		if tmDevRec.Code != http.StatusOK || !strings.Contains(tmDevRec.Body.String(), `"canManageSmtp":true`) {
+			t.Fatalf("expected canManageSmtp=true for dev, got %d %s", tmDevRec.Code, tmDevRec.Body.String())
+		}
+
+		// Seed a conversation + customer + company document + pendingAction internal note
+		prevSandbox := app.Cfg.WhatsAppForceSandbox
+		app.Cfg.WhatsAppForceSandbox = true
+		defer func() { app.Cfg.WhatsAppForceSandbox = prevSandbox }()
+
+		var custID string
+		_ = pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = '+919618443558' LIMIT 1`).Scan(&custID)
+		nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		if custID == "" {
+			custID = "cust_s50_pg"
+			_, _ = pool.Exec(ctx, `
+				INSERT INTO crm_orders.customers (id, name, phone, email, created_at, updated_at)
+				VALUES ($1, 'S50 Customer', '+919618443558', 'old@example.com', $2, $2)
+				ON CONFLICT (id) DO NOTHING
+			`, custID, nowISO)
+		}
+		var convID string
+		_ = pool.QueryRow(ctx, `SELECT id FROM conversations.conversations WHERE customer_phone = '+919618443558' LIMIT 1`).Scan(&convID)
+		if convID == "" {
+			convID = "conv_s50_pg"
+			_, _ = pool.Exec(ctx, `
+				INSERT INTO conversations.conversations (
+					id, customer_phone, customer_name, customer_id, status, priority, smart_category,
+					last_message_preview, last_message_at, created_at
+				) VALUES ($1, '+919618443558', 'S50 Customer', $2, 'OPEN', 'NORMAL', 'General Enquiry', 'Hi', $3, $3)
+				ON CONFLICT (id) DO NOTHING
+			`, convID, custID, nowISO)
+		}
+		noteID := "msg_s50_note"
+		docID := "doc_s50_gst"
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO conversations.company_documents (
+				id, slug, title, category, doc_number, media_id, wa_media_id, media_url, media_type, file_name, mime_type, keywords, is_enabled, uploaded_by, created_at, updated_at
+			) VALUES ($1, 's50-gst', 'S50 GST Certificate', 'COMPLIANCE', 'GST-50', 'med_s50', 'wa_s50', '/api/media/med_s50', 'DOCUMENT', 'gst.pdf', 'application/pdf', 'gst', 1, 'Dev', $2, $2)
+			ON CONFLICT (id) DO NOTHING
+		`, docID, nowISO)
+		noteMeta := `{"missingCompanyDoc":{"requestedSlug":"s50-gst","status":"MISSING"},"pendingAction":{"actionType":"SEND_DOCUMENT","status":"PENDING_CONFIRMATION"}}`
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO conversations.messages (
+				id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, metadata_json, delivery_status, created_at
+			) VALUES ($1, $2, 'INTERNAL', 'ACRIO', 'ACRIO', 'INTERNAL_NOTE', 'INTERNAL', 'Please attach GST certificate', $3, 'SAVED', $4)
+			ON CONFLICT (id) DO NOTHING
+		`, noteID, convID, noteMeta, nowISO)
+
+		// attach_company_doc_to_acrio_note populates nested pendingAction.attachment and resolves missingCompanyDoc
+		attRec := httptest.NewRecorder()
+		HandleConversationDetailPOST(app, attRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/conversations/"+convID, bytes.NewBufferString(`{"action":"attach_company_doc_to_acrio_note","noteMessageId":"`+noteID+`","companyDocId":"`+docID+`"}`)), staffTok), convID)
+		if attRec.Code != http.StatusOK || !strings.Contains(attRec.Body.String(), `"pendingAction"`) {
+			t.Fatalf("attach_company_doc_to_acrio_note expected 200 + pendingAction, got %d %s", attRec.Code, attRec.Body.String())
+		}
+		var storedMeta string
+		_ = pool.QueryRow(ctx, `SELECT metadata_json FROM conversations.messages WHERE id = $1`, noteID).Scan(&storedMeta)
+		if !strings.Contains(storedMeta, `"RESOLVED"`) || !strings.Contains(storedMeta, `"attachment"`) {
+			t.Fatalf("expected attached doc and RESOLVED status in note metadata, got %s", storedMeta)
+		}
+
+		// confirm_acrio_note_action CONFIRM settles note and returns CONFIRMED actionStatus
+		confRec := httptest.NewRecorder()
+		HandleConversationDetailPOST(app, confRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/conversations/"+convID, bytes.NewBufferString(`{"action":"confirm_acrio_note_action","noteMessageId":"`+noteID+`","decision":"CONFIRM"}`)), staffTok), convID)
+		if confRec.Code != http.StatusOK || !strings.Contains(confRec.Body.String(), `"actionStatus":"CONFIRMED"`) {
+			t.Fatalf("confirm_acrio_note_action CONFIRM expected 200 + actionStatus=CONFIRMED, got %d %s", confRec.Code, confRec.Body.String())
+		}
+
+		// update_customer_profile allows clearing email with empty string
+		clrRec := httptest.NewRecorder()
+		HandleConversationDetailPOST(app, clrRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/conversations/"+convID, bytes.NewBufferString(`{"action":"update_customer_profile","name":"S50 Customer","email":""}`)), staffTok), convID)
+		if clrRec.Code != http.StatusOK {
+			t.Fatalf("update_customer_profile clear email expected 200, got %d %s", clrRec.Code, clrRec.Body.String())
+		}
+		var clearedEmail *string
+		_ = pool.QueryRow(ctx, `SELECT email FROM crm_orders.customers WHERE id = $1`, custID).Scan(&clearedEmail)
+		if clearedEmail != nil && *clearedEmail != "" {
+			t.Fatalf("expected cleared email (NULL or ''), got %q", *clearedEmail)
 		}
 	}
 }

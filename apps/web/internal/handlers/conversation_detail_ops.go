@@ -353,13 +353,30 @@ func handleConvSmartAssignPG(ctx context.Context, a *runtime.App, w http.Respons
 	teamName = firstNonEmptyStr(teamName, "Sales Team")
 
 	staffAvail := listActiveNonClientStaffWithAvailabilityPG(ctx, a)
+	teamMemberIDs := map[string]bool{}
+	if rows, err := a.Pool.Query(ctx, `SELECT staff_id FROM conversations.team_members WHERE team_id = $1`, teamID); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var sid string
+			if rows.Scan(&sid) == nil && sid != "" {
+				teamMemberIDs[sid] = true
+			}
+		}
+	}
 	cands := make([]sequentialCandidate, 0, len(staffAvail))
 	for _, s := range staffAvail {
-		if s.AssignmentsEnabled && s.IsAvailableNow && s.Role != "DEV" {
+		if s.AssignmentsEnabled && s.IsAvailableNow && s.Role != "DEV" && (len(teamMemberIDs) == 0 || teamMemberIDs[s.ID]) {
 			cands = append(cands, sequentialCandidate{ID: s.ID, Name: s.Name, Role: s.Role})
 		}
 	}
 	if len(cands) == 0 {
+		for _, s := range staffAvail {
+			if s.AssignmentsEnabled && s.Role != "DEV" && (len(teamMemberIDs) == 0 || teamMemberIDs[s.ID]) {
+				cands = append(cands, sequentialCandidate{ID: s.ID, Name: s.Name, Role: s.Role})
+			}
+		}
+	}
+	if len(cands) == 0 && len(teamMemberIDs) > 0 {
 		for _, s := range staffAvail {
 			if s.AssignmentsEnabled && s.Role != "DEV" {
 				cands = append(cands, sequentialCandidate{ID: s.ID, Name: s.Name, Role: s.Role})
@@ -382,9 +399,10 @@ func handleConvSmartAssignPG(ctx context.Context, a *runtime.App, w http.Respons
 		    assigned_staff_name = $2,
 		    assigned_team_id = $3,
 		    assigned_team_name = $4,
-		    escalation_level = $5
-		WHERE id = $6
-	`, pick.Chosen.ID, pick.Chosen.Name, teamID, teamName, tier, ac.ID)
+		    escalation_level = $5,
+		    waiting_since = COALESCE(waiting_since, $6)
+		WHERE id = $7
+	`, pick.Chosen.ID, pick.Chosen.Name, teamID, teamName, tier, ac.NowISO, ac.ID)
 
 	reason := fmt.Sprintf("Sequential A-Z smart assignment (#%d of %d)", pick.Position, pick.Total)
 	logConversationAssignmentPG(ctx, a, logAssignmentInput{
@@ -670,6 +688,10 @@ func handleConvReopenPG(ctx context.Context, a *runtime.App, w http.ResponseWrit
 		Reason:           fmt.Sprintf("%s reopened resolved chat", ac.User.Name),
 		AssignedAt:       ac.NowISO,
 	})
+	invalidateOperationalReadCachesPG(a)
+	if a.Hub != nil {
+		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID, "status": "ASSIGNED"})
+	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -764,11 +786,11 @@ func handleConvUpdateCustomerProfilePG(ctx context.Context, a *runtime.App, w ht
 		v := strings.TrimSpace(anyToStr(body["name"]))
 		nameArg = &v
 	}
+	hasEmail := 0
 	if vRaw, ok := body["email"]; ok && vRaw != nil {
+		hasEmail = 1
 		v := strings.TrimSpace(anyToStr(vRaw))
-		if v != "" {
-			emailArg = &v
-		}
+		emailArg = &v
 	}
 	if vRaw, ok := body["companyName"]; ok && vRaw != nil {
 		v := anyToStr(vRaw)
@@ -798,19 +820,19 @@ func handleConvUpdateCustomerProfilePG(ctx context.Context, a *runtime.App, w ht
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE crm_orders.customers
 		SET name = COALESCE(NULLIF($1, ''), name),
-		    email = COALESCE($2, email),
-		    company_name = COALESCE($3, company_name),
-		    organization_type = COALESCE($4, organization_type),
-		    city = COALESCE($5, city),
-		    gst_number = COALESCE($6, gst_number),
-		    acrio_segment = COALESCE($7, acrio_segment),
-		    notes = COALESCE($8, notes),
-		    preferred_staff_id = CASE WHEN $9 = 1 THEN $10 ELSE preferred_staff_id END,
-		    preferred_staff_name = CASE WHEN $11 = 1 THEN $12 ELSE preferred_staff_name END,
-		    tags_json = CASE WHEN $13 = 1 THEN $14 ELSE tags_json END,
-		    last_interaction_at = $15
-		WHERE phone = $16
-	`, nameArg, emailArg, compArg, orgArg, cityArg, gstArg, segArg, notesArg,
+		    email = CASE WHEN $2 = 1 THEN NULLIF($3, '') ELSE email END,
+		    company_name = COALESCE($4, company_name),
+		    organization_type = COALESCE($5, organization_type),
+		    city = COALESCE($6, city),
+		    gst_number = COALESCE($7, gst_number),
+		    acrio_segment = COALESCE($8, acrio_segment),
+		    notes = COALESCE($9, notes),
+		    preferred_staff_id = CASE WHEN $10 = 1 THEN $11 ELSE preferred_staff_id END,
+		    preferred_staff_name = CASE WHEN $12 = 1 THEN $13 ELSE preferred_staff_name END,
+		    tags_json = CASE WHEN $14 = 1 THEN $15 ELSE tags_json END,
+		    last_interaction_at = $16
+		WHERE phone = $17
+	`, nameArg, hasEmail, emailArg, compArg, orgArg, cityArg, gstArg, segArg, notesArg,
 		setPrefStaff, prefStaffID, setPrefName, prefStaffName, hasTags, tagsStr, ac.NowISO, cPhone)
 
 	syncIn := syncedContactInput{
@@ -819,6 +841,7 @@ func handleConvUpdateCustomerProfilePG(ctx context.Context, a *runtime.App, w ht
 		LastContactedAt:    ac.NowISO,
 	}
 	invalidateContactsCachePG(a)
+	invalidateConversationDrawerCachePG(a)
 	if nameArg != nil {
 		syncIn.Name = *nameArg
 	}
@@ -923,6 +946,10 @@ func handleConvAddOrderPG(ctx context.Context, a *runtime.App, w http.ResponseWr
 	})
 	invalidateOrdersCachePG(a)
 	invalidateContactsCachePG(a)
+	invalidateConversationDrawerCachePG(a)
+	if a.Hub != nil {
+		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID})
+	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "orderNumber": orderNumber})
 }
@@ -1139,12 +1166,34 @@ func handleConvSendNoteInChatPG(ctx context.Context, a *runtime.App, w http.Resp
 		return
 	}
 	outMsgID := randomHexID("msg_", 4)
+	formattedOut := formatWhatsAppOutboundTextGo(textToSend)
 	_, _ = a.Pool.Exec(ctx, `
 		INSERT INTO conversations.messages (
 			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
 			billing_category, body, wa_message_id, delivery_status, created_at
 		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, 'TEXT', 'FREE_CHAT', $5, $6, $7, $8)
-	`, outMsgID, ac.ID, ac.User.ID, ac.User.Name, formatWhatsAppOutboundTextGo(textToSend), sendRes.WaMessageID, sendRes.DeliveryStatus, ac.NowISO)
+	`, outMsgID, ac.ID, ac.User.ID, ac.User.Name, formattedOut, sendRes.WaMessageID, sendRes.DeliveryStatus, ac.NowISO)
+
+	previewNoteChat := reOpsGSTUpper.ReplaceAllString(formattedOut, " ")
+	if len(previewNoteChat) > 140 {
+		previewNoteChat = previewNoteChat[:140]
+	}
+	_, _ = a.Pool.Exec(ctx, `
+		UPDATE conversations.conversations
+		SET status = 'ASSIGNED',
+		    assigned_staff_id = CASE WHEN assigned_staff_id IS NULL OR assigned_staff_id = 'ACRIO' THEN $1 ELSE assigned_staff_id END,
+		    assigned_staff_name = CASE WHEN assigned_staff_id IS NULL OR assigned_staff_id = 'ACRIO' THEN $2 ELSE assigned_staff_name END,
+		    assigned_team_id = CASE WHEN assigned_team_id IS NULL THEN 'team_sales' ELSE assigned_team_id END,
+		    assigned_team_name = CASE WHEN assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)' THEN 'Sales Team' ELSE assigned_team_name END,
+		    waiting_since = NULL,
+		    unread_count = 0,
+		    escalation_level = 'P0',
+		    last_message_preview = $3,
+		    last_message_at = $4,
+		    last_message_direction = 'OUTBOUND',
+		    last_message_status = $5
+		WHERE id = $6
+	`, ac.User.ID, ac.User.Name, previewNoteChat, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
 
 	acc, _ := meta["accidentalCustomerReply"].(map[string]any)
 	if acc == nil {
@@ -1158,6 +1207,43 @@ func handleConvSendNoteInChatPG(ctx context.Context, a *runtime.App, w http.Resp
 	mb, _ := json.Marshal(meta)
 	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
 
+	updatedNotes := []map[string]any{{"id": noteMsgID, "metadata": meta}}
+	// Settle any pending ACRIO action notes spawned from this accidental-reply note.
+	if pRows, pErr := a.Pool.Query(ctx, `
+		SELECT id, metadata_json FROM conversations.messages
+		WHERE conversation_id = $1 AND message_type = 'INTERNAL_NOTE' AND metadata_json LIKE '%"PENDING_CONFIRMATION"%'
+	`, ac.ID); pErr == nil {
+		type linkedUpd struct {
+			id   string
+			meta map[string]any
+		}
+		var linked []linkedUpd
+		for pRows.Next() {
+			var pID string
+			var pRaw *string
+			if pRows.Scan(&pID, &pRaw) == nil && pRaw != nil {
+				var pm map[string]any
+				if json.Unmarshal([]byte(*pRaw), &pm) == nil {
+					if pa, ok := pm["pendingAction"].(map[string]any); ok && anyToStr(pa["sourceNoteId"]) == noteMsgID && anyToStr(pa["status"]) == "PENDING_CONFIRMATION" {
+						pa["status"] = "CONFIRMED"
+						pa["decidedByStaffName"] = ac.User.Name
+						pa["decidedAt"] = ac.NowISO
+						pa["sentMessageId"] = outMsgID
+						pm["pendingAction"] = pa
+						linked = append(linked, linkedUpd{id: pID, meta: pm})
+					}
+				}
+			}
+		}
+		pRows.Close()
+		for _, lu := range linked {
+			lBytes, _ := json.Marshal(lu.meta)
+			_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(lBytes), lu.id)
+			updatedNotes = append(updatedNotes, map[string]any{"id": lu.id, "metadata": lu.meta})
+		}
+	}
+
+	invalidateOperationalReadCachesPG(a)
 	if a.Hub != nil {
 		a.Hub.Emit("message:new", map[string]any{
 			"conversationId": ac.ID,
@@ -1167,8 +1253,18 @@ func handleConvSendNoteInChatPG(ctx context.Context, a *runtime.App, w http.Resp
 			"senderName":     ac.User.Name,
 			"text":           textToSend,
 		})
+		a.Hub.Emit("conversation:updated", map[string]any{
+			"conversationId": ac.ID,
+			"updatedNotes":   updatedNotes,
+		})
 	}
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "messageId": outMsgID, "status": "SENT"})
+	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"messageId":      outMsgID,
+		"waMessageId":    sendRes.WaMessageID,
+		"deliveryStatus": sendRes.DeliveryStatus,
+		"status":         "SENT",
+	})
 }
 
 func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
@@ -1204,16 +1300,39 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 		meta["pendingAction"] = pending
 		mb, _ := json.Marshal(meta)
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
+		if a.Hub != nil {
+			a.Hub.Emit("conversation:updated", map[string]any{
+				"conversationId": ac.ID,
+				"updatedNotes":   []map[string]any{{"id": noteMsgID, "metadata": meta}},
+			})
+		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "actionStatus": "CANCELLED"})
 		return
 	}
 
 	selectedID := strings.TrimSpace(anyToStr(ac.Body["selectedOptionId"]))
 	msgText := strings.TrimSpace(anyToStr(pending["messageText"]))
-	mediaURL := strings.TrimSpace(anyToStr(pending["mediaUrl"]))
-	mediaType := strings.ToUpper(strings.TrimSpace(anyToStr(pending["mediaType"])))
-	fileName := strings.TrimSpace(anyToStr(pending["fileName"]))
-	mimeType := strings.TrimSpace(anyToStr(pending["mimeType"]))
+	nestedAtt, _ := pending["attachment"].(map[string]any)
+	mediaID := ""
+	waMediaID := ""
+	mediaURL := ""
+	mediaType := ""
+	fileName := ""
+	mimeType := ""
+	if nestedAtt != nil {
+		mediaID = strings.TrimSpace(anyToStr(nestedAtt["mediaId"]))
+		waMediaID = strings.TrimSpace(anyToStr(nestedAtt["waMediaId"]))
+		mediaURL = firstNonEmptyStr(strings.TrimSpace(anyToStr(nestedAtt["url"])), strings.TrimSpace(anyToStr(nestedAtt["mediaUrl"])))
+		mediaType = strings.ToUpper(strings.TrimSpace(anyToStr(nestedAtt["mediaType"])))
+		fileName = strings.TrimSpace(anyToStr(nestedAtt["fileName"]))
+		mimeType = strings.TrimSpace(anyToStr(nestedAtt["mimeType"]))
+	}
+	mediaID = firstNonEmptyStr(mediaID, strings.TrimSpace(anyToStr(pending["mediaId"])))
+	waMediaID = firstNonEmptyStr(waMediaID, strings.TrimSpace(anyToStr(pending["waMediaId"])))
+	mediaURL = firstNonEmptyStr(mediaURL, strings.TrimSpace(anyToStr(pending["mediaUrl"])))
+	mediaType = firstNonEmptyStr(mediaType, strings.ToUpper(strings.TrimSpace(anyToStr(pending["mediaType"]))))
+	fileName = firstNonEmptyStr(fileName, strings.TrimSpace(anyToStr(pending["fileName"])))
+	mimeType = firstNonEmptyStr(mimeType, strings.TrimSpace(anyToStr(pending["mimeType"])))
 
 	if opts, ok := pending["candidateOptions"].([]any); ok && selectedID != "" {
 		for _, item := range opts {
@@ -1221,6 +1340,8 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 				msgText = firstNonEmptyStr(strings.TrimSpace(anyToStr(om["messageText"])), msgText)
 				if u := strings.TrimSpace(anyToStr(om["mediaUrl"])); u != "" {
 					mediaURL = u
+					mediaID = firstNonEmptyStr(strings.TrimSpace(anyToStr(om["mediaId"])), mediaID)
+					waMediaID = firstNonEmptyStr(strings.TrimSpace(anyToStr(om["waMediaId"])), waMediaID)
 					mediaType = strings.ToUpper(firstNonEmptyStr(anyToStr(om["mediaType"]), mediaType))
 					fileName = firstNonEmptyStr(anyToStr(om["fileName"]), fileName)
 					mimeType = firstNonEmptyStr(anyToStr(om["mimeType"]), mimeType)
@@ -1230,16 +1351,44 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 		}
 	}
 
+	forceSandbox, _ := ac.Body["forceSandbox"].(bool)
+	hasAttachment := (mediaURL != "" || waMediaID != "" || mediaID != "") &&
+		(mediaType == "IMAGE" || mediaType == "VIDEO" || mediaType == "DOCUMENT" || mediaType == "AUDIO")
+	if hasAttachment && !forceSandbox {
+		resolvedWaID, canLive := ensureMetaWaMediaIDForLocalPG(ctx, a, waMediaID, mediaID, mediaURL, mimeType, fileName)
+		if !canLive {
+			errTxt := "Could not upload this file to WhatsApp. Please re-upload or choose an approved file and try again."
+			pending["status"] = "FAILED"
+			pending["error"] = errTxt
+			meta["pendingAction"] = pending
+			mb, _ := json.Marshal(meta)
+			_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
+			runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": errTxt})
+			return
+		}
+		if resolvedWaID != "" {
+			waMediaID = resolvedWaID
+		}
+	} else if !hasAttachment {
+		mediaURL = ""
+		mediaType = ""
+	}
+
+	replyToWaID := anyToStr(pending["replyToWaMessageId"])
 	sendRes := sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
-		ToPhone:   ac.Conv.CustomerPhone,
-		BodyText:  firstNonEmptyStr(formatWhatsAppOutboundTextGo(msgText), "Shared update"),
-		MediaType: mediaType,
-		MediaURL:  mediaURL,
-		FileName:  fileName,
-		MimeType:  mimeType,
+		ToPhone:        ac.Conv.CustomerPhone,
+		BodyText:       firstNonEmptyStr(formatWhatsAppOutboundTextGo(msgText), "Shared update"),
+		MediaType:      mediaType,
+		MediaID:        waMediaID,
+		MediaURL:       mediaURL,
+		FileName:       fileName,
+		MimeType:       mimeType,
+		ReplyToWaMsgID: replyToWaID,
+		ForceSandbox:   forceSandbox,
 	})
 	if !sendRes.Ok {
 		pending["status"] = "FAILED"
+		pending["error"] = firstNonEmptyStr(sendRes.Error, "Action failed.")
 		meta["pendingAction"] = pending
 		mb, _ := json.Marshal(meta)
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
@@ -1249,17 +1398,83 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 
 	outMsgID := randomHexID("msg_", 4)
 	outMsgType := "TEXT"
-	if mediaURL != "" && (mediaType == "IMAGE" || mediaType == "VIDEO" || mediaType == "DOCUMENT" || mediaType == "AUDIO") {
+	if hasAttachment {
 		outMsgType = mediaType
 	}
+	outBody := firstNonEmptyStr(formatWhatsAppOutboundTextGo(msgText), func() string {
+		if fileName != "" {
+			return "[Document] " + fileName
+		}
+		return "[" + outMsgType + "]"
+	}())
+	outMeta := map[string]any{}
+	if hasAttachment {
+		outMeta["mediaType"] = mediaType
+		if mediaURL != "" {
+			outMeta["mediaUrl"] = mediaURL
+			if mediaType == "IMAGE" {
+				outMeta["imageUrl"] = mediaURL
+			}
+		}
+		if mediaID != "" {
+			outMeta["mediaId"] = mediaID
+		}
+		if waMediaID != "" {
+			outMeta["waMediaId"] = waMediaID
+		}
+		if fileName != "" {
+			outMeta["fileName"] = fileName
+			outMeta["filename"] = fileName
+		}
+		if mimeType != "" {
+			outMeta["mimeType"] = mimeType
+		}
+		outMeta["media"] = map[string]any{
+			"mediaId":     firstNonEmptyStr(mediaID, waMediaID),
+			"waMediaId":   waMediaID,
+			"mimeType":    mimeType,
+			"filename":    fileName,
+			"caption":     msgText,
+			"downloadUrl": mediaURL,
+		}
+	}
+	var outMetaArg *string
+	if len(outMeta) > 0 {
+		ob, _ := json.Marshal(outMeta)
+		s := string(ob)
+		outMetaArg = &s
+	}
+
 	_, _ = a.Pool.Exec(ctx, `
 		INSERT INTO conversations.messages (
 			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-			billing_category, body, wa_message_id, delivery_status, created_at
-		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, $5, 'FREE_CHAT', $6, $7, $8, $9)
-	`, outMsgID, ac.ID, ac.User.ID, ac.User.Name, outMsgType, msgText, sendRes.WaMessageID, sendRes.DeliveryStatus, ac.NowISO)
+			billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
+		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, $5, 'FREE_CHAT', $6, $7, $8, $9, $10)
+	`, outMsgID, ac.ID, ac.User.ID, ac.User.Name, outMsgType, outBody, outMetaArg, sendRes.WaMessageID, sendRes.DeliveryStatus, ac.NowISO)
+
+	previewConfirmed := reOpsGSTUpper.ReplaceAllString(outBody, " ")
+	if len(previewConfirmed) > 140 {
+		previewConfirmed = previewConfirmed[:140]
+	}
+	_, _ = a.Pool.Exec(ctx, `
+		UPDATE conversations.conversations
+		SET status = 'ASSIGNED',
+		    assigned_staff_id = CASE WHEN assigned_staff_id IS NULL OR assigned_staff_id = 'ACRIO' THEN $1 ELSE assigned_staff_id END,
+		    assigned_staff_name = CASE WHEN assigned_staff_id IS NULL OR assigned_staff_id = 'ACRIO' THEN $2 ELSE assigned_staff_name END,
+		    assigned_team_id = CASE WHEN assigned_team_id IS NULL THEN 'team_sales' ELSE assigned_team_id END,
+		    assigned_team_name = CASE WHEN assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)' THEN 'Sales Team' ELSE assigned_team_name END,
+		    waiting_since = NULL,
+		    unread_count = 0,
+		    escalation_level = 'P0',
+		    last_message_preview = $3,
+		    last_message_at = $4,
+		    last_message_direction = 'OUTBOUND',
+		    last_message_status = $5
+		WHERE id = $6
+	`, ac.User.ID, ac.User.Name, previewConfirmed, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
 
 	pending["status"] = "CONFIRMED"
+	delete(pending, "error")
 	pending["decidedByStaffName"] = ac.User.Name
 	pending["decidedAt"] = ac.NowISO
 	pending["sentMessageId"] = outMsgID
@@ -1267,6 +1482,29 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 	mb, _ := json.Marshal(meta)
 	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
 
+	updatedNotes := []map[string]any{{"id": noteMsgID, "metadata": meta}}
+	if srcNoteID := strings.TrimSpace(anyToStr(pending["sourceNoteId"])); srcNoteID != "" {
+		var srcRaw *string
+		if a.Pool.QueryRow(ctx, `SELECT metadata_json FROM conversations.messages WHERE id = $1 AND conversation_id = $2 LIMIT 1`, srcNoteID, ac.ID).Scan(&srcRaw) == nil && srcRaw != nil {
+			srcMeta := map[string]any{}
+			if json.Unmarshal([]byte(*srcRaw), &srcMeta) == nil {
+				acc, _ := srcMeta["accidentalCustomerReply"].(map[string]any)
+				if acc == nil {
+					acc = map[string]any{"detected": true}
+				}
+				acc["status"] = "CONFIRMED"
+				acc["sentMessageId"] = outMsgID
+				acc["sentByStaffName"] = ac.User.Name
+				acc["sentAt"] = ac.NowISO
+				srcMeta["accidentalCustomerReply"] = acc
+				sb, _ := json.Marshal(srcMeta)
+				_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(sb), srcNoteID)
+				updatedNotes = append(updatedNotes, map[string]any{"id": srcNoteID, "metadata": srcMeta})
+			}
+		}
+	}
+
+	invalidateOperationalReadCachesPG(a)
 	if a.Hub != nil {
 		a.Hub.Emit("message:new", map[string]any{
 			"conversationId": ac.ID,
@@ -1274,7 +1512,11 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 			"waMessageId":    sendRes.WaMessageID,
 			"deliveryStatus": sendRes.DeliveryStatus,
 			"senderName":     ac.User.Name,
-			"text":           msgText,
+			"text":           outBody,
+		})
+		a.Hub.Emit("conversation:updated", map[string]any{
+			"conversationId": ac.ID,
+			"updatedNotes":   updatedNotes,
 		})
 	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1318,11 +1560,15 @@ func handleConvAttachCompanyDocToNotePG(ctx context.Context, a *runtime.App, w h
 			Slug:      slug,
 			Title:     title,
 			Category:  "COMPLIANCE",
+			DocNumber: anyToStr(body["docNumber"]),
+			MediaID:   anyToStr(body["mediaId"]),
+			WaMediaID: anyToStr(body["waMediaId"]),
 			MediaURL:  mURL,
 			MediaType: mt,
 			FileName:  anyToStr(body["fileName"]),
 			MimeType:  firstNonEmptyStr(anyToStr(body["mimeType"]), "application/pdf"),
 		}
+		invalidateMediaLibraryCache()
 	}
 
 	if matched == nil {
@@ -1339,23 +1585,59 @@ func handleConvAttachCompanyDocToNotePG(ctx context.Context, a *runtime.App, w h
 	if metaRaw != nil && strings.TrimSpace(*metaRaw) != "" {
 		_ = json.Unmarshal([]byte(*metaRaw), &meta)
 	}
+	custLabel := firstNonEmptyStr(ac.Conv.CustomerName, "Customer")
+	defaultMsg := fmt.Sprintf("Please find attached our *%s* for your reference. Let us know if you need anything else.", matched.Title)
+	if missing, ok := meta["missingCompanyDoc"].(map[string]any); ok && missing != nil {
+		if dm := strings.TrimSpace(anyToStr(missing["defaultMessageText"])); dm != "" {
+			defaultMsg = dm
+		}
+		missing["status"] = "RESOLVED"
+		missing["uploadedDocId"] = matched.ID
+		meta["missingCompanyDoc"] = missing
+	}
+	delete(meta, "suggestedReply")
+
 	pending := map[string]any{
-		"id":                 randomHexID("pact_doc_", 4),
-		"status":             "PENDING_CONFIRMATION",
-		"type":               "send_company_document",
-		"title":              "Share " + matched.Title,
-		"mediaUrl":           matched.MediaURL,
-		"mediaType":          matched.MediaType,
-		"fileName":           matched.FileName,
-		"mimeType":           matched.MimeType,
-		"messageText":        "Please find attached our " + matched.Title + ".",
-		"requestedByStaffId": ac.User.ID,
+		"id":              randomHexID("pact_doc_", 4),
+		"status":          "PENDING_CONFIRMATION",
+		"type":            "send_customer_reply",
+		"title":           fmt.Sprintf("Share %s with %s", matched.Title, custLabel),
+		"messageText":     defaultMsg,
+		"companyDocId":    matched.ID,
+		"companyDocTitle": matched.Title,
+		"docNumber":       matched.DocNumber,
+		"attachment": map[string]any{
+			"mediaId":   matched.MediaID,
+			"waMediaId": matched.WaMediaID,
+			"mediaType": matched.MediaType,
+			"url":       matched.MediaURL,
+			"fileName":  matched.FileName,
+			"mimeType":  matched.MimeType,
+		},
+		"mediaUrl":             matched.MediaURL,
+		"mediaType":            matched.MediaType,
+		"fileName":             matched.FileName,
+		"mimeType":             matched.MimeType,
+		"requestedByStaffId":   ac.User.ID,
 		"requestedByStaffName": ac.User.Name,
-		"createdAt":          ac.NowISO,
+		"createdAt":            ac.NowISO,
 	}
 	meta["pendingAction"] = pending
 	mb, _ := json.Marshal(meta)
-	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
+	updatedBody := fmt.Sprintf("@%s Saved *%s* (`%s`) to Company Documents.\n\nReady to share it with *%s* on WhatsApp. Click *Confirm & Share with Client* below (or reply *@ACRIO confirm*).", ac.User.Name, matched.Title, firstNonEmptyStr(matched.FileName, matched.Title), custLabel)
+	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET body = $1, metadata_json = $2 WHERE id = $3`, updatedBody, string(mb), noteMsgID)
+
+	invalidateOperationalReadCachesPG(a)
+	if a.Hub != nil {
+		a.Hub.Emit("conversation:updated", map[string]any{
+			"conversationId": ac.ID,
+			"updatedNotes": []map[string]any{{
+				"id":       noteMsgID,
+				"metadata": meta,
+				"body":     updatedBody,
+			}},
+		})
+	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,

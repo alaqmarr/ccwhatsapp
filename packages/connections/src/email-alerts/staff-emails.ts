@@ -211,7 +211,10 @@ export async function sendStaffAlertEmail(params: {
   ctaLabel?: string;
   dispatchType: "STAFF_MENTION" | "STAFF_CALLBACK";
 }): Promise<{ ok: boolean; via: string; error?: string }> {
-  if (process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1") {
+  if (
+    process.env.WHATSAPP_FORCE_SANDBOX === "1" ||
+    process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1"
+  ) {
     return { ok: true, via: "sandbox_test_skip" };
   }
   await ensureDatabasesBootstrapped();

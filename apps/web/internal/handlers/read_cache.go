@@ -267,6 +267,41 @@ func invalidateOperationalReadCachesPG(a *runtime.App) {
 	invalidateMarketingCachePG(a)
 }
 
+func init() {
+	runtime.RegisterExternalEventInvalidator(func(a *runtime.App, eventType string) {
+		switch eventType {
+		case "message:new", "note:new", "conversation:updated", "conversation:assigned", "conversation:escalated", "chat:escalated", "conversation:resolved", "message:status", "task:updated", "callback:new", "call_queue:updated":
+			invalidateDashboardCachePG(a)
+			invalidateConversationDrawerCachePG(a)
+		case "order:updated", "quotation:updated":
+			invalidateOrdersCachePG(a)
+			invalidateAnalyticsCachePG(a)
+			invalidateDashboardCachePG(a)
+			invalidateConversationDrawerCachePG(a)
+		case "enquiry:updated":
+			invalidateEnquiriesCachePG(a)
+		case "justdial:updated":
+			invalidateJustdialCachePG(a)
+		case "broadcast:progress", "template:updated":
+			invalidateMarketingCachePG(a)
+		case "staff:approval_changed", "staff:availability_changed":
+			invalidateStaffCachePG(a)
+			invalidateTeamsCachePG(a)
+			if a != nil {
+				a.InvalidateTeamMapCache()
+			}
+		case "settings:updated":
+			if a != nil {
+				a.InvalidateFacebookConfigCache()
+			}
+			invalidateStaffCachePG(a)
+			invalidateTeamsCachePG(a)
+		case "ai:training_updated":
+			invalidateMediaLibraryCache()
+		}
+	})
+}
+
 func listCachedTeamsSimplePG(ctx context.Context, a *runtime.App) []map[string]any {
 	if a == nil || a.Pool == nil {
 		return []map[string]any{}

@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import DashboardLoading from "./loading";
 import { DashboardDataBoundary } from "./DashboardDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -22,9 +21,5 @@ export default async function DashboardRootPage() {
     redirect("/onboarding");
   }
 
-  return (
-    <Suspense fallback={<DashboardLoading />}>
-      <DashboardDataBoundary user={user} />
-    </Suspense>
-  );
+  return <DashboardDataBoundary user={user} />;
 }

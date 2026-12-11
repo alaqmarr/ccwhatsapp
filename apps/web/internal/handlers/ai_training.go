@@ -383,14 +383,71 @@ func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 			TokenUsage:             tokenUsage,
 		})
 
+		priorState, _ := body["state"].(map[string]any)
+		var prevProduct string
+		var prodHistory []string
+		var turnsCount int64
+		if priorState != nil {
+			prevProduct = strings.TrimSpace(jdCleanStr(priorState["activeProduct"], 200))
+			if rawHist, ok := priorState["productHistory"].([]any); ok {
+				for _, h := range rawHist {
+					if hs := strings.TrimSpace(jdCleanStr(h, 200)); hs != "" {
+						prodHistory = append(prodHistory, hs)
+					}
+				}
+			}
+			if tc, ok := priorState["turnsCount"].(float64); ok && tc > 0 {
+				turnsCount = int64(tc)
+			}
+		}
+		activeProduct := prevProduct
+		if len(matchedCatalog) > 0 {
+			activeProduct = firstNonEmptyStr(cleanDisplayProductNameGo(matchedCatalog[0].Name), matchedCatalog[0].Slug)
+			already := false
+			for _, h := range prodHistory {
+				if h == activeProduct {
+					already = true
+					break
+				}
+			}
+			if !already && activeProduct != "" {
+				prodHistory = append(prodHistory, activeProduct)
+			}
+		}
+		if prodHistory == nil {
+			prodHistory = []string{}
+		}
+		smartCategory := "General Enquiry"
+		needsHandoff := false
+		lowQ := strings.ToLower(latestQ)
+		if strings.Contains(lowQ, "order") || strings.Contains(lowQ, "tracking") || strings.Contains(lowQ, "dispatch") {
+			smartCategory = "Order & Dispatch"
+		} else if len(matchedCatalog) > 0 {
+			smartCategory = firstNonEmptyStr(matchedCatalog[0].BrandLabel, "Product Enquiry")
+		} else {
+			needsHandoff = strings.Contains(lowQ, "custom") || strings.Contains(lowQ, "quote") || strings.Contains(lowQ, "price") || strings.Contains(lowQ, "bulk") || strings.Contains(lowQ, "callback")
+		}
+		var activeProdPtr *string
+		if activeProduct != "" {
+			activeProdPtr = &activeProduct
+		}
+		nextState := map[string]any{
+			"activeProduct":  activeProdPtr,
+			"productHistory": prodHistory,
+			"turnsCount":     turnsCount + 1,
+		}
+
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok": true,
 			"result": map[string]any{
-				"replyText":       replyText,
-				"matchedRules":    len(rules),
-				"matchedExamples": len(examples),
-				"matchedProducts": matchedCatalog,
-				"outcomeSource":   outSrc,
+				"replyText":         replyText,
+				"needsHumanHandoff": needsHandoff,
+				"smartCategory":     smartCategory,
+				"nextState":         nextState,
+				"matchedRules":      len(rules),
+				"matchedExamples":   len(examples),
+				"matchedProducts":   matchedCatalog,
+				"outcomeSource":     outSrc,
 			},
 		})
 		return
@@ -401,6 +458,10 @@ func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 		strings.ToUpper(user.Role) == "STAFF"
 	if !canManage {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied."})
+		return
+	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
 

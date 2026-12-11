@@ -305,6 +305,9 @@ async function runAcrioAutonomousTurnCore(
       recentMessages: history,
       currentInboundText: rawText,
     });
+    if (activeAdReferral) {
+      cbState.lastAdReferral = activeAdReferral;
+    }
     await saveConversationAiState(params.conversationId, cbState);
     return {
       needsHumanHandoff: false,
@@ -328,9 +331,7 @@ async function runAcrioAutonomousTurnCore(
     if (!convState.primaryProductQuery && adTextProbe) {
       convState.primaryProductQuery = adTextProbe.slice(0, 140);
     }
-    if (!hasTurnExplicitProductOrNoun && activeAdReferral.sourceUrl) {
-      await saveConversationAiState(params.conversationId, convState);
-    } else if (params.adReferral) {
+    if (params.adReferral || (!hasTurnExplicitProductOrNoun && activeAdReferral.sourceUrl)) {
       await saveConversationAiState(params.conversationId, convState);
     }
   }
@@ -541,17 +542,37 @@ async function runAcrioAutonomousTurnCore(
         })
       : null;
 
-  const podiumSubCategoriesText =
-    intentInfo.intent === "CATEGORY_OVERVIEW"
-      ? [
-          `Here are the *4 sub-categories* under our *Acrylic Podiums & Pulpits* range:`,
-          `1. *Essential Podiums*${hidePricesActive ? "" : " (₹7,150 to ₹23,650)"}: Compact, lightweight single and double pillar podiums ideal for classrooms, offices, and daily seminars (such as *CCP057S*, *CCP054*, *CCP057*, *CCP060*).`,
-          `2. *Classic Signature Podiums*${hidePricesActive ? "" : " (₹19,250 to ₹28,600)"}: Wide-stage auditoria and church pulpits with generous reading tops and front logo panels (such as *CCP065*, *CCP055*, *CCP061*, *CCP064*).`,
-          `3. *Premium Podiums*${hidePricesActive ? "" : " (₹28,600 to ₹55,000)"}: Heavy-duty executive, motorized/height-adjustable, LED-lit, and acrylic-plus-wood flagship lecterns (such as *CCP074*, *CCP084*, *CCP094*, *CCP111*).`,
-          `4. *Custom-Built Podiums*: Made-to-order stage lecterns crafted to your exact dimensions, tint, LED backlighting, and institution crest.`,
-          `\nReply with *1*, *2*, *3*, or *4* (or tell me your venue type) to see the top models in that category!`,
-        ].join("\n")
-      : "";
+  const podiumSubCategoriesText = (() => {
+    if (intentInfo.intent !== "CATEGORY_OVERVIEW") return "";
+    const podiumPrices = allItems
+      .filter(
+        (i) =>
+          i.brand === "CLASSIC_CONCEPTS" &&
+          typeof i.basePrice === "number" &&
+          i.basePrice > 0 &&
+          /\b(?:podium|lectern|pulpit)\b/i.test(`${i.name} ${i.categoryName}`)
+      )
+      .sort((a, b) => Number(a.basePrice || 0) - Number(b.basePrice || 0));
+    const fmt = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+    const tierSpan = (slice: typeof podiumPrices) => {
+      if (hidePricesActive || slice.length === 0) return "";
+      const minP = Number(slice[0].basePrice || 0);
+      const maxP = Number(slice[slice.length - 1].basePrice || 0);
+      return minP === maxP ? ` (${fmt(minP)})` : ` (${fmt(minP)} to ${fmt(maxP)})`;
+    };
+    const third = Math.max(1, Math.floor(podiumPrices.length / 3));
+    const lowSlice = podiumPrices.slice(0, third);
+    const midSlice = podiumPrices.slice(third, third * 2);
+    const highSlice = podiumPrices.slice(third * 2);
+    return [
+      `Here are the *4 sub-categories* under our *Acrylic Podiums & Pulpits* range:`,
+      `1. *Essential Podiums*${tierSpan(lowSlice)}: Compact, lightweight single and double pillar podiums ideal for classrooms, offices, and daily seminars.`,
+      `2. *Classic Signature Podiums*${tierSpan(midSlice)}: Wide-stage auditoria and church pulpits with generous reading tops and front logo panels.`,
+      `3. *Premium Podiums*${tierSpan(highSlice)}: Heavy-duty executive, motorized/height-adjustable, LED-lit, and acrylic-plus-wood flagship lecterns.`,
+      `4. *Custom-Built Podiums*: Made-to-order stage lecterns crafted to your exact dimensions, tint, LED backlighting, and institution crest.`,
+      `\nReply with *1*, *2*, *3*, or *4* (or tell me your venue type) to see the top models in that category!`,
+    ].join("\n");
+  })();
 
   let needsSalesTeamPing = Boolean(projectPlan.needsSalesTeamPing);
   let salesTeamPingNote = projectPlan.needsSalesTeamPing

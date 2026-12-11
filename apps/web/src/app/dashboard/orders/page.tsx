@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import OrdersLoading from "./loading";
 import { OrdersDataBoundary } from "./OrdersDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function OrdersDashboardPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<OrdersLoading />}>
-      <OrdersDataBoundary userRole={user.role} />
-    </Suspense>
-  );
+  return <OrdersDataBoundary userRole={user.role} />;
 }

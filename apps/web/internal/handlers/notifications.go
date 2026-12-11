@@ -169,12 +169,15 @@ func HandleNotificationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	switch action {
 	case "archive", "unarchive":
 		affected := archiveNotificationsPG(a, r, user.ID, body.IDs, action == "unarchive")
+		invalidateDashboardCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "affected": affected})
 	case "delete":
 		deleted := deleteNotificationsPG(a, r, user.ID, body.IDs, normalizeNotifScope(body.Scope))
+		invalidateDashboardCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 	default:
 		affected := markNotificationsReadPG(a, r, user.ID, body.IDs)
+		invalidateDashboardCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "affected": affected})
 	}
 }
@@ -195,9 +198,11 @@ func HandleNotificationsPATCH(a *runtime.App, w http.ResponseWriter, r *http.Req
 	switch action {
 	case "archive", "unarchive":
 		affected := archiveNotificationsPG(a, r, user.ID, body.IDs, action == "unarchive")
+		invalidateDashboardCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "affected": affected})
 	case "mark_read":
 		affected := markNotificationsReadPG(a, r, user.ID, body.IDs)
+		invalidateDashboardCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "affected": affected})
 	default:
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
@@ -231,6 +236,7 @@ func HandleNotificationsDELETE(a *runtime.App, w http.ResponseWriter, r *http.Re
 		scopeRaw = r.URL.Query().Get("scope")
 	}
 	deleted := deleteNotificationsPG(a, r, user.ID, ids, normalizeNotifScope(scopeRaw))
+	invalidateDashboardCachePG(a)
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }
 

@@ -86,6 +86,7 @@ export function AppShell({
   const wasMobileNavOpenRef = useRef(false);
   const quickJumpOpenRef = useRef(quickJumpOpen);
   quickJumpOpenRef.current = quickJumpOpen;
+  const lastPrefetchedRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     if (user.status !== "ACTIVE" || user.role === "CLIENT") return;
@@ -373,10 +374,13 @@ export function AppShell({
   const prefetchRoute = useCallback(
     (href: string) => {
       if (!href || href === pathname) return;
-      router.prefetch(href);
+      const now = Date.now();
+      const prev = lastPrefetchedRef.current.get(href) ?? 0;
+      if (now - prev < 15_000) return;
+      lastPrefetchedRef.current.set(href, now);
       prefetchDashboardRouteData(queryClient, href);
     },
-    [pathname, queryClient, router]
+    [pathname, queryClient]
   );
 
   const renderSidebarContent = (compactRail: boolean) => {
@@ -552,8 +556,6 @@ export function AppShell({
                   : pinnedInbox.label
               }
               onMouseEnter={() => prefetchRoute(pinnedInbox.href)}
-              onPointerDown={() => prefetchRoute(pinnedInbox.href)}
-              onFocus={() => prefetchRoute(pinnedInbox.href)}
               onClick={() => {
                 setMobileNavOpen(false);
                 if (pathname !== pinnedInbox.href) {
@@ -654,8 +656,6 @@ export function AppShell({
                             : undefined
                         }
                         onMouseEnter={() => prefetchRoute(item.href)}
-                        onPointerDown={() => prefetchRoute(item.href)}
-                        onFocus={() => prefetchRoute(item.href)}
                         onClick={() => {
                           setMobileNavOpen(false);
                           if (pathname !== item.href) {
@@ -839,8 +839,6 @@ export function AppShell({
               <Link
                 href="/dashboard/inbox"
                 onMouseEnter={() => prefetchRoute("/dashboard/inbox")}
-                onPointerDown={() => prefetchRoute("/dashboard/inbox")}
-                onFocus={() => prefetchRoute("/dashboard/inbox")}
                 className="min-h-11 inline-flex items-center px-3 py-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Chats

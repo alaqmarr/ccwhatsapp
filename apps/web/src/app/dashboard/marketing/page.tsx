@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import MarketingLoading from "./loading";
 import { MarketingDataBoundary } from "./MarketingDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function MarketingAndLinksPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<MarketingLoading />}>
-      <MarketingDataBoundary user={user} />
-    </Suspense>
-  );
+  return <MarketingDataBoundary user={user} />;
 }

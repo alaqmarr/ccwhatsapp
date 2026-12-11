@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"ccwhatsapp-web/internal/runtime"
@@ -65,7 +67,11 @@ func isWhatsAppServiceWindowOpenGo(windowExpiresAt *string, now time.Time) bool 
 
 func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhatsAppCloudMessageInput) sendWhatsAppCloudMessageResult {
 	fbCfg := a.GetFacebookConfig(ctx)
-	useSandbox := in.ForceSandbox || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox)
+	useSandbox := in.ForceSandbox ||
+		testing.Testing() ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX") == "1" ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS") == "1" ||
+		(a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test"))
 	mode := fbCfg.Mode
 	if useSandbox || mode == "" {
 		mode = "SANDBOX_SIMULATOR"

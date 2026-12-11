@@ -313,6 +313,7 @@ export async function uploadMediaToMetaCloud(params: {
   const cfg = await loadMetaWhatsAppSetupConfig();
   const useSandbox =
     Boolean(params.forceSandbox) ||
+    process.env.WHATSAPP_FORCE_SANDBOX === "1" ||
     process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1";
   const mode = useSandbox
     ? "SANDBOX_SIMULATOR"
@@ -521,6 +522,73 @@ async function writeLocalCachedMedia(params: {
   }
 }
 
+/**
+ * Downloads an expiring Click-to-WhatsApp Meta CDN ad thumbnail/image and saves it
+ * into local vault storage (`local_ad_<sha1>`) so `/api/media/...` serves it reliably.
+ */
+export async function downloadExternalAdThumbnailToDisk(params: {
+  sourceUrl: string;
+  adSourceId?: string;
+}): Promise<{ ok: boolean; mediaId?: string; localUrl?: string }> {
+  const rawUrl = String(params.sourceUrl || "").trim();
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    return { ok: false };
+  }
+  const hash = crypto
+    .createHash("sha1")
+    .update(`${params.adSourceId || ""}|${rawUrl}`)
+    .digest("hex")
+    .slice(0, 16);
+  const mediaId = `local_ad_${hash}`;
+
+  const existing = await readLocalCachedMedia(mediaId);
+  if (existing && existing.buffer.byteLength > 0) {
+    return { ok: true, mediaId, localUrl: `/api/media/${mediaId}` };
+  }
+
+  try {
+    const res = await fetch(rawUrl, {
+      method: "GET",
+      headers: {
+        "User-Agent": "ccwhatsapp/1.0",
+        Accept: "image/*,*/*;q=0.8",
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      return { ok: false };
+    }
+    const contentType = String(res.headers.get("content-type") || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > 10 * 1024 * 1024) {
+      return { ok: false };
+    }
+    const resolved = detectCanonicalFileMimeAndExt(
+      contentType || "image/jpeg",
+      "",
+      buf
+    );
+    if (!resolved.mimeType.startsWith("image/")) {
+      return { ok: false };
+    }
+    const fileName = `${mediaId}.${resolved.extension || "jpg"}`;
+    await writeLocalCachedMedia({
+      mediaId,
+      fileName,
+      mimeType: resolved.mimeType,
+      buffer: buf,
+      sourceLabel: params.adSourceId ? `Meta Ad ${params.adSourceId}` : "Meta Ad Creative",
+    });
+    return { ok: true, mediaId, localUrl: `/api/media/${mediaId}` };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function downloadAndPersistMetaMediaToDisk(params: {
   mediaId: string;
   customerPhone?: string;
@@ -569,6 +637,7 @@ export async function downloadAndPersistMetaMediaToDisk(params: {
 
   const cfg = await loadMetaWhatsAppSetupConfig();
   const mode =
+    process.env.WHATSAPP_FORCE_SANDBOX === "1" ||
     process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1"
       ? "SANDBOX_SIMULATOR"
       : String(cfg.mode || "SANDBOX_SIMULATOR");
@@ -658,7 +727,9 @@ export async function prepareInboundMediaForForward(params: {
   const baseMime = String(params.mimeType || "").split(";")[0].trim() || "application/octet-stream";
 
   const cfg = await loadMetaWhatsAppSetupConfig();
-  const useSandbox = process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1";
+  const useSandbox =
+    process.env.WHATSAPP_FORCE_SANDBOX === "1" ||
+    process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1";
   const live = !useSandbox && String(cfg.mode || "") === "LIVE_META_CLOUD";
   const accessToken = String(cfg.systemUserAccessToken || "").trim();
   if (!live || !accessToken || mediaId.startsWith("sim_")) {

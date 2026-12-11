@@ -754,6 +754,7 @@ func HandleCompanyDocumentsPOST(a *runtime.App, w http.ResponseWriter, r *http.R
 		}
 	}
 
+	invalidateMediaLibraryCache()
 	if a.Hub != nil {
 		a.Hub.Emit("ai:training_updated", map[string]any{
 			"type": "company_document",
@@ -789,6 +790,7 @@ func HandleCompanyDocumentsDELETE(a *runtime.App, w http.ResponseWriter, r *http
 		return
 	}
 
+	invalidateMediaLibraryCache()
 	if a.Hub != nil {
 		a.Hub.Emit("ai:training_updated", map[string]any{
 			"type": "company_document_deleted",

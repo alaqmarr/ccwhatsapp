@@ -21,29 +21,58 @@ export interface ParsedAdReferral {
   sourceUrl: string;
   headline: string;
   body: string;
+  welcomeMessage?: string;
   mediaType?: string;
   imageUrl?: string;
   videoUrl?: string;
   thumbnailUrl?: string;
+  localThumbnailUrl?: string;
   ctwaClid?: string;
+  referredProduct?: {
+    catalogId?: string;
+    productRetailerId?: string;
+  };
   platformLabel: string;
 }
 
 export function extractAdReferral(msg: any): ParsedAdReferral | null {
-  const ref = msg?.referral;
-  if (!ref || typeof ref !== "object") return null;
+  const ref = msg?.referral && typeof msg.referral === "object" ? msg.referral : null;
+  const rawReferredProd =
+    msg?.context?.referred_product && typeof msg.context.referred_product === "object"
+      ? msg.context.referred_product
+      : null;
 
-  const sourceType = String(ref.source_type || "").trim();
-  const sourceId = String(ref.source_id || "").trim();
-  const sourceUrl = String(ref.source_url || "").trim();
-  const headline = String(ref.headline || "").trim();
-  const body = String(ref.body || "").trim();
-  const mediaType = String(ref.media_type || "").trim() || undefined;
-  const imageUrl = String(ref.image_url || "").trim() || undefined;
-  const videoUrl = String(ref.video_url || "").trim() || undefined;
-  const thumbnailUrl = String(ref.thumbnail_url || "").trim() || undefined;
-  const ctwaClid = String(ref.ctwa_clid || "").trim() || undefined;
+  if (!ref && !rawReferredProd) return null;
 
+  const sourceType = String(ref?.source_type || "").trim();
+  const sourceId = String(ref?.source_id || "").trim();
+  const sourceUrl = String(ref?.source_url || "").trim();
+  const headline = String(ref?.headline || "").trim();
+  const body = String(ref?.body || "").trim();
+  const welcomeMessage =
+    String(
+      ref?.welcome_message?.text ||
+        (typeof ref?.welcome_message === "string" ? ref.welcome_message : "") ||
+        ""
+    ).trim() || undefined;
+  const mediaType = String(ref?.media_type || "").trim() || undefined;
+  const imageUrl = String(ref?.image_url || "").trim() || undefined;
+  const videoUrl = String(ref?.video_url || "").trim() || undefined;
+  const thumbnailUrl = String(ref?.thumbnail_url || "").trim() || undefined;
+  const ctwaClid = String(ref?.ctwa_clid || "").trim() || undefined;
+
+  const catalogId = String(rawReferredProd?.catalog_id || "").trim() || undefined;
+  const productRetailerId =
+    String(rawReferredProd?.product_retailer_id || "").trim() || undefined;
+  const referredProduct =
+    catalogId || productRetailerId
+      ? {
+          ...(catalogId ? { catalogId } : {}),
+          ...(productRetailerId ? { productRetailerId } : {}),
+        }
+      : undefined;
+
+  const isKnownSourceType = /^(?:ad|post)$/i.test(sourceType);
   if (
     !headline &&
     !body &&
@@ -52,29 +81,38 @@ export function extractAdReferral(msg: any): ParsedAdReferral | null {
     !imageUrl &&
     !videoUrl &&
     !thumbnailUrl &&
-    !ctwaClid
+    !ctwaClid &&
+    !welcomeMessage &&
+    !referredProduct &&
+    !isKnownSourceType
   ) {
     return null;
   }
 
   let platformLabel = "Meta Ad";
-  if (/instagram\.com|ig\.me/i.test(sourceUrl)) {
+  if (/instagram\.com|ig\.me|instagr\.am/i.test(sourceUrl)) {
     platformLabel = "Instagram Ad";
-  } else if (/facebook\.com|fb\.me/i.test(sourceUrl)) {
+  } else if (/facebook\.com|fb\.me|fb\.com/i.test(sourceUrl)) {
     platformLabel = "Facebook Ad";
+  } else if (/^post$/i.test(sourceType)) {
+    platformLabel = "Meta Post";
+  } else if (referredProduct && !ref) {
+    platformLabel = "WhatsApp Catalog";
   }
 
   return {
-    sourceType: sourceType || "ad",
+    sourceType: sourceType || (referredProduct && !ref ? "catalog" : "ad"),
     sourceId,
     sourceUrl,
     headline,
     body,
+    ...(welcomeMessage ? { welcomeMessage } : {}),
     ...(mediaType ? { mediaType } : {}),
     ...(imageUrl ? { imageUrl } : {}),
     ...(videoUrl ? { videoUrl } : {}),
     ...(thumbnailUrl ? { thumbnailUrl } : {}),
     ...(ctwaClid ? { ctwaClid } : {}),
+    ...(referredProduct ? { referredProduct } : {}),
     platformLabel,
   };
 }
@@ -380,7 +418,11 @@ export function parseInboundMessageContent(msg: any): {
     const sysText = String(msg.system.body || msg.system.new_wa_id || "").trim();
     textBody = sysText ? `[WhatsApp Notice] ${sysText}` : "[WhatsApp System Notice]";
   } else if (rawType === "request_welcome") {
-    textBody = "[Customer opened WhatsApp chat]";
+    textBody =
+      adReferral?.welcomeMessage ||
+      (adReferral
+        ? `[Opened chat from ${adReferral.platformLabel}${adReferral.headline ? `: ${adReferral.headline}` : ""}]`
+        : "[Customer opened WhatsApp chat]");
   } else if (
     rawType === "contacts" &&
     Array.isArray(msg?.contacts) &&
@@ -417,8 +459,23 @@ export function parseInboundMessageContent(msg: any): {
       textBody = interactiveBody;
     } else if (fallbackBtn) {
       textBody = fallbackBtn;
-    } else if (referralHeadline || referralUrl) {
-      textBody = `[Ad Referral] ${[referralHeadline, referralUrl].filter(Boolean).join(" ")}`.trim();
+    } else if (adReferral) {
+      const refSummary = [
+        referralHeadline || adReferral.welcomeMessage,
+        referralUrl,
+        !referralHeadline && !referralUrl && adReferral.referredProduct?.productRetailerId
+          ? `Product ${adReferral.referredProduct.productRetailerId}`
+          : "",
+        !referralHeadline && !referralUrl && !adReferral.welcomeMessage && adReferral.sourceId
+          ? `Ad ID ${adReferral.sourceId}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      textBody = refSummary
+        ? `[Ad Referral] ${refSummary}`
+        : `[Clicked ${adReferral.platformLabel || "Meta Ad"}]`;
     } else {
       isUnsupportedMessage = true;
       unsupportedReason =

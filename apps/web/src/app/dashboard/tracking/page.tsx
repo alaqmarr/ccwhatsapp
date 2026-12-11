@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import TrackingLoading from "./loading";
 import { TrackingDataBoundary } from "./TrackingDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function OrderTrackingDashboardPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<TrackingLoading />}>
-      <TrackingDataBoundary />
-    </Suspense>
-  );
+  return <TrackingDataBoundary />;
 }

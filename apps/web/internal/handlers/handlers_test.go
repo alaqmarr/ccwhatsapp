@@ -1252,3 +1252,154 @@ func TestRound4ConfigSandboxAndNonBlockingFallbacks(t *testing.T) {
 		t.Fatalf("expected bounded non-blocking bridge health check, took %v", time.Since(bhStart))
 	}
 }
+
+func TestRound5CtwaAdsUploadSniffingAndDashboardContractRegressions(t *testing.T) {
+	// 1. maskProviderKey handles short/edge-case secrets safely without slicing out of bounds
+	if got := maskProviderKey(""); got != "" {
+		t.Fatalf("expected empty mask, got %q", got)
+	}
+	if got := maskProviderKey("ab"); got != "***" {
+		t.Fatalf("expected '***' for 2-char key, got %q", got)
+	}
+	if got := maskProviderKey("abcd"); got != "***" {
+		t.Fatalf("expected '***' for 4-char key, got %q", got)
+	}
+	if got := maskProviderKey("sk-ant-1234"); got != "sk-a..." {
+		t.Fatalf("expected 'sk-a...' for 11-char key, got %q", got)
+	}
+
+	// 2. ISO-BMFF ftyp brand sniffing distinguishes HEIC/AVIF/M4A from MP4 video
+	heicHdr := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c', 0x00, 0x00, 0x00, 0x00}
+	if mime, ext := detectCanonicalUploadMimeAndExt("application/octet-stream", "photo.heic", heicHdr); mime != "image/heic" || ext != "heic" {
+		t.Fatalf("expected image/heic + heic, got %q + %q", mime, ext)
+	}
+	avifHdr := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f', 0x00, 0x00, 0x00, 0x00}
+	if mime, ext := detectCanonicalUploadMimeAndExt("application/octet-stream", "img.avif", avifHdr); mime != "image/avif" || ext != "avif" {
+		t.Fatalf("expected image/avif + avif, got %q + %q", mime, ext)
+	}
+	m4aHdr := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'M', '4', 'A', ' ', 0x00, 0x00, 0x00, 0x00}
+	if mime, ext := detectCanonicalUploadMimeAndExt("application/octet-stream", "clip.m4a", m4aHdr); mime != "audio/mp4" || ext != "m4a" {
+		t.Fatalf("expected audio/mp4 + m4a, got %q + %q", mime, ext)
+	}
+	mp4Hdr := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x00, 0x00}
+	if mime, ext := detectCanonicalUploadMimeAndExt("application/octet-stream", "clip.mp4", mp4Hdr); mime != "video/mp4" || ext != "mp4" {
+		t.Fatalf("expected video/mp4 + mp4, got %q + %q", mime, ext)
+	}
+
+	// 3. liveAnthropicActualCostsSnapshot JSON uses camelCase matching DevProfitTab.tsx
+	wsName := "Classic Concepts"
+	snap := liveAnthropicActualCostsSnapshot{
+		Configured:        true,
+		WorkspaceName:     &wsName,
+		WorkspaceSpendUsd: 1.25,
+		BaseInr:           116.75,
+		GstInr:            21.02,
+		TotalWithGstInr:   137.77,
+		ClientKeyUsd:      1.0,
+		AdminKeyUsd:       0.25,
+	}
+	snapBytes, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal snapshot failed: %v", err)
+	}
+	var snapMap map[string]any
+	_ = json.Unmarshal(snapBytes, &snapMap)
+	for _, key := range []string{"configured", "workspaceName", "workspaceSpendUsd", "baseInr", "gstInr", "totalWithGstInr", "clientKeyUsd", "adminKeyUsd"} {
+		if _, ok := snapMap[key]; !ok {
+			t.Fatalf("expected camelCase key %q in snapshot JSON: %s", key, string(snapBytes))
+		}
+	}
+
+	// 4. Nil pool returns 503 instead of incomplete 200 on read endpoints
+	app := newStubApp(t)
+	app.Cfg.WhatsAppForceSandbox = true
+	dashRec := httptest.NewRecorder()
+	HandleDashboardGET(app, dashRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dashboard", nil), "staff-tok"))
+	if dashRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on nil-pool /api/dashboard, got %d", dashRec.Code)
+	}
+	anaRec := httptest.NewRecorder()
+	HandleAnalyticsGET(app, anaRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/analytics?range=30d", nil), "staff-tok"))
+	if anaRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on nil-pool /api/analytics, got %d", anaRec.Code)
+	}
+	tmRec := httptest.NewRecorder()
+	HandleTeamsGET(app, tmRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/teams", nil), "staff-tok"))
+	if tmRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on nil-pool /api/teams, got %d", tmRec.Code)
+	}
+
+	// 5. Automations test_rule allows active STAFF while toggle requires automations:manage
+	testRuleReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/automations", bytes.NewBufferString(`{"action":"test_rule","sampleText":"Hello"}`)), "staff-tok")
+	testRuleRec := httptest.NewRecorder()
+	HandleAutomationsPOST(app, testRuleRec, testRuleReq)
+	if testRuleRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected STAFF test_rule to pass permission check and reach 503 nil-pool check, got %d: %s", testRuleRec.Code, testRuleRec.Body.String())
+	}
+	toggleReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/automations", bytes.NewBufferString(`{"action":"toggle","id":"auto_1","isEnabled":true}`)), "staff-tok")
+	toggleRec := httptest.NewRecorder()
+	HandleAutomationsPOST(app, toggleRec, toggleReq)
+	if toggleRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF automation toggle, got %d", toggleRec.Code)
+	}
+
+	// 6. ai-training simulate returns nextState, needsHumanHandoff, smartCategory
+	simReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"simulate","question":"Need custom acrylic podium price"}`)), "staff-tok")
+	simRec := httptest.NewRecorder()
+	HandleAiTrainingPOST(app, simRec, simReq)
+	if simRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for simulate, got %d: %s", simRec.Code, simRec.Body.String())
+	}
+	var simOut struct {
+		Ok     bool `json:"ok"`
+		Result struct {
+			ReplyText         string         `json:"replyText"`
+			NeedsHumanHandoff *bool          `json:"needsHumanHandoff"`
+			SmartCategory     string         `json:"smartCategory"`
+			NextState         map[string]any `json:"nextState"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal(simRec.Body.Bytes(), &simOut)
+	if !simOut.Ok || simOut.Result.NeedsHumanHandoff == nil || simOut.Result.SmartCategory == "" || simOut.Result.NextState == nil {
+		t.Fatalf("unexpected simulate result contract: %s", simRec.Body.String())
+	}
+	upsertNilReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_example","title":"T","customerQuestion":"Q","idealAnswer":"A"}`)), "staff-tok")
+	upsertNilRec := httptest.NewRecorder()
+	HandleAiTrainingPOST(app, upsertNilRec, upsertNilReq)
+	if upsertNilRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for nil-pool upsert_example, got %d", upsertNilRec.Code)
+	}
+}
+
+func TestTestingProcessForcesWhatsAppSandboxMode(t *testing.T) {
+	t.Setenv("WHATSAPP_FORCE_SANDBOX", "")
+	t.Setenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS", "")
+	t.Setenv("WHATSAPP_MODE", "LIVE_META_CLOUD")
+
+	app := &runtime.App{
+		Cfg: &config.Config{
+			WhatsAppForceSandbox: false,
+			NodeEnv:              "production",
+			WhatsAppMode:         "LIVE_META_CLOUD",
+		},
+	}
+
+	msgRes := sendWhatsAppCloudMessagePG(context.Background(), app, sendWhatsAppCloudMessageInput{
+		ToPhone:      "+919618443558",
+		BodyText:     "Sandbox regression check message",
+		ForceSandbox: false,
+	})
+	if !msgRes.Ok || msgRes.Mode != "SANDBOX_SIMULATOR" {
+		t.Fatalf("expected testing.Testing() to lock sendWhatsAppCloudMessagePG in SANDBOX_SIMULATOR, got %+v", msgRes)
+	}
+
+	tplRes := sendWhatsAppCloudTemplatePG(context.Background(), app, sendWhatsAppTemplateInput{
+		ToPhone:      "+919618443558",
+		TemplateName: "order_confirmed",
+		BodyText:     "Order update sandbox regression check",
+		ForceSandbox: false,
+	})
+	if !tplRes.Ok || tplRes.Mode != "SANDBOX_SIMULATOR" {
+		t.Fatalf("expected testing.Testing() to lock sendWhatsAppCloudTemplatePG in SANDBOX_SIMULATOR, got %+v", tplRes)
+	}
+}

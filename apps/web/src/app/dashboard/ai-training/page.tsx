@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import AiTrainingLoading from "./loading";
 import { AiTrainingDataBoundary } from "./AiTrainingDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function AiTrainingPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<AiTrainingLoading />}>
-      <AiTrainingDataBoundary user={user} />
-    </Suspense>
-  );
+  return <AiTrainingDataBoundary user={user} />;
 }

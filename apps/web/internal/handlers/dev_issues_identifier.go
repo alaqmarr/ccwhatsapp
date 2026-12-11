@@ -657,6 +657,8 @@ func executeAcrioEcosystemAutoFixPG(ctx context.Context, a *runtime.App, fixType
 			`, randomHexID("lnk_", 4), code, cleanDisplayProductNameGo(item.Name), target, prefSlug, firstNonEmptyStr(actorName, "DEV"), nowISO)
 			fixedCnt++
 		}
+		invalidateShortLinkCache(a, ctx)
+		invalidateCustomLinksCachePG(a)
 		return true, fixedCnt, fmt.Sprintf("Synchronized and repaired %d shortlinks and cross-site product URLs across Classic Concepts, Classic Edge 53, and ccapl.cc.", fixedCnt)
 	}
 

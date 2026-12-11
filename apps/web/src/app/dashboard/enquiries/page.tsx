@@ -1,7 +1,6 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
-import EnquiriesLoading from "./loading";
 import { EnquiriesDataBoundary } from "./EnquiriesDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +14,5 @@ export default async function UnifiedWebsiteEnquiriesPage() {
     redirect("/dashboard/pricing");
   }
 
-  return (
-    <Suspense fallback={<EnquiriesLoading />}>
-      <EnquiriesDataBoundary />
-    </Suspense>
-  );
+  return <EnquiriesDataBoundary />;
 }

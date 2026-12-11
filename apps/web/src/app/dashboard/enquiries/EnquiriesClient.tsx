@@ -35,7 +35,7 @@ export function EnquiriesClient({
   const queryClient = useQueryClient();
   const enquiriesQuery = useQuery<EnquiriesInitialData, Error>({
     queryKey: dashboardKeys.enquiries,
-    queryFn: fetchEnquiriesData,
+    queryFn: () => fetchEnquiriesData(false),
     initialData,
     staleTime: DASHBOARD_STALE_TIME_MS,
   });
@@ -94,10 +94,23 @@ export function EnquiriesClient({
   } | null>(null);
 
   const loadEnquiries = useCallback(
-    async (_showSyncSpinner = false) => {
+    async (forceSync = false) => {
+      if (forceSync) {
+        try {
+          const fresh = await fetchEnquiriesData(true);
+          queryClient.setQueryData(dashboardKeys.enquiries, fresh);
+          return;
+        } catch (err) {
+          setBanner({
+            type: "error",
+            text: err instanceof Error ? err.message : "Could not sync enquiries.",
+          });
+          return;
+        }
+      }
       await refetchEnquiries();
     },
-    [refetchEnquiries]
+    [queryClient, refetchEnquiries]
   );
 
   useEffect(() => {

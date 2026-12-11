@@ -64,11 +64,17 @@ export interface AcrioAdReferralContext {
   sourceUrl?: string;
   headline?: string;
   body?: string;
+  welcomeMessage?: string;
   mediaType?: string;
   imageUrl?: string;
   videoUrl?: string;
   thumbnailUrl?: string;
+  localThumbnailUrl?: string;
   ctwaClid?: string;
+  referredProduct?: {
+    catalogId?: string;
+    productRetailerId?: string;
+  };
   platformLabel?: string;
 }
 

@@ -802,7 +802,10 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
 		return
 	}
-	invalidateEnquiriesCachePG(a)
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
 
 	ensureEnquiriesClaimColsPG(ctx, a)
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
@@ -832,6 +835,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		evalRes := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, jdCleanStr(body["customerPhone"], 60), prodName, combinedMsg)
 		if id := strings.TrimSpace(jdCleanStr(body["id"], 120)); id != "" {
 			_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.ecosystem_enquiries SET ai_suggested_reply = $1, updated_at = $2 WHERE id = $3`, evalRes.SmartReplyText, nowISO, id)
+			invalidateEnquiriesCachePG(a)
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":                 true,
@@ -1018,6 +1022,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			"conversationId":   convID,
 			"createdAt":        createdStr,
 		})
+		invalidateEnquiriesCachePG(a)
 		if a != nil && a.Hub != nil {
 			a.Hub.Emit("enquiry:updated", map[string]any{"enquiry": updatedEnq})
 			if convID != "" {
@@ -1047,6 +1052,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				SET claimed_by_id = $1, claimed_by_name = $2, claimed_at = $3, updated_at = $3
 				WHERE id = $4
 			`, user.ID, user.Name, nowISO, id)
+			invalidateEnquiriesCachePG(a)
 			if a != nil && a.Hub != nil {
 				a.Hub.Emit("enquiry:updated", map[string]any{"id": id, "claimedById": user.ID, "claimedByName": user.Name})
 			}
@@ -1058,6 +1064,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			SET claimed_by_id = '', claimed_by_name = '', claimed_at = NULL, updated_at = $1
 			WHERE id = $2
 		`, nowISO, id)
+		invalidateEnquiriesCachePG(a)
 		if a != nil && a.Hub != nil {
 			a.Hub.Emit("enquiry:updated", map[string]any{"id": id, "claimedById": "", "claimedByName": ""})
 		}

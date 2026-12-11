@@ -11,9 +11,11 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"ccwhatsapp-web/internal/runtime"
@@ -278,6 +280,93 @@ func resolveInternalStaffCallerByPhonePG(ctx context.Context, a *runtime.App, no
 	return "", false
 }
 
+func parseTemplateButtonsForPreview(btnsJSON string) []map[string]any {
+	raw := strings.TrimSpace(btnsJSON)
+	if raw == "" || raw == "[]" {
+		return nil
+	}
+	var parsed []map[string]any
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil || len(parsed) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(parsed))
+	for _, b := range parsed {
+		if b == nil {
+			continue
+		}
+		item := map[string]any{}
+		if v, ok := b["type"]; ok && v != nil {
+			if t := strings.TrimSpace(fmt.Sprintf("%v", v)); t != "" {
+				item["type"] = t
+			}
+		}
+		if v, ok := b["text"]; ok && v != nil {
+			if lbl := strings.TrimSpace(fmt.Sprintf("%v", v)); lbl != "" {
+				item["text"] = lbl
+			}
+		}
+		if v, ok := b["url"]; ok && v != nil {
+			if u := strings.TrimSpace(fmt.Sprintf("%v", v)); u != "" {
+				item["url"] = u
+			}
+		}
+		if v, ok := b["phone_number"]; ok && v != nil {
+			if p := strings.TrimSpace(fmt.Sprintf("%v", v)); p != "" {
+				item["phoneNumber"] = p
+			}
+		} else if v2, ok := b["phoneNumber"]; ok && v2 != nil {
+			if p2 := strings.TrimSpace(fmt.Sprintf("%v", v2)); p2 != "" {
+				item["phoneNumber"] = p2
+			}
+		}
+		if len(item) > 0 {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func loadTemplatePreviewMetaPG(ctx context.Context, a *runtime.App, templateName string) map[string]any {
+	nameTrim := strings.TrimSpace(templateName)
+	if a == nil || a.Pool == nil || nameTrim == "" {
+		return nil
+	}
+	var (
+		name, cat, hType, bodyText, btnsJSON string
+		hText, hMedia, fText                 *string
+	)
+	err := a.Pool.QueryRow(ctx, `
+		SELECT name, COALESCE(category, 'MARKETING'), COALESCE(header_type, 'NONE'),
+		       header_text, header_media_url, COALESCE(body_text, ''), footer_text,
+		       COALESCE(buttons_json, '[]')
+		FROM marketing.templates
+		WHERE name = $1
+		LIMIT 1
+	`, nameTrim).Scan(&name, &cat, &hType, &hText, &hMedia, &bodyText, &fText, &btnsJSON)
+	if err != nil {
+		return nil
+	}
+	preview := map[string]any{
+		"name":       name,
+		"category":   cat,
+		"headerType": hType,
+		"bodyText":   bodyText,
+	}
+	if hText != nil && strings.TrimSpace(*hText) != "" {
+		preview["headerText"] = strings.TrimSpace(*hText)
+	}
+	if hMedia != nil && strings.TrimSpace(*hMedia) != "" {
+		preview["headerMediaUrl"] = strings.TrimSpace(*hMedia)
+	}
+	if fText != nil && strings.TrimSpace(*fText) != "" {
+		preview["footerText"] = strings.TrimSpace(*fText)
+	}
+	if btns := parseTemplateButtonsForPreview(btnsJSON); len(btns) > 0 {
+		preview["buttons"] = btns
+	}
+	return preview
+}
+
 func recordOutboundTemplateInChatPG(ctx context.Context, a *runtime.App, in recordOutboundTemplateInput) (conversationID, messageID string, ok bool) {
 	if a == nil || a.Pool == nil {
 		return "", "", false
@@ -315,6 +404,17 @@ func recordOutboundTemplateInChatPG(ctx context.Context, a *runtime.App, in reco
 		}
 		if v, exists := in.RecordMetadata["orderUpdateKey"]; exists && v != nil && fmt.Sprintf("%v", v) != "" {
 			isOrderUpdate = true
+		}
+	}
+
+	if in.TemplateName != "" {
+		if in.RecordMetadata == nil {
+			in.RecordMetadata = map[string]any{}
+		}
+		if _, hasPreview := in.RecordMetadata["templatePreview"]; !hasPreview {
+			if tp := loadTemplatePreviewMetaPG(ctx, a, in.TemplateName); len(tp) > 0 {
+				in.RecordMetadata["templatePreview"] = tp
+			}
 		}
 	}
 
@@ -563,7 +663,11 @@ func digitsOnlyGo(raw string) string {
 
 func sendWhatsAppCloudTemplatePG(ctx context.Context, a *runtime.App, in sendWhatsAppTemplateInput) sendWhatsAppTemplateResult {
 	fbCfg := a.GetFacebookConfig(ctx)
-	useSandbox := in.ForceSandbox || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox)
+	useSandbox := in.ForceSandbox ||
+		testing.Testing() ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX") == "1" ||
+		os.Getenv("WHATSAPP_FORCE_SANDBOX_FOR_TESTS") == "1" ||
+		(a != nil && a.Cfg != nil && (a.Cfg.WhatsAppForceSandbox || a.Cfg.NodeEnv == "test"))
 	mode := fbCfg.Mode
 	if useSandbox || mode == "" {
 		mode = "SANDBOX_SIMULATOR"

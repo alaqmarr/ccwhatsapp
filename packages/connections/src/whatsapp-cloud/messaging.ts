@@ -170,16 +170,57 @@ export async function recordOutboundTemplateInChat(params: {
       ? "UTILITY"
       : "MARKETING");
 
-  if (!params.billingCategory) {
-    const tplCatRes = await mkt
+  let loadedTemplatePreview: Record<string, unknown> | null = null;
+  if (params.templateName) {
+    const tplRes = await mkt
       .execute({
-        sql: `SELECT category FROM templates WHERE name = ? LIMIT 1`,
+        sql: `SELECT name, category, COALESCE(header_type, 'NONE') AS header_type,
+                     header_text, header_media_url, COALESCE(body_text, '') AS body_text,
+                     footer_text, COALESCE(buttons_json, '[]') AS buttons_json
+              FROM templates
+              WHERE name = ?
+              LIMIT 1`,
         args: [params.templateName],
       })
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
-    const rawCat = String(tplCatRes.rows[0]?.category || "").toUpperCase();
-    if (rawCat === "UTILITY" || rawCat === "AUTHENTICATION" || rawCat === "MARKETING") {
-      billingCat = rawCat;
+    const tplRow = tplRes.rows[0];
+    if (tplRow) {
+      if (!params.billingCategory) {
+        const rawCat = String(tplRow.category || "").toUpperCase();
+        if (rawCat === "UTILITY" || rawCat === "AUTHENTICATION" || rawCat === "MARKETING") {
+          billingCat = rawCat;
+        }
+      }
+      if (!params.recordMetadata?.templatePreview) {
+        let buttons: Array<Record<string, unknown>> = [];
+        try {
+          const parsed = JSON.parse(String(tplRow.buttons_json || "[]"));
+          if (Array.isArray(parsed)) {
+            buttons = parsed
+              .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object"))
+              .map((b) => ({
+                ...(b.type ? { type: String(b.type) } : {}),
+                ...(b.text ? { text: String(b.text) } : {}),
+                ...(b.url ? { url: String(b.url) } : {}),
+                ...(b.phone_number || b.phoneNumber
+                  ? { phoneNumber: String(b.phone_number || b.phoneNumber) }
+                  : {}),
+              }));
+          }
+        } catch {
+          buttons = [];
+        }
+        loadedTemplatePreview = {
+          name: String(tplRow.name || params.templateName),
+          category: String(tplRow.category || billingCat).toUpperCase(),
+          headerType: String(tplRow.header_type || "NONE"),
+          bodyText: String(tplRow.body_text || ""),
+          ...(tplRow.header_text ? { headerText: String(tplRow.header_text) } : {}),
+          ...(tplRow.header_media_url ? { headerMediaUrl: String(tplRow.header_media_url) } : {}),
+          ...(tplRow.footer_text ? { footerText: String(tplRow.footer_text) } : {}),
+          ...(buttons.length > 0 ? { buttons } : {}),
+        };
+      }
     }
   }
 
@@ -189,10 +230,11 @@ export async function recordOutboundTemplateInChat(params: {
       params.recordMetadata?.orderno ||
       params.recordMetadata?.orderUpdateKey
   );
-  const metadataObj =
-    params.recordMetadata && Object.keys(params.recordMetadata).length > 0
-      ? params.recordMetadata
-      : null;
+  const combinedMeta: Record<string, unknown> = {
+    ...(params.recordMetadata || {}),
+    ...(loadedTemplatePreview ? { templatePreview: loadedTemplatePreview } : {}),
+  };
+  const metadataObj = Object.keys(combinedMeta).length > 0 ? combinedMeta : null;
   const metadataJson = metadataObj ? JSON.stringify(metadataObj) : null;
   const deliveryStatus = params.deliveryStatus || "SENT";
   const previewText = String(params.bodyText || params.templateName)
@@ -513,6 +555,7 @@ export async function sendWhatsAppCloudMessage(params: {
 
   const useSandbox =
     Boolean(params.forceSandbox) ||
+    process.env.WHATSAPP_FORCE_SANDBOX === "1" ||
     process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS === "1";
   const mode = useSandbox
     ? "SANDBOX_SIMULATOR"

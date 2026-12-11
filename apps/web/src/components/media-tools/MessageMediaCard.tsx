@@ -27,6 +27,7 @@ export function MessageMediaRenderer({
   onOpenPreview: (media: NormalizedMessageMedia) => void;
 }) {
   const [copiedImg, setCopiedImg] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   if (media.mediaType === "IMAGE") {
     return (
@@ -41,13 +42,20 @@ export function MessageMediaRenderer({
             className="block w-full text-left cursor-pointer"
             title="Click to view full size"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={media.url}
-              alt={media.productName || media.fileName || "Attached image"}
-              loading="lazy"
-              className="w-full max-h-60 object-contain bg-white"
-            />
+            {imgFailed ? (
+              <div className="px-3 py-5 text-center bg-neutral-50 text-xs text-[#54656f]">
+                {media.productName || media.fileName || "Image preview unavailable"}
+              </div>
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={media.url}
+                alt={media.productName || media.fileName || "Attached image"}
+                loading="lazy"
+                className="w-full max-h-60 object-contain bg-white"
+                onError={() => setImgFailed(true)}
+              />
+            )}
           </button>
           <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 transition-opacity duration-150">
             <button

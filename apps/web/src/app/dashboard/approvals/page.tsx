@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { isSuperAdminCapable } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import ApprovalsLoading from "./loading";
 import { ApprovalsDataBoundary } from "./ApprovalsDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function StaffApprovalsPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<ApprovalsLoading />}>
-      <ApprovalsDataBoundary user={user} />
-    </Suspense>
-  );
+  return <ApprovalsDataBoundary user={user} />;
 }

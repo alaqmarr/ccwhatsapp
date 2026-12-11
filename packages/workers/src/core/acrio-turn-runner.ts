@@ -73,10 +73,8 @@ export async function executeAcrioAutonomousPipeline(params: {
       };
     });
     const hasAlreadyGreeted = recentMessages.some((m) => m.direction === "OUTBOUND");
-    const activeAdReferral =
-      inbound.adReferral ||
-      [...recentMessages].reverse().find((m) => Boolean(m.adReferral))?.adReferral ||
-      null;
+    // Only pass the current turn's referral so older historical ad clicks do not override TOPIC_RESET or fast paths.
+    const activeAdReferral = inbound.adReferral || null;
 
     let replyToMessage = recentMessages[recentMessages.length - 1]?.replyTo || null;
     if (!replyToMessage && inbound.replyToWaMessageId) {

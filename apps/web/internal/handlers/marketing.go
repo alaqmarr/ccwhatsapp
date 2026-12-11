@@ -918,8 +918,10 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
 		return
 	}
-	invalidateMarketingCachePG(a)
-	invalidateCustomLinksCachePG(a)
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any
@@ -965,6 +967,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		`, listID, firstNonEmptyStr(jdCleanStr(body["name"], 200), "ACRIO Smart Segment"),
 			firstNonEmptyStr(jdCleanStr(body["description"], 400), "Targeted WhatsApp segment"),
 			acrioPrompt, string(pBytes), len(phones), user.Name, nowISO, nowISO)
+		invalidateMarketingCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "listId": listID})
 
 	case "delete_list":
@@ -973,6 +976,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		_, _ = a.Pool.Exec(ctx, `DELETE FROM marketing.marketing_lists WHERE id = $1`, strings.TrimSpace(jdCleanStr(body["listId"], 120)))
+		invalidateMarketingCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "create_custom_link":
@@ -1030,6 +1034,8 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		invalidateShortLinkCache(a, ctx)
+		invalidateCustomLinksCachePG(a)
+		invalidateMarketingCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok": true,
 			"link": map[string]any{
@@ -1065,8 +1071,11 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			user.Name,
 			skipPtr,
 		)
-		if st < 300 && a.Hub != nil {
-			a.Hub.Emit("queue:updated", map[string]any{"reason": "broadcast_wake"})
+		if st < 300 {
+			invalidateMarketingCachePG(a)
+			if a.Hub != nil {
+				a.Hub.Emit("queue:updated", map[string]any{"reason": "broadcast_wake"})
+			}
 		}
 		runtime.WriteJSON(w, st, res)
 
@@ -1081,6 +1090,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			SET status = 'PAUSED', paused_reason = $1, next_dispatch_at = NULL
 			WHERE id = $2 AND status IN ('QUEUED', 'SENDING', 'SCHEDULED')
 		`, fmt.Sprintf("Paused by %s.", user.Name), bid)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": "PAUSED"})
 		}
@@ -1105,6 +1115,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			SET status = $1, paused_reason = NULL, consecutive_failures = 0, queued_count = $2, next_dispatch_at = $3
 			WHERE id = $4
 		`, nextSt, rem, nextDisp, bid)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": "SENDING"})
 			if rem > 0 {
@@ -1137,6 +1148,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			SET status = $1, failed_count = 0, queued_count = $2, paused_reason = NULL, consecutive_failures = 0, next_dispatch_at = $3
 			WHERE id = $4
 		`, nextSt, rem, nextDisp, bid)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": nextSt})
 			if rem > 0 {
@@ -1161,6 +1173,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			SET status = 'CANCELLED', queued_count = 0, next_dispatch_at = NULL, completed_at = $1
 			WHERE id = $2
 		`, nowISO, bid)
+		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": "CANCELLED"})
 		}
@@ -1216,6 +1229,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			    updated_by = $9, updated_at = $10
 			WHERE id = 'default'
 		`, nextMode, nextDelay, nextBatch, nextPause, nextSkip, nextCap, nextAuto, qInt, user.Name, nowISO)
+		invalidateMarketingCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":            true,
 			"queueSettings": getBroadcastQueueSettingsPG(ctx, a),

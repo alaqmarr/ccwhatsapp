@@ -737,6 +737,20 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 		}
 	}
 
+	if attachment != nil && !forceSandbox && templateName == "" {
+		resolvedWaID, canLive := ensureMetaWaMediaIDForLocalPG(ctx, a, attachment.WaMediaID, attachment.MediaID, attachment.URL, attachment.MimeType, attachment.FileName)
+		if !canLive {
+			runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
+				"ok":    false,
+				"error": "Could not upload attachment to WhatsApp. Please try uploading again.",
+			})
+			return
+		}
+		if resolvedWaID != "" {
+			attachment.WaMediaID = resolvedWaID
+		}
+	}
+
 	var sendRes sendWhatsAppCloudMessageResult
 	if locationOnly && pinSend != nil {
 		sendRes = *pinSend
@@ -798,8 +812,18 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	if ctaButtonMeta != nil {
 		metaMap["ctaButton"] = ctaButtonMeta
 	}
-	if locationPin != nil {
+	// Only store locationPin on the standalone follow-up message if there wasn't already a dedicated LOCATION pin bubble sent.
+	if locationPin != nil && (locationOnly || pinMsgID == nil) {
 		metaMap["locationPin"] = locationPin
+	}
+	if isTemplate && templateName != "" {
+		metaMap["languageCode"] = firstNonEmptyStr(strings.TrimSpace(anyToStr(body["languageCode"])), strings.TrimSpace(tplLang), "en")
+		if len(templateComponents) > 0 {
+			metaMap["templateComponents"] = templateComponents
+		}
+		if tp := loadTemplatePreviewMetaPG(ctx, a, templateName); len(tp) > 0 {
+			metaMap["templatePreview"] = tp
+		}
 	}
 	if !sendRes.Ok {
 		if sendRes.MetaErrorCode > 0 {
@@ -844,6 +868,7 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 		}
 		metaMap["media"] = map[string]any{
 			"mediaId":     firstNonEmptyStr(attachment.MediaID, attachment.WaMediaID),
+			"waMediaId":   attachment.WaMediaID,
 			"mimeType":    attachment.MimeType,
 			"filename":    attachment.FileName,
 			"caption":     capVal,
@@ -1221,10 +1246,24 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 
 	var sendRes sendWhatsAppCloudMessageResult
 	if tplStr != "" {
+		retryLang := strings.TrimSpace(anyToStr(meta["languageCode"]))
+		if retryLang == "" {
+			_ = a.Pool.QueryRow(ctx, `SELECT COALESCE(language, 'en') FROM marketing.templates WHERE name = $1 LIMIT 1`, tplStr).Scan(&retryLang)
+		}
+		var retryComps []map[string]any
+		if rawComps, ok := meta["templateComponents"].([]any); ok {
+			for _, item := range rawComps {
+				if cm, ok := item.(map[string]any); ok {
+					retryComps = append(retryComps, cm)
+				}
+			}
+		}
 		tplRes := sendWhatsAppCloudTemplatePG(ctx, a, sendWhatsAppTemplateInput{
 			ToPhone:            ac.Conv.CustomerPhone,
 			BodyText:           strings.TrimSpace(msgBody),
 			TemplateName:       tplStr,
+			LanguageCode:       firstNonEmptyStr(retryLang, "en"),
+			TemplateComponents: retryComps,
 			SkipAutoChatRecord: true,
 		})
 		sendRes = sendWhatsAppCloudMessageResult{
@@ -1243,10 +1282,23 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		}
 		if mediaURL != "" && (origType != "" || rawMedia != nil) {
 			in.MediaType = resolvedMediaType
-			in.MediaID = anyToStr(rawMedia["mediaId"])
+			rawLocalID := firstNonEmptyStr(anyToStr(meta["mediaId"]), anyToStr(rawMedia["mediaId"]))
+			rawWaID := firstNonEmptyStr(anyToStr(meta["waMediaId"]), anyToStr(rawMedia["waMediaId"]), anyToStr(rawMedia["mediaId"]))
+			retryFile := firstNonEmptyStr(anyToStr(meta["fileName"]), anyToStr(meta["filename"]), anyToStr(rawMedia["filename"]), "attachment")
+			retryMime := firstNonEmptyStr(anyToStr(meta["mimeType"]), anyToStr(rawMedia["mimeType"]))
+			resolvedWaID, _ := ensureMetaWaMediaIDForLocalPG(ctx, a, rawWaID, rawLocalID, mediaURL, retryMime, retryFile)
+			if resolvedWaID != "" {
+				in.MediaID = resolvedWaID
+				meta["waMediaId"] = resolvedWaID
+				if rawMedia != nil {
+					rawMedia["waMediaId"] = resolvedWaID
+				}
+			} else {
+				in.MediaID = rawWaID
+			}
 			in.MediaURL = mediaURL
-			in.FileName = firstNonEmptyStr(anyToStr(meta["fileName"]), anyToStr(meta["filename"]), anyToStr(rawMedia["filename"]), "attachment")
-			in.MimeType = firstNonEmptyStr(anyToStr(meta["mimeType"]), anyToStr(rawMedia["mimeType"]))
+			in.FileName = retryFile
+			in.MimeType = retryMime
 			if capStr := anyToStr(rawMedia["caption"]); capStr != "" {
 				in.BodyText = capStr
 			}
@@ -1345,8 +1397,9 @@ func handleConvSimulateCustomerReadPG(ctx context.Context, a *runtime.App, w htt
 	`, ac.ID)
 	if a.Hub != nil {
 		a.Hub.Emit("message:status", map[string]any{
-			"conversationId": ac.ID,
-			"status":         "READ",
+			"conversationId":      ac.ID,
+			"status":              "READ",
+			"markAllOutboundRead": true,
 		})
 	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1433,7 +1486,6 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 	if replyMeta != nil {
 		metaObj["replyTo"] = replyMeta
 	}
-	metaBytes, _ := json.Marshal(metaObj)
 
 	forceSandbox, _ := body["forceSandbox"].(bool)
 	sendRes := sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
@@ -1447,6 +1499,17 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 		},
 		ForceSandbox: forceSandbox,
 	})
+	if !sendRes.Ok {
+		errSum, errSug := explainMetaWhatsAppErrorGo(sendRes.MetaErrorCode, sendRes.Error)
+		if sendRes.MetaErrorCode > 0 {
+			metaObj["errorCode"] = strconv.Itoa(sendRes.MetaErrorCode)
+		}
+		metaObj["errorMessage"] = firstNonEmptyStr(errSum, sendRes.Error, "Order tracking failed to send.")
+		if errSug != "" {
+			metaObj["errorDetails"] = errSug
+		}
+	}
+	metaBytes, _ := json.Marshal(metaObj)
 
 	var responseSeconds *int64
 	if ac.Conv.LastResponseSeconds != nil {
@@ -1481,10 +1544,10 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 
 	_, _ = a.Pool.Exec(ctx, `
 		INSERT INTO conversations.messages (
-			id, conversation_id, direction, sender_type, sender_name, message_type,
+			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
 			billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
-		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, 'CUSTOM_LINK', 'FREE_CHAT', $4, $5, $6, $7, $8)
-	`, msgID, ac.ID, ac.User.Name, messageBody, string(metaBytes), waArg, sendRes.DeliveryStatus, ac.NowISO)
+		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, 'CUSTOM_LINK', 'FREE_CHAT', $5, $6, $7, $8, $9)
+	`, msgID, ac.ID, ac.User.ID, ac.User.Name, messageBody, string(metaBytes), waArg, sendRes.DeliveryStatus, ac.NowISO)
 
 	preview := fmt.Sprintf("[%s] %s", btnLabel, reConvNewlineSplit.ReplaceAllString(messageBody, " "))
 	if len(preview) > 140 {
@@ -1501,6 +1564,7 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 		      ELSE assigned_team_name
 		    END,
 		    waiting_since = NULL,
+		    unread_count = 0,
 		    last_response_seconds = $7,
 		    escalation_level = 'P0',
 		    last_message_preview = $8,
@@ -1510,6 +1574,7 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 		WHERE id = $11
 	`, autoAsgInt, ac.User.ID, autoAsgInt, ac.User.Name, autoAsgInt, autoAsgInt,
 		responseSeconds, preview, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
+	invalidateConversationDrawerCachePG(a)
 
 	curTeamID := "team_sales"
 	if ac.Conv.AssignedTeamID != nil && *ac.Conv.AssignedTeamID != "" {

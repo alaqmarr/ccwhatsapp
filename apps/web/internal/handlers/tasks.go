@@ -637,6 +637,10 @@ func HandleTasksGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
 		return
 	}
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
 
 	q := r.URL.Query()
 	status := strings.ToUpper(firstNonEmptyStr(q.Get("status"), "PENDING"))
@@ -675,6 +679,10 @@ func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	user := a.CurrentUser(ctx, r, false)
 	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
+		return
+	}
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
 
@@ -805,6 +813,7 @@ func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	invalidateDashboardCachePG(a)
 	if a != nil && a.Hub != nil {
 		a.Hub.Emit("task:updated", map[string]any{
 			"conversationId":    ptrStrVal(convIDPtr),
@@ -830,6 +839,10 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	user := a.CurrentUser(ctx, r, false)
 	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
+		return
+	}
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
 
@@ -873,6 +886,7 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		updatedTask, _ := getStaffTaskByIDPG(ctx, a, id)
+		invalidateDashboardCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"task":      updatedTask,
@@ -969,6 +983,7 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		syncScheduledTaskNoteStatePG(ctx, a, *updated.ConversationID, id, updated.Status, compBy, updated.DueAt, updated.DueLabel, updated.ScheduledMessageText)
 	}
 
+	invalidateDashboardCachePG(a)
 	if a != nil && a.Hub != nil {
 		convOut := ptrStrVal(existing.ConversationID)
 		stOut := existing.Status
@@ -1003,6 +1018,10 @@ func HandleTasksDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
 		return
 	}
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
 
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
@@ -1025,6 +1044,7 @@ func HandleTasksDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	if existing.ConversationID != nil && *existing.ConversationID != "" {
 		syncScheduledTaskNoteStatePG(ctx, a, *existing.ConversationID, id, "CANCELLED", user.Name, nil, "", "")
 	}
+	invalidateDashboardCachePG(a)
 	if a != nil && a.Hub != nil {
 		a.Hub.Emit("task:updated", map[string]any{
 			"conversationId": ptrStrVal(existing.ConversationID),

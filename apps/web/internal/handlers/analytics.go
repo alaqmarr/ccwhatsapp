@@ -132,6 +132,9 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		chartDays = 30
 	}
 	cacheKey := "analytics:" + poolCacheKeyPrefix(a) + normRange + "|" + teamFilter + "|" + pricingMode
+	if q.Get("refresh") == "1" {
+		cacheKey = ""
+	}
 	startDayIst := now.Add(time.Duration(-(chartDays - 1)) * 24 * time.Hour).In(istLocation)
 	chartStartISO := time.Date(startDayIst.Year(), startDayIst.Month(), startDayIst.Day(), 0, 0, 0, 0, istLocation).UTC().Format("2006-01-02T15:04:05.000Z")
 	dailyCutoff := cutoffISO
@@ -140,13 +143,9 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusOK, map[string]any{
-			"ok":             true,
-			"range":          normRange,
-			"teamFilter":     teamFilter,
-			"pricingMode":    pricingMode,
-			"canViewBilling": canViewBilling,
-			"generatedAt":    now.Format(time.RFC3339Nano),
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":    false,
+			"error": "Database unavailable.",
 		})
 		return
 	}

@@ -499,8 +499,12 @@ export function attachInboxRealtimeQuerySync(params: {
     const errCode = payload.errorCode ? String(payload.errorCode) : null;
     const errMessage = payload.errorMessage ? String(payload.errorMessage) : null;
     const errDetails = payload.errorDetails ? String(payload.errorDetails) : null;
+    const voiceTranscript =
+      payload.voiceTranscript && typeof payload.voiceTranscript === "object"
+        ? payload.voiceTranscript
+        : null;
 
-    if (!targetConvId || !nextStatus) return;
+    if (!targetConvId || (!nextStatus && !voiceTranscript)) return;
 
     let cachedHit = false;
     queryClient.setQueryData<ConversationDetailBundle>(
@@ -510,7 +514,21 @@ export function attachInboxRealtimeQuerySync(params: {
         cachedHit = true;
         let changed = false;
         const patched = cached.messages.map((m) => {
-          if (m.direction !== "OUTBOUND") return m;
+          if (
+            voiceTranscript &&
+            ((targetMsgId && m.id === targetMsgId) ||
+              (targetWaMsgId && m.waMessageId === targetWaMsgId))
+          ) {
+            changed = true;
+            return {
+              ...m,
+              metadata: {
+                ...(m.metadata || {}),
+                voiceTranscript,
+              },
+            };
+          }
+          if (!nextStatus || m.direction !== "OUTBOUND") return m;
           if (
             markAllRead &&
             (m.deliveryStatus === "SENDING" ||
@@ -542,17 +560,19 @@ export function attachInboxRealtimeQuerySync(params: {
       }
     );
 
-    queryClient.setQueryData<ConversationSummary[]>(
-      inboxKeys.threads,
-      (prev) =>
-        prev
-          ? prev.map((t) =>
-              t.id === targetConvId && t.lastMessageDirection === "OUTBOUND"
-                ? { ...t, lastMessageStatus: nextStatus }
-                : t
-            )
-          : prev
-    );
+    if (nextStatus) {
+      queryClient.setQueryData<ConversationSummary[]>(
+        inboxKeys.threads,
+        (prev) =>
+          prev
+            ? prev.map((t) =>
+                t.id === targetConvId && t.lastMessageDirection === "OUTBOUND"
+                  ? { ...t, lastMessageStatus: nextStatus }
+                  : t
+              )
+            : prev
+      );
+    }
 
     if (!cachedHit && getSelectedId() === targetConvId) {
       void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(targetConvId) });

@@ -28,6 +28,7 @@ export function useTeamsWorkspace({
   const [teams, setTeams] = useState<TeamItem[]>(initialTeams);
   const [activeStaff, setActiveStaff] = useState<StaffOption[]>(initialActiveStaff);
   const [canManage, setCanManage] = useState<boolean>(initialCanManage);
+  const [canManageSmtp, setCanManageSmtp] = useState<boolean>(false);
   const [toast, setToast] = useState<string>("");
 
   const [syncInfo, setSyncInfo] = useState<SyncInfo>(initialSyncInfo);
@@ -88,6 +89,9 @@ export function useTeamsWorkspace({
         setTeams(tData.teams || []);
         setActiveStaff(tData.activeStaff || []);
         setCanManage(Boolean(tData.canManage));
+        if (typeof tData.canManageSmtp === "boolean") {
+          setCanManageSmtp(tData.canManageSmtp);
+        }
         if (tData.smtpSummary) {
           setSmtpSummary(tData.smtpSummary);
           if (
@@ -559,6 +563,7 @@ export function useTeamsWorkspace({
     teams,
     activeStaff,
     canManage,
+    canManageSmtp,
     toast,
     setToast,
     syncInfo,

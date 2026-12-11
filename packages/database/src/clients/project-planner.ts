@@ -171,9 +171,9 @@ export function buildMultiItemProjectPlan(
             quantity: qty,
             categoryKey: def.key,
             economyMatch: econ,
-            economyUnitPrice: econ?.basePrice || 7150,
+            economyUnitPrice: econ?.basePrice || 0,
             standardMatch: std,
-            standardUnitPrice: std?.basePrice || 13750,
+            standardUnitPrice: std?.basePrice || econ?.basePrice || 0,
           });
         } else if (def.key === "signage") {
           const signMatch = signagesList.find((s) => /signage|name/i.test(s.name)) || signagesList[0];
@@ -328,8 +328,14 @@ export function buildMultiItemProjectPlan(
     } else {
       const econTitle = ln.economyMatch ? cleanDisplayProductName(ln.economyMatch.name) : ln.requestedLabel;
       const econLink = ln.economyMatch ? ` - ${getLink(ln.economyMatch)}` : "";
+      if (ln.economyUnitPrice <= 0) {
+        breakdownBullets.push(
+          `• *${ln.quantity} × ${ln.requestedLabel}*: *${econTitle}* (Sales Team will confirm latest unit rate)${econLink}`
+        );
+        continue;
+      }
       const stdTitle =
-        ln.standardMatch && ln.standardMatch.slug !== ln.economyMatch?.slug
+        ln.standardMatch && ln.standardMatch.slug !== ln.economyMatch?.slug && ln.standardUnitPrice > 0
           ? cleanDisplayProductName(ln.standardMatch.name)
           : null;
       const stdNote = stdTitle
@@ -369,7 +375,7 @@ export function buildMultiItemProjectPlan(
       const adjustedGrandTotal = fixedPodiumCost + fixedSignCost + adjustedChairTotal;
       summaryParts.push(
         `\n*2 Ways to Plan Within Your ₹${budgetLimit.toLocaleString("en-IN")} Budget:*`,
-        `1. *Within-Budget Ready Combination (~₹${adjustedGrandTotal.toLocaleString("en-IN")})*: ${podiumLine ? `${podiumLine.quantity} × ${cleanDisplayProductName(podiumLine.economyMatch?.name || "Acrylic Podium CCP057S")} (₹${fixedPodiumCost.toLocaleString("en-IN")}) + ` : ""}${signLine ? `${signLine.quantity} × Custom Office Name Plates (₹${fixedSignCost.toLocaleString("en-IN")}) + ` : ""}${affordableChairQty} × ${cleanDisplayProductName(chairLine.economyMatch?.name || "Acrylic Bar Stool / Chair")} (₹${adjustedChairTotal.toLocaleString("en-IN")}).`,
+        `1. *Within-Budget Ready Combination (~₹${adjustedGrandTotal.toLocaleString("en-IN")})*: ${podiumLine ? `${podiumLine.quantity} × ${cleanDisplayProductName(podiumLine.economyMatch?.name || "Standard Acrylic Podium")} (₹${fixedPodiumCost.toLocaleString("en-IN")}) + ` : ""}${signLine ? `${signLine.quantity} × Custom Office Name Plates (₹${fixedSignCost.toLocaleString("en-IN")}) + ` : ""}${affordableChairQty} × ${cleanDisplayProductName(chairLine.economyMatch?.name || "Acrylic Bar Stool / Chair")} (₹${adjustedChairTotal.toLocaleString("en-IN")}).`,
         `2. *Full ${chairLine.quantity}-Chair Project Package (₹${economyGrandTotal.toLocaleString("en-IN")} list price)*: Take all ${lines.map((l) => `${l.quantity} ${l.requestedLabel.toLowerCase()}`).join(" + ")} and our sales team can work out a bulk corporate discount for your office renovation.`
       );
     } else {

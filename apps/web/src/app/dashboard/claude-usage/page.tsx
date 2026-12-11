@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { isDevRole } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import ClaudeUsageLoading from "./loading";
 import { ClaudeUsageDataBoundary } from "./ClaudeUsageDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +12,5 @@ export default async function DevClaudeUsagePage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<ClaudeUsageLoading />}>
-      <ClaudeUsageDataBoundary />
-    </Suspense>
-  );
+  return <ClaudeUsageDataBoundary />;
 }

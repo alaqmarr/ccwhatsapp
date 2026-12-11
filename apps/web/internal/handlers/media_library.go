@@ -48,15 +48,20 @@ var (
 	mediaLibExpiresAt time.Time
 )
 
+func invalidateMediaLibraryCache() {
+	mediaLibMu.Lock()
+	mediaLibRes = nil
+	mediaLibProds = nil
+	mediaLibExpiresAt = time.Time{}
+	mediaLibMu.Unlock()
+}
+
 func isRealDownloadableDocURLGo(urlStr, mimeType string) bool {
 	clean := strings.TrimSpace(urlStr)
 	if clean == "" {
 		return false
 	}
 	low := strings.ToLower(clean)
-	if strings.Contains(low, "/api/media/pdf_") {
-		return false
-	}
 	if strings.HasPrefix(low, "/api/media/") {
 		return mimeType == "" || strings.Contains(strings.ToLower(mimeType), "pdf") || strings.Contains(strings.ToLower(mimeType), "image/")
 	}

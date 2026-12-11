@@ -517,7 +517,7 @@ func createStaffNotificationPG(ctx context.Context, a *runtime.App, staffID, nTy
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, 0, $9)
 	`, id, staffID, nType, convID, msgID, fromName, customerName, text, nowISO)
 	if a.Hub != nil {
-		a.Hub.Emit("notification:new", map[string]any{
+		a.Hub.Emit("staff:mention", map[string]any{
 			"id":             id,
 			"staffId":        staffID,
 			"type":           nType,
@@ -595,7 +595,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable."})
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
 
@@ -751,6 +751,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			})
 		}
 
+		invalidateDashboardCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("call_queue:updated", map[string]any{"id": created.ID, "action": "created"})
 		}
@@ -1010,6 +1011,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			WHERE id = $4
 		`, convID, nowISO, nowISO, item.ID)
 
+		invalidateDashboardCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("call_queue:updated", map[string]any{"id": item.ID, "action": "linked", "conversationId": convID})
 			a.Hub.Emit("note:new", map[string]any{"conversationId": convID, "senderName": user.Name, "noteText": noteLines})
@@ -1046,6 +1048,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			})
 			return
 		}
+		invalidateDashboardCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("call_queue:updated", map[string]any{"id": refreshed.ID, "action": "picked_up"})
 		}
@@ -1089,6 +1092,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				user.Name, firstNonEmptyStr(updated.CustomerName, updated.CustomerPhone),
 				fmt.Sprintf("Call query reassigned to you by %s: %s", user.Name, firstNonEmptyStr(updated.ProductTopic, updated.Notes)))
 		}
+		invalidateDashboardCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("call_queue:updated", map[string]any{"id": updated.ID, "action": "reassigned"})
 		}
@@ -1111,6 +1115,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		updated, _ := getCallDispatchItemByIDPG(r.Context(), a, id)
+		invalidateDashboardCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("call_queue:updated", map[string]any{"id": updated.ID, "action": "resolve"})
 		}
@@ -1130,6 +1135,7 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		updated, _ := getCallDispatchItemByIDPG(r.Context(), a, id)
+		invalidateDashboardCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("call_queue:updated", map[string]any{"id": updated.ID, "action": "reopen"})
 		}

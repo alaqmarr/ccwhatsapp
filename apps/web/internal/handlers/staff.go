@@ -104,10 +104,9 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
-	invalidateActiveStaffCachePG(a)
 
 	raw, _ := runtime.ReadLimitedBody(r, 256*1024)
 	var body map[string]any
@@ -183,6 +182,9 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 
 		created, _ := a.Sessions.GetFullUserByID(ctx, newUserID)
+		invalidateActiveStaffCachePG(a)
+		invalidateStaffCachePG(a)
+		invalidateTeamsCachePG(a)
 		if a.Hub != nil && created != nil {
 			a.Hub.Emit("staff:approval_changed", map[string]any{
 				"targetUserId": created.ID,
@@ -219,6 +221,9 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		a.InvalidateUserSessions(target.ID)
 
 		updated, _ := a.Sessions.GetFullUserByID(ctx, target.ID)
+		invalidateActiveStaffCachePG(a)
+		invalidateStaffCachePG(a)
+		invalidateTeamsCachePG(a)
 		if a.Hub != nil && updated != nil {
 			a.Hub.Emit("staff:approval_changed", map[string]any{
 				"targetUserId":       updated.ID,
@@ -267,6 +272,9 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		a.InvalidateUserSessions(target.ID)
 
 		updated, _ := a.Sessions.GetFullUserByID(ctx, target.ID)
+		invalidateActiveStaffCachePG(a)
+		invalidateStaffCachePG(a)
+		invalidateTeamsCachePG(a)
 		if a.Hub != nil && updated != nil {
 			a.Hub.Emit("staff:approval_changed", map[string]any{
 				"targetUserId":      updated.ID,
@@ -325,6 +333,9 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			WHERE assigned_staff_id = $1 AND status != 'RESOLVED'
 		`, target.ID)
 
+		invalidateActiveStaffCachePG(a)
+		invalidateStaffCachePG(a)
+		invalidateTeamsCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("staff:approval_changed", map[string]any{
 				"targetUserId": target.ID,
@@ -441,6 +452,9 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated, _ := a.Sessions.GetFullUserByID(ctx, target.ID)
+	invalidateActiveStaffCachePG(a)
+	invalidateStaffCachePG(a)
+	invalidateTeamsCachePG(a)
 	if a.Hub != nil && updated != nil {
 		a.Hub.Emit("staff:approval_changed", map[string]any{
 			"targetUserId": updated.ID,

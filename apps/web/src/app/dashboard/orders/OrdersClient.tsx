@@ -76,10 +76,6 @@ export function OrdersClient({
     queryKey: dashboardKeys.orders,
     queryFn: fetchOrdersData,
     initialData,
-    initialDataUpdatedAt:
-      initialData.orders.length < (initialData.stageCounts?.ALL ?? 0)
-        ? 0
-        : undefined,
     staleTime: DASHBOARD_STALE_TIME_MS,
   });
   const refetchOrders = ordersQuery.refetch;

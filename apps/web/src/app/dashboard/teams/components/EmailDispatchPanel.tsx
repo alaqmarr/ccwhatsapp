@@ -19,6 +19,7 @@ import {
 
 export function EmailDispatchPanel({
   canManage,
+  canManageSmtp,
   smtpSummary,
   emailLogs,
   smtpHost,
@@ -40,6 +41,7 @@ export function EmailDispatchPanel({
   onReload,
 }: {
   canManage: boolean;
+  canManageSmtp?: boolean;
   smtpSummary: SmtpSummary | null;
   emailLogs: EmailDispatchLog[];
   smtpHost: string;
@@ -99,7 +101,7 @@ export function EmailDispatchPanel({
             </div>
           )}
 
-          {canManage && (
+          {(canManageSmtp ?? canManage) && (
             <form onSubmit={onSaveSmtpConfig} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="sm:col-span-2">

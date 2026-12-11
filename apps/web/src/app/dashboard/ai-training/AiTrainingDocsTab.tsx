@@ -12,6 +12,7 @@ import {
 } from "./ai-training-types";
 
 export default function AiTrainingDocsTab({
+  canManageDocs = true,
   companyDocs,
   websiteDocs,
   docTitle,
@@ -31,6 +32,7 @@ export default function AiTrainingDocsTab({
   notify,
   onReload,
 }: {
+  canManageDocs?: boolean;
   companyDocs: CompanyDoc[];
   websiteDocs: WebsiteDoc[];
   docTitle: string;
@@ -317,15 +319,17 @@ export default function AiTrainingDocsTab({
                   >
                     View
                   </a>
-                  <button
-                    type="button"
-                    onClick={() => setPendingDeleteDoc(d)}
-                    aria-label={`Delete ${d.title}`}
-                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
-                    title="Delete document"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canManageDocs && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingDeleteDoc(d)}
+                      aria-label={`Delete ${d.title}`}
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                      title="Delete document"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

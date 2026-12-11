@@ -34,6 +34,7 @@ export function AiTrainingClient({
   initialData?: AiTrainingInitialData;
 }) {
   const [tab, setTab] = useState<"QA" | "RULES" | "DOCS" | "SIMULATOR">("QA");
+  const [canEdit, setCanEdit] = useState<boolean>(initialData?.canEdit ?? true);
   const [examples, setExamples] = useState<TrainingExample[]>(initialData?.examples ?? []);
   const [rules, setRules] = useState<TrainingRule[]>(initialData?.rules ?? []);
   const [companyDocs, setCompanyDocs] = useState<CompanyDoc[]>(initialData?.documents ?? []);
@@ -112,6 +113,9 @@ export function AiTrainingClient({
       }
       setExamples(data.examples || []);
       setRules(data.rules || []);
+      if (typeof data.canEdit === "boolean") {
+        setCanEdit(data.canEdit);
+      }
       setProducts(data.products || []);
       setRecentQuestions(data.recentCustomerQuestions || []);
       if (docsRes.ok && docsData.ok) {
@@ -579,6 +583,7 @@ export function AiTrainingClient({
 
       {tab === "DOCS" && (
         <AiTrainingDocsTab
+          canManageDocs={canEdit}
           companyDocs={companyDocs}
           websiteDocs={websiteDocs}
           docTitle={docTitle}

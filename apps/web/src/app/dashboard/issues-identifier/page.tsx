@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { isDevRole } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import IssuesIdentifierLoading from "./loading";
 import { IssuesIdentifierDataBoundary } from "./IssuesIdentifierDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +12,5 @@ export default async function DevIssuesIdentifierPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<IssuesIdentifierLoading />}>
-      <IssuesIdentifierDataBoundary userName={user.name} />
-    </Suspense>
-  );
+  return <IssuesIdentifierDataBoundary userName={user.name} />;
 }

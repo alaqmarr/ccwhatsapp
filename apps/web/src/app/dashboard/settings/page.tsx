@@ -1,8 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { redirect } from "next/navigation";
 import { hasPermission } from "@cc/rbac";
 import { getCurrentUser } from "@/lib/session";
-import SettingsLoading from "./loading";
 import { SettingsDataBoundary } from "./SettingsDataBoundary";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,5 @@ export default async function SettingsDashboardPage() {
     redirect("/dashboard/inbox");
   }
 
-  return (
-    <Suspense fallback={<SettingsLoading />}>
-      <SettingsDataBoundary />
-    </Suspense>
-  );
+  return <SettingsDataBoundary />;
 }
