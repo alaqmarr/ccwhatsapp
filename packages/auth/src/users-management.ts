@@ -13,6 +13,7 @@ import {
   rememberCoreAuthCache,
 } from "./cache";
 import { hashPassword } from "./passwords";
+import { invalidateUserSessionCache } from "./sessions";
 import { type AuthenticatedUser, mapUserRow } from "./types";
 
 export { invalidatePendingApprovalsCache };
@@ -260,6 +261,7 @@ export async function reviewStaffAccount(params: {
 
   invalidatePendingApprovalsCache();
   invalidateSetupStatusCache();
+  invalidateUserSessionCache(target.id);
   const updated = await getUserById(target.id);
   return { ok: true, updated: updated ?? undefined };
 }
@@ -298,6 +300,7 @@ export async function setStaffChatFilterEnabled(params: {
 
   invalidatePendingApprovalsCache();
   invalidateSetupStatusCache();
+  invalidateUserSessionCache(target.id);
   const updated = await getUserById(target.id);
   return { ok: true, updated: updated ?? undefined };
 }
@@ -344,6 +347,7 @@ export async function setStaffAssignmentsEnabled(params: {
 
   invalidatePendingApprovalsCache();
   invalidateSetupStatusCache();
+  invalidateUserSessionCache(target.id);
   const updated = await getUserById(target.id);
   return { ok: true, updated: updated ?? undefined };
 }
@@ -414,6 +418,7 @@ export async function deleteStaffAccount(params: {
 
   invalidatePendingApprovalsCache();
   invalidateSetupStatusCache();
+  invalidateUserSessionCache(target.id);
   return { ok: true, deletedName: target.name };
 }
 
@@ -439,5 +444,6 @@ export async function recordOnboardingStep(params: {
     args: [JSON.stringify(nextSteps), completedAt, user.id],
   });
 
+  invalidateUserSessionCache(user.id);
   return getUserById(user.id);
 }

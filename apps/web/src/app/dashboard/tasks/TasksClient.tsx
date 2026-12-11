@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Check,
@@ -26,6 +27,11 @@ import {
   LiveCountdownBadge,
   WhatsAppFormattedText,
 } from "@cc/ui";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchTasksData,
+} from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 
 interface TaskStaffOption {
@@ -116,7 +122,24 @@ export function TasksClient({
   initialTasks: StaffTaskRecord[];
   staffList: TaskStaffOption[];
 }) {
-  const [tasks, setTasks] = useState<StaffTaskRecord[]>(initialTasks);
+  const queryClient = useQueryClient();
+  const tasksQuery = useQuery<StaffTaskRecord[], Error>({
+    queryKey: dashboardKeys.tasks,
+    queryFn: fetchTasksData,
+    initialData: initialTasks,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchTasks = tasksQuery.refetch;
+  const tasks = tasksQuery.data ?? initialTasks;
+  const updateTasksCache = useCallback(
+    (updater: (prev: StaffTaskRecord[]) => StaffTaskRecord[]) => {
+      queryClient.setQueryData<StaffTaskRecord[]>(
+        dashboardKeys.tasks,
+        (prev) => updater(prev ?? initialTasks)
+      );
+    },
+    [initialTasks, queryClient]
+  );
   const [nowMs, setNowMs] = useState<number>(serverNowMs);
   const [ownerFilter, setOwnerFilter] = useState<"ALL" | "MINE">("MINE");
   const [statusFilter, setStatusFilter] = useState<"PENDING" | "DONE" | "ALL">(
@@ -151,8 +174,8 @@ export function TasksClient({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const refreshing = tasksQuery.isFetching;
+  const loadError = tasksQuery.error?.message ?? "";
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -191,35 +214,30 @@ export function TasksClient({
     }
   };
 
-  const reloadTasks = useCallback(async (manual = false) => {
-    if (manual) setRefreshing(true);
-    setLoadError("");
-    try {
-      const res = await fetch("/api/tasks?status=ALL", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok || !Array.isArray(data.tasks)) {
-        setLoadError(data?.error || "Could not load tasks. Please try again.");
-        return;
-      }
-      setTasks(data.tasks);
-    } catch {
-      setLoadError("Network error while loading tasks. Please try again.");
-    } finally {
-      if (manual) setRefreshing(false);
-    }
-  }, []);
+  const reloadTasks = useCallback(
+    async (_manual = false) => {
+      await refetchTasks();
+    },
+    [refetchTasks]
+  );
 
   useEffect(() => {
     setNowMs(Date.now());
     const id = setInterval(() => setNowMs(Date.now()), 30000);
+    let debounce: ReturnType<typeof setTimeout> | null = null;
     const unsub = subscribeRealtimeEvent("task:updated", () => {
-      void reloadTasks(false);
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void queryClient.invalidateQueries({ queryKey: dashboardKeys.tasks });
+      }, 600);
     });
     return () => {
       clearInterval(id);
+      if (debounce) clearTimeout(debounce);
       unsub();
     };
-  }, [reloadTasks]);
+  }, [queryClient]);
 
   const ownerCounts = useMemo(() => {
     let mineOpen = 0;
@@ -362,7 +380,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
-        setTasks((prev) =>
+        updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         setEditingTaskId(null);
@@ -411,7 +429,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
-        setTasks((prev) => [data.task, ...prev]);
+        updateTasksCache((prev) => [data.task, ...prev]);
         setNewTitle("");
         setNewCustomerName("");
         setNewCustomerPhone("");
@@ -441,7 +459,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
-        setTasks((prev) =>
+        updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(nextStatus === "DONE" ? "Task completed." : "Task reopened.");
@@ -468,7 +486,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
-        setTasks((prev) =>
+        updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(`Moved reminder to ${data.task.dueLabel || "new time"}.`);
@@ -497,7 +515,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
-        setTasks((prev) =>
+        updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(`Assigned to ${staff?.name || "staff"}.`);
@@ -521,7 +539,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && data.task) {
-        setTasks((prev) =>
+        updateTasksCache((prev) =>
           prev.map((item) => (item.id === t.id ? data.task : item))
         );
         notify(
@@ -548,7 +566,7 @@ export function TasksClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok !== false) {
-        setTasks((prev) => prev.filter((item) => item.id !== t.id));
+        updateTasksCache((prev) => prev.filter((item) => item.id !== t.id));
         setConfirmDeleteId(null);
         notify("Task removed.");
       } else {

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import { isAllowedStaffEmail, normalizeWhatsAppNumber } from "@cc/rbac";
 import { hashOtp, safeEqualHex } from "./passwords";
+import { invalidateUserSessionCache } from "./sessions";
 import type { AuthenticatedUser } from "./types";
 import { getUserById } from "./users-management";
 
@@ -68,6 +69,7 @@ export async function updateStaffProfile(params: {
     .catch(() => {});
 
   const user = await getUserById(params.userId);
+  invalidateUserSessionCache(params.userId);
   return { ok: true, user: user ?? undefined };
 }
 
@@ -278,6 +280,7 @@ export async function verifyEmailChange(params: {
     .catch(() => {});
 
   const user = await getUserById(params.userId);
+  invalidateUserSessionCache(params.userId);
   return {
     ok: true,
     oldEmail,

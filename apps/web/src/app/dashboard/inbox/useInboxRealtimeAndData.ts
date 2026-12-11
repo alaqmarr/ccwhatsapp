@@ -115,6 +115,7 @@ export function useInboxRealtimeAndData({
     queryKey: inboxKeys.threads,
     queryFn: fetchInboxThreads,
     initialData: initialData.threads,
+    initialDataUpdatedAt: initialData.threads.length >= 80 ? 0 : undefined,
     staleTime: 10_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,

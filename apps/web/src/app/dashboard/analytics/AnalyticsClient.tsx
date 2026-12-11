@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Download, RefreshCw } from "lucide-react";
 import {
   CardListSkeleton,
@@ -9,6 +10,11 @@ import {
   StatCardsSkeleton,
   TableRowsSkeleton,
 } from "@cc/ui";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchAnalyticsData,
+} from "@/lib/dashboard-queries";
 import {
   exportAssignmentLogsCsv,
   type AnalyticsRange,
@@ -48,53 +54,55 @@ export function AnalyticsClient({
   initialData?: AnalyticsResponse;
   isDev?: boolean;
 }) {
+  const queryClient = useQueryClient();
   const [range, setRange] = useState<AnalyticsRange>("30d");
   const [teamFilter, setTeamFilter] = useState<string>("ALL");
-  const [data, setData] = useState<AnalyticsResponse | null>(initialData ?? null);
-  const [loading, setLoading] = useState<boolean>(!initialData);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
-  const skippedInitialFetchRef = useRef<boolean>(Boolean(initialData));
+  const [manualRefreshing, setManualRefreshing] = useState<boolean>(false);
+  const [manualError, setManualError] = useState<string>("");
 
   const [logSearch, setLogSearch] = useState<string>("");
   const [outcomeFilter, setOutcomeFilter] = useState<string>("ALL");
 
+  const analyticsQuery = useQuery<AnalyticsResponse, Error>({
+    queryKey: dashboardKeys.analytics(range, teamFilter),
+    queryFn: () => fetchAnalyticsData(range, teamFilter, false),
+    initialData:
+      range === "30d" && teamFilter === "ALL" ? initialData : undefined,
+    placeholderData: keepPreviousData,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+
+  const data = analyticsQuery.data ?? null;
+  const loading = analyticsQuery.isPending && !analyticsQuery.data;
+  const refreshing = analyticsQuery.isFetching || manualRefreshing;
+  const error = manualError || analyticsQuery.error?.message || "";
+
   const loadAnalytics = useCallback(
     async (manual = false) => {
-      if (manual) setRefreshing(true);
-      else setLoading(true);
-      setError("");
-
+      setManualError("");
+      if (!manual) {
+        await analyticsQuery.refetch();
+        return;
+      }
+      setManualRefreshing(true);
       try {
-        const res = await fetch(
-          `/api/analytics?range=${encodeURIComponent(
-            range
-          )}&teamId=${encodeURIComponent(teamFilter)}${manual ? "&refresh=1" : ""}`,
-          { cache: "no-store" }
+        const fresh = await fetchAnalyticsData(range, teamFilter, true);
+        queryClient.setQueryData(
+          dashboardKeys.analytics(range, teamFilter),
+          fresh
         );
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json.ok) {
-          setError(json.error || "Could not load analytics report.");
-          return;
-        }
-        setData(json as AnalyticsResponse);
-      } catch {
-        setError("Network error while loading analytics. Click Try Again.");
+      } catch (err) {
+        setManualError(
+          err instanceof Error
+            ? err.message
+            : "Network error while loading analytics. Click Try Again."
+        );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        setManualRefreshing(false);
       }
     },
-    [range, teamFilter]
+    [analyticsQuery, queryClient, range, teamFilter]
   );
-
-  useEffect(() => {
-    if (skippedInitialFetchRef.current) {
-      skippedInitialFetchRef.current = false;
-      return;
-    }
-    void loadAnalytics(false);
-  }, [loadAnalytics]);
 
   const filteredLogs = useMemo(() => {
     const list = data?.assignmentLogs || [];

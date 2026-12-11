@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SHORTLINK_PUBLIC_ORIGIN, formatShortLinkUrl } from "@cc/ui";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchTemplatesData,
+} from "@/lib/dashboard-queries";
 import {
   buildLiveMetaJsonPreview,
   buildTemplateLiveChecks,
@@ -22,26 +28,37 @@ import type {
 import { useTemplateMutations } from "./useTemplateMutations";
 
 export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
-  const [loading, setLoading] = useState<boolean>(!initialData);
-  const [loadError, setLoadError] = useState<string>("");
-  const [canManage, setCanManage] = useState<boolean>(
-    Boolean(initialData?.canManage)
-  );
-  const [isDev, setIsDev] = useState<boolean>(Boolean(initialData?.isDev));
+  const queryClient = useQueryClient();
+  const templatesQuery = useQuery<TemplatesInitialData, Error>({
+    queryKey: dashboardKeys.templates,
+    queryFn: fetchTemplatesData,
+    initialData,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchTemplates = templatesQuery.refetch;
+  const loading = templatesQuery.isPending && !templatesQuery.data;
+  const loadError = templatesQuery.error?.message ?? "";
+  const canManage = Boolean(templatesQuery.data?.canManage);
+  const isDev = Boolean(templatesQuery.data?.isDev);
 
-  const [templates, setTemplates] = useState<TemplateRecord[]>(
-    initialData?.templates ?? []
+  const templates = useMemo(
+    () => templatesQuery.data?.templates ?? [],
+    [templatesQuery.data?.templates]
   );
-  const [customLinks, setCustomLinks] = useState<ShortLinkOption[]>(
-    initialData?.customLinks ?? []
+  const customLinks = useMemo(
+    () => templatesQuery.data?.customLinks ?? [],
+    [templatesQuery.data?.customLinks]
   );
-  const [catalogMedia, setCatalogMedia] = useState<CatalogMediaOption[]>(
-    initialData?.catalogMediaItems ?? []
+  const catalogMedia = useMemo(
+    () => templatesQuery.data?.catalogMediaItems ?? [],
+    [templatesQuery.data?.catalogMediaItems]
   );
-  const [teams, setTeams] = useState<{ id: string; name: string }[]>(
-    initialData?.teams && initialData.teams.length > 0
-      ? initialData.teams
-      : [{ id: "team_sales", name: "Sales Team" }]
+  const teams = useMemo(
+    () =>
+      templatesQuery.data?.teams && templatesQuery.data.teams.length > 0
+        ? templatesQuery.data.teams
+        : [{ id: "team_sales", name: "Sales Team" }],
+    [templatesQuery.data?.teams]
   );
 
   const [banner, setBanner] = useState<string>("");
@@ -127,39 +144,9 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
   }, []);
 
   const loadTemplatesData = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      const res = await fetch("/api/templates", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        setLoadError(
-          data.error || "Could not load WhatsApp templates right now."
-        );
-        return;
-      }
-      setCanManage(Boolean(data.canManage));
-      setIsDev(Boolean(data.isDev));
-      setTemplates(data.templates || []);
-      setCustomLinks(data.customLinks || []);
-      setCatalogMedia(data.catalogMediaItems || []);
-      setTeams(
-        Array.isArray(data.teams) && data.teams.length > 0
-          ? data.teams
-          : [{ id: "team_sales", name: "Sales Team" }]
-      );
-    } catch {
-      setLoadError("Network error while loading WhatsApp templates.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!initialData) {
-      void loadTemplatesData();
-    }
-  }, [initialData, loadTemplatesData]);
+    await queryClient.invalidateQueries({ queryKey: dashboardKeys.templates });
+    await refetchTemplates();
+  }, [queryClient, refetchTemplates]);
 
   useEffect(() => {
     const combined = `${headerType === "TEXT" ? headerText : ""} ${bodyText}`;

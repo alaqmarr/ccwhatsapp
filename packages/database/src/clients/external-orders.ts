@@ -1071,11 +1071,14 @@ export async function listOrdersAndQuotations(opts?: {
   const conv = getRawLibSqlClient("conversations");
   const limit = Math.min(500, Math.max(1, opts?.limit ?? 300));
 
-  const [ordersRes, quotationsRes] = await Promise.all([
+  const [ordersRes, quotationsRes, stageCountRes] = await Promise.all([
     crm.execute(`SELECT * FROM customer_orders ORDER BY ordered_at DESC LIMIT ${limit}`),
     crm
       .execute(`SELECT * FROM quotations ORDER BY created_at DESC LIMIT ${limit}`)
       .catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    crm
+      .execute(`SELECT orderstatus, COUNT(*) AS cnt FROM customer_orders GROUP BY orderstatus`)
+      .catch(() => null),
   ]);
 
   const phoneCandidates = new Set<string>();
@@ -1156,7 +1159,7 @@ export async function listOrdersAndQuotations(opts?: {
   });
 
   const stageCounts: Record<string, number> = {
-    ALL: allOrders.length,
+    ALL: 0,
     pending: 0,
     new: 0,
     "under cutting": 0,
@@ -1164,9 +1167,20 @@ export async function listOrdersAndQuotations(opts?: {
     shipped: 0,
     delivered: 0,
   };
-  for (const o of allOrders) {
-    const stage = normalizeOrderStatusStage(o.orderstatus);
-    stageCounts[stage] = (stageCounts[stage] ?? 0) + 1;
+  if (stageCountRes && Array.isArray(stageCountRes.rows)) {
+    for (const row of stageCountRes.rows) {
+      const cnt = Number(row.cnt ?? 0);
+      if (!Number.isFinite(cnt) || cnt <= 0) continue;
+      const stage = normalizeOrderStatusStage(row.orderstatus);
+      stageCounts[stage] = (stageCounts[stage] ?? 0) + cnt;
+      stageCounts.ALL += cnt;
+    }
+  } else {
+    stageCounts.ALL = allOrders.length;
+    for (const o of allOrders) {
+      const stage = normalizeOrderStatusStage(o.orderstatus);
+      stageCounts[stage] = (stageCounts[stage] ?? 0) + 1;
+    }
   }
 
   const q = String(opts?.query || "").trim().toLowerCase();

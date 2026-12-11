@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchContactsData,
+} from "@/lib/dashboard-queries";
 import type {
   AddContactFormState,
   Contact360Detail,
@@ -11,16 +17,13 @@ import type {
 
 export function useContactsWorkspace(initialData?: ContactsPayload) {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
-  const [data, setData] = useState<ContactsPayload | null>(initialData ?? null);
-  const [loading, setLoading] = useState<boolean>(!initialData);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [syncingSources, setSyncingSources] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
   const [toast, setToast] = useState<string>("");
-  const skippedInitialFetchRef = useRef<boolean>(Boolean(initialData));
 
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [stageFilter, setStageFilter] = useState<string>("ALL");
   const [optInFilter, setOptInFilter] = useState<string>("ALL");
   const [orgFilter, setOrgFilter] = useState<string>("ALL");
@@ -28,6 +31,55 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const [groupFilter, setGroupFilter] = useState<string>("ALL");
   const [tagFilter, setTagFilter] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<string>("recent");
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const queryString = useMemo(() => {
+    const params = new URLSearchParams();
+    if (debouncedSearch) params.set("q", debouncedSearch);
+    if (stageFilter !== "ALL") params.set("stage", stageFilter);
+    if (optInFilter !== "ALL") params.set("optIn", optInFilter);
+    if (orgFilter !== "ALL") params.set("orgType", orgFilter);
+    if (sourceFilter !== "ALL") params.set("source", sourceFilter);
+    if (groupFilter !== "ALL") params.set("groupId", groupFilter);
+    if (tagFilter !== "ALL") params.set("tag", tagFilter);
+    if (sortBy !== "recent") params.set("sort", sortBy);
+    return params.toString();
+  }, [
+    debouncedSearch,
+    stageFilter,
+    optInFilter,
+    orgFilter,
+    sourceFilter,
+    groupFilter,
+    tagFilter,
+    sortBy,
+  ]);
+
+  const ssrTruncated = Boolean(
+    initialData &&
+      (initialData.kpis?.totalContacts ?? 0) >
+        (initialData.contacts?.length ?? 0)
+  );
+  const contactsQuery = useQuery<ContactsPayload, Error>({
+    queryKey: dashboardKeys.contacts(queryString),
+    queryFn: () => fetchContactsData(queryString),
+    initialData: queryString === "" ? initialData : undefined,
+    initialDataUpdatedAt:
+      queryString === "" && ssrTruncated ? 0 : undefined,
+    placeholderData: keepPreviousData,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchContacts = contactsQuery.refetch;
+  const data = contactsQuery.data ?? null;
+  const loading = contactsQuery.isPending && !contactsQuery.data;
+  const refreshing = contactsQuery.isFetching;
+  const error = contactsQuery.error?.message ?? "";
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [openingChatPhone, setOpeningChatPhone] = useState<string>("");
@@ -58,70 +110,14 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   }, []);
 
   const loadContacts = useCallback(
-    async (silent = false) => {
-      if (silent) setRefreshing(true);
-      else setLoading(true);
-      setError("");
-
-      try {
-        const params = new URLSearchParams();
-        if (searchQuery.trim()) params.set("q", searchQuery.trim());
-        if (stageFilter !== "ALL") params.set("stage", stageFilter);
-        if (optInFilter !== "ALL") params.set("optIn", optInFilter);
-        if (orgFilter !== "ALL") params.set("orgType", orgFilter);
-        if (sourceFilter !== "ALL") params.set("source", sourceFilter);
-        if (groupFilter !== "ALL") params.set("groupId", groupFilter);
-        if (tagFilter !== "ALL") params.set("tag", tagFilter);
-        if (sortBy !== "recent") params.set("sort", sortBy);
-
-        const res = await fetch(`/api/contacts?${params.toString()}`, {
-          cache: "no-store",
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json.ok) {
-          setError(json.error || "Could not load Contacts.");
-          return;
-        }
-        setData(json);
-      } catch {
-        setError("Network error while loading Contacts.");
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
+    async (_silent = false) => {
+      await queryClient.invalidateQueries({
+        queryKey: dashboardKeys.contactsRoot,
+      });
+      await refetchContacts();
     },
-    [
-      searchQuery,
-      stageFilter,
-      optInFilter,
-      orgFilter,
-      sourceFilter,
-      groupFilter,
-      tagFilter,
-      sortBy,
-    ]
+    [queryClient, refetchContacts]
   );
-
-  useEffect(() => {
-    if (skippedInitialFetchRef.current) {
-      skippedInitialFetchRef.current = false;
-      return;
-    }
-    const timer = setTimeout(() => {
-      void loadContacts(Boolean(data));
-    }, 160);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    searchQuery,
-    stageFilter,
-    optInFilter,
-    orgFilter,
-    sourceFilter,
-    groupFilter,
-    tagFilter,
-    sortBy,
-  ]);
 
   const resetFilters = useCallback(() => {
     setSearchQuery("");

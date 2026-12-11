@@ -2,8 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, RefreshCw } from "lucide-react";
 import { CardListSkeleton, ElementErrorState } from "@cc/ui";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchEnquiriesData,
+} from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { EnquiriesKpiAndFilters } from "./EnquiriesKpiAndFilters";
 import { EnquiriesListPane } from "./EnquiriesListPane";
@@ -26,39 +32,44 @@ export function EnquiriesClient({
 }: {
   initialData?: EnquiriesInitialData;
 }) {
-  const [enquiries, setEnquiries] = useState<EcosystemEnquiry[]>(
-    initialData?.enquiries ?? []
+  const queryClient = useQueryClient();
+  const enquiriesQuery = useQuery<EnquiriesInitialData, Error>({
+    queryKey: dashboardKeys.enquiries,
+    queryFn: fetchEnquiriesData,
+    initialData,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchEnquiries = enquiriesQuery.refetch;
+  const enquiries = useMemo(
+    () => enquiriesQuery.data?.enquiries ?? [],
+    [enquiriesQuery.data?.enquiries]
   );
-  const [stats, setStats] = useState<EnquiriesStats>(
-    initialData?.stats ?? {
-      total: 0,
-      newCount: 0,
-      repliedCount: 0,
-      ccCount: 0,
-      ce53Count: 0,
-    }
-  );
-  const [bridgeHealth, setBridgeHealth] = useState<{
-    ccOnline: boolean;
-    ceOnline: boolean;
-  }>(() =>
-    initialData?.bridgeHealth
+  const stats: EnquiriesStats = enquiriesQuery.data?.stats ?? {
+    total: 0,
+    newCount: 0,
+    repliedCount: 0,
+    ccCount: 0,
+    ce53Count: 0,
+  };
+  const bridgeHealth = useMemo(() => {
+    const bh = enquiriesQuery.data?.bridgeHealth;
+    return bh
       ? {
           ccOnline: Boolean(
-            initialData.bridgeHealth.classicConcepts3003?.online ||
-              initialData.bridgeHealth.classicConcepts3003?.dbFallbackAvailable
+            bh.classicConcepts3003?.online ||
+              bh.classicConcepts3003?.dbFallbackAvailable
           ),
           ceOnline: Boolean(
-            initialData.bridgeHealth.classicEdge3002?.online ||
-              initialData.bridgeHealth.classicEdge3002?.dbFallbackAvailable
+            bh.classicEdge3002?.online ||
+              bh.classicEdge3002?.dbFallbackAvailable
           ),
         }
-      : { ccOnline: true, ceOnline: true }
-  );
+      : { ccOnline: true, ceOnline: true };
+  }, [enquiriesQuery.data?.bridgeHealth]);
 
-  const [loading, setLoading] = useState(!initialData);
-  const [syncing, setSyncing] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const loading = enquiriesQuery.isPending && !enquiriesQuery.data;
+  const syncing = enquiriesQuery.isFetching;
+  const loadError = enquiriesQuery.error?.message ?? null;
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [brandFilter, setBrandFilter] = useState<
     "ALL" | "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53"
@@ -82,60 +93,29 @@ export function EnquiriesClient({
     text: string;
   } | null>(null);
 
-  const loadEnquiries = useCallback(async (showSyncSpinner = false) => {
-    if (showSyncSpinner) setSyncing(true);
-    setLoadError(null);
-    try {
-      const res = await fetch("/api/enquiries?limit=300", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok) {
-        const list: EcosystemEnquiry[] = Array.isArray(data.enquiries)
-          ? data.enquiries
-          : [];
-        setEnquiries(list);
-        if (data.stats) setStats(data.stats);
-        if (data.bridgeHealth) {
-          setBridgeHealth({
-            ccOnline: Boolean(
-              data.bridgeHealth.classicConcepts3003?.online ||
-                data.bridgeHealth.classicConcepts3003?.dbFallbackAvailable
-            ),
-            ceOnline: Boolean(
-              data.bridgeHealth.classicEdge3002?.online ||
-                data.bridgeHealth.classicEdge3002?.dbFallbackAvailable
-            ),
-          });
-        }
-        setSelectedId((prev) => {
-          if (prev && list.some((e) => e.id === prev)) return prev;
-          return list[0]?.id || null;
+  const loadEnquiries = useCallback(
+    async (_showSyncSpinner = false) => {
+      await refetchEnquiries();
+    },
+    [refetchEnquiries]
+  );
+
+  useEffect(() => {
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const unsub = subscribeRealtimeEvent("enquiry:updated", () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void queryClient.invalidateQueries({
+          queryKey: dashboardKeys.enquiries,
         });
-      } else {
-        setLoadError(
-          data?.error || "Could not load website enquiries. Please try again."
-        );
-      }
-    } catch {
-      setLoadError(
-        "Network error while loading website enquiries. Please check your connection and try again."
-      );
-    } finally {
-      setLoading(false);
-      setSyncing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!initialData) {
-      void loadEnquiries(false);
-    }
-  }, [initialData, loadEnquiries]);
-
-  useEffect(() => {
-    return subscribeRealtimeEvent("enquiry:updated", () => {
-      void loadEnquiries(false);
+      }, 600);
     });
-  }, [loadEnquiries]);
+    return () => {
+      if (debounce) clearTimeout(debounce);
+      unsub();
+    };
+  }, [queryClient]);
 
   const filteredEnquiries = useMemo(() => {
     return enquiries.filter((e) => {
@@ -223,17 +203,24 @@ export function EnquiriesClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok) {
-        setEnquiries((prev) =>
-          prev.map((item) =>
-            item.id === enq.id
+        queryClient.setQueryData<EnquiriesInitialData>(
+          dashboardKeys.enquiries,
+          (prev) =>
+            prev
               ? {
-                  ...item,
-                  claimedById: String(data.claimedById || ""),
-                  claimedByName: String(data.claimedByName || ""),
-                  claimedAt: data.claimedAt || null,
+                  ...prev,
+                  enquiries: prev.enquiries.map((item) =>
+                    item.id === enq.id
+                      ? {
+                          ...item,
+                          claimedById: String(data.claimedById || ""),
+                          claimedByName: String(data.claimedByName || ""),
+                          claimedAt: data.claimedAt || null,
+                        }
+                      : item
+                  ),
                 }
-              : item
-          )
+              : prev
         );
       } else {
         setBanner({
@@ -279,8 +266,17 @@ export function EnquiriesClient({
       if (res.ok && data?.ok) {
         const updated: EcosystemEnquiry | undefined = data.enquiry;
         if (updated) {
-          setEnquiries((prev) =>
-            prev.map((item) => (item.id === updated.id ? updated : item))
+          queryClient.setQueryData<EnquiriesInitialData>(
+            dashboardKeys.enquiries,
+            (prev) =>
+              prev
+                ? {
+                    ...prev,
+                    enquiries: prev.enquiries.map((item) =>
+                      item.id === updated.id ? updated : item
+                    ),
+                  }
+                : prev
           );
         }
         const channelDesc =

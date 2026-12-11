@@ -2,8 +2,15 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Headphones, Plus, RefreshCw, Search, X } from "lucide-react";
 import { CardListSkeleton } from "@cc/ui";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchCallQueueData,
+  type CallQueueQueryData,
+} from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import type {
   AssignmentMode,
@@ -27,21 +34,30 @@ export function CallQueueClient({
   };
 }) {
   const router = useRouter();
-  const [currentUserId, setCurrentUserId] = useState<string>(
-    initialData?.currentUserId ?? ""
+  const queryClient = useQueryClient();
+  const callQueueQuery = useQuery<CallQueueQueryData, Error>({
+    queryKey: dashboardKeys.callQueue,
+    queryFn: fetchCallQueueData,
+    initialData,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchCallQueue = callQueueQuery.refetch;
+  const currentUserId = callQueueQuery.data?.currentUserId ?? "";
+  const items = useMemo(
+    () => callQueueQuery.data?.items ?? [],
+    [callQueueQuery.data?.items]
   );
-  const [items, setItems] = useState<CallDispatchItem[]>(
-    initialData?.items ?? []
+  const rankedStaff = useMemo(
+    () => callQueueQuery.data?.rankedStaff ?? [],
+    [callQueueQuery.data?.rankedStaff]
   );
-  const [rankedStaff, setRankedStaff] = useState<RankedStaff[]>(
-    initialData?.rankedStaff ?? []
+  const staffList = useMemo(
+    () => callQueueQuery.data?.staffList ?? [],
+    [callQueueQuery.data?.staffList]
   );
-  const [staffList, setStaffList] = useState<StaffMember[]>(
-    initialData?.staffList ?? []
-  );
-  const [loading, setLoading] = useState<boolean>(!initialData);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [loadError, setLoadError] = useState<string>("");
+  const loading = callQueueQuery.isPending && !callQueueQuery.data;
+  const refreshing = callQueueQuery.isFetching;
+  const loadError = callQueueQuery.error?.message ?? "";
   const [toast, setToast] = useState<string>("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -88,36 +104,29 @@ export function CallQueueClient({
     };
   }, []);
 
-  const loadQueue = useCallback(async (silent = false) => {
-    if (silent) setRefreshing(true);
-    else setLoading(true);
-    setLoadError("");
-    try {
-      const res = await fetch("/api/call-queue", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        setLoadError(data.error || "Could not load call queue.");
-        return;
-      }
-      setCurrentUserId(String(data.currentUserId || ""));
-      setItems(data.items || []);
-      setRankedStaff(data.rankedStaff || []);
-      setStaffList(data.staffList || []);
-    } catch {
-      setLoadError("Network error while loading call queue. Please try again.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const loadQueue = useCallback(
+    async (_silent = false) => {
+      await refetchCallQueue();
+    },
+    [refetchCallQueue]
+  );
 
   useEffect(() => {
-    if (!initialData) {
-      void loadQueue(false);
-    }
-    const refresh = () => void loadQueue(true);
-    return subscribeRealtimeEvent("call_queue:updated", refresh);
-  }, [initialData, loadQueue]);
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const unsub = subscribeRealtimeEvent("call_queue:updated", () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void queryClient.invalidateQueries({
+          queryKey: dashboardKeys.callQueue,
+        });
+      }, 600);
+    });
+    return () => {
+      if (debounce) clearTimeout(debounce);
+      unsub();
+    };
+  }, [queryClient]);
 
   async function uploadMedia(file: File, kind: "audio" | "file") {
     if (kind === "audio") setUploadingAudio(true);

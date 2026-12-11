@@ -2,6 +2,89 @@ import crypto from "node:crypto";
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import { type AuthenticatedUser, mapUserRow } from "./types";
 
+const SESSION_RAM_CACHE_TTL_MS = 10_000;
+const SESSION_RAM_CACHE_MAX_ENTRIES = 500;
+
+interface CachedSessionEntry {
+  user: AuthenticatedUser;
+  expiresAtMs: number;
+}
+
+const sessionCacheByClient = new WeakMap<
+  object,
+  Map<string, CachedSessionEntry>
+>();
+
+function hashSessionToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function getSessionCacheForClient(
+  client: object,
+  createIfMissing = false
+): Map<string, CachedSessionEntry> | undefined {
+  let map = sessionCacheByClient.get(client);
+  if (!map && createIfMissing) {
+    map = new Map<string, CachedSessionEntry>();
+    sessionCacheByClient.set(client, map);
+  }
+  return map;
+}
+
+function pruneSessionCacheMap(
+  map: Map<string, CachedSessionEntry>,
+  nowMs: number
+): void {
+  for (const [key, entry] of map.entries()) {
+    if (entry.expiresAtMs <= nowMs) {
+      map.delete(key);
+    }
+  }
+  while (map.size >= SESSION_RAM_CACHE_MAX_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (!oldestKey) break;
+    map.delete(oldestKey);
+  }
+}
+
+export function invalidateSessionTokenCache(token: string): void {
+  if (!token) return;
+  try {
+    const auth = getRawLibSqlClient("core_auth");
+    const map = getSessionCacheForClient(auth, false);
+    if (!map) return;
+    map.delete(hashSessionToken(token));
+  } catch {
+    // Ignore when DB client is not initialized yet
+  }
+}
+
+export function invalidateUserSessionCache(userId: string): void {
+  if (!userId) return;
+  try {
+    const auth = getRawLibSqlClient("core_auth");
+    const map = getSessionCacheForClient(auth, false);
+    if (!map) return;
+    for (const [key, entry] of map.entries()) {
+      if (entry.user.id === userId) {
+        map.delete(key);
+      }
+    }
+  } catch {
+    // Ignore when DB client is not initialized yet
+  }
+}
+
+export function clearSessionCache(): void {
+  try {
+    const auth = getRawLibSqlClient("core_auth");
+    const map = getSessionCacheForClient(auth, false);
+    map?.clear();
+  } catch {
+    // Ignore when DB client is not initialized yet
+  }
+}
+
 export async function createSessionForUser(userId: string): Promise<string> {
   const auth = getRawLibSqlClient("core_auth");
   const token = `ccsess_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomBytes(12).toString("hex")}`;
@@ -36,6 +119,7 @@ export async function createSessionForUser(userId: string): Promise<string> {
 
 export async function deleteSessionToken(token: string): Promise<void> {
   if (!token) return;
+  invalidateSessionTokenCache(token);
   await ensureDatabasesBootstrapped();
   const auth = getRawLibSqlClient("core_auth");
   await auth.execute({
@@ -50,10 +134,25 @@ export async function getSessionUserByToken(
   if (!token) return null;
   await ensureDatabasesBootstrapped();
   const auth = getRawLibSqlClient("core_auth");
-  const nowIso = new Date().toISOString();
+  const cacheEnabled = process.env.CC_DISABLE_SESSION_CACHE !== "1";
+  const tokenHash = cacheEnabled ? hashSessionToken(token) : "";
+  const nowMs = Date.now();
+
+  if (cacheEnabled) {
+    const cacheMap = getSessionCacheForClient(auth, false);
+    const cached = cacheMap?.get(tokenHash);
+    if (cached && cached.expiresAtMs > nowMs) {
+      return structuredClone(cached.user);
+    }
+    if (cached) {
+      cacheMap?.delete(tokenHash);
+    }
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
 
   const res = await auth.execute({
-    sql: `SELECT u.*
+    sql: `SELECT u.*, s.expires_at AS session_expires_at
           FROM sessions s
           JOIN users u ON u.id = s.user_id
           WHERE s.token = ? AND s.expires_at > ?
@@ -62,7 +161,8 @@ export async function getSessionUserByToken(
   });
 
   if (!res.rows[0]) return null;
-  const user = mapUserRow(res.rows[0] as Record<string, unknown>);
+  const rawRow = res.rows[0] as Record<string, unknown>;
+  const user = mapUserRow(rawRow);
 
   // Security guard: immediately invalidate sessions if user was rejected, suspended, or unverified
   if (
@@ -70,6 +170,7 @@ export async function getSessionUserByToken(
     user.status === "SUSPENDED" ||
     user.status === "UNVERIFIED_EMAIL"
   ) {
+    invalidateUserSessionCache(user.id);
     await auth
       .execute({
         sql: `DELETE FROM sessions WHERE user_id = ?`,
@@ -79,13 +180,38 @@ export async function getSessionUserByToken(
     return null;
   }
 
+  if (cacheEnabled) {
+    const parsedSessionExp = rawRow.session_expires_at
+      ? Date.parse(String(rawRow.session_expires_at))
+      : NaN;
+    const ttlCapMs = Date.now() + SESSION_RAM_CACHE_TTL_MS;
+    const expiresAtMs = Number.isFinite(parsedSessionExp)
+      ? Math.min(ttlCapMs, parsedSessionExp)
+      : ttlCapMs;
+    if (expiresAtMs > Date.now()) {
+      const cacheMap = getSessionCacheForClient(auth, true)!;
+      if (cacheMap.size >= SESSION_RAM_CACHE_MAX_ENTRIES) {
+        pruneSessionCacheMap(cacheMap, Date.now());
+      }
+      cacheMap.set(tokenHash, {
+        user: structuredClone(user),
+        expiresAtMs,
+      });
+    }
+  }
+
   return user;
 }
 
 export async function pruneExpiredSessions(): Promise<number> {
   await ensureDatabasesBootstrapped();
   const auth = getRawLibSqlClient("core_auth");
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const cacheMap = getSessionCacheForClient(auth, false);
+  if (cacheMap) {
+    pruneSessionCacheMap(cacheMap, nowMs);
+  }
+  const nowIso = new Date(nowMs).toISOString();
   const res = await auth.execute({
     sql: `DELETE FROM sessions WHERE expires_at <= ?`,
     args: [nowIso],

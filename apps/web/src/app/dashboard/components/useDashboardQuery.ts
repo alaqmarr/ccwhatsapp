@@ -2,10 +2,13 @@
 
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchDashboardOverview,
+} from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import type { DashboardData } from "./types";
-
-const DASHBOARD_QUERY_KEY = ["dashboard", "overview"] as const;
 
 const REALTIME_DASHBOARD_EVENTS = [
   "message:new",
@@ -21,23 +24,14 @@ const REALTIME_DASHBOARD_EVENTS = [
   "enquiry:updated",
 ] as const;
 
-async function fetchDashboardData(): Promise<DashboardData> {
-  const res = await fetch("/api/dashboard", { cache: "no-store" });
-  const json = await res.json();
-  if (!res.ok || !json?.ok) {
-    throw new Error(json?.error || "Could not load dashboard");
-  }
-  return json as DashboardData;
-}
-
 export function useDashboardQuery(initialData?: DashboardData) {
   const queryClient = useQueryClient();
 
   const query = useQuery<DashboardData, Error>({
-    queryKey: DASHBOARD_QUERY_KEY,
-    queryFn: fetchDashboardData,
+    queryKey: dashboardKeys.overview,
+    queryFn: fetchDashboardOverview,
     initialData,
-    staleTime: 15_000,
+    staleTime: DASHBOARD_STALE_TIME_MS,
     refetchOnWindowFocus: true,
   });
 
@@ -47,7 +41,7 @@ export function useDashboardQuery(initialData?: DashboardData) {
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         debounce = null;
-        void queryClient.invalidateQueries({ queryKey: DASHBOARD_QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey: dashboardKeys.overview });
       }, 1500);
     };
 
@@ -65,7 +59,7 @@ export function useDashboardQuery(initialData?: DashboardData) {
   }, [queryClient]);
 
   const invalidateDashboard = () =>
-    queryClient.invalidateQueries({ queryKey: DASHBOARD_QUERY_KEY });
+    queryClient.invalidateQueries({ queryKey: dashboardKeys.overview });
 
   return {
     data: query.data ?? null,

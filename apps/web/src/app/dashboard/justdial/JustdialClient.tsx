@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -25,6 +26,12 @@ import {
 } from "lucide-react";
 import type { JustdialLeadRecord, JustdialLeadsStats, JustdialLeadStatus } from "@cc/database";
 import { ElementErrorState, WhatsAppLogoIcon, formatDateTimeIst } from "@cc/ui";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchJustdialData,
+  type JustdialQueryData,
+} from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { JustdialApiGuidePanel } from "./JustdialApiGuidePanel";
 
@@ -89,12 +96,20 @@ export function JustdialClient({
   integration: IntegrationInfo;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const requestedLeadId = searchParams.get("lead");
   const isDev = currentUserRole === "DEV";
 
-  const [leads, setLeads] = useState<JustdialLeadRecord[]>(initialLeads);
-  const [stats, setStats] = useState<JustdialLeadsStats>(initialStats);
+  const justdialQuery = useQuery<JustdialQueryData, Error>({
+    queryKey: dashboardKeys.justdial,
+    queryFn: fetchJustdialData,
+    initialData: { leads: initialLeads, stats: initialStats },
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchLeads = justdialQuery.refetch;
+  const leads = justdialQuery.data.leads;
+  const stats = justdialQuery.data.stats;
   const [statusFilter, setStatusFilter] = useState<"ALL" | JustdialLeadStatus>("ALL");
   const [dndOnly, setDndOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -107,8 +122,8 @@ export function JustdialClient({
     Boolean(requestedLeadId && initialLeads.some((l) => l.id === requestedLeadId))
   );
   const [showApiGuide, setShowApiGuide] = useState(initialLeads.length === 0 && canManageApi);
-  const [syncing, setSyncing] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const syncing = justdialQuery.isFetching;
+  const loadError = justdialQuery.error?.message ?? null;
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
@@ -127,42 +142,29 @@ export function JustdialClient({
     };
   }, []);
 
-  const loadLeads = useCallback(async (withSpinner = false) => {
-    if (withSpinner) setSyncing(true);
-    setLoadError(null);
-    try {
-      const res = await fetch("/api/justdial?limit=300", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok) {
-        const list: JustdialLeadRecord[] = Array.isArray(data.leads)
-          ? data.leads
-          : [];
-        setLeads(list);
-        if (data.stats) setStats(data.stats);
-        setSelectedId((prev) => {
-          if (prev && list.some((l) => l.id === prev)) return prev;
-          return list[0]?.id || null;
-        });
-      } else {
-        setLoadError(
-          data?.error || "Could not load Justdial leads. Please try again."
-        );
-      }
-    } catch {
-      setLoadError(
-        "Network error while loading Justdial leads. Please check your connection and try again."
-      );
-    } finally {
-      setSyncing(false);
-    }
-  }, []);
+  const loadLeads = useCallback(
+    async (_withSpinner = false) => {
+      await refetchLeads();
+    },
+    [refetchLeads]
+  );
 
   useEffect(() => {
+    let debounce: ReturnType<typeof setTimeout> | null = null;
     const unsub = subscribeRealtimeEvent("justdial:updated", () => {
-      void loadLeads(false);
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void queryClient.invalidateQueries({
+          queryKey: dashboardKeys.justdial,
+        });
+      }, 600);
     });
-    return () => unsub();
-  }, [loadLeads]);
+    return () => {
+      if (debounce) clearTimeout(debounce);
+      unsub();
+    };
+  }, [queryClient]);
 
   const filteredLeads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -246,12 +248,19 @@ export function JustdialClient({
       }
       if (data.lead) {
         const updated: JustdialLeadRecord = data.lead;
-        setLeads((prev) => {
-          const exists = prev.some((l) => l.id === updated.id);
-          return exists
-            ? prev.map((l) => (l.id === updated.id ? updated : l))
-            : [updated, ...prev];
-        });
+        queryClient.setQueryData<JustdialQueryData>(
+          dashboardKeys.justdial,
+          (prev) => {
+            if (!prev) return prev;
+            const exists = prev.leads.some((l) => l.id === updated.id);
+            return {
+              ...prev,
+              leads: exists
+                ? prev.leads.map((l) => (l.id === updated.id ? updated : l))
+                : [updated, ...prev.leads],
+            };
+          }
+        );
         setSelectedId(updated.id);
       }
       if (payload.action === "delete") {

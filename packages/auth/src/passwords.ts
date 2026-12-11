@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
-import { createSessionForUser } from "./sessions";
+import {
+  createSessionForUser,
+  invalidateUserSessionCache,
+} from "./sessions";
 import { type AuthenticatedUser, mapUserRow } from "./types";
 
 export async function hashPassword(password: string): Promise<string> {
@@ -114,5 +117,6 @@ export async function changeOwnPassword(params: {
     sql: `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
     args: [nextHash, new Date().toISOString(), params.userId],
   });
+  invalidateUserSessionCache(params.userId);
   return { ok: true };
 }

@@ -15,9 +15,12 @@ export {
 } from "./setup-config";
 
 export {
+  clearSessionCache,
   createSessionForUser,
   deleteSessionToken,
   getSessionUserByToken,
+  invalidateSessionTokenCache,
+  invalidateUserSessionCache,
   pruneExpiredSessions,
 } from "./sessions";
 

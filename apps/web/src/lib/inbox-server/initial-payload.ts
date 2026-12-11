@@ -7,6 +7,7 @@ import {
 } from "@cc/database";
 import { canAssignToDev, type UserRole } from "@cc/rbac";
 import { resolveChatFilterEnabled } from "@cc/auth";
+import { rememberWhatsAppCache } from "@cc/storage";
 import { ensureBackgroundWorkersRunning } from "@cc/workers";
 import { getConversationDetailServer } from "./detail";
 import {
@@ -91,7 +92,7 @@ export async function getInitialInboxPayload(params: {
            c.pinned_at DESC,
            datetime(c.last_message_at) DESC,
            c.last_message_at DESC
-         LIMIT 400`
+         LIMIT 80`
       ),
       conv.execute(`SELECT * FROM teams ORDER BY priority_rank ASC, name ASC`),
       auth.execute(
@@ -118,17 +119,42 @@ export async function getInitialInboxPayload(params: {
         .catch(() => ({ rows: [] as Record<string, unknown>[] })),
       getInternalTeamPhoneMap(),
       Promise.race([
-        getVerifiedLiveBrandAndTeamInfo().catch(() => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        rememberWhatsAppCache(
+          "inbox:brand-team:v1",
+          ["company-docs"],
+          120,
+          () => getVerifiedLiveBrandAndTeamInfo(),
+          { skipClone: true }
+        ).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 250)),
       ]),
     ]);
 
-  const missingIds = threadsRes.rows
+  let threadRows = threadsRes.rows as Record<string, unknown>[];
+  if (
+    params.selectedConversationId &&
+    !threadRows.some((r) => String(r.id) === params.selectedConversationId)
+  ) {
+    const requestedRes = await conv
+      .execute({
+        sql: `SELECT c.* FROM conversations c WHERE c.id = ? LIMIT 1`,
+        args: [params.selectedConversationId],
+      })
+      .catch(() => null);
+    if (requestedRes?.rows[0]) {
+      threadRows = [
+        ...threadRows,
+        requestedRes.rows[0] as Record<string, unknown>,
+      ];
+    }
+  }
+
+  const missingIds = threadRows
     .filter((r) => !r.last_message_direction || !r.last_message_status)
     .map((r) => String(r.id));
   const fallbackMap = await fetchMissingLastMessageFallback(conv, missingIds);
 
-  const threads: ConversationSummary[] = threadsRes.rows.map((r) => {
+  const threads: ConversationSummary[] = threadRows.map((r) => {
     const cid = String(r.id);
     const fb = fallbackMap.get(cid);
     const resolvedDir = r.last_message_direction

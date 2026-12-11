@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Check,
@@ -39,6 +40,11 @@ import {
   TemplateSendDialog,
   type TemplateSendPayload,
 } from "@/components/TemplateSendDialog";
+import {
+  DASHBOARD_STALE_TIME_MS,
+  dashboardKeys,
+  fetchOrdersData,
+} from "@/lib/dashboard-queries";
 import { getMappedTemplateNameForOrderStage } from "@/lib/template-variables";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { OrderDetailModal } from "./OrderDetailModal";
@@ -65,12 +71,24 @@ export function OrdersClient({
 }: {
   initialData: OrdersDashboardPayload;
 }) {
-  const [data, setData] = useState<OrdersDashboardPayload>(initialData);
+  const queryClient = useQueryClient();
+  const ordersQuery = useQuery<OrdersDashboardPayload, Error>({
+    queryKey: dashboardKeys.orders,
+    queryFn: fetchOrdersData,
+    initialData,
+    initialDataUpdatedAt:
+      initialData.orders.length < (initialData.stageCounts?.ALL ?? 0)
+        ? 0
+        : undefined,
+    staleTime: DASHBOARD_STALE_TIME_MS,
+  });
+  const refetchOrders = ordersQuery.refetch;
+  const data = ordersQuery.data ?? initialData;
   const [activeTab, setActiveTab] = useState<"ORDERS" | "QUOTATIONS">("ORDERS");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [query, setQuery] = useState<string>("");
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const refreshing = ordersQuery.isFetching;
+  const loadError = ordersQuery.error?.message ?? "";
   const [toast, setToast] = useState("");
   const [toastVariant, setToastVariant] = useState<"success" | "error">("success");
   const [showApiPanel, setShowApiPanel] = useState(false);
@@ -150,37 +168,26 @@ export function OrdersClient({
   }, [showAddOrder, savingOrder]);
 
   const refreshData = useCallback(async () => {
-    setRefreshing(true);
-    setLoadError("");
-    try {
-      const res = await fetch("/api/orders", { cache: "no-store" });
-      const json = (await res.json().catch(() => ({}))) as OrdersDashboardPayload & {
-        error?: string;
-      };
-      if (!res.ok || !json.ok) {
-        setLoadError(json.error || "Could not load orders.");
-        return;
-      }
-      setData(json);
-    } catch {
-      setLoadError("Network error while refreshing orders.");
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+    await refetchOrders();
+  }, [refetchOrders]);
 
   useEffect(() => {
-    const u1 = subscribeRealtimeEvent("order:updated", () => {
-      void refreshData();
-    });
-    const u2 = subscribeRealtimeEvent("quotation:updated", () => {
-      void refreshData();
-    });
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const scheduleInvalidate = () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        debounce = null;
+        void queryClient.invalidateQueries({ queryKey: dashboardKeys.orders });
+      }, 600);
+    };
+    const u1 = subscribeRealtimeEvent("order:updated", scheduleInvalidate);
+    const u2 = subscribeRealtimeEvent("quotation:updated", scheduleInvalidate);
     return () => {
+      if (debounce) clearTimeout(debounce);
       u1();
       u2();
     };
-  }, [refreshData]);
+  }, [queryClient]);
 
   function handleCopy(id: string, value: string) {
     void navigator.clipboard?.writeText(value);

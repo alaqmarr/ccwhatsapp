@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
@@ -27,6 +28,7 @@ import {
   WhatsAppLogoIcon,
 } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import { prefetchDashboardRouteData } from "@/lib/dashboard-queries";
 import { NotificationBell } from "@/components/NotificationBell";
 import { QuickJumpPalette } from "@/components/shell/QuickJumpPalette";
 import { StaffAvailabilityControl } from "@/components/shell/StaffAvailabilityControl";
@@ -62,6 +64,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
@@ -367,6 +370,15 @@ export function AppShell({
     }
   }
 
+  const prefetchRoute = useCallback(
+    (href: string) => {
+      if (!href || href === pathname) return;
+      router.prefetch(href);
+      prefetchDashboardRouteData(queryClient, href);
+    },
+    [pathname, queryClient, router]
+  );
+
   const renderSidebarContent = (compactRail: boolean) => {
     const PinnedIcon = pinnedInbox.icon;
     const pinnedActive = isNavActive(pinnedInbox.href);
@@ -539,6 +551,9 @@ export function AppShell({
                   ? `${pinnedInbox.label} (${pinnedInbox.badge})`
                   : pinnedInbox.label
               }
+              onMouseEnter={() => prefetchRoute(pinnedInbox.href)}
+              onPointerDown={() => prefetchRoute(pinnedInbox.href)}
+              onFocus={() => prefetchRoute(pinnedInbox.href)}
               onClick={() => {
                 setMobileNavOpen(false);
                 if (pathname !== pinnedInbox.href) {
@@ -638,6 +653,9 @@ export function AppShell({
                               : item.label
                             : undefined
                         }
+                        onMouseEnter={() => prefetchRoute(item.href)}
+                        onPointerDown={() => prefetchRoute(item.href)}
+                        onFocus={() => prefetchRoute(item.href)}
                         onClick={() => {
                           setMobileNavOpen(false);
                           if (pathname !== item.href) {
@@ -820,6 +838,9 @@ export function AppShell({
             pathname !== "/dashboard/inbox" && (
               <Link
                 href="/dashboard/inbox"
+                onMouseEnter={() => prefetchRoute("/dashboard/inbox")}
+                onPointerDown={() => prefetchRoute("/dashboard/inbox")}
+                onFocus={() => prefetchRoute("/dashboard/inbox")}
                 className="min-h-11 inline-flex items-center px-3 py-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Chats
