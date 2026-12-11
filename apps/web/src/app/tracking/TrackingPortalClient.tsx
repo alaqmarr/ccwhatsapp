@@ -15,9 +15,9 @@ import {
   ClassicConceptsWordmark,
   ClassicEdgeMark,
   ClassicEdgeWordmark,
-  OrderTracker,
   WhatsAppLogoIcon,
-} from "@cc/ui";
+} from "@cc/ui/brand";
+import { OrderTracker } from "@cc/ui/motion-ui/OrderTracker";
 
 interface PublicTrackingData {
   orderId: string;
