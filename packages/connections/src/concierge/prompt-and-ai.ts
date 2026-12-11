@@ -34,6 +34,7 @@ import {
   saveConversationAiState,
 } from "@cc/connections/helpers.acrio.ai";
 import type {
+  AcrioAdReferralContext,
   AcrioAutonomousTurnResult,
   AcrioLocationPin,
   AcrioReplyToMessageContext,
@@ -99,6 +100,7 @@ export async function runConciergeClaudeTurn(ctx: {
   history: { direction: string; body: string }[];
   quotedReplyContext: AcrioReplyToMessageContext | null;
   quotedBody: string;
+  adReferral?: AcrioAdReferralContext | null;
 }): Promise<
   | { ok: true; result: AcrioAutonomousTurnResult }
   | { ok: false; lastAiError: string | null; lastUsage: AiTokenUsage | null }
@@ -148,6 +150,7 @@ export async function runConciergeClaudeTurn(ctx: {
     history,
     quotedReplyContext,
     quotedBody,
+    adReferral,
   } = ctx;
 
   const { apiKey, source: keySource } = await resolveSharedAnthropicApiKey("client");
@@ -240,6 +243,7 @@ export async function runConciergeClaudeTurn(ctx: {
       budgetLabel,
       usedLookupQuery,
       sharedLinkInfo,
+      adReferral,
     });
 
     const stateSummaryLine = `Active Conversation Memory: product="${convState.primaryProductQuery || "unspecified"}", family="${convState.productFamily || "open"}", category="${smartCategory}", budget="${hidePricesActive ? "HIDE_PRICES_ACTIVE" : budgetLabel || "open"}", preferCheapest=${Boolean(convState.preferCheapest)}, switchedProductThisTurn=${Boolean(convState.switchedThisTurn)}, customerProfile="${customerProfileInfo.customerProfile}", languageMode="${customerProfileInfo.languageMode}"`;

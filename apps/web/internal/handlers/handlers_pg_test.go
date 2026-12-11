@@ -1611,6 +1611,21 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			}
 		}
 
+		// Verify @ACRIO internal note enqueued acrio:staff_note_answer job in PostgreSQL queue_jobs.jobs
+		var acrioJobPayload string
+		if err := pool.QueryRow(ctx, `
+			SELECT payload_json
+			FROM queue_jobs.jobs
+			WHERE queue_name = 'acrio:staff_note_answer' AND status = 'PENDING' AND payload_json LIKE $1
+			ORDER BY created_at DESC
+			LIMIT 1
+		`, "%"+convID+"%").Scan(&acrioJobPayload); err != nil {
+			t.Fatalf("expected @ACRIO note to enqueue acrio:staff_note_answer job: %v", err)
+		}
+		if !strings.Contains(acrioJobPayload, `"question":"Customer wants quote by 5pm"`) {
+			t.Fatalf("unexpected @ACRIO job payload: %s", acrioJobPayload)
+		}
+
 		// Bulk assign to ACRIO & bulk resolve
 		bAsg := httptest.NewRecorder()
 		HandleConversationsPOST(app, bAsg, withCookie(httptest.NewRequest(http.MethodPost, "/api/conversations", bytes.NewBufferString(`{"action":"bulk_assign","conversationIds":["`+convID+`"],"staffId":"ACRIO"}`)), staffTok))

@@ -57,6 +57,11 @@ export const metadata: Metadata = {
   title: "Classic Concepts Internal Staff & Order Portal",
   description:
     "Internal employee CRM and order management portal for Classic Concepts (classicconcepts.in) and Classic Edge 53 (classicedge53.com). Authorized staff only.",
+  icons: {
+    icon: "/classic-concepts-icon.png",
+    shortcut: "/classic-concepts-icon.png",
+    apple: "/classic-concepts-icon.png",
+  },
   robots: {
     index: false,
     follow: false,

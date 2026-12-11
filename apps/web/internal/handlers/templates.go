@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -25,39 +26,55 @@ func listCustomLinksSlicePG(a *runtime.App, r *http.Request) []map[string]any {
 	if cached, ok := customLinksCache.Get(cKey); ok {
 		return cached
 	}
-	rows, err := a.Pool.Query(r.Context(), `
-		SELECT id, code, COALESCE(title, ''), target_url, COALESCE(link_type, 'CUSTOM_ADMIN'),
-		       COALESCE(product_slug, ''), COALESCE(utm_campaign, ''), COALESCE(clicks_count, 0),
-		       COALESCE(created_by_name, 'Staff'), created_at
-		FROM conversations.custom_links
-		ORDER BY created_at DESC
-		LIMIT 200
-	`)
-	if err != nil {
-		return out
+	baseCtx := context.Background()
+	if r != nil {
+		baseCtx = r.Context()
 	}
-	defer rows.Close()
-	origin := resolveShortLinkDomainOrigin()
-	for rows.Next() {
-		var id, code, title, tURL, lType, pSlug, utm, by, cAt string
-		var clicks int64
-		if rows.Scan(&id, &code, &title, &tURL, &lType, &pSlug, &utm, &clicks, &by, &cAt) == nil {
-			out = append(out, map[string]any{
-				"id":            id,
-				"code":          code,
-				"shortUrl":      origin + "/" + code,
-				"title":         title,
-				"targetUrl":     tURL,
-				"linkType":      lType,
-				"productSlug":   pSlug,
-				"utmCampaign":   utm,
-				"clicksCount":   clicks,
-				"createdByName": by,
-				"createdAt":     cAt,
-			})
+	v, _, _ := customLinksSF.Do(cKey, func() (any, error) {
+		if cachedInner, ok := customLinksCache.Get(cKey); ok {
+			return cachedInner, nil
 		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), 10*time.Second)
+		defer cancel()
+		rows, err := a.Pool.Query(bgCtx, `
+			SELECT id, code, COALESCE(title, ''), target_url, COALESCE(link_type, 'CUSTOM_ADMIN'),
+			       COALESCE(product_slug, ''), COALESCE(utm_campaign, ''), COALESCE(clicks_count, 0),
+			       COALESCE(created_by_name, 'Staff'), created_at
+			FROM conversations.custom_links
+			ORDER BY created_at DESC
+			LIMIT 200
+		`)
+		if err != nil {
+			return out, nil
+		}
+		defer rows.Close()
+		resOut := make([]map[string]any, 0)
+		origin := resolveShortLinkDomainOrigin()
+		for rows.Next() {
+			var id, code, title, tURL, lType, pSlug, utm, by, cAt string
+			var clicks int64
+			if rows.Scan(&id, &code, &title, &tURL, &lType, &pSlug, &utm, &clicks, &by, &cAt) == nil {
+				resOut = append(resOut, map[string]any{
+					"id":            id,
+					"code":          code,
+					"shortUrl":      origin + "/" + code,
+					"title":         title,
+					"targetUrl":     tURL,
+					"linkType":      lType,
+					"productSlug":   pSlug,
+					"utmCampaign":   utm,
+					"clicksCount":   clicks,
+					"createdByName": by,
+					"createdAt":     cAt,
+				})
+			}
+		}
+		customLinksCache.Set(cKey, resOut, 30*time.Second)
+		return resOut, nil
+	})
+	if res, ok := v.([]map[string]any); ok {
+		return res
 	}
-	customLinksCache.Set(cKey, out, 30*time.Second)
 	return out
 }
 
@@ -73,10 +90,7 @@ func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	isDev := auth.IsDevRole(user.Role)
 	isSuper := auth.IsSuperAdminCapable(user.Role)
 	cKey := fmt.Sprintf("templates:%s%s|%v|%v|%v", poolCacheKeyPrefix(a), user.Role, canManage, isDev, isSuper)
-	if cached, ok := jsonRespCache.Get(cKey); ok {
-		writeCachedJSONBytes(w, cached)
-		return
-	}
+	_ = getOrComputeJSONCache(ctx, w, cKey, 5*time.Second, func(ctx context.Context) (any, error) {
 
 	catalog := getCachedEcosystemCatalogGo(ctx, a)
 	mktRate, otherRate := 0.95, 0.30
@@ -234,20 +248,21 @@ func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	writeJSONAndCache(w, cKey, 5*time.Second, map[string]any{
-		"ok":                true,
-		"canManage":         canManage,
-		"isDev":             isDev,
-		"isSuperAdmin":      isSuper,
-		"currentUserRole":   user.Role,
-		"rates": map[string]any{
-			"marketingRateInr": mktRate,
-			"otherRateInr":     otherRate,
-		},
-		"templates":         templates,
-		"customLinks":       customLinks,
-		"catalogMediaItems": catalogMediaItems,
-		"teams":             teams,
+		return map[string]any{
+			"ok":                true,
+			"canManage":         canManage,
+			"isDev":             isDev,
+			"isSuperAdmin":      isSuper,
+			"currentUserRole":   user.Role,
+			"rates": map[string]any{
+				"marketingRateInr": mktRate,
+				"otherRateInr":     otherRate,
+			},
+			"templates":         templates,
+			"customLinks":       customLinks,
+			"catalogMediaItems": catalogMediaItems,
+			"teams":             teams,
+		}, nil
 	})
 }
 

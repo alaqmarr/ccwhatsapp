@@ -69,9 +69,14 @@ export async function executeAcrioAutonomousPipeline(params: {
         body: String(m.body),
         productSlug: parsedMeta.productSlug ? String(parsedMeta.productSlug) : null,
         replyTo: parsedMeta.replyTo || null,
+        adReferral: parsedMeta.adReferral || null,
       };
     });
     const hasAlreadyGreeted = recentMessages.some((m) => m.direction === "OUTBOUND");
+    const activeAdReferral =
+      inbound.adReferral ||
+      [...recentMessages].reverse().find((m) => Boolean(m.adReferral))?.adReferral ||
+      null;
 
     let replyToMessage = recentMessages[recentMessages.length - 1]?.replyTo || null;
     if (!replyToMessage && inbound.replyToWaMessageId) {
@@ -112,6 +117,7 @@ export async function executeAcrioAutonomousPipeline(params: {
       hasAlreadyGreeted,
       forcedFocusSlug: params.forcedFocusSlug,
       replyToMessage,
+      adReferral: activeAdReferral,
       attachment: inbound.attachment || null,
       burstAttachments: activeBurstAttachments,
       visionAnalyzerOverride: inbound.visionAnalyzerOverride,

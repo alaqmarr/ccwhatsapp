@@ -212,10 +212,7 @@ func HandleMarketingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		permFlag += "0"
 	}
 	cacheKey := "marketing:" + poolCacheKeyPrefix(a) + permFlag
-	if cached, ok := jsonRespCache.Get(cacheKey); ok {
-		writeCachedJSONBytes(w, cached)
-		return
-	}
+	_ = getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
 
 	var queueSettings broadcastQueueSafetySettingsDTO
 	mktRate, otherRate := 0.95, 0.30
@@ -379,19 +376,20 @@ func HandleMarketingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 	_ = eg.Wait()
 
-	writeJSONAndCache(w, cacheKey, 5*time.Second, map[string]any{
-		"ok":                 true,
-		"canManageTemplates": canManageTpls,
-		"canSendBroadcasts":  canSendBc,
-		"rates": map[string]any{
-			"marketingRateInr": mktRate,
-			"otherRateInr":     otherRate,
-		},
-		"queueSettings": queueSettings,
-		"templates":     templates,
-		"lists":         lists,
-		"broadcasts":    broadcasts,
-		"customLinks":   customLinks,
+		return map[string]any{
+			"ok":                 true,
+			"canManageTemplates": canManageTpls,
+			"canSendBroadcasts":  canSendBc,
+			"rates": map[string]any{
+				"marketingRateInr": mktRate,
+				"otherRateInr":     otherRate,
+			},
+			"queueSettings": queueSettings,
+			"templates":     templates,
+			"lists":         lists,
+			"broadcasts":    broadcasts,
+			"customLinks":   customLinks,
+		}, nil
 	})
 }
 
@@ -1067,6 +1065,9 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			user.Name,
 			skipPtr,
 		)
+		if st < 300 && a.Hub != nil {
+			a.Hub.Emit("queue:updated", map[string]any{"reason": "broadcast_wake"})
+		}
 		runtime.WriteJSON(w, st, res)
 
 	case "pause_broadcast":
@@ -1106,6 +1107,9 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		`, nextSt, rem, nextDisp, bid)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": "SENDING"})
+			if rem > 0 {
+				a.Hub.Emit("queue:updated", map[string]any{"reason": "broadcast_wake"})
+			}
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
@@ -1135,6 +1139,9 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		`, nextSt, rem, nextDisp, bid)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": nextSt})
+			if rem > 0 {
+				a.Hub.Emit("queue:updated", map[string]any{"reason": "broadcast_wake"})
+			}
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "retried": rem})
 

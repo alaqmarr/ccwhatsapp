@@ -46,6 +46,7 @@ import { ComposerNonOwnerBanner } from "./ComposerNonOwnerBanner";
 import { ComposerToolbarAndBars } from "./ComposerToolbarAndBars";
 import { QuickQuotePopover } from "./QuickQuotePopover";
 import {
+  SUPPORTED_INBOX_LANGUAGES,
   shouldRouteTextAsInternalNote,
   type CustomerDetectedLanguage,
 } from "./inbox-helpers";
@@ -113,6 +114,7 @@ export function InboxComposer({
   onOpenQuickRepliesModal,
   onJumpToQuotedMessage,
   customerLanguage,
+  onSelectTargetLanguage,
   translatingDraft,
   onTranslateDraft,
   onTypingActivity,
@@ -190,6 +192,7 @@ export function InboxComposer({
   onJumpToQuotedMessage: (quoted: QuotedMessageRef) => void;
   onMoveDraftToNote: (text: string) => void;
   customerLanguage?: CustomerDetectedLanguage | null;
+  onSelectTargetLanguage?: (lang: CustomerDetectedLanguage | null) => void;
   translatingDraft?: boolean;
   onTranslateDraft?: () => void;
   onTypingActivity?: () => void;
@@ -202,6 +205,7 @@ export function InboxComposer({
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [showEmojiMenu, setShowEmojiMenu] = useState(false);
   const [showQuickQuote, setShowQuickQuote] = useState(false);
+  const [showLanguagePicker, setShowLanguagePicker] = useState(false);
   const [showSchedulePopover, setShowSchedulePopover] = useState(false);
   const [schedCustomDt, setSchedCustomDt] = useState("");
   const [schedulingBusy, setSchedulingBusy] = useState(false);
@@ -219,24 +223,26 @@ export function InboxComposer({
 
   useEffect(() => {
     setShowQuickQuote(false);
+    setShowLanguagePicker(false);
     setShowSchedulePopover(false);
     setDismissedQuickReplyFor(null);
   }, [detail.conversation.id]);
 
   useEffect(() => {
-    if (!showToolsMenu && !showEmojiMenu && !showQuickQuote && !showSchedulePopover) return;
+    if (!showToolsMenu && !showEmojiMenu && !showQuickQuote && !showLanguagePicker && !showSchedulePopover) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.key === "Escape") {
         setShowToolsMenu(false);
         setShowEmojiMenu(false);
         setShowQuickQuote(false);
+        setShowLanguagePicker(false);
         setShowSchedulePopover(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showToolsMenu, showEmojiMenu, showQuickQuote, showSchedulePopover]);
+  }, [showToolsMenu, showEmojiMenu, showQuickQuote, showLanguagePicker, showSchedulePopover]);
 
   useEffect(() => {
     return () => {
@@ -838,32 +844,61 @@ export function InboxComposer({
                 <span className="inline-flex items-center gap-1.5 min-w-0">
                   <Languages className="w-3.5 h-3.5 text-[#008069] shrink-0" />
                   <span className="truncate">
-                    Customer wrote in <strong>{customerLanguage.languageName}</strong>. Choose{" "}
+                    Reply language: <strong>{customerLanguage.languageName}</strong>. Choose{" "}
                     {customerLanguage.languageName} or English when sending.
                   </span>
                 </span>
-                {onTranslateDraft && (
-                  <button
-                    type="button"
-                    disabled={translatingDraft || !replyText.trim()}
-                    onClick={onTranslateDraft}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-45 text-[11px] font-semibold text-[#008069] cursor-pointer shrink-0 transition-colors"
-                  >
-                    {translatingDraft ? (
-                      <>
-                        <AiThinkingOrb
-                          state="connecting"
-                          size={20}
-                          theme="light"
-                          label={`Translating draft to ${customerLanguage.languageName}`}
-                        />
-                        <span>Translating...</span>
-                      </>
-                    ) : (
-                      <span>Translate draft to {customerLanguage.languageName}</span>
-                    )}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onSelectTargetLanguage && (
+                    <select
+                      aria-label="Reply translation language"
+                      value={customerLanguage.languageCode}
+                      onChange={(e) => {
+                        const chosen = SUPPORTED_INBOX_LANGUAGES.find(
+                          (l) => l.code === e.target.value
+                        );
+                        if (!chosen || chosen.code === "en") {
+                          onSelectTargetLanguage(null);
+                          return;
+                        }
+                        onSelectTargetLanguage({
+                          languageCode: chosen.code,
+                          languageName: chosen.name,
+                          script: chosen.script,
+                        });
+                      }}
+                      className="rounded-md bg-white border border-emerald-300 px-2 py-0.5 text-[11px] font-medium text-neutral-800 cursor-pointer"
+                    >
+                      {SUPPORTED_INBOX_LANGUAGES.filter((l) => l.code !== "en").map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.name} ({l.nativeLabel})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {onTranslateDraft && (
+                    <button
+                      type="button"
+                      disabled={translatingDraft || !replyText.trim()}
+                      onClick={onTranslateDraft}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-45 text-[11px] font-semibold text-[#008069] cursor-pointer shrink-0 transition-colors"
+                    >
+                      {translatingDraft ? (
+                        <>
+                          <AiThinkingOrb
+                            state="connecting"
+                            size={20}
+                            theme="light"
+                            label={`Translating draft to ${customerLanguage.languageName}`}
+                          />
+                          <span>Translating...</span>
+                        </>
+                      ) : (
+                        <span>Translate draft to {customerLanguage.languageName}</span>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -926,6 +961,7 @@ export function InboxComposer({
                   onClick={() => {
                     setShowEmojiMenu(false);
                     setShowQuickQuote(false);
+                    setShowLanguagePicker(false);
                     setShowToolsMenu((v) => !v);
                   }}
                   title="Attach, template, tracking, location, or quick replies"
@@ -949,6 +985,7 @@ export function InboxComposer({
                   onClick={() => {
                     setShowToolsMenu(false);
                     setShowQuickQuote(false);
+                    setShowLanguagePicker(false);
                     setShowEmojiMenu((v) => !v);
                   }}
                   title="Insert emoji"
@@ -970,6 +1007,7 @@ export function InboxComposer({
                       setShowToolsMenu(false);
                       setShowEmojiMenu(false);
                       setShowQuickQuote(false);
+                      setShowLanguagePicker(false);
                       onToggleAttachmentPicker();
                     }}
                     title="Attach photo, video, or PDF (or press Ctrl+V / drag & drop)"
@@ -990,6 +1028,7 @@ export function InboxComposer({
                     onClick={() => {
                       setShowToolsMenu(false);
                       setShowEmojiMenu(false);
+                      setShowLanguagePicker(false);
                       setShowQuickQuote((v) => !v);
                     }}
                     title="Quick Quote & GST Calculator"
@@ -1002,6 +1041,82 @@ export function InboxComposer({
                   >
                     <Calculator className="w-[18px] h-[18px]" />
                   </button>
+                )}
+
+                {windowOpen && effectiveMode !== "NOTE" && onSelectTargetLanguage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      setShowEmojiMenu(false);
+                      setShowQuickQuote(false);
+                      setShowLanguagePicker((v) => !v);
+                    }}
+                    title="Translate reply into customer's language"
+                    aria-label="Choose reply translation language"
+                    aria-expanded={showLanguagePicker}
+                    className={`cc-press hidden sm:inline-flex w-10 h-10 rounded-full items-center justify-center cursor-pointer transition-colors ${
+                      showLanguagePicker || (customerLanguage && customerLanguage.languageCode !== "en")
+                        ? "bg-[#e7fce3] text-[#008069]"
+                        : "text-[#54656f] hover:bg-[#e2e7ea]"
+                    }`}
+                  >
+                    <Languages className="w-[18px] h-[18px]" />
+                  </button>
+                )}
+
+                {showLanguagePicker && onSelectTargetLanguage && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="fixed inset-0 z-30"
+                      onClick={() => setShowLanguagePicker(false)}
+                    />
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Choose reply translation language"
+                      style={{ ["--transform-origin" as string]: "bottom left" }}
+                      className="cc-popover-in absolute left-0 bottom-full mb-2 w-72 max-w-[calc(100vw-1rem)] max-h-80 overflow-y-auto rounded-2xl bg-white border border-neutral-200 shadow-xl p-2 z-40"
+                    >
+                      <div className="px-2 py-1 text-[11px] font-semibold text-neutral-600 border-b border-neutral-100 mb-1">
+                        Reply Translation Language
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {SUPPORTED_INBOX_LANGUAGES.map((lang) => {
+                          const isSelected = customerLanguage?.languageCode === lang.code;
+                          return (
+                            <button
+                              key={lang.code}
+                              type="button"
+                              onClick={() => {
+                                if (lang.code === "en") {
+                                  onSelectTargetLanguage(null);
+                                } else {
+                                  onSelectTargetLanguage({
+                                    languageCode: lang.code,
+                                    languageName: lang.name,
+                                    script: lang.script,
+                                  });
+                                }
+                                setShowLanguagePicker(false);
+                              }}
+                              className={`text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                                isSelected
+                                  ? "bg-[#e7fce3] text-[#008069] font-semibold"
+                                  : "hover:bg-[#f0f2f5] text-[#111b21]"
+                              }`}
+                            >
+                              <div className="truncate">{lang.name}</div>
+                              <div className="text-[10.5px] text-neutral-500 truncate">
+                                {lang.nativeLabel}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
                 )}
 
                 {showQuickQuote && (

@@ -100,43 +100,54 @@ func listActiveNonClientStaffPG(ctx context.Context, a *runtime.App) []activeSta
 	if cached, ok := activeStaffCache.Get(cacheKey); ok {
 		return cached
 	}
-	rows, err := a.Pool.Query(ctx, `
-		SELECT id, name, email, role, COALESCE(department, 'Sales & Support'),
-		       COALESCE(whatsapp_number, ''), COALESCE(assignments_enabled, 1), chat_filter_enabled
-		FROM core_auth.users
-		WHERE status = 'ACTIVE' AND role != 'CLIENT'
-		ORDER BY name ASC
-	`)
-	if err != nil {
-		return []activeStaffOption{}
-	}
-	defer rows.Close()
+	v, _, _ := activeStaffSF.Do(cacheKey, func() (any, error) {
+		if cachedInner, ok := activeStaffCache.Get(cacheKey); ok {
+			return cachedInner, nil
+		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		rows, err := a.Pool.Query(bgCtx, `
+			SELECT id, name, email, role, COALESCE(department, 'Sales & Support'),
+			       COALESCE(whatsapp_number, ''), COALESCE(assignments_enabled, 1), chat_filter_enabled
+			FROM core_auth.users
+			WHERE status = 'ACTIVE' AND role != 'CLIENT'
+			ORDER BY name ASC
+		`)
+		if err != nil {
+			return []activeStaffOption{}, nil
+		}
+		defer rows.Close()
 
-	out := make([]activeStaffOption, 0)
-	for rows.Next() {
-		var (
-			item        activeStaffOption
-			assignInt   int64
-			chatFiltRaw *int64
-		)
-		if rows.Scan(
-			&item.ID, &item.Name, &item.Email, &item.Role, &item.Department,
-			&item.WhatsAppNumber, &assignInt, &chatFiltRaw,
-		) != nil {
-			continue
+		out := make([]activeStaffOption, 0)
+		for rows.Next() {
+			var (
+				item        activeStaffOption
+				assignInt   int64
+				chatFiltRaw *int64
+			)
+			if rows.Scan(
+				&item.ID, &item.Name, &item.Email, &item.Role, &item.Department,
+				&item.WhatsAppNumber, &assignInt, &chatFiltRaw,
+			) != nil {
+				continue
+			}
+			item.AssignmentsEnabled = assignInt != 0
+			if item.Role == "DEV" || item.Role == "SUPERADMIN" {
+				item.ChatFilterEnabled = true
+			} else if chatFiltRaw != nil {
+				item.ChatFilterEnabled = *chatFiltRaw != 0
+			} else {
+				item.ChatFilterEnabled = item.Role == "ADMIN"
+			}
+			out = append(out, item)
 		}
-		item.AssignmentsEnabled = assignInt != 0
-		if item.Role == "DEV" || item.Role == "SUPERADMIN" {
-			item.ChatFilterEnabled = true
-		} else if chatFiltRaw != nil {
-			item.ChatFilterEnabled = *chatFiltRaw != 0
-		} else {
-			item.ChatFilterEnabled = item.Role == "ADMIN"
-		}
-		out = append(out, item)
+		activeStaffCache.Set(cacheKey, out, 30*time.Second)
+		return out, nil
+	})
+	if res, ok := v.([]activeStaffOption); ok {
+		return res
 	}
-	activeStaffCache.Set(cacheKey, out, 30*time.Second)
-	return out
+	return []activeStaffOption{}
 }
 
 func resolveStaffMemberByQueryGo(query string, staffList []activeStaffOption) *activeStaffOption {

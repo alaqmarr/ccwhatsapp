@@ -188,6 +188,52 @@ async function runAcrioAutonomousTurnCore(
       reason: "Customer picked an item from the list we sent",
     };
   }
+  const latestAdReferralInHistory = [...history]
+    .reverse()
+    .find((m) => Boolean(m.adReferral))?.adReferral;
+  const activeAdReferral =
+    params.adReferral ||
+    latestAdReferralInHistory ||
+    storedState?.lastAdReferral ||
+    null;
+  const adTextProbe = activeAdReferral
+    ? [activeAdReferral.headline, activeAdReferral.body]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
+  const isGenericAdOpenerText =
+    /^(?:hi|hello|hey|namaste|good\s*(?:morning|afternoon|evening))?[!.?\s]*(?:can\s+i\s+(?:get|have)\s+more\s+info(?:rmation)?(?:\s+on|\s+about)?\s*(?:this|that|it|the\s+product)?|more\s+info(?:\s+please)?|info\s+please|details\s*please|price\s*please|interested|tell\s+me\s+more)\s*[!.?]*$/i.test(
+      rawText
+    );
+  const hasTurnExplicitProductOrNoun =
+    extractCustomerCoreNouns(rawText).length > 0 ||
+    extractExplicitProductOrModelCodes(rawText).length > 0 ||
+    /https?:\/\/(?:www\.)?(?:classicconcepts\.in|classicedge53\.com|classicedge\.in)\//i.test(
+      rawText
+    );
+  const shouldInjectAdLookup =
+    Boolean(activeAdReferral) &&
+    intentInfo.intent !== "TOPIC_RESET" &&
+    !intentInfo.needsImmediateHandoff &&
+    !intentInfo.requiresProductLookup &&
+    (Boolean(params.adReferral) ||
+      isGenericAdOpenerText ||
+      (!hasTurnExplicitProductOrNoun &&
+        (intentInfo.intent === "GREETING" ||
+          intentInfo.intent === "UNKNOWN_QUERY" ||
+          intentInfo.intent === "CONVERSATIONAL_FOLLOWUP")));
+
+  if (shouldInjectAdLookup && adTextProbe) {
+    intentInfo = {
+      ...intentInfo,
+      intent: params.adReferral || isGenericAdOpenerText ? "PRODUCT_SEARCH" : "FOLLOW_UP_REFINEMENT",
+      requiresProductLookup: true,
+      allowRollingContextFallback: true,
+      reason: `Customer entered from Click-to-WhatsApp ${activeAdReferral?.platformLabel || "Ad"}`,
+    };
+  }
   if (params.forcedFocusSlug) {
     intentInfo = {
       ...intentInfo,
@@ -277,6 +323,17 @@ async function runAcrioAutonomousTurnCore(
     recentMessages: history,
     currentInboundText: rawText,
   });
+  if (activeAdReferral) {
+    convState.lastAdReferral = activeAdReferral;
+    if (!convState.primaryProductQuery && adTextProbe) {
+      convState.primaryProductQuery = adTextProbe.slice(0, 140);
+    }
+    if (!hasTurnExplicitProductOrNoun && activeAdReferral.sourceUrl) {
+      await saveConversationAiState(params.conversationId, convState);
+    } else if (params.adReferral) {
+      await saveConversationAiState(params.conversationId, convState);
+    }
+  }
 
   if (visionAnalysis) {
     if (visionSha256) {
@@ -427,6 +484,7 @@ async function runAcrioAutonomousTurnCore(
     lastOutboundBody,
     quotedReplyContext,
     quotedBody,
+    adReferral: activeAdReferral,
     addStep,
   });
 
@@ -558,6 +616,7 @@ async function runAcrioAutonomousTurnCore(
     !visionAnalysis &&
     !hasBurstReferenceMedia &&
     !quotedReplyContext &&
+    !activeAdReferral &&
     !mediaOutcome.asksForImages &&
     customerProfileInfo.languageMode === "ENGLISH" &&
     !hasMatchingCustomTraining;
@@ -586,6 +645,7 @@ async function runAcrioAutonomousTurnCore(
       prebuiltGroupedBlock,
       podiumSubCategoriesText,
       sharedLinkInfo: lookup.sharedLinkInfo,
+      adReferral: activeAdReferral,
       smartCategory: lookup.smartCategory,
       priority: lookup.priority,
       hidePricesActive,
@@ -653,6 +713,7 @@ async function runAcrioAutonomousTurnCore(
     history,
     quotedReplyContext,
     quotedBody,
+    adReferral: activeAdReferral,
   });
 
   if (aiTurn.ok) {
@@ -682,6 +743,7 @@ async function runAcrioAutonomousTurnCore(
     prebuiltGroupedBlock,
     podiumSubCategoriesText,
     sharedLinkInfo: lookup.sharedLinkInfo,
+    adReferral: activeAdReferral,
     smartCategory: lookup.smartCategory,
     priority: lookup.priority,
     hidePricesActive,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -166,235 +167,275 @@ func loadSharedMediaVaultPG(ctx context.Context, a *runtime.App, customerPhone, 
 }
 
 func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Request, customerPhone, conversationID string) map[string]any {
-	var (
-		customerDTO      map[string]any
-		customerEmail    string
-		orders           = make([]map[string]any, 0)
-		relations        = make([]map[string]any, 0)
-		orderTrackings   = make([]map[string]any, 0)
-		websiteEnquiries = make([]map[string]any, 0)
-		customLinks      = make([]map[string]any, 0)
-		sharedMediaVault = make([]map[string]any, 0)
-	)
+	if a == nil || a.Pool == nil {
+		return map[string]any{
+			"customer":         nil,
+			"orders":           []map[string]any{},
+			"orderTrackings":   []map[string]any{},
+			"relations":        []map[string]any{},
+			"websiteEnquiries": []map[string]any{},
+			"customLinks":      []map[string]any{},
+			"sharedMediaVault": []map[string]any{},
+			"verifiedLocation": map[string]any{
+				"placeName":     "Classic Concepts Acrylic Private Limited",
+				"address":       "1-6-44/2 Muthyam Reddy Estate, Yadamma Nagar, Kanajiguda, Alwal, Secunderabad, Telangana 500015",
+				"businessHours": "Monday - Saturday: 10:00 AM to 7:00 PM (Sunday: Closed)",
+				"phone":         "+91 79016 50662",
+				"mapsUrl":       "https://maps.google.com/?q=17.4947378,78.496725",
+				"latitude":      17.4947378,
+				"longitude":     78.496725,
+			},
+		}
+	}
 
-	g, gCtx := errgroup.WithContext(ctx)
+	cKey := poolCacheKeyPrefix(a) + customerPhone + "|" + conversationID
+	if cached, ok := convDrawerCache.Get(cKey); ok {
+		return cached
+	}
 
-	g.Go(func() error {
+	v, _, _ := convDrawerSF.Do(cKey, func() (any, error) {
+		if cachedInner, ok := convDrawerCache.Get(cKey); ok {
+			return cachedInner, nil
+		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+
 		var (
-			cID, phone, name, orgType, acrioSeg, notes string
-			email, compName, city, gst, prefID, prefNm *string
-			tagsJSON                                   *string
-			ltv                                        float64
-			ordCount                                   int64
+			customerDTO      map[string]any
+			orders           = make([]map[string]any, 0)
+			relations        = make([]map[string]any, 0)
+			orderTrackings   = make([]map[string]any, 0)
+			websiteEnquiries = make([]map[string]any, 0)
+			customLinks      = make([]map[string]any, 0)
+			sharedMediaVault = make([]map[string]any, 0)
 		)
-		err := a.Pool.QueryRow(gCtx, `
-			SELECT id, phone, name, email, company_name, COALESCE(organization_type, 'Business'),
-			       city, gst_number, COALESCE(acrio_segment, 'Active Lead'),
-			       COALESCE(lifetime_value_inr, 0), COALESCE(total_orders_count, 0),
-			       COALESCE(notes, ''), preferred_staff_id, preferred_staff_name, tags_json
-			FROM crm_orders.customers WHERE phone = $1 LIMIT 1
-		`, customerPhone).Scan(
-			&cID, &phone, &name, &email, &compName, &orgType,
-			&city, &gst, &acrioSeg, &ltv, &ordCount,
-			&notes, &prefID, &prefNm, &tagsJSON,
-		)
-		if err == nil && cID != "" {
-			if email != nil {
-				customerEmail = strings.TrimSpace(*email)
-			}
-			customerDTO = map[string]any{
-				"id":                 cID,
-				"phone":              phone,
-				"name":               name,
-				"email":              email,
-				"companyName":        compName,
-				"organizationType":   orgType,
-				"city":               city,
-				"gstNumber":          gst,
-				"acrioSegment":       acrioSeg,
-				"lifetimeValueInr":   ltv,
-				"totalOrdersCount":   ordCount,
-				"notes":              notes,
-				"preferredStaffId":   prefID,
-				"preferredStaffName": prefNm,
-				"tags":               parseConvTagsJSON(tagsJSON),
-			}
-		}
-		return nil
-	})
 
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, order_number, COALESCE(items_summary, ''), COALESCE(quantity, 1),
-			       COALESCE(total_amount_inr, 0), COALESCE(payment_status, 'PAID'),
-			       COALESCE(fulfillment_status, 'PENDING'), invoice_url, ordered_at
-			FROM crm_orders.customer_orders
-			WHERE customer_phone = $1
-			ORDER BY ordered_at DESC
-		`, customerPhone)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		for rows.Next() {
+		g, gCtx := errgroup.WithContext(bgCtx)
+
+		g.Go(func() error {
 			var (
-				id, ordNum, items, paySt, fulSt, orderedAt string
-				qty                                        int64
-				totAmt                                     float64
-				invURL                                     *string
+				cID, phone, name, orgType, acrioSeg, notes string
+				email, compName, city, gst, prefID, prefNm *string
+				tagsJSON                                   *string
+				ltv                                        float64
+				ordCount                                   int64
+				customerEmail                              string
 			)
-			if rows.Scan(&id, &ordNum, &items, &qty, &totAmt, &paySt, &fulSt, &invURL, &orderedAt) == nil {
-				orders = append(orders, map[string]any{
-					"id":                id,
-					"orderNumber":       ordNum,
-					"itemsSummary":      items,
-					"quantity":          qty,
-					"totalAmountInr":    totAmt,
-					"paymentStatus":     paySt,
-					"fulfillmentStatus": fulSt,
-					"invoiceUrl":        invURL,
-					"orderedAt":         orderedAt,
-				})
-			}
-		}
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT id, relation_type, summary, handled_by, occurred_at
-			FROM crm_orders.customer_relations
-			WHERE customer_phone = $1
-			ORDER BY occurred_at DESC
-		`, customerPhone)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, rType, summary, handledBy, occurredAt string
-			if rows.Scan(&id, &rType, &summary, &handledBy, &occurredAt) == nil {
-				relations = append(relations, map[string]any{
-					"id":           id,
-					"relationType": rType,
-					"summary":      summary,
-					"handledBy":    handledBy,
-					"occurredAt":   occurredAt,
-				})
-			}
-		}
-		return nil
-	})
-
-	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
-			SELECT `+orderTrackingSelectCols+`
-			FROM crm_orders.order_trackings
-			WHERE customer_phone = $1
-			ORDER BY updated_at DESC
-			LIMIT 50
-		`, customerPhone)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		for rows.Next() {
-			rec, scanErr := scanTrackingRow(a, rows.Scan)
-			if scanErr == nil {
-				orderTrackings = append(orderTrackings, toPublicTrackingMap(rec))
-			}
-		}
-		return nil
-	})
-
-	g.Go(func() error {
-		customLinks = listCustomLinksSlicePG(a, r)
-		return nil
-	})
-
-	g.Go(func() error {
-		sharedMediaVault = loadSharedMediaVaultPG(gCtx, a, customerPhone, conversationID)
-		return nil
-	})
-
-	_ = g.Wait()
-
-	lookupSFX := phoneSuffix10(customerPhone)
-	enqQuery := `
-		SELECT id, external_id, brand, brand_label, customer_name, customer_email, customer_phone,
-		       COALESCE(product_name, ''), COALESCE(source, 'Website Form'), message,
-		       COALESCE(status, 'New'), COALESCE(ai_suggested_reply, ''), COALESCE(last_reply_text, ''),
-		       COALESCE(last_reply_channel, ''), COALESCE(replied_by_name, ''), replied_at,
-		       conversation_id, created_at, updated_at
-		FROM crm_orders.ecosystem_enquiries
-		WHERE customer_phone = $1
-	`
-	var enqArgs []any
-	enqArgs = append(enqArgs, customerPhone)
-	if len(lookupSFX) >= 10 {
-		enqQuery += ` OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2`
-		enqArgs = append(enqArgs, lookupSFX)
-	}
-	if customerEmail != "" {
-		if len(enqArgs) == 2 {
-			enqQuery += ` OR LOWER(customer_email) = LOWER($3)`
-		} else {
-			enqQuery += ` OR LOWER(customer_email) = LOWER($2)`
-		}
-		enqArgs = append(enqArgs, customerEmail)
-	}
-	enqQuery += ` ORDER BY created_at DESC LIMIT 30`
-	if enqRows, err := a.Pool.Query(ctx, enqQuery, enqArgs...); err == nil {
-		defer enqRows.Close()
-		for enqRows.Next() {
-			var (
-				id, extID, br, brLbl, cName, cEmail, cPhone, prodNm, src, msg, st, aiSug, lastRep, lastCh, repBy, cAt, uAt string
-				repAt, cID                                                                                                 *string
+			err := a.Pool.QueryRow(gCtx, `
+				SELECT id, phone, name, email, company_name, COALESCE(organization_type, 'Business'),
+				       city, gst_number, COALESCE(acrio_segment, 'Active Lead'),
+				       COALESCE(lifetime_value_inr, 0), COALESCE(total_orders_count, 0),
+				       COALESCE(notes, ''), preferred_staff_id, preferred_staff_name, tags_json
+				FROM crm_orders.customers WHERE phone = $1 LIMIT 1
+			`, customerPhone).Scan(
+				&cID, &phone, &name, &email, &compName, &orgType,
+				&city, &gst, &acrioSeg, &ltv, &ordCount,
+				&notes, &prefID, &prefNm, &tagsJSON,
 			)
-			if enqRows.Scan(&id, &extID, &br, &brLbl, &cName, &cEmail, &cPhone, &prodNm, &src, &msg, &st, &aiSug, &lastRep, &lastCh, &repBy, &repAt, &cID, &cAt, &uAt) == nil {
-				websiteEnquiries = append(websiteEnquiries, map[string]any{
-					"id":               id,
-					"externalId":       extID,
-					"brand":            br,
-					"brandLabel":       brLbl,
-					"customerName":     cName,
-					"customerEmail":    cEmail,
-					"customerPhone":    cPhone,
-					"productName":      prodNm,
-					"source":           src,
-					"message":          msg,
-					"status":           st,
-					"aiSuggestedReply": aiSug,
-					"lastReplyText":    lastRep,
-					"lastReplyChannel": lastCh,
-					"repliedByName":    repBy,
-					"repliedAt":        repAt,
-					"conversationId":   cID,
-					"createdAt":        cAt,
-					"updatedAt":        uAt,
-				})
+			if err == nil && cID != "" {
+				if email != nil {
+					customerEmail = strings.TrimSpace(*email)
+				}
+				customerDTO = map[string]any{
+					"id":                 cID,
+					"phone":              phone,
+					"name":               name,
+					"email":              email,
+					"companyName":        compName,
+					"organizationType":   orgType,
+					"city":               city,
+					"gstNumber":          gst,
+					"acrioSegment":       acrioSeg,
+					"lifetimeValueInr":   ltv,
+					"totalOrdersCount":   ordCount,
+					"notes":              notes,
+					"preferredStaffId":   prefID,
+					"preferredStaffName": prefNm,
+					"tags":               parseConvTagsJSON(tagsJSON),
+				}
 			}
-		}
-	}
 
-	return map[string]any{
-		"customer":         customerDTO,
-		"orders":           orders,
-		"orderTrackings":   orderTrackings,
-		"relations":        relations,
-		"websiteEnquiries": websiteEnquiries,
-		"customLinks":      customLinks,
-		"sharedMediaVault": sharedMediaVault,
-		"verifiedLocation": map[string]any{
-			"placeName":     "Classic Concepts Acrylic Private Limited",
-			"address":       "1-6-44/2 Muthyam Reddy Estate, Yadamma Nagar, Kanajiguda, Alwal, Secunderabad, Telangana 500015",
-			"businessHours": "Monday - Saturday: 10:00 AM to 7:00 PM (Sunday: Closed)",
-			"phone":         "+91 79016 50662",
-			"mapsUrl":       "https://maps.google.com/?q=17.4947378,78.496725",
-			"latitude":      17.4947378,
-			"longitude":     78.496725,
-		},
+			lookupSFX := phoneSuffix10(customerPhone)
+			enqQuery := `
+				SELECT id, external_id, brand, brand_label, customer_name, customer_email, customer_phone,
+				       COALESCE(product_name, ''), COALESCE(source, 'Website Form'), message,
+				       COALESCE(status, 'New'), COALESCE(ai_suggested_reply, ''), COALESCE(last_reply_text, ''),
+				       COALESCE(last_reply_channel, ''), COALESCE(replied_by_name, ''), replied_at,
+				       conversation_id, created_at, updated_at
+				FROM crm_orders.ecosystem_enquiries
+				WHERE customer_phone = $1
+			`
+			enqArgs := make([]any, 0, 3)
+			enqArgs = append(enqArgs, customerPhone)
+			if len(lookupSFX) >= 10 {
+				enqQuery += ` OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2`
+				enqArgs = append(enqArgs, lookupSFX)
+			}
+			if customerEmail != "" {
+				if len(enqArgs) == 2 {
+					enqQuery += ` OR LOWER(customer_email) = LOWER($3)`
+				} else {
+					enqQuery += ` OR LOWER(customer_email) = LOWER($2)`
+				}
+				enqArgs = append(enqArgs, customerEmail)
+			}
+			enqQuery += ` ORDER BY created_at DESC LIMIT 30`
+			if enqRows, enqErr := a.Pool.Query(gCtx, enqQuery, enqArgs...); enqErr == nil {
+				defer enqRows.Close()
+				for enqRows.Next() {
+					var (
+						id, extID, br, brLbl, cName, cEmail, cPhone, prodNm, src, msg, st, aiSug, lastRep, lastCh, repBy, cAt, uAt string
+						repAt, cID                                                                                                 *string
+					)
+					if enqRows.Scan(&id, &extID, &br, &brLbl, &cName, &cEmail, &cPhone, &prodNm, &src, &msg, &st, &aiSug, &lastRep, &lastCh, &repBy, &repAt, &cID, &cAt, &uAt) == nil {
+						websiteEnquiries = append(websiteEnquiries, map[string]any{
+							"id":               id,
+							"externalId":       extID,
+							"brand":            br,
+							"brandLabel":       brLbl,
+							"customerName":     cName,
+							"customerEmail":    cEmail,
+							"customerPhone":    cPhone,
+							"productName":      prodNm,
+							"source":           src,
+							"message":          msg,
+							"status":           st,
+							"aiSuggestedReply": aiSug,
+							"lastReplyText":    lastRep,
+							"lastReplyChannel": lastCh,
+							"repliedByName":    repBy,
+							"repliedAt":        repAt,
+							"conversationId":   cID,
+							"createdAt":        cAt,
+							"updatedAt":        uAt,
+						})
+					}
+				}
+			}
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT id, order_number, COALESCE(items_summary, ''), COALESCE(quantity, 1),
+				       COALESCE(total_amount_inr, 0), COALESCE(payment_status, 'PAID'),
+				       COALESCE(fulfillment_status, 'PENDING'), invoice_url, ordered_at
+				FROM crm_orders.customer_orders
+				WHERE customer_phone = $1
+				ORDER BY ordered_at DESC
+			`, customerPhone)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var (
+					id, ordNum, items, paySt, fulSt, orderedAt string
+					qty                                        int64
+					totAmt                                     float64
+					invURL                                     *string
+				)
+				if rows.Scan(&id, &ordNum, &items, &qty, &totAmt, &paySt, &fulSt, &invURL, &orderedAt) == nil {
+					orders = append(orders, map[string]any{
+						"id":                id,
+						"orderNumber":       ordNum,
+						"itemsSummary":      items,
+						"quantity":          qty,
+						"totalAmountInr":    totAmt,
+						"paymentStatus":     paySt,
+						"fulfillmentStatus": fulSt,
+						"invoiceUrl":        invURL,
+						"orderedAt":         orderedAt,
+					})
+				}
+			}
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT id, relation_type, summary, handled_by, occurred_at
+				FROM crm_orders.customer_relations
+				WHERE customer_phone = $1
+				ORDER BY occurred_at DESC
+			`, customerPhone)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id, rType, summary, handledBy, occurredAt string
+				if rows.Scan(&id, &rType, &summary, &handledBy, &occurredAt) == nil {
+					relations = append(relations, map[string]any{
+						"id":           id,
+						"relationType": rType,
+						"summary":      summary,
+						"handledBy":    handledBy,
+						"occurredAt":   occurredAt,
+					})
+				}
+			}
+			return nil
+		})
+
+		g.Go(func() error {
+			rows, err := a.Pool.Query(gCtx, `
+				SELECT `+orderTrackingSelectCols+`
+				FROM crm_orders.order_trackings
+				WHERE customer_phone = $1
+				ORDER BY updated_at DESC
+				LIMIT 50
+			`, customerPhone)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			for rows.Next() {
+				rec, scanErr := scanTrackingRow(a, rows.Scan)
+				if scanErr == nil {
+					orderTrackings = append(orderTrackings, toPublicTrackingMap(rec))
+				}
+			}
+			return nil
+		})
+
+		g.Go(func() error {
+			customLinks = listCustomLinksSlicePG(a, r)
+			return nil
+		})
+
+		g.Go(func() error {
+			sharedMediaVault = loadSharedMediaVaultPG(gCtx, a, customerPhone, conversationID)
+			return nil
+		})
+
+		_ = g.Wait()
+
+		out := map[string]any{
+			"customer":         customerDTO,
+			"orders":           orders,
+			"orderTrackings":   orderTrackings,
+			"relations":        relations,
+			"websiteEnquiries": websiteEnquiries,
+			"customLinks":      customLinks,
+			"sharedMediaVault": sharedMediaVault,
+			"verifiedLocation": map[string]any{
+				"placeName":     "Classic Concepts Acrylic Private Limited",
+				"address":       "1-6-44/2 Muthyam Reddy Estate, Yadamma Nagar, Kanajiguda, Alwal, Secunderabad, Telangana 500015",
+				"businessHours": "Monday - Saturday: 10:00 AM to 7:00 PM (Sunday: Closed)",
+				"phone":         "+91 79016 50662",
+				"mapsUrl":       "https://maps.google.com/?q=17.4947378,78.496725",
+				"latitude":      17.4947378,
+				"longitude":     78.496725,
+			},
+		}
+		convDrawerCache.Set(cKey, out, 4*time.Second)
+		return out, nil
+	})
+	if res, ok := v.(map[string]any); ok {
+		return res
 	}
+	return map[string]any{}
 }
 
 func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.Request, id string) {

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -186,11 +187,9 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	cacheKey := ""
 	if !isCsv {
 		cacheKey = "utm:" + poolCacheKeyPrefix(a) + r.URL.RawQuery
-		if cached, ok := jsonRespCache.Get(cacheKey); ok {
-			writeCachedJSONBytes(w, cached)
-			return
-		}
 	}
+
+	computeUtm := func(ctx context.Context) (any, string) {
 
 	fetchSinceISO := cutoffISO
 	if prevCutoffISO != "" {
@@ -1072,21 +1071,15 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		recentEvents = []utmEventNormalized{}
 	}
 
-	if q.Get("format") == "csv" {
-		csvBody := formatUtmEventsCsvGo(recentEvents)
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="ccapl-utm-analytics-%s.csv"`, normRange))
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(csvBody))
-		return
-	}
-
 	if savedCampaigns == nil {
 		savedCampaigns = []SavedUtmCampaignDTO{}
 	}
 
-	writeJSONAndCache(w, cacheKey, 8*time.Second, map[string]any{
+	if q.Get("format") == "csv" {
+		return nil, formatUtmEventsCsvGo(recentEvents)
+	}
+
+	return map[string]any{
 		"ok":              true,
 		"generatedAt":     now.Format(time.RFC3339Nano),
 		"range":           normRange,
@@ -1118,5 +1111,21 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		},
 		"recentEvents":   recentEvents,
 		"savedCampaigns": savedCampaigns,
+	}, ""
+	}
+
+	if isCsv {
+		_, csvBody := computeUtm(r.Context())
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="ccapl-utm-analytics-%s.csv"`, normRange))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(csvBody))
+		return
+	}
+
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 8*time.Second, func(ctx context.Context) (any, error) {
+		payload, _ := computeUtm(ctx)
+		return payload, nil
 	})
 }

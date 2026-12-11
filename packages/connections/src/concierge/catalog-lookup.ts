@@ -31,6 +31,7 @@ import {
   saveConversationAiState,
 } from "@cc/connections/helpers.acrio.ai";
 import type {
+  AcrioAdReferralContext,
   AcrioReplyToMessageContext,
   AcrioTurnParams,
 } from "@cc/connections/interactive.acrio.ai";
@@ -159,6 +160,7 @@ export async function executeConciergeCatalogLookup(ctx: {
   lastOutboundBody: string;
   quotedReplyContext: AcrioReplyToMessageContext | null;
   quotedBody: string;
+  adReferral?: AcrioAdReferralContext | null;
   addStep: (label: string, detail?: string, status?: AiTraceStep["status"]) => void;
 }): Promise<ConciergeCatalogLookupResult> {
   const {
@@ -177,6 +179,7 @@ export async function executeConciergeCatalogLookup(ctx: {
     lastOutboundBody,
     quotedReplyContext,
     quotedBody,
+    adReferral,
     addStep,
   } = ctx;
 
@@ -196,7 +199,11 @@ export async function executeConciergeCatalogLookup(ctx: {
   let top: MainWebsiteProduct | undefined;
   let budgetFallbackLowestPrice: number | null = null;
   let budgetFallbackLowestItem: MainWebsiteProduct | null = null;
-  const sharedLinkInfo = extractSharedCatalogLinkInfo(rawText);
+  const sharedLinkInfo = extractSharedCatalogLinkInfo(
+    [rawText, adReferral?.sourceUrl || "", adReferral?.headline || "", adReferral?.body || ""]
+      .filter(Boolean)
+      .join(" ")
+  );
 
   if (intentInfo.intent === "MENU_SELECTION") {
     const lastOutbound = [...history].reverse().find((m) => m.direction === "OUTBOUND")?.body || "";
@@ -221,6 +228,15 @@ export async function executeConciergeCatalogLookup(ctx: {
 
     const normalizedSearch = buildNormalizedSearchFromState(convState, rawText);
     usedLookupQuery = normalizedSearch.searchQuery;
+    if (adReferral) {
+      const adQueryText = [adReferral.headline, adReferral.body].filter(Boolean).join(" ").trim();
+      const genericAdAsk =
+        extractCustomerCoreNouns(usedLookupQuery).length === 0 &&
+        extractExplicitProductOrModelCodes(usedLookupQuery).length === 0;
+      if (adQueryText && (!usedLookupQuery.trim() || genericAdAsk)) {
+        usedLookupQuery = adQueryText;
+      }
+    }
     if (visionAnalysis) {
       const visionLookupTokens = [
         cleanCustomerText && !/^\[(?:image|photo)\b/i.test(cleanCustomerText)

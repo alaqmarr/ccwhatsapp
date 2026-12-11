@@ -45,6 +45,7 @@ export function createEmptyAcrioConversationState(): AcrioConversationState {
     lastRecommendedProducts: [],
     productHistory: [],
     lastImageAnalysis: null,
+    lastAdReferral: null,
     analyzedImagesBySha: {},
     imageAnalysisCountWindow: undefined,
     switchedThisTurn: false,
@@ -70,6 +71,7 @@ export function applyTurnToAcrioConversationState(
         lastRecommendedProducts: [...(prevState.lastRecommendedProducts || [])],
         productHistory: [...(prevState.productHistory || [])],
         lastImageAnalysis: prevState.lastImageAnalysis || null,
+        lastAdReferral: prevState.lastAdReferral || null,
         analyzedImagesBySha: prevState.analyzedImagesBySha
           ? { ...prevState.analyzedImagesBySha }
           : {},

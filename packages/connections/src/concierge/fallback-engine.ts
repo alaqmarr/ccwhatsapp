@@ -24,6 +24,7 @@ import {
   buildFocusedAttributeAnswer,
 } from "@cc/connections/helpers.acrio.ai";
 import type {
+  AcrioAdReferralContext,
   AcrioAutonomousTurnResult,
   AcrioLocationPin,
   AcrioTurnParams,
@@ -55,6 +56,7 @@ export function buildConciergeFallbackReply(ctx: {
   prebuiltGroupedBlock: string;
   podiumSubCategoriesText: string;
   sharedLinkInfo?: SharedCatalogLinkInfo;
+  adReferral?: AcrioAdReferralContext | null;
   smartCategory: string;
   priority: "URGENT" | "HIGH" | "NORMAL";
   hidePricesActive: boolean;
@@ -98,6 +100,7 @@ export function buildConciergeFallbackReply(ctx: {
     prebuiltGroupedBlock,
     podiumSubCategoriesText,
     sharedLinkInfo,
+    adReferral,
     hidePricesActive,
     isCustomStructureEnquiry,
     visionAnalysis,
@@ -320,11 +323,18 @@ export function buildConciergeFallbackReply(ctx: {
   } else {
     const queryLabel = (usedLookupQuery || rawText || "").trim().slice(0, 60);
     const isAcrylicEnquiry = ACRYLIC_ENQUIRY_RE.test(`${rawText} ${usedLookupQuery}`);
+    const adTitle = (adReferral?.headline || adReferral?.body || "").trim().slice(0, 90);
     if (sharedLinkInfo?.hasOwnCatalogLink) {
       const prodTitle = sharedLinkInfo.inferredTitle || queryLabel || "this acrylic product";
       fallbackReply = `${greetOnce}Yes, we make *${prodTitle}* at Classic Concepts!\n\nSince custom finish options and pricing depend on your required size and quantity, I have notified our *Sales Team* to share the full details with you.\n\nShare your required size, quantity, and city here, or tap below to connect with our Sales Team directly.`;
       needsSalesTeamPing = true;
       salesTeamPingNote = `ACRIO Sales Ping: Customer shared Classic Concepts / Classic Edge link for "${prodTitle.slice(0, 90)}". Please confirm pricing, sizes, and lead time.`;
+      smartCategory = "Custom Fabrication";
+      priority = "HIGH";
+    } else if (adReferral && adTitle) {
+      fallbackReply = `${greetOnce}Thanks for reaching out from our *${adReferral.platformLabel || "Meta Ad"}* about *${adTitle}*!\n\nWe manufacture custom acrylic displays and products to your exact size and finish. Please share your required *size, quantity, and delivery city* so our Sales Team can share exact options and pricing right away.`;
+      needsSalesTeamPing = true;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer messaged from ${adReferral.platformLabel || "Meta Ad"} ("${adTitle}")${adReferral.sourceId ? ` [Ad ID: ${adReferral.sourceId}]` : ""}. Please share details and pricing.`;
       smartCategory = "Custom Fabrication";
       priority = "HIGH";
     } else if (intentInfo.requiresProductLookup && isAcrylicEnquiry) {

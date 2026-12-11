@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -53,39 +54,43 @@ func HandleStaffGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accounts, err := a.Sessions.ListAllStaffAccounts(ctx)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list staff"})
-		return
-	}
-
-	if !auth.IsSuperAdminCapable(user.Role) {
-		allowDevAssign := auth.CanAssignToDev(user.Role)
-		slim := make([]map[string]any, 0, len(accounts))
-		for _, acc := range accounts {
-			if acc.Status == "ACTIVE" && acc.Role != "CLIENT" && (acc.Role != "DEV" || allowDevAssign) {
-				slim = append(slim, map[string]any{
-					"id":         acc.ID,
-					"name":       acc.Name,
-					"email":      acc.Email,
-					"role":       acc.Role,
-					"department": acc.Department,
-				})
-			}
+	cKey := "staff:" + poolCacheKeyPrefix(a) + user.Role
+	ok := getOrComputeJSONCache(ctx, w, cKey, 8*time.Second, func(ctx context.Context) (any, error) {
+		accounts, err := a.Sessions.ListAllStaffAccounts(ctx)
+		if err != nil {
+			return nil, err
 		}
-		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+
+		if !auth.IsSuperAdminCapable(user.Role) {
+			allowDevAssign := auth.CanAssignToDev(user.Role)
+			slim := make([]map[string]any, 0, len(accounts))
+			for _, acc := range accounts {
+				if acc.Status == "ACTIVE" && acc.Role != "CLIENT" && (acc.Role != "DEV" || allowDevAssign) {
+					slim = append(slim, map[string]any{
+						"id":         acc.ID,
+						"name":       acc.Name,
+						"email":      acc.Email,
+						"role":       acc.Role,
+						"department": acc.Department,
+					})
+				}
+			}
+			return map[string]any{
+				"ok":         true,
+				"viewerRole": user.Role,
+				"staff":      slim,
+			}, nil
+		}
+
+		return map[string]any{
 			"ok":         true,
 			"viewerRole": user.Role,
-			"staff":      slim,
-		})
-		return
-	}
-
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"viewerRole": user.Role,
-		"staff":      accounts,
+			"staff":      accounts,
+		}, nil
 	})
+	if !ok {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list staff"})
+	}
 }
 
 func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {

@@ -15,9 +15,18 @@ import (
 )
 
 var (
-	reOpsGSTUpper = regexp.MustCompile(`\s+`)
-	reOpsMention  = regexp.MustCompile(`@([A-Za-z][A-Za-z0-9._-]{1,40}(?:\s+[A-Za-z][A-Za-z0-9._-]{1,30})?)`)
+	reOpsGSTUpper   = regexp.MustCompile(`\s+`)
+	reOpsMention    = regexp.MustCompile(`@([A-Za-z][A-Za-z0-9._-]{1,40}(?:\s+[A-Za-z][A-Za-z0-9._-]{1,30})?)`)
+	reOpsStripAcrio = regexp.MustCompile(`(?i)(^|[\s(])@acrio\b[:,]?`)
 )
+
+func extractAcrioStaffNoteQuestion(noteText string) string {
+	q := strings.TrimSpace(reOpsStripAcrio.ReplaceAllString(noteText, "$1"))
+	if q == "" {
+		return noteText
+	}
+	return q
+}
 
 func handleConvClaimOrTakeOverPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx, action string) {
 	cRow := ac.Conv
@@ -597,6 +606,8 @@ func handleConvSmartResolvePG(ctx context.Context, a *runtime.App, w http.Respon
 			) VALUES ($1, $2, $3, 'WHATSAPP_RESOLVED', $4, $5, $6)
 		`, randomHexID("rel_", 4), *ac.Conv.CustomerID, ac.Conv.CustomerPhone, summary, ac.User.Name, ac.NowISO)
 	}
+	invalidateConversationDrawerCachePG(a)
+	invalidateDashboardCachePG(a)
 
 	if a.Hub != nil {
 		a.Hub.Emit("conversation:resolved", map[string]any{
@@ -807,6 +818,7 @@ func handleConvUpdateCustomerProfilePG(ctx context.Context, a *runtime.App, w ht
 		PreferredStaffID:   prefStaffID,
 		LastContactedAt:    ac.NowISO,
 	}
+	invalidateContactsCachePG(a)
 	if nameArg != nil {
 		syncIn.Name = *nameArg
 	}
@@ -909,6 +921,8 @@ func handleConvAddOrderPG(ctx context.Context, a *runtime.App, w http.ResponseWr
 		Stage:            stage,
 		LastContactedAt:  ac.NowISO,
 	})
+	invalidateOrdersCachePG(a)
+	invalidateContactsCachePG(a)
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "orderNumber": orderNumber})
 }
@@ -1033,6 +1047,34 @@ func handleConvAddInternalNotePG(ctx context.Context, a *runtime.App, w http.Res
 			noteMeta["mentions"] = mentioned
 			updBytes, _ := json.Marshal(noteMeta)
 			_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(updBytes), noteID)
+		}
+		if askedAcrio && a.Pool != nil {
+			var attVal any = nil
+			if noteAtt != nil {
+				attVal = noteAtt
+			}
+			jobPayload, err := json.Marshal(map[string]any{
+				"conversationId": ac.ID,
+				"noteId":         noteID,
+				"question":       extractAcrioStaffNoteQuestion(noteText),
+				"author": map[string]any{
+					"id":   ac.User.ID,
+					"name": ac.User.Name,
+				},
+				"customerName":   firstNonEmptyStr(ac.Conv.CustomerName, "a customer"),
+				"customerPhone":  ac.Conv.CustomerPhone,
+				"noteAttachment": attVal,
+			})
+			if err == nil {
+				_, _ = a.Pool.Exec(ctx, `
+					INSERT INTO queue_jobs.jobs (
+						id, queue_name, payload_json, status, attempts, max_attempts, run_after, created_at
+					) VALUES ($1, 'acrio:staff_note_answer', $2, 'PENDING', 0, 3, $3, $4)
+				`, randomHexID("job_", 5), string(jobPayload), ac.NowISO, ac.NowISO)
+				if a.Hub != nil {
+					a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+				}
+			}
 		}
 	}
 

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -40,59 +41,65 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	escKey := poolCacheKeyPrefix(a) + "esc"
-	if lastRun, ok := escalationThrottleCache.Get(escKey); !ok || time.Since(lastRun) >= 30*time.Second {
-		escalationThrottleCache.Set(escKey, time.Now(), 30*time.Second)
-		_ = checkAndEscalateWaitingChatsPG(r.Context(), a)
-	}
-
 	canManage := canManageTeamsRole(user.Role)
-
-	type rawTeam struct {
-		id                string
-		name              string
-		description       string
-		brandScope        string
-		routingKeywords   string
-		priorityRank      int64
-		p0WaitMinutes     int64
-		p1WaitMinutes     int64
-		autoAssignEnabled bool
+	manageFlag := "0"
+	if canManage {
+		manageFlag = "1"
 	}
-	type rawMember struct {
-		ID                 string `json:"id"`
-		TeamID             string `json:"teamId"`
-		StaffID            string `json:"staffId"`
-		StaffName          string `json:"staffName"`
-		StaffEmail         string `json:"staffEmail"`
-		Tier               string `json:"tier"`
-		MaxActiveChats     int64  `json:"maxActiveChats"`
-		IsAvailable        bool   `json:"isAvailable"`
-		EmailAlertsEnabled bool   `json:"emailAlertsEnabled"`
-		ActiveOpenChats    int64  `json:"activeOpenChats"`
-	}
-	type rawStaff struct {
-		ID              string `json:"id"`
-		Name            string `json:"name"`
-		Email           string `json:"email"`
-		WhatsappNumber  string `json:"whatsappNumber"`
-		Role            string `json:"role"`
-		Department      string `json:"department"`
-		ActiveOpenChats int64  `json:"activeOpenChats"`
-	}
+	cacheKey := "teams:" + poolCacheKeyPrefix(a) + manageFlag
 
-	var (
-		teamsRaw    []rawTeam
-		membersRaw  []rawMember
-		staffRaw    []rawStaff
-		loadMap     = make(map[string]int64)
-		waitingMap  = make(map[string]int64)
-		smtpSummary any
-		emailLogs   = []emailDispatchLogDTO{}
-		ecoHealth   ecosystemBridgeHealthDTO
-	)
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+		escKey := poolCacheKeyPrefix(a) + "esc"
+		if lastRun, ok := escalationThrottleCache.Get(escKey); !ok || time.Since(lastRun) >= 30*time.Second {
+			escalationThrottleCache.Set(escKey, time.Now(), 30*time.Second)
+			_ = checkAndEscalateWaitingChatsPG(ctx, a)
+		}
 
-	g, gCtx := errgroup.WithContext(r.Context())
+		type rawTeam struct {
+			id                string
+			name              string
+			description       string
+			brandScope        string
+			routingKeywords   string
+			priorityRank      int64
+			p0WaitMinutes     int64
+			p1WaitMinutes     int64
+			autoAssignEnabled bool
+		}
+		type rawMember struct {
+			ID                 string `json:"id"`
+			TeamID             string `json:"teamId"`
+			StaffID            string `json:"staffId"`
+			StaffName          string `json:"staffName"`
+			StaffEmail         string `json:"staffEmail"`
+			Tier               string `json:"tier"`
+			MaxActiveChats     int64  `json:"maxActiveChats"`
+			IsAvailable        bool   `json:"isAvailable"`
+			EmailAlertsEnabled bool   `json:"emailAlertsEnabled"`
+			ActiveOpenChats    int64  `json:"activeOpenChats"`
+		}
+		type rawStaff struct {
+			ID              string `json:"id"`
+			Name            string `json:"name"`
+			Email           string `json:"email"`
+			WhatsappNumber  string `json:"whatsappNumber"`
+			Role            string `json:"role"`
+			Department      string `json:"department"`
+			ActiveOpenChats int64  `json:"activeOpenChats"`
+		}
+
+		var (
+			teamsRaw    []rawTeam
+			membersRaw  []rawMember
+			staffRaw    []rawStaff
+			loadMap     = make(map[string]int64)
+			waitingMap  = make(map[string]int64)
+			smtpSummary any
+			emailLogs   = []emailDispatchLogDTO{}
+			ecoHealth   ecosystemBridgeHealthDTO
+		)
+
+		g, gCtx := errgroup.WithContext(ctx)
 
 	g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
@@ -257,14 +264,15 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		staffRaw = []rawStaff{}
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"teams":           teamsOut,
-		"activeStaff":     staffRaw,
-		"canManage":       canManage,
-		"smtpSummary":     smtpSummary,
-		"emailLogs":       emailLogs,
-		"ecosystemHealth": ecoHealth,
+		return map[string]any{
+			"ok":              true,
+			"teams":           teamsOut,
+			"activeStaff":     staffRaw,
+			"canManage":       canManage,
+			"smtpSummary":     smtpSummary,
+			"emailLogs":       emailLogs,
+			"ecosystemHealth": ecoHealth,
+		}, nil
 	})
 }
 
@@ -477,6 +485,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 				) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8)
 			`, randomHexID("tm_", 4), teamID, s.id, s.name, s.email, tier, maxCap, nowISO)
 		}
+		invalidateTeamsCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "addedCount": len(validRows)})
 
 	case "toggle_member_availability":
@@ -485,6 +494,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			val = 1
 		}
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET is_available = $1 WHERE id = $2`, val, strings.TrimSpace(anyToStr(body["memberId"])))
+		invalidateTeamsCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "toggle_member_email_alerts":
@@ -493,6 +503,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			val = 1
 		}
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET email_alerts_enabled = $1 WHERE id = $2`, val, strings.TrimSpace(anyToStr(body["memberId"])))
+		invalidateTeamsCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "update_member_capacity":
@@ -510,14 +521,17 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		} else {
 			_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET max_active_chats = $1 WHERE id = $2`, maxCap, memberID)
 		}
+		invalidateTeamsCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "remove_member":
 		_, _ = a.Pool.Exec(r.Context(), `DELETE FROM conversations.team_members WHERE id = $1`, strings.TrimSpace(anyToStr(body["memberId"])))
+		invalidateTeamsCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "run_escalation_now":
 		escalated := checkAndEscalateWaitingChatsPG(r.Context(), a)
+		invalidateTeamsCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "escalated": escalated})
 
 	case "save_smtp_config":

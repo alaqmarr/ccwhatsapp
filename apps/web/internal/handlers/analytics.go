@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -131,10 +132,6 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		chartDays = 30
 	}
 	cacheKey := "analytics:" + poolCacheKeyPrefix(a) + normRange + "|" + teamFilter + "|" + pricingMode
-	if cached, ok := jsonRespCache.Get(cacheKey); ok {
-		writeCachedJSONBytes(w, cached)
-		return
-	}
 	startDayIst := now.Add(time.Duration(-(chartDays - 1)) * 24 * time.Hour).In(istLocation)
 	chartStartISO := time.Date(startDayIst.Year(), startDayIst.Month(), startDayIst.Day(), 0, 0, 0, 0, istLocation).UTC().Format("2006-01-02T15:04:05.000Z")
 	dailyCutoff := cutoffISO
@@ -153,6 +150,8 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
+
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 8*time.Second, func(ctx context.Context) (any, error) {
 
 	type convStatusRow struct {
 		status, staffID, escLevel, resByID, resByName string
@@ -1886,9 +1885,10 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			"slaBreachHoursIst": slaBreachHoursIst,
 		},
 	}
-	if canViewBilling {
-		payload["billingByCategory"] = billingByCat
-	}
+		if canViewBilling {
+			payload["billingByCategory"] = billingByCat
+		}
 
-	writeJSONAndCache(w, cacheKey, 8*time.Second, payload)
+		return payload, nil
+	})
 }

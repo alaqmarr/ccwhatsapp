@@ -31,15 +31,77 @@ var (
 	reAiURLToken          = regexp.MustCompile(`https?://\S+`)
 	reAiNumberToken       = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
 	reAiRomanHindiMarkers = regexp.MustCompile(`(?i)\b(?:namaste|mujhe|chahiye|chahie|banwana|bataiye|batao|kitna|kitne|kitni|kimat|keemat|kya|bhej|bhejo|bhaiya|karna|karega|karenge|milega|milegi|aap|aapka|aapko|hamara|mein|hain|nahi|nahin|jayega|hoga|hogi|lagta|chalega|pata|pura|kyunki|kyun|woh|uske|abhi|bahut|sirf|bhi|toh|kuch|raha|rahi|diya|dega|denge|liye|wala|wali|wale|lekin|agar|yaha|waha|kaha|kaise|sakta|sakti|sakte|ji)\b`)
+	reAiRomanMarathiMark  = regexp.MustCompile(`(?i)\b(?:mala|pahije|aahe|tumhi|amhi|sanga|pathva|marathi|kimmat|mahiti|kiti|kasa|hava|have|krupaya|dhanyawad|tumche|amche)\b`)
+	reAiRomanTeluguMark   = regexp.MustCompile(`(?i)\b(?:kavali|entha|cheppandi|pampandi|telugu|meeru|nenu|unnaya|undha|namaskaram|dhara)\b`)
+	reAiRomanTamilMark    = regexp.MustCompile(`(?i)\b(?:venum|evlo|evvalavu|sollunga|anuppunga|tamil|neenga|irukka|vanakkam|vilai)\b`)
+	reAiRomanKannadaMark  = regexp.MustCompile(`(?i)\b(?:beku|eshtu|heli|kalisi|kannada|neevu|ide|illa|bele|namaskara)\b`)
+	reAiRomanMalayalamMrk = regexp.MustCompile(`(?i)\b(?:venam|ethra|parayu|ayakkamo|malayalam|ningal|undo|vila|namaskaram)\b`)
+	reAiRomanGujaratiMark = regexp.MustCompile(`(?i)\b(?:joie|ketla|moklo|gujarati|tame|chhe|nathi|bhav|kem)\b`)
+	reAiRomanBengaliMark  = regexp.MustCompile(`(?i)\b(?:lagbe|koto|bolun|pathan|bangla|bengali|apni|ache|daam|nomoshkar)\b`)
 	reAiCleanSpaces       = regexp.MustCompile(`\s+`)
 )
+
+func tokenizeDevanagariWordsGo(text string) map[string]bool {
+	tokens := map[string]bool{}
+	for _, f := range strings.FieldsFunc(text, func(r rune) bool {
+		return r <= ' ' || r == '।' || r == ',' || r == '.' || r == '?' || r == '!' || r == ':' || r == ';' || r == '(' || r == ')' || r == '"' || r == '\''
+	}) {
+		if f != "" {
+			tokens[f] = true
+		}
+	}
+	return tokens
+}
+
+func detectDevanagariLangGo(text string) convLangHint {
+	toks := tokenizeDevanagariWordsGo(text)
+	marathiWords := []string{
+		"मराठी", "आहे", "आहेत", "तुम्ही", "पाहिजे", "मला", "सांगा", "आम्ही",
+		"कसे", "किती", "काय", "कुठे", "पाठवा", "किंमत", "माहिती",
+		"नक्की", "होय", "नाही", "हवे", "लागेल", "तुमचे", "आमचे", "घ्या", "द्या", "करायचे",
+	}
+	nepaliWords := []string{"नेपाली", "छैन", "हुन्छ", "तपाईं", "कति", "पठाउनुहोस्", "चाहियो"}
+	hindiWords := []string{
+		"हिंदी", "हिन्दी", "है", "हैं", "मुझे", "चाहिए", "कितना", "कितने",
+		"बताइए", "बताओ", "क्या", "नहीं", "भेजो", "भेजिए", "आपका", "हमारा", "कैसे", "कीमत", "मेरा", "मेरी", "मेरे", "सकते",
+	}
+	mrScore, neScore, hiScore := 0, 0, 0
+	if strings.ContainsRune(text, 'ळ') {
+		mrScore += 2
+	}
+	for _, w := range marathiWords {
+		if toks[w] {
+			mrScore++
+		}
+	}
+	for _, w := range nepaliWords {
+		if toks[w] {
+			neScore++
+		}
+	}
+	for _, w := range hindiWords {
+		if toks[w] {
+			hiScore++
+		}
+	}
+	if mrScore > hiScore && mrScore >= neScore {
+		return convLangHint{IsNonEnglish: true, LanguageCode: "mr", LanguageName: "Marathi", Script: "NATIVE"}
+	}
+	if neScore > hiScore && neScore > mrScore {
+		return convLangHint{IsNonEnglish: true, LanguageCode: "ne", LanguageName: "Nepali", Script: "NATIVE"}
+	}
+	if hiScore > 0 {
+		return convLangHint{IsNonEnglish: true, LanguageCode: "hi", LanguageName: "Hindi", Script: "NATIVE"}
+	}
+	return convLangHint{IsNonEnglish: true, LanguageCode: "und", LanguageName: "Devanagari (Hindi / Marathi / Nepali)", Script: "NATIVE"}
+}
 
 func detectLangHintGo(raw string) convLangHint {
 	text := strings.TrimSpace(raw)
 	if text == "" {
 		return convLangHint{LanguageCode: "en", LanguageName: "English", Script: "ENGLISH"}
 	}
-	var devanagari, telugu, tamil, kannada, malayalam, gujarati, bengali, gurmukhi, arabic int
+	var devanagari, telugu, tamil, kannada, malayalam, gujarati, bengali, odia, gurmukhi, arabic, sinhala, cyrillic, hangul, kana, cjk, thai int
 	for _, r := range text {
 		switch {
 		case r >= 0x0900 && r <= 0x097F:
@@ -56,10 +118,24 @@ func detectLangHintGo(raw string) convLangHint {
 			gujarati++
 		case r >= 0x0980 && r <= 0x09FF:
 			bengali++
+		case r >= 0x0B00 && r <= 0x0B7F:
+			odia++
 		case r >= 0x0A00 && r <= 0x0A7F:
 			gurmukhi++
 		case r >= 0x0600 && r <= 0x06FF:
 			arabic++
+		case r >= 0x0D80 && r <= 0x0DFF:
+			sinhala++
+		case r >= 0x0400 && r <= 0x04FF:
+			cyrillic++
+		case r >= 0xAC00 && r <= 0xD7AF:
+			hangul++
+		case r >= 0x3040 && r <= 0x30FF:
+			kana++
+		case r >= 0x4E00 && r <= 0x9FFF:
+			cjk++
+		case r >= 0x0E00 && r <= 0x0E7F:
+			thai++
 		}
 	}
 	bestName, bestCode, bestCount := "", "", 0
@@ -68,15 +144,22 @@ func detectLangHintGo(raw string) convLangHint {
 		code string
 		name string
 	}{
-		{devanagari, "hi", "Hindi"},
+		{devanagari, "devanagari", "Devanagari"},
 		{telugu, "te", "Telugu"},
 		{tamil, "ta", "Tamil"},
 		{kannada, "kn", "Kannada"},
 		{malayalam, "ml", "Malayalam"},
 		{gujarati, "gu", "Gujarati"},
 		{bengali, "bn", "Bengali"},
+		{odia, "or", "Odia"},
 		{gurmukhi, "pa", "Punjabi"},
-		{arabic, "ur", "Urdu"},
+		{arabic, "ar", "Arabic"},
+		{sinhala, "si", "Sinhala"},
+		{cyrillic, "ru", "Russian"},
+		{hangul, "ko", "Korean"},
+		{kana, "ja", "Japanese"},
+		{cjk, "zh", "Chinese"},
+		{thai, "th", "Thai"},
 	}
 	for _, ch := range checks {
 		if ch.cnt > bestCount {
@@ -86,10 +169,38 @@ func detectLangHintGo(raw string) convLangHint {
 		}
 	}
 	if bestCount > 0 {
+		switch bestCode {
+		case "devanagari":
+			return detectDevanagariLangGo(text)
+		case "bn":
+			if strings.ContainsRune(text, 'ৰ') || strings.ContainsRune(text, 'ৱ') || strings.Contains(text, "অসমীয়া") {
+				return convLangHint{IsNonEnglish: true, LanguageCode: "as", LanguageName: "Assamese", Script: "NATIVE"}
+			}
+		case "ar":
+			if strings.ContainsAny(text, "ٹڈڑئےہںکگپچژ") {
+				return convLangHint{IsNonEnglish: true, LanguageCode: "ur", LanguageName: "Urdu", Script: "NATIVE"}
+			}
+		}
 		return convLangHint{IsNonEnglish: true, LanguageCode: bestCode, LanguageName: bestName, Script: "NATIVE"}
 	}
-	if matches := reAiRomanHindiMarkers.FindAllString(text, -1); len(matches) >= 2 {
-		return convLangHint{IsNonEnglish: true, LanguageCode: "hi", LanguageName: "Hindi (Hinglish)", Script: "ROMANIZED"}
+	romanChecks := []struct {
+		re   *regexp.Regexp
+		code string
+		name string
+	}{
+		{reAiRomanMarathiMark, "mr", "Marathi"},
+		{reAiRomanTeluguMark, "te", "Telugu"},
+		{reAiRomanTamilMark, "ta", "Tamil"},
+		{reAiRomanKannadaMark, "kn", "Kannada"},
+		{reAiRomanMalayalamMrk, "ml", "Malayalam"},
+		{reAiRomanGujaratiMark, "gu", "Gujarati"},
+		{reAiRomanBengaliMark, "bn", "Bengali"},
+		{reAiRomanHindiMarkers, "hi", "Hindi (Hinglish)"},
+	}
+	for _, rc := range romanChecks {
+		if matches := rc.re.FindAllString(text, -1); len(matches) >= 2 {
+			return convLangHint{IsNonEnglish: true, LanguageCode: rc.code, LanguageName: rc.name, Script: "ROMANIZED"}
+		}
 	}
 	return convLangHint{IsNonEnglish: false, LanguageCode: "en", LanguageName: "English", Script: "ENGLISH"}
 }
@@ -100,11 +211,20 @@ func isGenuineEnglishCandidateGo(sourceText, englishText string) bool {
 		return false
 	}
 	for _, r := range en {
-		if (r >= 0x0900 && r <= 0x0D7F) || (r >= 0x0600 && r <= 0x06FF) {
+		if (r >= 0x0900 && r <= 0x0DFF) ||
+			(r >= 0x0600 && r <= 0x06FF) ||
+			(r >= 0x0400 && r <= 0x04FF) ||
+			(r >= 0x0E00 && r <= 0x0E7F) ||
+			(r >= 0x3040 && r <= 0x30FF) ||
+			(r >= 0x4E00 && r <= 0x9FFF) ||
+			(r >= 0xAC00 && r <= 0xD7AF) {
 			return false
 		}
 	}
-	if len(reAiRomanHindiMarkers.FindAllString(en, -1)) >= 2 {
+	if len(reAiRomanHindiMarkers.FindAllString(en, -1)) >= 2 ||
+		len(reAiRomanMarathiMark.FindAllString(en, -1)) >= 2 ||
+		len(reAiRomanTeluguMark.FindAllString(en, -1)) >= 2 ||
+		len(reAiRomanTamilMark.FindAllString(en, -1)) >= 2 {
 		return false
 	}
 	if strings.EqualFold(strings.TrimSpace(sourceText), en) {
@@ -240,8 +360,12 @@ func translateToEnglishClaudeGo(ctx context.Context, a *runtime.App, text string
 	if apiKey == "" {
 		return nil
 	}
-	sys := "Translate the customer's WhatsApp message accurately into simple everyday business English. Keep every number, thickness, SKU, rupee amount, and URL untouched. Never return Romanized transliteration. Return ONLY JSON: {\"sourceLanguage\":\"LanguageName\",\"sourceLanguageCode\":\"iso\",\"englishText\":\"English translation\"}"
-	prompt := fmt.Sprintf("Hint: %s (%s)\nMessage:\n%s", hint.LanguageName, hint.LanguageCode, cleanText)
+	sys := "Translate the customer's WhatsApp message accurately into simple everyday business English. Always detect the true source language from the message text itself (for Devanagari distinguish Marathi, Hindi, and Nepali carefully; also support Telugu, Tamil, Kannada, Malayalam, Gujarati, Bengali, Punjabi, Odia, Assamese, Urdu, Sinhala, Arabic, Spanish, French, German, Portuguese, Russian, Chinese, Japanese, Korean, Thai, etc. and never blindly copy any script hint). Keep every number, thickness, SKU, rupee amount, and URL untouched. Never return Romanized transliteration. Return ONLY JSON: {\"sourceLanguage\":\"LanguageName\",\"sourceLanguageCode\":\"iso\",\"englishText\":\"English translation\"}"
+	hintLabel := fmt.Sprintf("Hint: %s (%s)", hint.LanguageName, hint.LanguageCode)
+	if hint.LanguageCode == "und" {
+		hintLabel = "Script Hint: " + hint.LanguageName + " (identify exact language from wording)"
+	}
+	prompt := fmt.Sprintf("%s\nMessage:\n%s", hintLabel, cleanText)
 	res := callClaudeHaikuMessagesGo(ctx, claudeCallParams{
 		APIKey:          apiKey,
 		System:          sys,
@@ -279,7 +403,7 @@ func translateReplyToLangClaudeGo(ctx context.Context, a *runtime.App, text, tar
 	if apiKey == "" || cleanText == "" {
 		return cleanText, "FALLBACK", 0
 	}
-	sys := "Translate this WhatsApp customer support reply politely and naturally into the target language. Keep all product SKUs, numbers, dimensions, rupee amounts, and https:// URLs completely intact. Preserve *single-asterisk* bold. Zero em-dashes. Return ONLY JSON: {\"translatedText\":\"...\"}"
+	sys := "Translate this WhatsApp customer support reply politely and naturally into the target language using respectful everyday business register appropriate for that language (e.g. 'आप / जी' in Hindi, 'तुम्ही' in Marathi, 'మీరు' in Telugu, 'நீங்கள்' in Tamil, 'ನೀವು' in Kannada, 'നിങ്ങൾ' in Malayalam, 'તમે' in Gujarati, 'আপনি' in Bengali, 'ਤੁਸੀਂ' in Punjabi, 'ଆପଣ' in Odia). Keep all product SKUs, numbers, dimensions, rupee amounts, and https:// URLs completely intact. Preserve *single-asterisk* bold. Zero em-dashes. Return ONLY JSON: {\"translatedText\":\"...\"}"
 	msg := fmt.Sprintf("Target Language: %s (%s, script=%s)\nCustomer: %s\nStaff Reply:\n%s", targetLang, targetCode, script, custName, cleanText)
 	res := callClaudeHaikuMessagesGo(ctx, claudeCallParams{
 		APIKey:          apiKey,

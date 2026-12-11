@@ -1,4 +1,5 @@
 import type { CustomerImageAnalysis } from "@cc/connections/image-intelligence";
+import type { AcrioAdReferralContext } from "@cc/connections/interactive.acrio.ai";
 
 export interface AcrioRecommendedItem {
   name: string;
@@ -68,7 +69,9 @@ export interface AcrioCustomerProfileInfo {
     | "EVERYDAY_BUYER"
     | "BUSINESS_INSTITUTIONAL"
     | "TECHNICAL_GRADUATE";
-  languageMode: "ENGLISH" | "HINDI_HINGLISH" | "OTHER_FALLBACK";
+  languageMode: "ENGLISH" | "HINDI_HINGLISH" | "OTHER_FALLBACK" | "MULTILINGUAL";
+  detectedLanguageName?: string;
+  detectedLanguageCode?: string;
   instructionNote: string;
 }
 
@@ -113,6 +116,8 @@ export interface AcrioConversationState {
   }[];
   /** Most recent image-understanding summary from an uploaded customer photo in this conversation (scoped strictly to this chat). */
   lastImageAnalysis?: CustomerImageAnalysis | null;
+  /** Most recent Click-to-WhatsApp Meta / Instagram ad referral captured in this conversation. */
+  lastAdReferral?: AcrioAdReferralContext | null;
   /** Per-conversation cache of already-analyzed images keyed by SHA-256 to prevent duplicate Vision calls. */
   analyzedImagesBySha?: Record<string, CustomerImageAnalysis>;
   /** Rolling 1-hour counter for Vision analysis rate limiting inside this conversation. */

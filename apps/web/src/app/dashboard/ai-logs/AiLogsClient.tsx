@@ -129,6 +129,7 @@ export function AiLogsClient({
   }, [autoRefresh, queryClient, viewMode]);
 
   const data = logsQuery.data ?? null;
+  const entries = Array.isArray(data?.entries) ? data.entries : [];
   const fullRawFile = rawQuery.data ?? "";
   const loading = logsQuery.isLoading && !data;
   const refreshing = logsQuery.isFetching || rawQuery.isFetching;
@@ -186,7 +187,7 @@ export function AiLogsClient({
             {data && (
               <span className="font-mono text-[11.5px] text-neutral-600 bg-neutral-100 px-2 py-0.5 rounded border border-neutral-200">
                 {data.filePath} ({formatBytes(data.fileSizeBytes)} •{" "}
-                {data.totalLines.toLocaleString()} lines)
+                {(data.totalLines ?? 0).toLocaleString()} lines)
               </span>
             )}
           </div>
@@ -271,7 +272,7 @@ export function AiLogsClient({
       <AiLogsFiltersBar
         viewMode={viewMode}
         setViewMode={setViewMode}
-        entriesCount={data?.entries.length ?? 0}
+        entriesCount={entries.length}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         websiteFilter={websiteFilter}
@@ -316,7 +317,7 @@ export function AiLogsClient({
             {fullRawFile || data?.rawTail || "# No AI logs recorded yet."}
           </pre>
         </div>
-      ) : !data || data.entries.length === 0 ? (
+      ) : !data || entries.length === 0 ? (
         <div className="bg-white rounded-xl border border-neutral-200 p-10 text-center space-y-2">
           <div className="text-sm font-semibold text-neutral-800">
             No matching AI trace entries yet
@@ -328,16 +329,16 @@ export function AiLogsClient({
             instantly.
           </p>
         </div>
-      ) : data.entries.length > 30 ? (
+      ) : entries.length > 30 ? (
         <VirtualizedAiLogEntries
-          entries={data.entries}
+          entries={entries}
           copiedId={copiedId}
           onCopyText={handleCopyText}
           onInspect={setInspectedEntry}
         />
       ) : (
         <div className="space-y-4">
-          {data.entries.map((entry) => (
+          {entries.map((entry) => (
             <AiLogEntryCard
               key={entry.id}
               entry={entry}

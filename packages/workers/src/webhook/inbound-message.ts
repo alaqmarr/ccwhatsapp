@@ -26,9 +26,10 @@ async function ensureInboundCustomerAndContact(params: {
   e164: string;
   contactName: string;
   whatsappProfileName: string;
+  adPlatformTag?: string;
   nowIso: string;
 }): Promise<string> {
-  const { e164, contactName, whatsappProfileName, nowIso } = params;
+  const { e164, contactName, whatsappProfileName, adPlatformTag, nowIso } = params;
   const crm = getRawLibSqlClient("crm_orders");
 
   const [existingCust] = await Promise.all([
@@ -41,6 +42,7 @@ async function ensureInboundCustomerAndContact(params: {
       name: contactName,
       whatsappName: whatsappProfileName || undefined,
       source: "WHATSAPP_INBOUND",
+      ...(adPlatformTag ? { tags: [adPlatformTag] } : {}),
       lastContactedAt: nowIso,
     }).catch(() => {}),
   ]);
@@ -170,6 +172,9 @@ function buildInboundMessageMeta(
       messageId: parsed.reactionTargetWaId || null,
     };
   }
+  if (parsed.adReferral) {
+    metaObj.adReferral = parsed.adReferral;
+  }
 
   return metaObj;
 }
@@ -209,6 +214,7 @@ export async function handleInboundMessage(
     e164,
     contactName,
     whatsappProfileName,
+    adPlatformTag: parsed.adReferral?.platformLabel,
     nowIso,
   });
 
@@ -525,6 +531,7 @@ export async function handleInboundMessage(
     buttonText: parsed.buttonText || undefined,
     replyToWaMessageId: contextWaId || undefined,
     waMessageId: inboundWaMessageId || undefined,
+    adReferral: parsed.adReferral || null,
     attachment: parsed.mediaMeta
       ? {
           mediaType: parsed.messageType,

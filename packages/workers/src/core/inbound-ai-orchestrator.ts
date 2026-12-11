@@ -1,5 +1,5 @@
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
-import type { runAcrioAutonomousTurn } from "@cc/connections";
+import type { AcrioAdReferralContext, runAcrioAutonomousTurn } from "@cc/connections";
 import { executeAcrioAutonomousPipeline } from "./acrio-turn-runner";
 import { performCustomerOptOut, runAutomationRulesForInbound } from "./automations-engine";
 import { handleAcrioInteractiveReply } from "./callback-requests";
@@ -28,6 +28,7 @@ export interface InboundAutomationParams {
   buttonText?: string;
   replyToWaMessageId?: string;
   waMessageId?: string;
+  adReferral?: AcrioAdReferralContext | null;
   attachment?: {
     mediaType?: string;
     filename?: string;

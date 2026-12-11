@@ -58,6 +58,20 @@ export interface AcrioUiSink {
   languageMode?: string;
 }
 
+export interface AcrioAdReferralContext {
+  sourceType?: string;
+  sourceId?: string;
+  sourceUrl?: string;
+  headline?: string;
+  body?: string;
+  mediaType?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  thumbnailUrl?: string;
+  ctwaClid?: string;
+  platformLabel?: string;
+}
+
 export interface AcrioReplyToMessageContext {
   waMessageId?: string;
   senderName?: string;
@@ -79,6 +93,7 @@ export interface AcrioTurnParams {
     body: string;
     productSlug?: string | null;
     replyTo?: AcrioReplyToMessageContext | null;
+    adReferral?: AcrioAdReferralContext | null;
   }[];
   hasAlreadyGreeted?: boolean;
   persistedState?: AcrioConversationState | null;
@@ -86,6 +101,8 @@ export interface AcrioTurnParams {
   forcedFocusSlug?: string;
   /** Set when the customer swiped/quoted an earlier WhatsApp message. */
   replyToMessage?: AcrioReplyToMessageContext | null;
+  /** Set when the customer entered from a Click-to-WhatsApp Meta / Instagram Ad. */
+  adReferral?: AcrioAdReferralContext | null;
   /** Attachment metadata if the inbound message included a PDF, image, video, audio, or file. */
   attachment?: {
     mediaType?: "IMAGE" | "DOCUMENT" | "VIDEO" | "AUDIO" | "UNSUPPORTED" | string;

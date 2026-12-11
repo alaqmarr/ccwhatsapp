@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -88,9 +90,19 @@ var (
 	teamsSimpleCache        = newShortTTLCache[[]map[string]any](32)
 	activeStaffCache        = newShortTTLCache[[]activeStaffOption](32)
 	bridgeHealthCache       = newShortTTLCache[ecosystemBridgeHealthDTO](32)
+	convDrawerCache         = newShortTTLCache[map[string]any](256)
 	enqSyncThrottleCache    = newShortTTLCache[time.Time](32)
 	escalationThrottleCache = newShortTTLCache[time.Time](32)
 	jsonRespCache           = newShortTTLCache[[]byte](512)
+
+	jsonRespSF     singleflight.Group
+	teamsSimpleSF  singleflight.Group
+	customLinksSF  singleflight.Group
+	activeStaffSF  singleflight.Group
+	bridgeHealthSF singleflight.Group
+	convDrawerSF   singleflight.Group
+	contactsMetaSF singleflight.Group
+	badgesSF       singleflight.Group
 )
 
 func writeCachedJSONBytes(w http.ResponseWriter, raw []byte) {
@@ -106,10 +118,63 @@ func writeJSONAndCache(w http.ResponseWriter, cacheKey string, ttl time.Duration
 		runtime.WriteJSON(w, http.StatusOK, payload)
 		return
 	}
-	if ttl > 0 {
+	if ttl > 0 && cacheKey != "" {
 		jsonRespCache.Set(cacheKey, raw, ttl)
 	}
 	writeCachedJSONBytes(w, raw)
+}
+
+func getOrComputeJSONCache(
+	ctx context.Context,
+	w http.ResponseWriter,
+	cacheKey string,
+	ttl time.Duration,
+	compute func(bgCtx context.Context) (any, error),
+) bool {
+	if cacheKey != "" {
+		if cached, ok := jsonRespCache.Get(cacheKey); ok {
+			writeCachedJSONBytes(w, cached)
+			return true
+		}
+		v, err, _ := jsonRespSF.Do(cacheKey, func() (any, error) {
+			if cachedInner, ok := jsonRespCache.Get(cacheKey); ok {
+				return cachedInner, nil
+			}
+			bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			payload, cErr := compute(bgCtx)
+			if cErr != nil {
+				return nil, cErr
+			}
+			raw, mErr := json.Marshal(payload)
+			if mErr != nil {
+				return nil, mErr
+			}
+			if ttl > 0 {
+				jsonRespCache.Set(cacheKey, raw, ttl)
+			}
+			return raw, nil
+		})
+		if err != nil {
+			return false
+		}
+		if raw, ok := v.([]byte); ok {
+			writeCachedJSONBytes(w, raw)
+			return true
+		}
+		return false
+	}
+
+	payload, err := compute(ctx)
+	if err != nil {
+		return false
+	}
+	runtime.WriteJSON(w, http.StatusOK, payload)
+	return true
+}
+
+func invalidateConversationDrawerCachePG(a *runtime.App) {
+	convDrawerCache.InvalidatePrefix(poolCacheKeyPrefix(a))
 }
 
 func invalidateCustomLinksCachePG(a *runtime.App) {
@@ -117,23 +182,46 @@ func invalidateCustomLinksCachePG(a *runtime.App) {
 	customLinksCache.InvalidatePrefix(p)
 	jsonRespCache.InvalidatePrefix("templates:" + p)
 	jsonRespCache.InvalidatePrefix("marketing:" + p)
+	invalidateConversationDrawerCachePG(a)
 }
 
-func invalidateTeamsSimpleCachePG(a *runtime.App) {
+func invalidateTeamsCachePG(a *runtime.App) {
 	p := poolCacheKeyPrefix(a)
 	teamsSimpleCache.InvalidatePrefix(p)
+	jsonRespCache.InvalidatePrefix("teams:" + p)
 	jsonRespCache.InvalidatePrefix("templates:" + p)
 	jsonRespCache.InvalidatePrefix("analytics:" + p)
 }
 
+func invalidateTeamsSimpleCachePG(a *runtime.App) {
+	invalidateTeamsCachePG(a)
+}
+
+func invalidateStaffCachePG(a *runtime.App) {
+	p := poolCacheKeyPrefix(a)
+	activeStaffCache.InvalidatePrefix(p)
+	jsonRespCache.InvalidatePrefix("staff:" + p)
+	jsonRespCache.InvalidatePrefix("teams:" + p)
+}
+
 func invalidateActiveStaffCachePG(a *runtime.App) {
-	activeStaffCache.InvalidatePrefix(poolCacheKeyPrefix(a))
+	invalidateStaffCachePG(a)
+}
+
+func invalidateContactsCachePG(a *runtime.App) {
+	p := poolCacheKeyPrefix(a)
+	contactsMetaMu.Lock()
+	delete(contactsMetaCache, fmt.Sprintf("%p", a.Pool))
+	contactsMetaMu.Unlock()
+	jsonRespCache.InvalidatePrefix("contacts:" + p)
+	invalidateConversationDrawerCachePG(a)
 }
 
 func invalidateOrdersCachePG(a *runtime.App) {
 	p := poolCacheKeyPrefix(a)
 	jsonRespCache.InvalidatePrefix("orders:" + p)
 	jsonRespCache.InvalidatePrefix("analytics:" + p)
+	invalidateConversationDrawerCachePG(a)
 }
 
 func invalidateMarketingCachePG(a *runtime.App) {
@@ -162,6 +250,7 @@ func invalidateEnquiriesCachePG(a *runtime.App) {
 	p := poolCacheKeyPrefix(a)
 	jsonRespCache.InvalidatePrefix("enquiries:" + p)
 	jsonRespCache.InvalidatePrefix("dashboard:" + p)
+	invalidateConversationDrawerCachePG(a)
 }
 
 func invalidateJustdialCachePG(a *runtime.App) {
@@ -184,30 +273,41 @@ func listCachedTeamsSimplePG(ctx context.Context, a *runtime.App) []map[string]a
 	if cached, ok := teamsSimpleCache.Get(cKey); ok {
 		return cached
 	}
-	rows, err := a.Pool.Query(ctx, `
-		SELECT id, name, COALESCE(brand_scope, 'ALL'),
-		       COALESCE(p0_wait_minutes, 5), COALESCE(p1_wait_minutes, 12)
-		FROM conversations.teams
-		ORDER BY priority_rank ASC, name ASC
-	`)
-	if err != nil {
-		return []map[string]any{}
-	}
-	defer rows.Close()
-	out := make([]map[string]any, 0, 8)
-	for rows.Next() {
-		var tID, tName, bScope string
-		var p0, p1 int64
-		if rows.Scan(&tID, &tName, &bScope, &p0, &p1) == nil {
-			out = append(out, map[string]any{
-				"id":            tID,
-				"name":          tName,
-				"brandScope":    bScope,
-				"p0WaitMinutes": p0,
-				"p1WaitMinutes": p1,
-			})
+	v, _, _ := teamsSimpleSF.Do(cKey, func() (any, error) {
+		if cachedInner, ok := teamsSimpleCache.Get(cKey); ok {
+			return cachedInner, nil
 		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		rows, err := a.Pool.Query(bgCtx, `
+			SELECT id, name, COALESCE(brand_scope, 'ALL'),
+			       COALESCE(p0_wait_minutes, 5), COALESCE(p1_wait_minutes, 12)
+			FROM conversations.teams
+			ORDER BY priority_rank ASC, name ASC
+		`)
+		if err != nil {
+			return []map[string]any{}, nil
+		}
+		defer rows.Close()
+		out := make([]map[string]any, 0, 8)
+		for rows.Next() {
+			var tID, tName, bScope string
+			var p0, p1 int64
+			if rows.Scan(&tID, &tName, &bScope, &p0, &p1) == nil {
+				out = append(out, map[string]any{
+					"id":            tID,
+					"name":          tName,
+					"brandScope":    bScope,
+					"p0WaitMinutes": p0,
+					"p1WaitMinutes": p1,
+				})
+			}
+		}
+		teamsSimpleCache.Set(cKey, out, 30*time.Second)
+		return out, nil
+	})
+	if res, ok := v.([]map[string]any); ok {
+		return res
 	}
-	teamsSimpleCache.Set(cKey, out, 30*time.Second)
-	return out
+	return []map[string]any{}
 }

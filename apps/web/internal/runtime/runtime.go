@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/config"
@@ -76,6 +77,7 @@ type App struct {
 
 	SessionCacheMu sync.RWMutex
 	SessionCache   map[string]cachedSessionEntry
+	sessionSF      singleflight.Group
 }
 
 var (
@@ -230,33 +232,52 @@ func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken 
 	}
 	a.SessionCacheMu.RUnlock()
 
-	u, err := a.Sessions.GetSessionUserByToken(ctx, tok)
-	if err != nil {
-		log.Printf("[go-routes] session lookup error: %v", err)
-		return nil
-	}
-	if u != nil {
-		a.SessionCacheMu.Lock()
-		if a.SessionCache == nil {
-			a.SessionCache = make(map[string]cachedSessionEntry)
+	v, _, _ := a.sessionSF.Do(cacheKey, func() (any, error) {
+		nowInner := time.Now()
+		a.SessionCacheMu.RLock()
+		if entry, ok := a.SessionCache[cacheKey]; ok && nowInner.Before(entry.expiresAt) {
+			copyUser := entry.user
+			a.SessionCacheMu.RUnlock()
+			return &copyUser, nil
 		}
-		if len(a.SessionCache) >= maxSessionCacheEntries {
-			for k, v := range a.SessionCache {
-				if !now.Before(v.expiresAt) {
-					delete(a.SessionCache, k)
-				}
+		a.SessionCacheMu.RUnlock()
+
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		userOut, err := a.Sessions.GetSessionUserByToken(bgCtx, tok)
+		if err != nil {
+			log.Printf("[go-routes] session lookup error: %v", err)
+			return (*auth.AuthenticatedUser)(nil), nil
+		}
+		if userOut != nil {
+			a.SessionCacheMu.Lock()
+			if a.SessionCache == nil {
+				a.SessionCache = make(map[string]cachedSessionEntry)
 			}
 			if len(a.SessionCache) >= maxSessionCacheEntries {
-				clear(a.SessionCache)
+				for k, v := range a.SessionCache {
+					if !nowInner.Before(v.expiresAt) {
+						delete(a.SessionCache, k)
+					}
+				}
+				if len(a.SessionCache) >= maxSessionCacheEntries {
+					clear(a.SessionCache)
+				}
 			}
+			a.SessionCache[cacheKey] = cachedSessionEntry{
+				user:      *userOut,
+				expiresAt: time.Now().Add(sessionCacheTTL),
+			}
+			a.SessionCacheMu.Unlock()
 		}
-		a.SessionCache[cacheKey] = cachedSessionEntry{
-			user:      *u,
-			expiresAt: time.Now().Add(sessionCacheTTL),
-		}
-		a.SessionCacheMu.Unlock()
+		return userOut, nil
+	})
+	u, _ := v.(*auth.AuthenticatedUser)
+	if u == nil {
+		return nil
 	}
-	return u
+	copyU := *u
+	return &copyU
 }
 
 func (a *App) InvalidateFacebookConfigCache() {

@@ -16,19 +16,113 @@ export function detectAcrioCustomerProfile(
 ): AcrioCustomerProfileInfo {
   const combined = `${recentInboundText} ${rawText}`.trim();
   const lower = combined.toLowerCase();
+  const raw = String(rawText || "").trim();
 
-  const hasDevanagari = /[\u0900-\u097F]/.test(rawText);
-  const hasOtherIndianScript = /[\u0980-\u0DFF]/.test(rawText);
-  const hasHinglishTokens =
-    /\b(kya|hai|hain|chahiye|kitna|kitne|ka\s+hai|milega|batao|bataiye|dikhao|sasta|mehenga|aur\s+dikhao|humko|mujhe|dukaan|bhaiya|rate\s+kya|kaisa)\b/i.test(
-      rawText
-    );
+  const detectRegionalFromText = (txt: string): { mode: AcrioCustomerProfileInfo["languageMode"]; name?: string; code?: string } | null => {
+    const t = txt.trim();
+    if (!t) return null;
+    if (/[\u0900-\u097F]/.test(t)) {
+      const tokens = new Set(
+        t
+          .split(/[\s।,.?!:;"'()]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      const mrSet = ["मराठी", "आहे", "आहेत", "तुम्ही", "पाहिजे", "मला", "सांगा", "आम्ही", "कसे", "किती", "काय", "कुठे", "पाठवा", "किंमत", "माहिती", "नक्की", "होय", "नाही", "हवे", "लागेल", "तुमचे", "आमचे", "घ्या", "द्या"];
+      const neSet = ["नेपाली", "छैन", "हुन्छ", "तपाईं", "पठाउनुहोस्", "चाहियो"];
+      const hiSet = ["हिंदी", "हिन्दी", "है", "हैं", "मुझे", "चाहिए", "कितना", "कितने", "बताइए", "बताओ", "क्या", "नहीं", "भेजो", "भेजिए", "आपका", "हमारा", "कैसे", "कीमत", "मेरा", "मेरी", "मेरे", "सकते"];
+      let mr = /ळ/.test(t) ? 2 : 0;
+      for (const w of mrSet) if (tokens.has(w)) mr += 1;
+      let ne = 0;
+      for (const w of neSet) if (tokens.has(w)) ne += 1;
+      let hi = 0;
+      for (const w of hiSet) if (tokens.has(w)) hi += 1;
 
-  const languageMode: AcrioCustomerProfileInfo["languageMode"] = hasOtherIndianScript
-    ? "OTHER_FALLBACK"
-    : hasDevanagari || hasHinglishTokens
-    ? "HINDI_HINGLISH"
-    : "ENGLISH";
+      if (mr > hi && mr >= ne) {
+        return { mode: "MULTILINGUAL", name: "Marathi", code: "mr" };
+      }
+      if (ne > hi && ne > mr) {
+        return { mode: "MULTILINGUAL", name: "Nepali", code: "ne" };
+      }
+      if (hi > 0) {
+        return { mode: "HINDI_HINGLISH", name: "Hindi", code: "hi" };
+      }
+      if (tokens.has("भाषा")) {
+        return { mode: "MULTILINGUAL", name: "Devanagari (match the customer's exact Devanagari language such as Marathi or Hindi)", code: "und" };
+      }
+      return { mode: "HINDI_HINGLISH", name: "Hindi", code: "hi" };
+    }
+    if (/[\u0C00-\u0C7F]/.test(t)) return { mode: "MULTILINGUAL", name: "Telugu", code: "te" };
+    if (/[\u0B80-\u0BFF]/.test(t)) return { mode: "MULTILINGUAL", name: "Tamil", code: "ta" };
+    if (/[\u0C80-\u0CFF]/.test(t)) return { mode: "MULTILINGUAL", name: "Kannada", code: "kn" };
+    if (/[\u0D00-\u0D7F]/.test(t)) return { mode: "MULTILINGUAL", name: "Malayalam", code: "ml" };
+    if (/[\u0A80-\u0AFF]/.test(t)) return { mode: "MULTILINGUAL", name: "Gujarati", code: "gu" };
+    if (/[\u0980-\u09FF]/.test(t)) {
+      if (/[ৰৱ]|অসমীয়া/.test(t)) return { mode: "MULTILINGUAL", name: "Assamese", code: "as" };
+      return { mode: "MULTILINGUAL", name: "Bengali", code: "bn" };
+    }
+    if (/[\u0B00-\u0B7F]/.test(t)) return { mode: "MULTILINGUAL", name: "Odia", code: "or" };
+    if (/[\u0A00-\u0A7F]/.test(t)) return { mode: "MULTILINGUAL", name: "Punjabi", code: "pa" };
+    if (/[\u0600-\u06FF]/.test(t)) {
+      if (/[ٹڈڑئےہںکگپچژ]/.test(t)) return { mode: "MULTILINGUAL", name: "Urdu", code: "ur" };
+      return { mode: "MULTILINGUAL", name: "Arabic", code: "ar" };
+    }
+    if (/[\u0D80-\u0DFF]/.test(t)) return { mode: "MULTILINGUAL", name: "Sinhala", code: "si" };
+    if (/[\u0400-\u04FF]/.test(t)) return { mode: "MULTILINGUAL", name: "Russian", code: "ru" };
+    if (/[\uAC00-\uD7AF]/.test(t)) return { mode: "MULTILINGUAL", name: "Korean", code: "ko" };
+    if (/[\u3040-\u30FF]/.test(t)) return { mode: "MULTILINGUAL", name: "Japanese", code: "ja" };
+    if (/[\u4E00-\u9FFF]/.test(t)) return { mode: "MULTILINGUAL", name: "Chinese", code: "zh" };
+    if (/[\u0E00-\u0E7F]/.test(t)) return { mode: "MULTILINGUAL", name: "Thai", code: "th" };
+
+    // Explicit English request for a regional or international language ("Marathi", "in Telugu", etc.)
+    const explicitLangs: Array<[RegExp, string, string]> = [
+      [/\bmarathi\b/i, "Marathi", "mr"],
+      [/\btelugu\b/i, "Telugu", "te"],
+      [/\btamil\b/i, "Tamil", "ta"],
+      [/\bkannada\b/i, "Kannada", "kn"],
+      [/\bmalayalam\b/i, "Malayalam", "ml"],
+      [/\bgujarati\b/i, "Gujarati", "gu"],
+      [/\b(?:bengali|bangla)\b/i, "Bengali", "bn"],
+      [/\bpunjabi\b/i, "Punjabi", "pa"],
+      [/\b(?:odia|oriya)\b/i, "Odia", "or"],
+      [/\bassamese\b/i, "Assamese", "as"],
+      [/\burdu\b/i, "Urdu", "ur"],
+      [/\bnepali\b/i, "Nepali", "ne"],
+      [/\barabic\b/i, "Arabic", "ar"],
+      [/\bspanish\b/i, "Spanish", "es"],
+      [/\bfrench\b/i, "French", "fr"],
+      [/\bgerman\b/i, "German", "de"],
+      [/\bportuguese\b/i, "Portuguese", "pt"],
+      [/\brussian\b/i, "Russian", "ru"],
+      [/\bhindi\b/i, "Hindi", "hi"],
+    ];
+    for (const [re, name, code] of explicitLangs) {
+      if (re.test(t)) {
+        return { mode: code === "hi" ? "HINDI_HINGLISH" : "MULTILINGUAL", name, code };
+      }
+    }
+    if (/\b(mala|pahije|aahe|tumhi|amhi|sanga|pathva|kimmat|mahiti|kiti)\b/i.test(t)) {
+      return { mode: "MULTILINGUAL", name: "Marathi", code: "mr" };
+    }
+    if (/\b(kavali|entha|cheppandi|pampandi|meeru|namaskaram)\b/i.test(t)) {
+      return { mode: "MULTILINGUAL", name: "Telugu", code: "te" };
+    }
+    if (/\b(venum|evlo|sollunga|anuppunga|neenga|vanakkam)\b/i.test(t)) {
+      return { mode: "MULTILINGUAL", name: "Tamil", code: "ta" };
+    }
+    if (/\b(beku|eshtu|heli|kalisi|neevu|namaskara)\b/i.test(t)) {
+      return { mode: "MULTILINGUAL", name: "Kannada", code: "kn" };
+    }
+    if (/\b(kya|hai|hain|chahiye|kitna|kitne|ka\s+hai|milega|batao|bataiye|dikhao|sasta|mehenga|aur\s+dikhao|humko|mujhe|dukaan|bhaiya|rate\s+kya|kaisa)\b/i.test(t)) {
+      return { mode: "HINDI_HINGLISH", name: "Hindi", code: "hi" };
+    }
+    return null;
+  };
+
+  const detectedLang = detectRegionalFromText(raw) || detectRegionalFromText(recentInboundText);
+  const languageMode: AcrioCustomerProfileInfo["languageMode"] = detectedLang ? detectedLang.mode : "ENGLISH";
+  const detectedLanguageName = detectedLang?.name || "English";
+  const detectedLanguageCode = detectedLang?.code || "en";
 
   const isStudent = /\b(i\s+am\s+a\s+student|for\s+my\s+college\s+project|school\s+project|just\s+learning|student\s+here)\b/i.test(lower);
   const isBusinessInstitutional =
@@ -41,7 +135,7 @@ export function detectAcrioCustomerProfile(
     );
   const isBrokenOrShortLayman =
     /\b(do\s+your\s+hand|interiora|they\s+sit)\b/i.test(lower) ||
-    (rawText.split(/\s+/).length <= 5 && !isTechnical);
+    (raw.split(/\s+/).length <= 5 && !isTechnical);
 
   const customerProfile: AcrioCustomerProfileInfo["customerProfile"] = isStudent
     ? "STUDENT_EXPLORER"
@@ -55,10 +149,10 @@ export function detectAcrioCustomerProfile(
 
   const langRule =
     languageMode === "HINDI_HINGLISH"
-      ? "Reply in simple, natural Hindi/Hinglish (or clear English with Hindi terms) so the customer understands effortlessly."
-      : languageMode === "OTHER_FALLBACK"
-      ? "The customer does not appear comfortable in English or Hindi; reply in their language alongside simple English."
-      : "Reply in clear, simple everyday English (never use other languages unless the customer asks or does not understand English/Hindi).";
+      ? "Reply in simple, natural Hindi/Hinglish (or match their Devanagari/Roman script) so the customer understands effortlessly."
+      : languageMode === "MULTILINGUAL" || languageMode === "OTHER_FALLBACK"
+      ? `The customer wrote in or requested ${detectedLanguageName}. Reply warmly and naturally in simple, everyday ${detectedLanguageName} (keeping product codes like CCP054, ₹ prices, dimensions, and https:// links untouched).`
+      : "Reply in clear, simple everyday English (never switch away from English unless the customer writes in another language or asks for another language).";
 
   const personaRule =
     customerProfile === "SIMPLE_LAYMAN"
@@ -72,6 +166,8 @@ export function detectAcrioCustomerProfile(
   return {
     customerProfile,
     languageMode,
+    detectedLanguageName,
+    detectedLanguageCode,
     instructionNote: `${langRule} ${personaRule}`,
   };
 }

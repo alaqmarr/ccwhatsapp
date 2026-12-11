@@ -501,6 +501,7 @@ func TestAiLogsAuthGuardsAndFormatter(t *testing.T) {
 	app.Cfg.EcosystemBridgeKey = "unit_bridge_key"
 	app.Cfg.NodeEnv = "production"
 	app.Cfg.AiLogsFilePath = filepath.Join(t.TempDir(), "ai.logs")
+	t.Cleanup(func() { aiLogWriteWG.Wait() })
 
 	// Missing/invalid bridge key in production -> 401
 	unauthRec := httptest.NewRecorder()
@@ -1157,6 +1158,36 @@ func TestStage8BConversationsHelpers(t *testing.T) {
 	if h := detectLangHintGo("मुझे 10 पीस चाहिए"); !h.IsNonEnglish || h.LanguageCode != "hi" || h.Script != "NATIVE" {
 		t.Fatalf("expected Devanagari Hindi detection, got %+v", h)
 	}
+	if h := detectLangHintGo("कृपया प्रति पीस कीमत बताइए।"); !h.IsNonEnglish || h.LanguageCode != "hi" {
+		t.Fatalf("expected Devanagari Hindi detection when using 'कृपया', got %+v", h)
+	}
+	if h := detectLangHintGo("मराठी भाषा"); !h.IsNonEnglish || h.LanguageCode != "mr" || h.LanguageName != "Marathi" {
+		t.Fatalf("expected Marathi detection for 'मराठी भाषा', got %+v", h)
+	}
+	if h := detectLangHintGo("मला किंमत सांगा"); !h.IsNonEnglish || h.LanguageCode != "mr" || h.LanguageName != "Marathi" {
+		t.Fatalf("expected Marathi detection for 'मला किंमत सांगा', got %+v", h)
+	}
+	if h := detectLangHintGo("ಕನ್ನಡ"); !h.IsNonEnglish || h.LanguageCode != "kn" {
+		t.Fatalf("expected Kannada detection, got %+v", h)
+	}
+	if h := detectLangHintGo("ଓଡ଼ିଆ"); !h.IsNonEnglish || h.LanguageCode != "or" {
+		t.Fatalf("expected Odia detection, got %+v", h)
+	}
+	if h := detectLangHintGo("অসমীয়া"); !h.IsNonEnglish || h.LanguageCode != "as" {
+		t.Fatalf("expected Assamese detection, got %+v", h)
+	}
+	if h := detectLangHintGo("مرحبا بكم"); !h.IsNonEnglish || h.LanguageCode != "ar" {
+		t.Fatalf("expected Arabic detection, got %+v", h)
+	}
+	if h := detectLangHintGo("مجھے قیمت بتائیں"); !h.IsNonEnglish || h.LanguageCode != "ur" {
+		t.Fatalf("expected Urdu detection, got %+v", h)
+	}
+	if h := detectLangHintGo("mala podium chi kimmat sanga"); !h.IsNonEnglish || h.LanguageCode != "mr" {
+		t.Fatalf("expected Romanized Marathi detection, got %+v", h)
+	}
+	if h := detectLangHintGo("podium rate entha cheppandi"); !h.IsNonEnglish || h.LanguageCode != "te" {
+		t.Fatalf("expected Romanized Telugu detection, got %+v", h)
+	}
 	if h := detectLangHintGo("bhaiya mujhe podium ka rate batao"); !h.IsNonEnglish || h.Script != "ROMANIZED" {
 		t.Fatalf("expected Hinglish detection, got %+v", h)
 	}
@@ -1176,5 +1207,15 @@ func TestStage8BConversationsHelpers(t *testing.T) {
 	HandleConversationDetailGET(app, detUnauth, httptest.NewRequest(http.MethodGet, "/api/conversations/c1", nil), "c1")
 	if detUnauth.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 unauth /api/conversations/[id], got %d", detUnauth.Code)
+	}
+
+	if got := extractAcrioStaffNoteQuestion("@ACRIO please share CCP054 link and details"); got != "please share CCP054 link and details" {
+		t.Fatalf("unexpected extracted ACRIO question: %q", got)
+	}
+	if got := extractAcrioStaffNoteQuestion("@acrio: check customer phone"); got != "check customer phone" {
+		t.Fatalf("unexpected extracted ACRIO colon question: %q", got)
+	}
+	if got := extractAcrioStaffNoteQuestion("@acrio"); got != "@acrio" {
+		t.Fatalf("expected fallback for bare @acrio mention, got %q", got)
 	}
 }

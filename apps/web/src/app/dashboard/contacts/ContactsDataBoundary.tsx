@@ -8,7 +8,7 @@ export async function ContactsDataBoundary({
 }: {
   user: AuthenticatedUser;
 }) {
-  const initialData = await loadContactsPayload(user);
+  const initialData = await loadContactsPayload(user, { limit: 200 });
   return (
     <ContactsClient
       initialData={

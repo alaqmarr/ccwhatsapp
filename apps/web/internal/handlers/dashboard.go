@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"sort"
@@ -72,12 +73,6 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	if canSeeTeam {
 		teamFlag = "1"
 	}
-	cacheKey := "dashboard:" + poolCacheKeyPrefix(a) + user.ID + "|" + teamFlag
-	if cached, ok := jsonRespCache.Get(cacheKey); ok {
-		writeCachedJSONBytes(w, cached)
-		return
-	}
-
 	now := time.Now().UTC()
 	nowMs := now.UnixMilli()
 	nowISO := now.Format(time.RFC3339Nano)
@@ -96,6 +91,9 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
+
+	cacheKey := "dashboard:" + poolCacheKeyPrefix(a) + user.ID + "|" + teamFlag
+	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 4*time.Second, func(ctx context.Context) (any, error) {
 
 	type rawConvRow struct {
 		id                string
@@ -917,34 +915,35 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		myCallQueue = []map[string]any{}
 	}
 
-	writeJSONAndCache(w, cacheKey, 4*time.Second, map[string]any{
-		"ok":         true,
-		"generatedAt": nowISO,
-		"viewer":     map[string]any{"id": user.ID, "name": user.Name, "role": user.Role},
-		"canSeeTeam": canSeeTeam,
-		"me":         myMetrics,
-		"snapshot": map[string]any{
-			"openChats":             len(openLeadSort),
-			"newChatsToday":         newTodayCount,
-			"waitingForHuman":       waitingForHuman,
-			"acrioHandling":         acrioOpen,
-			"unreadMessages":        unreadTotal,
-			"callbacksPending":      len(callReqList),
-			"callbacksDoneToday":    callbacksDoneToday,
-			"hotLeads":              hotLeadsCount,
-			"websiteEnquiriesNew":   newEnquiriesCount,
-			"websiteEnquiriesTotal": len(enquiries),
-		},
-		"openLeads":           openLeadsOut,
-		"recentChats":         recentChatsOut,
-		"recentEnquiries":     recentEnquiriesOut,
-		"callRequests":        callReqList,
-		"myTasks":             myTasks,
-		"myCallQueue":         myCallQueue,
-		"team":                teamOut,
-		"notifications":       notifications,
-		"unreadNotifications": unreadNotifCount,
-		"inboundLast7Days":    inboundLast7Days,
-		"leadsByCategory":     leadsByCategory,
+		return map[string]any{
+			"ok":         true,
+			"generatedAt": nowISO,
+			"viewer":     map[string]any{"id": user.ID, "name": user.Name, "role": user.Role},
+			"canSeeTeam": canSeeTeam,
+			"me":         myMetrics,
+			"snapshot": map[string]any{
+				"openChats":             len(openLeadSort),
+				"newChatsToday":         newTodayCount,
+				"waitingForHuman":       waitingForHuman,
+				"acrioHandling":         acrioOpen,
+				"unreadMessages":        unreadTotal,
+				"callbacksPending":      len(callReqList),
+				"callbacksDoneToday":    callbacksDoneToday,
+				"hotLeads":              hotLeadsCount,
+				"websiteEnquiriesNew":   newEnquiriesCount,
+				"websiteEnquiriesTotal": len(enquiries),
+			},
+			"openLeads":           openLeadsOut,
+			"recentChats":         recentChatsOut,
+			"recentEnquiries":     recentEnquiriesOut,
+			"callRequests":        callReqList,
+			"myTasks":             myTasks,
+			"myCallQueue":         myCallQueue,
+			"team":                teamOut,
+			"notifications":       notifications,
+			"unreadNotifications": unreadNotifCount,
+			"inboundLast7Days":    inboundLast7Days,
+			"leadsByCategory":     leadsByCategory,
+		}, nil
 	})
 }

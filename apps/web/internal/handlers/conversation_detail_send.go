@@ -642,7 +642,9 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	}
 
 	forceSandbox, _ := body["forceSandbox"].(bool)
+	locationOnly := locationPin != nil && rawText == "" && attachment == nil && templateName == "" && ctaButtonMeta == nil
 	var pinSend *sendWhatsAppCloudMessageResult
+	var pinMsgID *string
 	if locationPin != nil && templateName == "" {
 		res := sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
 			ToPhone:  cRow.CustomerPhone,
@@ -656,10 +658,89 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 			ForceSandbox: forceSandbox,
 		})
 		pinSend = &res
+
+		// Persist/upgrade the location row immediately before any follow-up send so early Meta status webhooks never spawn a placeholder bubble.
+		pID := randomHexID("msg_loc_", 4)
+		pinMetaMap := map[string]any{"locationPin": locationPin}
+		if !pinSend.Ok {
+			pSum, pSug := explainMetaWhatsAppErrorGo(pinSend.MetaErrorCode, pinSend.Error)
+			if pinSend.MetaErrorCode > 0 {
+				pinMetaMap["errorCode"] = strconv.Itoa(pinSend.MetaErrorCode)
+			}
+			pinMetaMap["errorMessage"] = firstNonEmptyStr(pSum, pinSend.Error, "Location failed to send.")
+			if pSug != "" {
+				pinMetaMap["errorDetails"] = pSug
+			}
+		}
+		pinBody := fmt.Sprintf("Location: %s (%s)", locationPin.Name, locationPin.MapsURL)
+		upgradedPin := false
+		if pinSend.WaMessageID != "" {
+			var exPinID string
+			var exPinMeta *string
+			if a.Pool.QueryRow(ctx, `SELECT id, metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, pinSend.WaMessageID).Scan(&exPinID, &exPinMeta) == nil && exPinID != "" {
+				pID = exPinID
+				merged := map[string]any{}
+				if exPinMeta != nil && strings.TrimSpace(*exPinMeta) != "" {
+					_ = json.Unmarshal([]byte(*exPinMeta), &merged)
+				}
+				for k, v := range pinMetaMap {
+					merged[k] = v
+				}
+				merged["syncedFromMetaStatus"] = false
+				merged["externalOutbound"] = false
+				pinMetaMap = merged
+				upgradedPin = true
+			}
+		}
+		pinMetaBytes, _ := json.Marshal(pinMetaMap)
+		if upgradedPin {
+			_, _ = a.Pool.Exec(ctx, `
+				UPDATE conversations.messages
+				SET sender_type = 'STAFF',
+				    sender_staff_id = $1,
+				    sender_name = $2,
+				    message_type = 'LOCATION',
+				    billing_category = 'FREE_CHAT',
+				    body = $3,
+				    metadata_json = $4
+				WHERE id = $5
+			`, ac.User.ID, ac.User.Name, pinBody, string(pinMetaBytes), pID)
+		} else {
+			var pinWaArg *string
+			if pinSend.WaMessageID != "" {
+				wID := pinSend.WaMessageID
+				pinWaArg = &wID
+			}
+			_, _ = a.Pool.Exec(ctx, `
+				INSERT INTO conversations.messages (
+					id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
+					billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
+				) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, 'LOCATION', 'FREE_CHAT', $5, $6, $7, $8, $9)
+			`, pID, ac.ID, ac.User.ID, ac.User.Name, pinBody, string(pinMetaBytes), pinWaArg, pinSend.DeliveryStatus, ac.NowISO)
+		}
+		if pinSend.WaMessageID != "" {
+			_, _ = a.Pool.Exec(ctx, `
+				DELETE FROM conversations.messages
+				WHERE conversation_id = $1 AND wa_message_id = $2 AND id != $3 AND metadata_json LIKE '%"externalOutbound":true%'
+			`, ac.ID, pinSend.WaMessageID, pID)
+		}
+		pinMsgID = &pID
+		if a.Hub != nil {
+			a.Hub.Emit("message:new", map[string]any{
+				"conversationId": ac.ID,
+				"messageId":      pID,
+				"waMessageId":    pinSend.WaMessageID,
+				"deliveryStatus": pinSend.DeliveryStatus,
+				"senderName":     ac.User.Name,
+				"text":           "Location: " + locationPin.Name,
+			})
+		}
 	}
 
 	var sendRes sendWhatsAppCloudMessageResult
-	if templateName != "" {
+	if locationOnly && pinSend != nil {
+		sendRes = *pinSend
+	} else if templateName != "" {
 		langCode := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["languageCode"])), strings.TrimSpace(tplLang), "en")
 		tplRes := sendWhatsAppCloudTemplatePG(ctx, a, sendWhatsAppTemplateInput{
 			ToPhone:            cRow.CustomerPhone,
@@ -789,31 +870,6 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 		}
 	}
 
-	var pinMsgID *string
-	if pinSend != nil && locationPin != nil {
-		pID := randomHexID("msg_loc_", 4)
-		pinMsgID = &pID
-		pinMetaBytes, _ := json.Marshal(map[string]any{"locationPin": locationPin})
-		_, _ = a.Pool.Exec(ctx, `
-			INSERT INTO conversations.messages (
-				id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-				billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
-			) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, 'LOCATION', 'FREE_CHAT', $5, $6, $7, $8, $9)
-		`, pID, ac.ID, ac.User.ID, ac.User.Name,
-			fmt.Sprintf("Location: %s (%s)", locationPin.Name, locationPin.MapsURL),
-			string(pinMetaBytes), pinSend.WaMessageID, pinSend.DeliveryStatus, ac.NowISO)
-		if a.Hub != nil {
-			a.Hub.Emit("message:new", map[string]any{
-				"conversationId": ac.ID,
-				"messageId":      pID,
-				"waMessageId":    pinSend.WaMessageID,
-				"deliveryStatus": pinSend.DeliveryStatus,
-				"senderName":     ac.User.Name,
-				"text":           "Location: " + locationPin.Name,
-			})
-		}
-	}
-
 	var responseSeconds *int64
 	if cRow.LastResponseSeconds != nil {
 		responseSeconds = cRow.LastResponseSeconds
@@ -883,49 +939,59 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	}
 
 	msgID := randomHexID("msg_", 4)
-	upgradedPlaceholder := false
-	if waIDArg != nil {
-		var exID string
-		var exMeta *string
-		if a.Pool.QueryRow(ctx, `SELECT id, metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, *waIDArg).Scan(&exID, &exMeta) == nil && exID != "" {
-			msgID = exID
-			merged := map[string]any{}
-			if exMeta != nil && strings.TrimSpace(*exMeta) != "" {
-				_ = json.Unmarshal([]byte(*exMeta), &merged)
-			}
-			for k, v := range metaMap {
-				merged[k] = v
-			}
-			merged["syncedFromMetaStatus"] = false
-			merged["externalOutbound"] = false
-			metaMap = merged
-			upgradedPlaceholder = true
-		}
-	}
-
-	metaBytes, _ := json.Marshal(metaMap)
-	metaJSONStr := string(metaBytes)
-
-	if upgradedPlaceholder {
-		_, _ = a.Pool.Exec(ctx, `
-			UPDATE conversations.messages
-			SET sender_type = 'STAFF',
-			    sender_staff_id = $1,
-			    sender_name = $2,
-			    message_type = $3,
-			    billing_category = $4,
-			    body = $5,
-			    template_name = $6,
-			    metadata_json = $7
-			WHERE id = $8
-		`, ac.User.ID, ac.User.Name, msgType, billCat, storedBody, tplNameArg, metaJSONStr, msgID)
+	if locationOnly && pinMsgID != nil {
+		msgID = *pinMsgID
 	} else {
-		_, _ = a.Pool.Exec(ctx, `
-			INSERT INTO conversations.messages (
-				id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-				billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
-			) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		`, msgID, ac.ID, ac.User.ID, ac.User.Name, msgType, billCat, storedBody, tplNameArg, metaJSONStr, waIDArg, sendRes.DeliveryStatus, ac.NowISO)
+		upgradedPlaceholder := false
+		if waIDArg != nil {
+			var exID string
+			var exMeta *string
+			if a.Pool.QueryRow(ctx, `SELECT id, metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, *waIDArg).Scan(&exID, &exMeta) == nil && exID != "" {
+				msgID = exID
+				merged := map[string]any{}
+				if exMeta != nil && strings.TrimSpace(*exMeta) != "" {
+					_ = json.Unmarshal([]byte(*exMeta), &merged)
+				}
+				for k, v := range metaMap {
+					merged[k] = v
+				}
+				merged["syncedFromMetaStatus"] = false
+				merged["externalOutbound"] = false
+				metaMap = merged
+				upgradedPlaceholder = true
+			}
+		}
+
+		metaBytes, _ := json.Marshal(metaMap)
+		metaJSONStr := string(metaBytes)
+
+		if upgradedPlaceholder {
+			_, _ = a.Pool.Exec(ctx, `
+				UPDATE conversations.messages
+				SET sender_type = 'STAFF',
+				    sender_staff_id = $1,
+				    sender_name = $2,
+				    message_type = $3,
+				    billing_category = $4,
+				    body = $5,
+				    template_name = $6,
+				    metadata_json = $7
+				WHERE id = $8
+			`, ac.User.ID, ac.User.Name, msgType, billCat, storedBody, tplNameArg, metaJSONStr, msgID)
+		} else {
+			_, _ = a.Pool.Exec(ctx, `
+				INSERT INTO conversations.messages (
+					id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
+					billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
+				) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			`, msgID, ac.ID, ac.User.ID, ac.User.Name, msgType, billCat, storedBody, tplNameArg, metaJSONStr, waIDArg, sendRes.DeliveryStatus, ac.NowISO)
+		}
+		if waIDArg != nil {
+			_, _ = a.Pool.Exec(ctx, `
+				DELETE FROM conversations.messages
+				WHERE conversation_id = $1 AND wa_message_id = $2 AND id != $3 AND metadata_json LIKE '%"externalOutbound":true%'
+			`, ac.ID, *waIDArg, msgID)
+		}
 	}
 
 	autoAsgInt := 0
@@ -1056,9 +1122,10 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 				locationPin.Latitude, locationPin.Longitude, locationPin.Address, locationPin.MapsURL,
 				"Location shared by "+ac.User.Name, ac.User.Name, ac.User.ID, ac.User.Name, ac.NowISO)
 		}
+		invalidateConversationDrawerCachePG(a)
 	}
 
-	if a.Hub != nil {
+	if !locationOnly && a.Hub != nil {
 		a.Hub.Emit("message:new", map[string]any{
 			"conversationId": ac.ID,
 			"messageId":      msgID,

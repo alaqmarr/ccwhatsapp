@@ -26,7 +26,10 @@ const aiLogsFileHeader = `# ====================================================
 # ==============================================================================
 `
 
-var aiLogFileMu sync.Mutex
+var (
+	aiLogFileMu  sync.Mutex
+	aiLogWriteWG sync.WaitGroup
+)
 
 type aiTokenUsage struct {
 	InputTokens              int64   `json:"inputTokens,omitempty"`
@@ -177,7 +180,9 @@ func appendAiTraceBlockAsync(filePath string, entry aiTraceLogEntry) {
 		return
 	}
 	block := formatAiTraceBlockText(entry) + "\n"
+	aiLogWriteWG.Add(1)
 	go func() {
+		defer aiLogWriteWG.Done()
 		aiLogFileMu.Lock()
 		defer aiLogFileMu.Unlock()
 		ensureAiLogFileInitialized(filePath)

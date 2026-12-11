@@ -9,6 +9,7 @@ import {
   Languages,
   Loader2,
   MapPin,
+  Megaphone,
   RefreshCw,
   StickyNote,
 } from "lucide-react";
@@ -233,6 +234,69 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             onJump={() => onJumpToQuotedMessage(quotedReply)}
           />
         )}
+
+        {!isOutbound &&
+          Boolean(m.metadata?.adReferral && typeof m.metadata.adReferral === "object") &&
+          (() => {
+            const ad = (m.metadata?.adReferral || {}) as {
+              platformLabel?: string;
+              sourceId?: string;
+              sourceUrl?: string;
+              headline?: string;
+              body?: string;
+              imageUrl?: string;
+              thumbnailUrl?: string;
+            };
+            const thumb = ad.thumbnailUrl || ad.imageUrl || "";
+            const safeAdUrl =
+              ad.sourceUrl && /^https?:\/\//i.test(ad.sourceUrl) ? ad.sourceUrl : "";
+            return (
+              <div className="mb-1.5 rounded-lg border border-black/10 bg-[#f7f8fa] px-2.5 py-2 flex items-start gap-2.5 text-left">
+                {thumb && (
+                  <img
+                    src={thumb}
+                    alt={ad.headline || "Ad preview"}
+                    className="w-12 h-12 rounded-md object-cover border border-black/10 shrink-0 bg-neutral-100"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                )}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#008069]">
+                    <Megaphone className="w-3 h-3 shrink-0" />
+                    <span>{ad.platformLabel || "Meta Ad"}</span>
+                    {ad.sourceId && (
+                      <span className="font-mono text-[10px] text-[#54656f]">
+                        • ID {ad.sourceId}
+                      </span>
+                    )}
+                  </div>
+                  {ad.headline && (
+                    <div className="text-[12px] font-semibold text-[#111b21] line-clamp-1">
+                      {ad.headline}
+                    </div>
+                  )}
+                  {ad.body && (
+                    <div className="text-[11.5px] text-[#54656f] line-clamp-2 leading-snug">
+                      {ad.body}
+                    </div>
+                  )}
+                  {safeAdUrl && (
+                    <a
+                      href={safeAdUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] hover:underline pt-0.5"
+                    >
+                      <span>View Ad</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         {msgMedia && (
           <MessageMediaRenderer
@@ -590,6 +654,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 msgMedia?.mediaType === "AUDIO" ||
                 msgMedia?.mediaType === "VIDEO" ||
                 msgMedia?.mediaType === "IMAGE");
+            const isPlaceholderExternalOutbound = Boolean(
+              m.metadata?.externalOutbound && m.metadata?.syncedFromMetaStatus
+            );
 
             return (
               <div className="mt-1.5 rounded-md bg-red-50/90 border border-red-200 px-2.5 py-2 text-[11px] text-red-900 leading-snug break-words text-left space-y-1.5">
@@ -607,8 +674,14 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       Next step: {explained.suggestion}
                     </div>
                   )}
+                  {isPlaceholderExternalOutbound && (
+                    <div className="text-[11px] text-red-800 mt-0.5">
+                      Sent outside this portal. Original message text was not saved here, so please send a fresh reply if needed.
+                    </div>
+                  )}
                 </div>
-                {(onRetryFailedMessage || (isWindowClosedErr && onOpenTemplateDialog)) && (
+                {!isPlaceholderExternalOutbound &&
+                  (onRetryFailedMessage || (isWindowClosedErr && onOpenTemplateDialog)) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     {isWindowClosedErr && onOpenTemplateDialog ? (
                       <button

@@ -118,115 +118,110 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 	cacheKey := ""
 	if statusFilter == "ALL" && search == "" && !dndOnly && limit == 250 {
 		cacheKey = "justdial:" + poolCacheKeyPrefix(a) + devFlag + ":" + user.Role
-		if cached, ok := jsonRespCache.Get(cacheKey); ok {
-			writeCachedJSONBytes(w, cached)
-			return
+	}
+
+	ok := getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+		where := make([]string, 0, 3)
+		args := make([]any, 0, 4)
+		addArg := func(v any) string {
+			args = append(args, v)
+			return "$" + strconv.Itoa(len(args))
 		}
-	}
 
-	where := make([]string, 0, 3)
-	args := make([]any, 0, 4)
-	addArg := func(v any) string {
-		args = append(args, v)
-		return "$" + strconv.Itoa(len(args))
-	}
+		if statusFilter != "" && statusFilter != "ALL" {
+			where = append(where, "status = "+addArg(statusFilter))
+		}
+		if dndOnly {
+			where = append(where, "(dncmobile = 1 OR dncphone = 1)")
+		}
+		if search != "" {
+			pat := addArg("%" + strings.ToLower(search) + "%")
+			where = append(where, "(LOWER(leadid) LIKE "+pat+" OR LOWER(name) LIKE "+pat+" OR LOWER(mobile) LIKE "+pat+" OR LOWER(phone) LIKE "+pat+" OR LOWER(company) LIKE "+pat+" OR LOWER(category) LIKE "+pat+" OR LOWER(city) LIKE "+pat+" OR LOWER(area) LIKE "+pat+")")
+		}
 
-	if statusFilter != "" && statusFilter != "ALL" {
-		where = append(where, "status = "+addArg(statusFilter))
-	}
-	if dndOnly {
-		where = append(where, "(dncmobile = 1 OR dncphone = 1)")
-	}
-	if search != "" {
-		pat := addArg("%" + strings.ToLower(search) + "%")
-		where = append(where, "(LOWER(leadid) LIKE "+pat+" OR LOWER(name) LIKE "+pat+" OR LOWER(mobile) LIKE "+pat+" OR LOWER(phone) LIKE "+pat+" OR LOWER(company) LIKE "+pat+" OR LOWER(category) LIKE "+pat+" OR LOWER(city) LIKE "+pat+" OR LOWER(area) LIKE "+pat+")")
-	}
+		sqlQuery := `SELECT ` + justdialLeadSelectCols + ` FROM crm_orders.justdial_leads`
+		if len(where) > 0 {
+			sqlQuery += ` WHERE ` + strings.Join(where, " AND ")
+		}
+		sqlQuery += ` ORDER BY received_at DESC LIMIT ` + strconv.Itoa(limit)
 
-	sqlQuery := `SELECT ` + justdialLeadSelectCols + ` FROM crm_orders.justdial_leads`
-	if len(where) > 0 {
-		sqlQuery += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	sqlQuery += ` ORDER BY received_at DESC LIMIT ` + strconv.Itoa(limit)
+		leads := make([]justdialLeadRecord, 0)
+		var leadsErr error
+		now := time.Now()
+		todayIst := now.In(istLocation).Format("2006-01-02")
+		todayUTC := now.UTC().Format("2006-01-02")
+		var stats justdialLeadsStatsDTO
+		var allStaff []activeStaffOption
 
-	leads := make([]justdialLeadRecord, 0)
-	var leadsErr error
-	now := time.Now()
-	todayIst := now.In(istLocation).Format("2006-01-02")
-	todayUTC := now.UTC().Format("2006-01-02")
-	var stats justdialLeadsStatsDTO
-	var allStaff []activeStaffOption
-
-	eg, egCtx := errgroup.WithContext(ctx)
-	eg.Go(func() error {
-		rows, qErr := a.Pool.Query(egCtx, sqlQuery, args...)
-		if qErr != nil {
-			leadsErr = qErr
+		eg, egCtx := errgroup.WithContext(ctx)
+		eg.Go(func() error {
+			rows, qErr := a.Pool.Query(egCtx, sqlQuery, args...)
+			if qErr != nil {
+				leadsErr = qErr
+				return nil
+			}
+			defer rows.Close()
+			for rows.Next() {
+				if rec, sErr := scanJustdialLeadRow(rows.Scan); sErr == nil {
+					leads = append(leads, rec)
+				}
+			}
 			return nil
+		})
+		eg.Go(func() error {
+			_ = a.Pool.QueryRow(egCtx, `
+				SELECT COUNT(*),
+				       COALESCE(SUM(CASE WHEN status = 'New' THEN 1 ELSE 0 END), 0),
+				       COALESCE(SUM(CASE WHEN status = 'Contacted' THEN 1 ELSE 0 END), 0),
+				       COALESCE(SUM(CASE WHEN status = 'Quoted' THEN 1 ELSE 0 END), 0),
+				       COALESCE(SUM(CASE WHEN status = 'Converted' THEN 1 ELSE 0 END), 0),
+				       COALESCE(SUM(CASE WHEN dncmobile = 1 OR dncphone = 1 THEN 1 ELSE 0 END), 0),
+				       COALESCE(SUM(CASE WHEN lead_date = $1 OR SUBSTRING(received_at FROM 1 FOR 10) = $2 THEN 1 ELSE 0 END), 0)
+				FROM crm_orders.justdial_leads
+			`, todayIst, todayUTC).Scan(
+				&stats.Total, &stats.NewCount, &stats.ContactedCount, &stats.QuotedCount,
+				&stats.ConvertedCount, &stats.DndCount, &stats.TodayCount,
+			)
+			return nil
+		})
+		eg.Go(func() error {
+			allStaff = listActiveNonClientStaffPG(egCtx, a)
+			return nil
+		})
+		_ = eg.Wait()
+
+		if leadsErr != nil {
+			return nil, leadsErr
 		}
-		defer rows.Close()
-		for rows.Next() {
-			if rec, sErr := scanJustdialLeadRow(rows.Scan); sErr == nil {
-				leads = append(leads, rec)
+
+		staffList := make([]activeStaffOption, 0, len(allStaff))
+		for _, s := range allStaff {
+			if s.Role != "DEV" || user.Role == "DEV" {
+				staffList = append(staffList, s)
 			}
 		}
-		return nil
-	})
-	eg.Go(func() error {
-		_ = a.Pool.QueryRow(egCtx, `
-			SELECT COUNT(*),
-			       COALESCE(SUM(CASE WHEN status = 'New' THEN 1 ELSE 0 END), 0),
-			       COALESCE(SUM(CASE WHEN status = 'Contacted' THEN 1 ELSE 0 END), 0),
-			       COALESCE(SUM(CASE WHEN status = 'Quoted' THEN 1 ELSE 0 END), 0),
-			       COALESCE(SUM(CASE WHEN status = 'Converted' THEN 1 ELSE 0 END), 0),
-			       COALESCE(SUM(CASE WHEN dncmobile = 1 OR dncphone = 1 THEN 1 ELSE 0 END), 0),
-			       COALESCE(SUM(CASE WHEN lead_date = $1 OR SUBSTRING(received_at FROM 1 FOR 10) = $2 THEN 1 ELSE 0 END), 0)
-			FROM crm_orders.justdial_leads
-		`, todayIst, todayUTC).Scan(
-			&stats.Total, &stats.NewCount, &stats.ContactedCount, &stats.QuotedCount,
-			&stats.ConvertedCount, &stats.DndCount, &stats.TodayCount,
-		)
-		return nil
-	})
-	eg.Go(func() error {
-		allStaff = listActiveNonClientStaffPG(egCtx, a)
-		return nil
-	})
-	_ = eg.Wait()
 
-	if leadsErr != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list Justdial leads"})
-		return
-	}
-
-	staffList := make([]activeStaffOption, 0, len(allStaff))
-	for _, s := range allStaff {
-		if s.Role != "DEV" || user.Role == "DEV" {
-			staffList = append(staffList, s)
+		feedbackEmail := "sales@classicconcepts.in"
+		if a.Cfg != nil && strings.TrimSpace(a.Cfg.JustdialFeedbackEmail) != "" {
+			feedbackEmail = strings.TrimSpace(a.Cfg.JustdialFeedbackEmail)
 		}
-	}
 
-	feedbackEmail := "sales@classicconcepts.in"
-	if a.Cfg != nil && strings.TrimSpace(a.Cfg.JustdialFeedbackEmail) != "" {
-		feedbackEmail = strings.TrimSpace(a.Cfg.JustdialFeedbackEmail)
+		return map[string]any{
+			"ok":           true,
+			"leads":        leads,
+			"stats":        stats,
+			"staffList":    staffList,
+			"canManageApi": canManageJustdialConfigGo(user.Role),
+			"integration": map[string]any{
+				"endpointUrl":   "https://api.ccapl.cc/v1/justdial/leads",
+				"guidePdfUrl":   "/downloads/Classic-Concepts-Justdial-Leads-API-Guide.pdf",
+				"feedbackEmail": feedbackEmail,
+			},
+		}, nil
+	})
+	if !ok {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list Justdial leads"})
 	}
-
-	payload := map[string]any{
-		"ok":           true,
-		"leads":        leads,
-		"stats":        stats,
-		"staffList":    staffList,
-		"canManageApi": canManageJustdialConfigGo(user.Role),
-		"integration": map[string]any{
-			"endpointUrl":   "https://api.ccapl.cc/v1/justdial/leads",
-			"guidePdfUrl":   "/downloads/Classic-Concepts-Justdial-Leads-API-Guide.pdf",
-			"feedbackEmail": feedbackEmail,
-		},
-	}
-	if cacheKey != "" {
-		writeJSONAndCache(w, cacheKey, 5*time.Second, payload)
-		return
-	}
-	runtime.WriteJSON(w, http.StatusOK, payload)
 }
 
 func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {

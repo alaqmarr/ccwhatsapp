@@ -291,6 +291,12 @@ export function ElementErrorState({
   retrying?: boolean;
   compact?: boolean;
 }) {
+  const displayMessage =
+    /Minified React error|Server Components render|react\.dev\/errors/i.test(
+      message || ""
+    )
+      ? "A temporary problem stopped this page from loading. Please click Try Again or refresh the page."
+      : message;
   return (
     <div
       role="alert"
@@ -300,7 +306,7 @@ export function ElementErrorState({
     >
       <div className="space-y-0.5 min-w-0">
         <p className="text-xs font-semibold text-red-900">{title}</p>
-        <p className="text-xs text-red-800">{message}</p>
+        <p className="text-xs text-red-800">{displayMessage}</p>
       </div>
       {onRetry && (
         <button

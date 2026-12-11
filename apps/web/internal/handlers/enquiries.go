@@ -707,11 +707,11 @@ func HandleEnquiriesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	isDefaultUnfiltered := brand == "ALL" && status == "ALL" && search == "" && lim == 250
-	cacheKey := "enquiries:" + poolCacheKeyPrefix(a) + brand + "|" + status + "|" + search + "|" + fmt.Sprintf("%d", lim)
-	if cached, ok := jsonRespCache.Get(cacheKey); ok {
-		writeCachedJSONBytes(w, cached)
-		return
+	cacheKey := ""
+	if isDefaultUnfiltered {
+		cacheKey = "enquiries:" + poolCacheKeyPrefix(a) + brand + "|" + status + "|" + search + "|" + fmt.Sprintf("%d", lim)
 	}
+	_ = getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
 
 	enquiries := syncAndListEcosystemEnquiriesPG(ctx, a, brand, status, search, lim)
 
@@ -743,20 +743,20 @@ func HandleEnquiriesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		totalCnt, newCnt, repCnt, ccCnt, ceCnt = int(tC), int(nC), int(rC), int(c1C), int(c2C)
 	}
 
-	bridgeHealth := checkEcosystemBridgesHealthGo(ctx, a)
-	payload := map[string]any{
-		"ok":        true,
-		"enquiries": enquiries,
-		"stats": map[string]any{
-			"total":        totalCnt,
-			"newCount":     newCnt,
-			"repliedCount": repCnt,
-			"ccCount":      ccCnt,
-			"ce53Count":    ceCnt,
-		},
-		"bridgeHealth": bridgeHealth,
-	}
-	writeJSONAndCache(w, cacheKey, 5*time.Second, payload)
+		bridgeHealth := checkEcosystemBridgesHealthGo(ctx, a)
+		return map[string]any{
+			"ok":        true,
+			"enquiries": enquiries,
+			"stats": map[string]any{
+				"total":        totalCnt,
+				"newCount":     newCnt,
+				"repliedCount": repCnt,
+				"ccCount":      ccCnt,
+				"ce53Count":    ceCnt,
+			},
+			"bridgeHealth": bridgeHealth,
+		}, nil
+	})
 }
 
 func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {

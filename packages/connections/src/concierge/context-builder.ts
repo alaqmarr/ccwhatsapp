@@ -13,6 +13,7 @@ import type {
   AcrioConversationState,
   AcrioIntentClassification,
 } from "@cc/connections/helpers.acrio.ai";
+import type { AcrioAdReferralContext } from "@cc/connections/interactive.acrio.ai";
 import type { SharedCatalogLinkInfo } from "./catalog-lookup";
 import { buildPhaseIImageGuidancePrompt } from "./vision-prompts";
 
@@ -55,6 +56,7 @@ export function buildConciergeCatalogContext(params: {
   budgetLabel: string | null;
   usedLookupQuery: string;
   sharedLinkInfo?: SharedCatalogLinkInfo;
+  adReferral?: AcrioAdReferralContext | null;
 }): string {
   const {
     intentInfo,
@@ -79,7 +81,14 @@ export function buildConciergeCatalogContext(params: {
     budgetLabel,
     usedLookupQuery,
     sharedLinkInfo,
+    adReferral,
   } = params;
+
+  const adReferralBlock = adReferral
+    ? `\n\n[CLICK-TO-WHATSAPP AD CONTEXT - Customer arrived from our ${adReferral.platformLabel || "Meta Ad"}]:
+- Ad Platform: ${adReferral.platformLabel || "Meta Ad"}
+${adReferral.headline ? `- Ad Headline: ${adReferral.headline}\n` : ""}${adReferral.body ? `- Ad Caption/Text: ${adReferral.body.slice(0, 400)}\n` : ""}${adReferral.sourceId ? `- Ad ID: ${adReferral.sourceId}\n` : ""}${adReferral.sourceUrl ? `- Ad URL: ${adReferral.sourceUrl}\n` : ""}CRITICAL AD-CONTEXT RULE: Do NOT give a vague greeting ("How can I help you today?") or list random generic categories (podiums/machines/furniture) when the customer came from this ad! Directly acknowledge the specific product/topic shown in this ad, share the matched details or affirm Classic Concepts makes it, and ask 1 or 2 crisp qualifying questions (such as size, quantity, or event/city date). If they just introduced themselves (e.g. name or company), greet them warmly by name and connect it right back to this ad's topic.`
+    : "";
 
   if (projectPlan.isMultiItemOrTotalling) {
     return `Turn Intent: MULTI_ITEM_PROJECT (Multi-item quantity and budget totalling).
@@ -149,12 +158,12 @@ CRITICAL: NEVER guess or list random products, menus, or product links!`;
         convState.lastRecommendedProducts.length > 0
           ? `\nActive product(s) in this chat: ${convState.lastRecommendedProducts.map((p) => `*${p.name}*${p.priceInr ? ` (₹${p.priceInr.toLocaleString("en-IN")})` : ""} ${p.shortUrl || ""}`).join(", ")}`
           : "";
-      return `Turn Intent: CONVERSATIONAL_FOLLOWUP.${activeRecSummary}
-Answer ONLY what the customer just asked in 1 to 3 concise lines. If their question is unclear, say so honestly and ask them to clarify or request a callback. Do NOT push unrelated products, menus, or product links.`;
+      return `Turn Intent: CONVERSATIONAL_FOLLOWUP.${activeRecSummary}${adReferralBlock}
+Answer ONLY what the customer just asked in 1 to 3 concise lines. If they introduced themselves, greet them by name and continue helping on the active product or ad topic right away. Do NOT push unrelated products or menus.`;
     }
-    return `Turn Intent: GREETING (or simple introduction).
-Reply warmly in 1 to 2 short lines and ask how you can help them today.
-CRITICAL: Do NOT market products, do NOT send a 4-bullet menu of categories, and do NOT dump links when someone only greets or introduces themselves!`;
+    return `Turn Intent: GREETING (or simple introduction).${adReferralBlock}
+Reply warmly in 1 to 2 short lines${adReferral ? " referencing the Instagram/Meta ad topic above and asking 1 focused follow-up question about size or quantity" : " and ask how you can help them today"}.
+CRITICAL: Do NOT dump unrelated multi-category menus!`;
   }
 
   const nearestHint =
@@ -197,12 +206,12 @@ CRITICAL: Do NOT market products, do NOT send a 4-bullet menu of categories, and
       : "";
 
   return prebuiltGroupedBlock
-    ? `Turn Intent: ${intentInfo.intent}\nMatched Products strictly filtered for the customer's query${budgetLabel && !hidePricesActive ? ` (Budget filter applied: ${budgetLabel})` : ""}:\n${prebuiltGroupedBlock}${deepBlock}${verifiedDeepReference}${priceSuppressionNote}${customStructureNote}${sharedLinkNote}${burstMediaNote}\n\nIMPORTANT: Format your reply as a crisp, scannable Gist (show at most 3 top matching products unless the user asked for all models; for a single product, show a 5-6 line gist with Height, Top size, Build/Warranty, Variants, 2-3 key highlights, and shortlink). Never dump raw database paragraphs!`
+    ? `Turn Intent: ${intentInfo.intent}\nMatched Products strictly filtered for the customer's query${budgetLabel && !hidePricesActive ? ` (Budget filter applied: ${budgetLabel})` : ""}:\n${prebuiltGroupedBlock}${deepBlock}${verifiedDeepReference}${priceSuppressionNote}${customStructureNote}${sharedLinkNote}${adReferralBlock}${burstMediaNote}\n\nIMPORTANT: Format your reply as a crisp, scannable Gist (show at most 3 top matching products unless the user asked for all models; for a single product, show a 5-6 line gist with Height, Top size, Build/Warranty, Variants, 2-3 key highlights, and shortlink). Never dump raw database paragraphs!`
     : `Turn Intent: ${intentInfo.intent}\n${
         sharedLinkInfo?.hasOwnCatalogLink || isAcrylicOrLink
-          ? `Customer enquired about a custom/catalog acrylic product ("${sharedLinkInfo?.inferredTitle || usedLookupQuery || rawText}") that needs Sales Team pricing/details.`
+          ? `Customer enquired about a custom/catalog acrylic product ("${sharedLinkInfo?.inferredTitle || adReferral?.headline || usedLookupQuery || rawText}") that needs Sales Team pricing/details.`
           : `No exact ready-priced product matched "${usedLookupQuery}"${budgetLabel ? ` within budget ${budgetLabel}` : ""}.`
-      }${nearestHint}${customStructureNote}${sharedLinkNote}${acrylicAffirmativeNote}${burstMediaNote} Be warm and affirmative, never say you don't know about it, and guide the customer to connect with our Sales Team for pricing and specs.`;
+      }${nearestHint}${customStructureNote}${sharedLinkNote}${acrylicAffirmativeNote}${adReferralBlock}${burstMediaNote} Be warm and affirmative, never say you don't know about it, and guide the customer to connect with our Sales Team for pricing and specs.`;
 }
 
 export function buildConciergeSystemPrompt(completeDatabaseDirectory: string): string {
@@ -244,7 +253,7 @@ CORE CONVERSATION, ACCURACY, GIST FORMATTING & BUSINESS RULES:
    - NEVER invent unverified technical figures (power, kW, weight, speed, voltage) when absent from the product data above; instead let the customer know our Sales Team will confirm those exact specs.
    - NEVER reject or sound negative about any acrylic product enquiry or any product link shared from classicconcepts.in / classicedge53.com: Classic Concepts manufactures acrylic products in-house, so always affirm we can make it and offer to connect them with our Sales Team.
    - JSON SAFETY: Write inches as the word "inch" or "in" (for example 22 x 16 inch), NEVER with a double quote character inside customerReply, so the JSON stays valid.
-   - Primary languages: English and Hindi/Hinglish. Use other languages only if the user clearly does not understand English or Hindi.
+   - Multilingual support: respond naturally in whatever Indian or international language the customer writes in or requests (Hindi/Hinglish, Marathi, Telugu, Tamil, Kannada, Malayalam, Gujarati, Bengali, Punjabi, Odia, Assamese, Urdu, Nepali, Arabic, Spanish, French, German, Portuguese, Chinese, Japanese, Korean, Russian, etc.) while keeping product SKUs, ₹ prices, dimensions, and https:// links untouched.
    - Zero em-dashes, zero double-hyphens, zero robotic AI buzzwords.
    - Do NOT repeat "which city is the event/delivery in?" or "do you need logo printing?" if it was already asked in recent turns or if the user is a student/exploring.
 

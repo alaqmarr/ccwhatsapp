@@ -39,6 +39,7 @@ import { InboxComposer, type CombinedQuickReplyItem } from "./InboxComposer";
 import { InboxComposerPopoversSlot } from "./InboxComposerPopoversSlot";
 import type { VerifiedLocationInfo } from "./ComposerPopovers";
 import {
+  SUPPORTED_INBOX_LANGUAGES,
   detectClientNonEnglishHint,
   extractNoteAttachments,
   isValidEnglishTranslation,
@@ -363,6 +364,8 @@ export function InboxConversationPane({
   );
   const queryClient = useQueryClient();
   const [translatingDraft, setTranslatingDraft] = useState(false);
+  const [manualTargetLanguage, setManualTargetLanguage] =
+    useState<CustomerDetectedLanguage | null>(null);
   const requestedTranslateIdsRef = useRef<Set<string>>(new Set());
   const autoTranscribedVoiceIdsRef = useRef<Set<string>>(new Set());
   const voiceSttUnavailableRef = useRef(false);
@@ -503,6 +506,7 @@ export function InboxConversationPane({
     requestedTranslateIdsRef.current.clear();
     autoTranscribedVoiceIdsRef.current.clear();
     voiceSttUnavailableRef.current = false;
+    setManualTargetLanguage(null);
   }, [selectedId]);
 
   const customerDetectedLanguage = useMemo<CustomerDetectedLanguage | null>(() => {
@@ -531,17 +535,20 @@ export function InboxConversationPane({
         );
         if (vtHint) return vtHint;
         const langLower = vt.detectedLanguage.toLowerCase();
-        if (langLower.includes("hindi") || langLower.includes("hinglish")) {
+        if (langLower.includes("hinglish")) {
           return { languageName: "Hindi", languageCode: "hi", script: "NATIVE" };
         }
-        if (langLower.includes("telugu")) {
-          return { languageName: "Telugu", languageCode: "te", script: "NATIVE" };
-        }
-        if (langLower.includes("tamil")) {
-          return { languageName: "Tamil", languageCode: "ta", script: "NATIVE" };
-        }
-        if (langLower.includes("kannada")) {
-          return { languageName: "Kannada", languageCode: "kn", script: "NATIVE" };
+        const matchedVtLang = SUPPORTED_INBOX_LANGUAGES.find(
+          (l) =>
+            l.code !== "en" &&
+            (langLower.includes(l.name.toLowerCase()) || langLower === l.code)
+        );
+        if (matchedVtLang) {
+          return {
+            languageName: matchedVtLang.name,
+            languageCode: matchedVtLang.code,
+            script: matchedVtLang.script,
+          };
         }
       }
     }
@@ -1016,8 +1023,10 @@ export function InboxConversationPane({
     [queryClient, selectedId, showToast]
   );
 
+  const effectiveTargetLanguage = manualTargetLanguage || customerDetectedLanguage;
+
   const handleTranslateDraftInComposer = useCallback(async () => {
-    if (!selectedId || !customerDetectedLanguage || !replyText.trim() || translatingDraft) {
+    if (!selectedId || !effectiveTargetLanguage || !replyText.trim() || translatingDraft) {
       return;
     }
     setTranslatingDraft(true);
@@ -1028,15 +1037,15 @@ export function InboxConversationPane({
         body: JSON.stringify({
           action: "translate_draft",
           text: replyText.trim(),
-          targetLanguage: customerDetectedLanguage.languageName,
-          targetLanguageCode: customerDetectedLanguage.languageCode,
-          script: customerDetectedLanguage.script,
+          targetLanguage: effectiveTargetLanguage.languageName,
+          targetLanguageCode: effectiveTargetLanguage.languageCode,
+          script: effectiveTargetLanguage.script,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && typeof data?.translatedText === "string" && data.translatedText.trim()) {
         setReplyText(data.translatedText.trim());
-        showToast(`Draft translated to ${customerDetectedLanguage.languageName}.`);
+        showToast(`Draft translated to ${effectiveTargetLanguage.languageName}.`);
       } else {
         showToast(data?.error || "Could not translate reply right now.");
       }
@@ -1045,7 +1054,7 @@ export function InboxConversationPane({
     } finally {
       setTranslatingDraft(false);
     }
-  }, [selectedId, customerDetectedLanguage, replyText, translatingDraft, setReplyText, showToast]);
+  }, [selectedId, effectiveTargetLanguage, replyText, translatingDraft, setReplyText, showToast]);
 
   const chatSearchMatches = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
@@ -1645,7 +1654,8 @@ export function InboxConversationPane({
             onOpenQuickRepliesModal={() => setShowQuickRepliesModal(true)}
             onJumpToQuotedMessage={jumpToQuotedMessage}
             onMoveDraftToNote={moveDraftToNote}
-            customerLanguage={customerDetectedLanguage}
+            customerLanguage={effectiveTargetLanguage}
+            onSelectTargetLanguage={setManualTargetLanguage}
             translatingDraft={translatingDraft}
             onTranslateDraft={() => void handleTranslateDraftInComposer()}
             onTypingActivity={reportTypingActivity}

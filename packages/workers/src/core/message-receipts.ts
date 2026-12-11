@@ -206,7 +206,7 @@ export async function applyWhatsAppMessageReceipt(params: {
   let resolvedWaId: string | null = waId || null;
 
   if (waId || msgId) {
-    const existingRes = await conv.execute(
+    let existingRes = await conv.execute(
       waId
         ? {
             sql: `SELECT id, conversation_id, direction, message_type, sender_name, delivery_status, wa_message_id, metadata_json
@@ -223,6 +223,25 @@ export async function applyWhatsAppMessageReceipt(params: {
             args: [msgId],
           }
     );
+
+    if (
+      !existingRes.rows[0] &&
+      waId &&
+      params.recipientId &&
+      (nextStatus === "SENT" || nextStatus === "DELIVERED") &&
+      process.env.NODE_ENV !== "test" &&
+      process.env.CCWA_TEST_SANDBOX !== "1"
+    ) {
+      // Allow in-flight outbound DB inserts (such as location pin + text or large uploads) to commit before creating an external placeholder.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      existingRes = await conv.execute({
+        sql: `SELECT id, conversation_id, direction, message_type, sender_name, delivery_status, wa_message_id, metadata_json
+              FROM messages
+              WHERE wa_message_id = ?
+              LIMIT 1`,
+        args: [waId],
+      });
+    }
 
     const row = existingRes.rows[0];
     if (row) {
@@ -447,9 +466,15 @@ export async function applyWhatsAppMessageReceipt(params: {
         let messageType = "TEXT";
         let templateName: string | null = null;
         let body = "WhatsApp message sent from business account.";
+        const errorFields: Record<string, unknown> = {
+          ...(params.errorCode ? { errorCode: String(params.errorCode) } : {}),
+          ...(params.errorMessage ? { errorMessage: String(params.errorMessage) } : {}),
+          ...(params.errorDetails ? { errorDetails: String(params.errorDetails) } : {}),
+        };
         let metaObj: Record<string, unknown> = {
           externalOutbound: true,
           syncedFromMetaStatus: true,
+          ...errorFields,
         };
 
         if (billingCategory === "UTILITY" && orderRow && isRecentOrder) {
@@ -468,8 +493,7 @@ export async function applyWhatsAppMessageReceipt(params: {
             orderno,
             orderStage: mapped.stageKey,
             orderUpdateKey: `${orderno.toUpperCase()}:${mapped.templateName}`,
-            ...(params.errorCode ? { errorCode: String(params.errorCode) } : {}),
-            ...(params.errorMessage ? { errorMessage: String(params.errorMessage) } : {}),
+            ...errorFields,
           };
         } else if (billingCategory !== "FREE_CHAT") {
           messageType = "TEMPLATE";
@@ -478,8 +502,7 @@ export async function applyWhatsAppMessageReceipt(params: {
             externalOutbound: true,
             syncedFromMetaStatus: true,
             pricingCategory: billingCategory,
-            ...(params.errorCode ? { errorCode: String(params.errorCode) } : {}),
-            ...(params.errorMessage ? { errorMessage: String(params.errorMessage) } : {}),
+            ...errorFields,
           };
         }
 

@@ -1071,28 +1071,70 @@ export async function listOrdersAndQuotations(opts?: {
   const conv = getRawLibSqlClient("conversations");
   const limit = Math.min(500, Math.max(1, opts?.limit ?? 300));
 
-  const [ordersRes, quotationsRes, convRes] = await Promise.all([
+  const [ordersRes, quotationsRes] = await Promise.all([
     crm.execute(`SELECT * FROM customer_orders ORDER BY ordered_at DESC LIMIT ${limit}`),
     crm
       .execute(`SELECT * FROM quotations ORDER BY created_at DESC LIMIT ${limit}`)
       .catch(() => ({ rows: [] as Record<string, unknown>[] })),
-    conv
-      .execute(`SELECT id, customer_phone FROM conversations`)
-      .catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
 
-  const convMap = new Map<string, string>();
-  for (const c of convRes.rows) {
-    const rawPhone = String(c.customer_phone || "");
-    const cid = String(c.id || "");
-    if (!rawPhone || !cid) continue;
-    convMap.set(rawPhone, cid);
-    const norm = normalizeWhatsAppPhone(rawPhone);
-    if (norm && !convMap.has(norm)) convMap.set(norm, cid);
-    const digits = rawPhone.replace(/\D/g, "");
+  const phoneCandidates = new Set<string>();
+  const addPhoneCandidate = (raw: unknown) => {
+    const clean = String(raw || "").trim();
+    if (!clean) return;
+    phoneCandidates.add(clean);
+    const norm = normalizeWhatsAppPhone(clean);
+    if (norm) phoneCandidates.add(norm);
+    const digits = clean.replace(/\D/g, "");
+    if (digits) phoneCandidates.add(digits);
     if (digits.length >= 10) {
-      const sfxKey = `suffix:${digits.slice(-10)}`;
-      if (!convMap.has(sfxKey)) convMap.set(sfxKey, cid);
+      const last10 = digits.slice(-10);
+      phoneCandidates.add(last10);
+      phoneCandidates.add(`+91${last10}`);
+      phoneCandidates.add(`91${last10}`);
+    }
+  };
+  for (const r of ordersRes.rows) {
+    addPhoneCandidate(r.customer_phone);
+    addPhoneCandidate(r.custmobile);
+  }
+  for (const q of quotationsRes.rows) {
+    addPhoneCandidate(q.customer_phone);
+    addPhoneCandidate(q.custmobile);
+  }
+
+  const candidateList = Array.from(phoneCandidates);
+  const convMap = new Map<string, string>();
+  if (candidateList.length > 0) {
+    const convChunks: string[][] = [];
+    for (let i = 0; i < candidateList.length; i += 400) {
+      convChunks.push(candidateList.slice(i, i + 400));
+    }
+    const convResults = await Promise.all(
+      convChunks.map((chunk) => {
+        const placeholders = chunk.map(() => "?").join(",");
+        return conv
+          .execute({
+            sql: `SELECT id, customer_phone FROM conversations WHERE customer_phone IN (${placeholders})`,
+            args: chunk,
+          })
+          .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      })
+    );
+    for (const convRes of convResults) {
+      for (const c of convRes.rows) {
+        const rawPhone = String(c.customer_phone || "");
+        const cid = String(c.id || "");
+        if (!rawPhone || !cid) continue;
+        convMap.set(rawPhone, cid);
+        const norm = normalizeWhatsAppPhone(rawPhone);
+        if (norm && !convMap.has(norm)) convMap.set(norm, cid);
+        const digits = rawPhone.replace(/\D/g, "");
+        if (digits.length >= 10) {
+          const sfxKey = `suffix:${digits.slice(-10)}`;
+          if (!convMap.has(sfxKey)) convMap.set(sfxKey, cid);
+        }
+      }
     }
   }
 

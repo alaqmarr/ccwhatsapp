@@ -77,6 +77,16 @@ export function VirtualizedContactList({
 
   const list = contacts ?? [];
   const selectedSet = React.useMemo(() => new Set(selectedIds), [selectedIds]);
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(40);
+
+  useEffect(() => {
+    setMobileVisibleCount(40);
+  }, [contacts]);
+
+  const mobileVisibleList = React.useMemo(
+    () => list.slice(0, mobileVisibleCount),
+    [list, mobileVisibleCount]
+  );
 
   const rowVirtualizer = useVirtualizer({
     count: list.length,
@@ -133,7 +143,7 @@ export function VirtualizedContactList({
   return (
     <>
       <div className="xl:hidden divide-y divide-neutral-200/80 max-h-[68vh] overflow-y-auto">
-        {list.map((c) => {
+        {mobileVisibleList.map((c) => {
           const st = stageMeta(c.stage);
           const checked = selectedSet.has(c.id);
           return (
@@ -234,6 +244,17 @@ export function VirtualizedContactList({
             </div>
           );
         })}
+        {list.length > mobileVisibleCount && (
+          <div className="p-3 bg-white text-center">
+            <button
+              type="button"
+              onClick={() => setMobileVisibleCount((prev) => prev + 40)}
+              className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] w-full cursor-pointer"
+            >
+              Show more contacts ({mobileVisibleCount} of {list.length})
+            </button>
+          </div>
+        )}
       </div>
 
       <div

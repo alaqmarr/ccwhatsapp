@@ -18,6 +18,7 @@ const notConfiguredRatingHTML = `<!doctype html>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Classic Concepts Rating Link</title>
+    <link rel="icon" type="image/png" href="/classic-concepts-icon.png" />
     <style>
       body {
         margin: 0;

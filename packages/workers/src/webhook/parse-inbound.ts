@@ -15,6 +15,70 @@ export interface InboundLocationPin {
   mapsUrl: string;
 }
 
+export interface ParsedAdReferral {
+  sourceType: string;
+  sourceId: string;
+  sourceUrl: string;
+  headline: string;
+  body: string;
+  mediaType?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  thumbnailUrl?: string;
+  ctwaClid?: string;
+  platformLabel: string;
+}
+
+export function extractAdReferral(msg: any): ParsedAdReferral | null {
+  const ref = msg?.referral;
+  if (!ref || typeof ref !== "object") return null;
+
+  const sourceType = String(ref.source_type || "").trim();
+  const sourceId = String(ref.source_id || "").trim();
+  const sourceUrl = String(ref.source_url || "").trim();
+  const headline = String(ref.headline || "").trim();
+  const body = String(ref.body || "").trim();
+  const mediaType = String(ref.media_type || "").trim() || undefined;
+  const imageUrl = String(ref.image_url || "").trim() || undefined;
+  const videoUrl = String(ref.video_url || "").trim() || undefined;
+  const thumbnailUrl = String(ref.thumbnail_url || "").trim() || undefined;
+  const ctwaClid = String(ref.ctwa_clid || "").trim() || undefined;
+
+  if (
+    !headline &&
+    !body &&
+    !sourceUrl &&
+    !sourceId &&
+    !imageUrl &&
+    !videoUrl &&
+    !thumbnailUrl &&
+    !ctwaClid
+  ) {
+    return null;
+  }
+
+  let platformLabel = "Meta Ad";
+  if (/instagram\.com|ig\.me/i.test(sourceUrl)) {
+    platformLabel = "Instagram Ad";
+  } else if (/facebook\.com|fb\.me/i.test(sourceUrl)) {
+    platformLabel = "Facebook Ad";
+  }
+
+  return {
+    sourceType: sourceType || "ad",
+    sourceId,
+    sourceUrl,
+    headline,
+    body,
+    ...(mediaType ? { mediaType } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(videoUrl ? { videoUrl } : {}),
+    ...(thumbnailUrl ? { thumbnailUrl } : {}),
+    ...(ctwaClid ? { ctwaClid } : {}),
+    platformLabel,
+  };
+}
+
 function buildUnsupportedReasonAndLabel(msg: any, rawType: string): {
   textBody: string;
   unsupportedReason: string;
@@ -118,6 +182,7 @@ export function parseInboundMessageContent(msg: any): {
   messageType: "TEXT" | "IMAGE" | "DOCUMENT" | "VIDEO" | "AUDIO" | "LOCATION";
   mediaMeta: InboundMediaMeta | null;
   locationPin: InboundLocationPin | null;
+  adReferral: ParsedAdReferral | null;
   isUnsupportedMessage: boolean;
   unsupportedReason: string | null;
   reactionEmoji?: string;
@@ -127,6 +192,7 @@ export function parseInboundMessageContent(msg: any): {
   buttonPayload: string;
   textBody: string;
 } {
+  const adReferral = extractAdReferral(msg);
   const rawType = String(msg?.type || "").toLowerCase();
   let messageType: "TEXT" | "IMAGE" | "DOCUMENT" | "VIDEO" | "AUDIO" | "LOCATION" = "TEXT";
   let mediaMeta: InboundMediaMeta | null = null;
@@ -366,6 +432,7 @@ export function parseInboundMessageContent(msg: any): {
     messageType,
     mediaMeta,
     locationPin,
+    adReferral,
     isUnsupportedMessage,
     unsupportedReason,
     reactionEmoji,

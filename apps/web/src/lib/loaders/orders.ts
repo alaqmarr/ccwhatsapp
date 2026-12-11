@@ -8,6 +8,7 @@ import {
   SHIPPING_PROVIDERS,
 } from "@cc/database";
 import { mapApprovedTemplateRow } from "@/lib/inbox-server/template-mapper";
+import { rememberWhatsAppCache } from "@cc/storage";
 
 function maskApiKey(key: string): string {
   if (key.length <= 10) return "••••••••";
@@ -37,10 +38,17 @@ export async function loadOrdersDashboardPayload(opts: {
       .execute(`SELECT client_marketing_rate_inr, client_other_rate_inr FROM pricing_config LIMIT 1`)
       .catch(() => ({ rows: [] as Record<string, unknown>[] })),
     getOrCreateExternalOrdersApiConfig(),
-    Promise.race([
-      getVerifiedLiveBrandAndTeamInfo().catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
-    ]),
+    rememberWhatsAppCache(
+      "orders:brand-team:v1",
+      ["company-docs"],
+      60,
+      () =>
+        Promise.race([
+          getVerifiedLiveBrandAndTeamInfo().catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
+        ]),
+      { skipClone: true }
+    ),
   ]);
 
   const salespersonPhones: Record<string, string> = {};

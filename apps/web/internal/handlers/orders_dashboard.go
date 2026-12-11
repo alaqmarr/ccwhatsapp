@@ -70,13 +70,10 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 			rotFlag = "1"
 		}
 		cacheKey = "orders:" + poolCacheKeyPrefix(a) + mgrFlag + ":" + rotFlag
-		if cached, ok := jsonRespCache.Get(cacheKey); ok {
-			writeCachedJSONBytes(w, cached)
-			return
-		}
 	}
 
-	allOrders := make([]orderRecordDTO, 0)
+	_ = getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+		allOrders := make([]orderRecordDTO, 0)
 	allQuotations := make([]quotationRecord, 0)
 	convMap := make(map[string]string)
 	approvedTemplates := make([]map[string]any, 0)
@@ -333,32 +330,28 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		shownKey = apiKey
 	}
 
-	payload := map[string]any{
-		"ok":                true,
-		"orders":            filteredOrders,
-		"quotations":        filteredQuotations,
-		"stageCounts":       stageCounts,
-		"approvedTemplates": approvedTemplates,
-		"salespersonPhones": salespersonPhones,
-		"rates": map[string]any{
-			"marketingRateInr": mktRate,
-			"otherRateInr":     otherRate,
-		},
-		"providers": providers,
-		"apiIntegration": map[string]any{
-			"baseUrl":         "https://api.ccapl.cc/v1",
-			"apiKey":          shownKey,
-			"keySource":       keySource,
-			"updatedAt":       updatedAt,
-			"canViewFullKey":  canManageKey,
-			"canRotateApiKey": canRotateKey,
-		},
-	}
-	if cacheKey != "" {
-		writeJSONAndCache(w, cacheKey, 5*time.Second, payload)
-		return
-	}
-	runtime.WriteJSON(w, http.StatusOK, payload)
+		return map[string]any{
+			"ok":                true,
+			"orders":            filteredOrders,
+			"quotations":        filteredQuotations,
+			"stageCounts":       stageCounts,
+			"approvedTemplates": approvedTemplates,
+			"salespersonPhones": salespersonPhones,
+			"rates": map[string]any{
+				"marketingRateInr": mktRate,
+				"otherRateInr":     otherRate,
+			},
+			"providers": providers,
+			"apiIntegration": map[string]any{
+				"baseUrl":         "https://api.ccapl.cc/v1",
+				"apiKey":          shownKey,
+				"keySource":       keySource,
+				"updatedAt":       updatedAt,
+				"canViewFullKey":  canManageKey,
+				"canRotateApiKey": canRotateKey,
+			},
+		}, nil
+	})
 }
 
 func updateOrderFieldsDashboardPG(ctx context.Context, a *runtime.App, idParam string, rawBody map[string]any) (order *orderRecordDTO, status int, errMsg string) {

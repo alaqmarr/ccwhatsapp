@@ -769,14 +769,182 @@ export interface CustomerDetectedLanguage {
   script: "NATIVE" | "ROMANIZED" | "ENGLISH";
 }
 
+export const SUPPORTED_INBOX_LANGUAGES: Array<{
+  code: string;
+  name: string;
+  nativeLabel: string;
+  script: "NATIVE" | "ROMANIZED" | "ENGLISH";
+}> = [
+  { code: "en", name: "English", nativeLabel: "English", script: "ENGLISH" },
+  { code: "hi", name: "Hindi", nativeLabel: "हिन्दी", script: "NATIVE" },
+  { code: "mr", name: "Marathi", nativeLabel: "मराठी", script: "NATIVE" },
+  { code: "te", name: "Telugu", nativeLabel: "తెలుగు", script: "NATIVE" },
+  { code: "ta", name: "Tamil", nativeLabel: "தமிழ்", script: "NATIVE" },
+  { code: "kn", name: "Kannada", nativeLabel: "ಕನ್ನಡ", script: "NATIVE" },
+  { code: "ml", name: "Malayalam", nativeLabel: "മലയാളം", script: "NATIVE" },
+  { code: "gu", name: "Gujarati", nativeLabel: "ગુજરાતી", script: "NATIVE" },
+  { code: "bn", name: "Bengali", nativeLabel: "বাংলা", script: "NATIVE" },
+  { code: "pa", name: "Punjabi", nativeLabel: "ਪੰਜਾਬੀ", script: "NATIVE" },
+  { code: "or", name: "Odia", nativeLabel: "ଓଡ଼ିଆ", script: "NATIVE" },
+  { code: "as", name: "Assamese", nativeLabel: "অসমীয়া", script: "NATIVE" },
+  { code: "ur", name: "Urdu", nativeLabel: "اردو", script: "NATIVE" },
+  { code: "ne", name: "Nepali", nativeLabel: "नेपाली", script: "NATIVE" },
+  { code: "si", name: "Sinhala", nativeLabel: "සිංහල", script: "NATIVE" },
+  { code: "ar", name: "Arabic", nativeLabel: "العربية", script: "NATIVE" },
+  { code: "es", name: "Spanish", nativeLabel: "Español", script: "NATIVE" },
+  { code: "fr", name: "French", nativeLabel: "Français", script: "NATIVE" },
+  { code: "de", name: "German", nativeLabel: "Deutsch", script: "NATIVE" },
+  { code: "pt", name: "Portuguese", nativeLabel: "Português", script: "NATIVE" },
+  { code: "ru", name: "Russian", nativeLabel: "Русский", script: "NATIVE" },
+  { code: "zh", name: "Chinese", nativeLabel: "中文", script: "NATIVE" },
+  { code: "ja", name: "Japanese", nativeLabel: "日本語", script: "NATIVE" },
+  { code: "ko", name: "Korean", nativeLabel: "한국어", script: "NATIVE" },
+];
+
 const CLIENT_MARATHI_MARKERS = [
+  "मराठी",
   "आहे",
+  "आहेत",
   "तुम्ही",
   "पाहिजे",
   "मला",
   "सांगा",
   "आम्ही",
   "कसे",
+  "करायचे",
+  "किती",
+  "काय",
+  "कुठे",
+  "पाठवा",
+  "किंमत",
+  "माहिती",
+  "नक्की",
+  "होय",
+  "नाही",
+  "हवे",
+  "लागेल",
+  "तुमचे",
+  "आमचे",
+  "घ्या",
+  "द्या",
+];
+
+const CLIENT_NEPALI_MARKERS = [
+  "नेपाली",
+  "छैन",
+  "हुन्छ",
+  "तपाईं",
+  "कति",
+  "पठाउनुहोस्",
+  "चाहियो",
+];
+
+const CLIENT_HINDI_MARKERS = [
+  "हिंदी",
+  "हिन्दी",
+  "है",
+  "हैं",
+  "मुझे",
+  "चाहिए",
+  "कितना",
+  "कितने",
+  "बताइए",
+  "बताओ",
+  "क्या",
+  "नहीं",
+  "भेजो",
+  "भेजिए",
+  "आपका",
+  "हमारा",
+  "कैसे",
+  "कीमत",
+  "मेरा",
+  "मेरी",
+  "मेरे",
+  "सकते",
+];
+
+const CLIENT_ROMANIZED_MR = [
+  "mala",
+  "pahije",
+  "aahe",
+  "tumhi",
+  "amhi",
+  "sanga",
+  "pathva",
+  "marathi",
+  "kimmat",
+  "mahiti",
+  "kiti",
+  "kasa",
+  "hava",
+  "have",
+];
+
+const CLIENT_ROMANIZED_TE = [
+  "kavali",
+  "entha",
+  "cheppandi",
+  "pampandi",
+  "telugu",
+  "meeru",
+  "unnaya",
+  "undha",
+  "namaskaram",
+];
+
+const CLIENT_ROMANIZED_TA = [
+  "venum",
+  "evlo",
+  "evvalavu",
+  "sollunga",
+  "anuppunga",
+  "tamil",
+  "neenga",
+  "irukka",
+  "vanakkam",
+];
+
+const CLIENT_ROMANIZED_KN = [
+  "beku",
+  "eshtu",
+  "heli",
+  "kalisi",
+  "kannada",
+  "neevu",
+  "namaskara",
+];
+
+const CLIENT_ROMANIZED_ML = [
+  "venam",
+  "ethra",
+  "parayu",
+  "ayakkamo",
+  "malayalam",
+  "ningal",
+  "namaskaram",
+];
+
+const CLIENT_ROMANIZED_GU = [
+  "joie",
+  "ketla",
+  "moklo",
+  "gujarati",
+  "tame",
+  "chhe",
+  "nathi",
+  "bhav",
+];
+
+const CLIENT_ROMANIZED_BN = [
+  "lagbe",
+  "koto",
+  "bolun",
+  "pathan",
+  "bangla",
+  "bengali",
+  "apni",
+  "ache",
 ];
 
 const CLIENT_ROMANIZED_HI = [
@@ -919,12 +1087,29 @@ export function detectClientNonEnglishHint(
   if (!text) return null;
 
   if (/[\u0900-\u097F]/.test(text)) {
-    const isMarathi = CLIENT_MARATHI_MARKERS.some((w) => text.includes(w));
-    return {
-      languageCode: isMarathi ? "mr" : "hi",
-      languageName: isMarathi ? "Marathi" : "Hindi",
-      script: "NATIVE",
-    };
+    const tokens = new Set(
+      text
+        .split(/[\s।,.?!:;"'()]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    let mrScore = /ळ/.test(text) ? 2 : 0;
+    for (const w of CLIENT_MARATHI_MARKERS) if (tokens.has(w)) mrScore += 1;
+    let neScore = 0;
+    for (const w of CLIENT_NEPALI_MARKERS) if (tokens.has(w)) neScore += 1;
+    let hiScore = 0;
+    for (const w of CLIENT_HINDI_MARKERS) if (tokens.has(w)) hiScore += 1;
+
+    if (mrScore > hiScore && mrScore >= neScore) {
+      return { languageCode: "mr", languageName: "Marathi", script: "NATIVE" };
+    }
+    if (neScore > hiScore && neScore > mrScore) {
+      return { languageCode: "ne", languageName: "Nepali", script: "NATIVE" };
+    }
+    if (hiScore > 0) {
+      return { languageCode: "hi", languageName: "Hindi", script: "NATIVE" };
+    }
+    return { languageCode: "und", languageName: "Devanagari", script: "NATIVE" };
   }
   if (/[\u0C00-\u0C7F]/.test(text)) {
     return { languageCode: "te", languageName: "Telugu", script: "NATIVE" };
@@ -942,6 +1127,9 @@ export function detectClientNonEnglishHint(
     return { languageCode: "gu", languageName: "Gujarati", script: "NATIVE" };
   }
   if (/[\u0980-\u09FF]/.test(text)) {
+    if (/[ৰৱ]|অসমীয়া/.test(text)) {
+      return { languageCode: "as", languageName: "Assamese", script: "NATIVE" };
+    }
     return { languageCode: "bn", languageName: "Bengali", script: "NATIVE" };
   }
   if (/[\u0A00-\u0A7F]/.test(text)) {
@@ -951,14 +1139,60 @@ export function detectClientNonEnglishHint(
     return { languageCode: "or", languageName: "Odia", script: "NATIVE" };
   }
   if (/[\u0600-\u06FF]/.test(text)) {
-    return { languageCode: "ur", languageName: "Urdu", script: "NATIVE" };
+    const isUrdu = /[ٹڈڑئےہںکگپچژ]/.test(text);
+    return {
+      languageCode: isUrdu ? "ur" : "ar",
+      languageName: isUrdu ? "Urdu" : "Arabic",
+      script: "NATIVE",
+    };
+  }
+  if (/[\u0D80-\u0DFF]/.test(text)) {
+    return { languageCode: "si", languageName: "Sinhala", script: "NATIVE" };
+  }
+  if (/[\u0400-\u04FF]/.test(text)) {
+    return { languageCode: "ru", languageName: "Russian", script: "NATIVE" };
+  }
+  if (/[\uAC00-\uD7AF]/.test(text)) {
+    return { languageCode: "ko", languageName: "Korean", script: "NATIVE" };
+  }
+  if (/[\u3040-\u30FF]/.test(text)) {
+    return { languageCode: "ja", languageName: "Japanese", script: "NATIVE" };
+  }
+  if (/[\u4E00-\u9FFF]/.test(text)) {
+    return { languageCode: "zh", languageName: "Chinese", script: "NATIVE" };
+  }
+  if (/[\u0E00-\u0E7F]/.test(text)) {
+    return { languageCode: "th", languageName: "Thai", script: "NATIVE" };
   }
 
   const lower = text.toLowerCase();
-  const hiMatches = CLIENT_ROMANIZED_HI.filter((m) =>
-    new RegExp(`\\b${m.replace(/\s+/g, "\\s+")}\\b`, "i").test(lower)
-  ).length;
-  if (hiMatches >= 2) {
+  const countMatches = (markers: string[]) =>
+    markers.filter((m) =>
+      new RegExp(`\\b${m.replace(/\s+/g, "\\s+")}\\b`, "i").test(lower)
+    ).length;
+
+  if (countMatches(CLIENT_ROMANIZED_MR) >= 2) {
+    return { languageCode: "mr", languageName: "Marathi", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_TE) >= 2) {
+    return { languageCode: "te", languageName: "Telugu", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_TA) >= 2) {
+    return { languageCode: "ta", languageName: "Tamil", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_KN) >= 2) {
+    return { languageCode: "kn", languageName: "Kannada", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_ML) >= 2) {
+    return { languageCode: "ml", languageName: "Malayalam", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_GU) >= 2) {
+    return { languageCode: "gu", languageName: "Gujarati", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_BN) >= 2) {
+    return { languageCode: "bn", languageName: "Bengali", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_HI) >= 2) {
     return { languageCode: "hi", languageName: "Hindi", script: "ROMANIZED" };
   }
 

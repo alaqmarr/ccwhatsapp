@@ -84,6 +84,8 @@ export function OrdersClient({
 
   const [showAddOrder, setShowAddOrder] = useState(false);
   const [addOrderError, setAddOrderError] = useState("");
+  const [visibleOrdersCount, setVisibleOrdersCount] = useState(50);
+  const [visibleQuotationsCount, setVisibleQuotationsCount] = useState(50);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addOrderNoRef = useRef<HTMLInputElement | null>(null);
@@ -441,6 +443,11 @@ export function OrdersClient({
     }
   }
 
+  useEffect(() => {
+    setVisibleOrdersCount(50);
+    setVisibleQuotationsCount(50);
+  }, [statusFilter, query]);
+
   const filteredOrders = data.orders.filter((o) => {
     if (
       statusFilter !== "ALL" &&
@@ -480,6 +487,15 @@ export function OrdersClient({
       .toLowerCase()
       .includes(q);
   });
+
+  const visibleOrders = useMemo(
+    () => filteredOrders.slice(0, visibleOrdersCount),
+    [filteredOrders, visibleOrdersCount]
+  );
+  const visibleQuotations = useMemo(
+    () => filteredQuotations.slice(0, visibleQuotationsCount),
+    [filteredQuotations, visibleQuotationsCount]
+  );
 
   const orderColumns = useMemo<TableColumn<OrderTableRow>[]>(
     () => [
@@ -958,7 +974,7 @@ export function OrdersClient({
           <>
             {/* Mobile & Tablet Cards (< xl) */}
             <div className="xl:hidden divide-y divide-neutral-200">
-              {filteredOrders.length === 0 ? (
+              {visibleOrders.length === 0 ? (
                 <div className="p-6">
                   <EmptyState
                     title="No orders match"
@@ -981,7 +997,7 @@ export function OrdersClient({
                   />
                 </div>
               ) : (
-                filteredOrders.map((o) => (
+                visibleOrders.map((o) => (
                   <div key={o.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -1045,7 +1061,7 @@ export function OrdersClient({
             <div className="hidden xl:block overflow-x-auto">
               <div className="min-w-[960px]">
               <Table
-                data={filteredOrders as OrderTableRow[]}
+                data={visibleOrders as OrderTableRow[]}
                 columns={orderColumns}
                 idKey="id"
                 density="balanced"
@@ -1089,12 +1105,23 @@ export function OrdersClient({
               />
               </div>
             </div>
+            {filteredOrders.length > visibleOrders.length && (
+              <div className="p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleOrdersCount((prev) => prev + 50)}
+                  className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+                >
+                  Show more orders (showing {visibleOrders.length} of {filteredOrders.length})
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <>
             {/* Mobile & Tablet Quotation Cards (< xl) */}
             <div className="xl:hidden divide-y divide-neutral-200">
-              {filteredQuotations.length === 0 ? (
+              {visibleQuotations.length === 0 ? (
                 <div className="p-6">
                   <EmptyState
                     title="No quotations received yet"
@@ -1104,7 +1131,7 @@ export function OrdersClient({
                   />
                 </div>
               ) : (
-                filteredQuotations.map((qt) => (
+                visibleQuotations.map((qt) => (
                   <div key={qt.id} className="p-4 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -1153,7 +1180,7 @@ export function OrdersClient({
             <div className="hidden xl:block overflow-x-auto">
               <div className="min-w-[900px]">
               <Table
-                data={filteredQuotations as QuotationTableRow[]}
+                data={visibleQuotations as QuotationTableRow[]}
                 columns={quotationColumns}
                 idKey="id"
                 density="balanced"
@@ -1171,6 +1198,17 @@ export function OrdersClient({
               />
               </div>
             </div>
+            {filteredQuotations.length > visibleQuotations.length && (
+              <div className="p-3 border-t border-neutral-200 bg-neutral-50/60 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleQuotationsCount((prev) => prev + 50)}
+                  className="cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer"
+                >
+                  Show more quotations (showing {visibleQuotations.length} of {filteredQuotations.length})
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
