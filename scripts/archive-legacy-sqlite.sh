@@ -7,15 +7,56 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APP_DIR"
 
-if [ -f .env ]; then
-  set -a
-  # shellcheck disable=SC1091
-  . ./.env
-  set +a
-fi
+read_repo_env_value() {
+  local target_key="$1"
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const root = process.argv[1];
+    const keyName = process.argv[2];
+    if (process.env[keyName]) {
+      process.stdout.write(process.env[keyName]);
+      process.exit(0);
+    }
+    const files = [
+      ".env.production.local",
+      ".env.production",
+      ".env.local",
+      ".env",
+      "apps/web/.env.production.local",
+      "apps/web/.env.production",
+      "apps/web/.env.local",
+      "apps/web/.env",
+    ];
+    for (const f of files) {
+      const p = path.join(root, f);
+      if (!fs.existsSync(p)) continue;
+      for (const raw of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+        if (k !== keyName) continue;
+        let v = line.slice(eq + 1).trim();
+        if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("\x27") && v.endsWith("\x27"))) {
+          v = v.slice(1, -1);
+        }
+        if (v) {
+          process.stdout.write(v);
+          process.exit(0);
+        }
+      }
+    }
+  ' "$APP_DIR" "$target_key"
+}
+
+DATABASE_ENGINE="$(read_repo_env_value "DATABASE_ENGINE" || true)"
+DATABASE_URL="$(read_repo_env_value "DATABASE_URL" || true)"
+DATABASE_DATA_DIR="$(read_repo_env_value "DATABASE_DATA_DIR" || true)"
 
 if [ "${DATABASE_ENGINE:-}" != "postgres" ] && [ -z "${DATABASE_URL:-}" ]; then
-  echo "ERROR: DATABASE_ENGINE=postgres or DATABASE_URL is not configured in .env."
+  echo "ERROR: DATABASE_ENGINE=postgres or DATABASE_URL is not configured in any .env* file."
   exit 1
 fi
 
