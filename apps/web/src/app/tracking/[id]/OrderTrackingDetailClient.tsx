@@ -18,10 +18,10 @@ import {
   ClassicConceptsWordmark,
   ClassicEdgeMark,
   ClassicEdgeWordmark,
-  OrderTracker,
   WhatsAppLogoIcon,
-  formatDateTimeIst,
-} from "@cc/ui";
+} from "@cc/ui/brand";
+import { OrderTracker } from "@cc/ui/motion-ui/OrderTracker";
+import { formatDateTimeIst } from "@cc/ui/dates";
 
 export interface PublicOrderTrackingDetail {
   orderId: string;

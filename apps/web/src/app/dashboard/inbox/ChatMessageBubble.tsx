@@ -339,6 +339,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     src={thumb}
                     alt={ad.headline || "Ad preview"}
                     referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
                     className="w-12 h-12 rounded-md object-cover border border-black/10 shrink-0 bg-neutral-100"
                     onError={() => {
                       setFailedAdThumbUrl(thumb);
@@ -613,6 +615,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     alt={String(tplPreview.name || "Template media")}
                     className="max-h-44 w-full object-cover"
                     loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <a

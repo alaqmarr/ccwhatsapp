@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pencil, Plus, Trash2, Users, X, Zap } from "lucide-react";
 import { ConfirmDialog } from "@cc/ui";
@@ -27,18 +27,33 @@ export function QuickRepliesModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [pendingDelete, setPendingDelete] = useState<QuickReplyItem | null>(null);
+  const escapeStateRef = useRef({ onClose, saving, pendingDelete });
+  escapeStateRef.current = { onClose, saving, pendingDelete };
+
+  const myReplies = useMemo(
+    () => customReplies.filter((r) => r.isMine),
+    [customReplies]
+  );
+  const sharedByOthers = useMemo(
+    () => customReplies.filter((r) => !r.isMine && r.isShared),
+    [customReplies]
+  );
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving && !pendingDelete) {
+      if (
+        e.key === "Escape" &&
+        !escapeStateRef.current.saving &&
+        !escapeStateRef.current.pendingDelete
+      ) {
         e.preventDefault();
-        onClose();
+        escapeStateRef.current.onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, pendingDelete, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -117,9 +132,6 @@ export function QuickRepliesModal({
       setSaving(false);
     }
   }
-
-  const myReplies = customReplies.filter((r) => r.isMine);
-  const sharedByOthers = customReplies.filter((r) => !r.isMine && r.isShared);
 
   const modalTree = (
     <div

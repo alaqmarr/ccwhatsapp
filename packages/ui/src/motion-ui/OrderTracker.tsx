@@ -15,7 +15,7 @@ export interface OrderTrackerProps {
   className?: string;
 }
 
-export function OrderTracker({
+export const OrderTracker = React.memo(function OrderTracker({
   stages,
   activeIndex,
   compact = false,
@@ -234,4 +234,4 @@ export function OrderTracker({
       )}
     </div>
   );
-}
+});

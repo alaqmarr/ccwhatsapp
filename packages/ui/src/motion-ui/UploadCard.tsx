@@ -18,7 +18,7 @@ export interface UploadCardProps {
   className?: string;
 }
 
-export function UploadCard({
+export const UploadCard = React.memo(function UploadCard({
   fileName,
   subtitle,
   sizeLabel,
@@ -61,6 +61,8 @@ export function UploadCard({
             <img
               src={previewUrl}
               alt={fileName}
+              loading="lazy"
+              decoding="async"
               className={`${thumbSize} rounded-lg object-cover border border-neutral-200 bg-neutral-50 shrink-0`}
             />
           ) : mediaType === "VIDEO" ? (
@@ -204,4 +206,4 @@ export function UploadCard({
       )}
     </div>
   );
-}
+});

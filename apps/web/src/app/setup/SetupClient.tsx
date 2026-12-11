@@ -199,8 +199,7 @@ export function SetupClient({
           setError(data?.error || "Setup failed.");
           return;
         }
-        router.push("/onboarding");
-        router.refresh();
+        router.replace("/onboarding");
       } else {
         const res = await fetch("/api/setup", {
           method: "POST",

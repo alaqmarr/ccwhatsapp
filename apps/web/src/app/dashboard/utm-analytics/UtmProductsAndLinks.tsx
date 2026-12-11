@@ -27,8 +27,12 @@ function BrandTag({ brand }: { brand: string }) {
   );
 }
 
-export function UtmProductsAndLinks({ data }: { data: UtmAnalyticsPayload }) {
-  const [copiedCode, setCopiedCode] = useState<string>("");
+const CopyShortCodeButton = React.memo(function CopyShortCodeButton({
+  code,
+}: {
+  code: string;
+}) {
+  const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -37,18 +41,39 @@ export function UtmProductsAndLinks({ data }: { data: UtmAnalyticsPayload }) {
     };
   }, []);
 
-  const copyShortUrl = async (code: string) => {
-    const url = `https://ccapl.cc/${code}`;
+  async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopiedCode(code);
+      await navigator.clipboard.writeText(`https://ccapl.cc/${code}`);
+      setCopied(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopiedCode(""), 1800);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
     } catch {
       // ignore clipboard errors
     }
-  };
+  }
 
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      aria-label={`Copy short link ccapl.cc/${code}`}
+      title="Copy short link"
+      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1 rounded hover:bg-neutral-200/70 text-neutral-500 cursor-pointer"
+    >
+      {copied ? (
+        <Check className="w-3.5 h-3.5 text-emerald-700" />
+      ) : (
+        <Copy className="w-3.5 h-3.5" />
+      )}
+    </button>
+  );
+});
+
+export const UtmProductsAndLinks = React.memo(function UtmProductsAndLinks({
+  data,
+}: {
+  data: UtmAnalyticsPayload;
+}) {
   return (
     <div className="space-y-6">
       <section className="bg-white rounded-xl border border-neutral-200 overflow-hidden">
@@ -174,19 +199,7 @@ export function UtmProductsAndLinks({ data }: { data: UtmAnalyticsPayload }) {
                         <span className="font-mono font-semibold text-[#008069]">
                           ccapl.cc/{lnk.code}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => copyShortUrl(lnk.code)}
-                          aria-label={`Copy short link ccapl.cc/${lnk.code}`}
-                          title="Copy short link"
-                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1 rounded hover:bg-neutral-200/70 text-neutral-500 cursor-pointer"
-                        >
-                          {copiedCode === lnk.code ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-700" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        <CopyShortCodeButton code={lnk.code} />
                       </div>
                     </td>
                     <td className="py-2.5 px-4 max-w-[320px]">
@@ -230,4 +243,4 @@ export function UtmProductsAndLinks({ data }: { data: UtmAnalyticsPayload }) {
       </section>
     </div>
   );
-}
+});

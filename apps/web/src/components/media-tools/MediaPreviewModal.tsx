@@ -123,6 +123,8 @@ export function PreSendFileConfirmModal({
                       <img
                         src={thumb}
                         alt={f.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-16 rounded object-cover border border-neutral-200 bg-white"
                       />
                     ) : (
@@ -149,6 +151,8 @@ export function PreSendFileConfirmModal({
                 <img
                   src={target.previewUrl}
                   alt={target.fileName}
+                  loading="lazy"
+                  decoding="async"
                   className="w-14 h-14 rounded-lg object-cover border border-neutral-200 bg-white shrink-0"
                 />
               ) : target.mediaType === "VIDEO" ? (
@@ -385,6 +389,7 @@ export function MediaPreviewLightbox({
             <img
               src={media.url}
               alt={media.fileName}
+              decoding="async"
               className="max-w-full max-h-[70dvh] sm:max-h-[76vh] object-contain rounded-lg bg-white shadow"
             />
           ) : media.mediaType === "VIDEO" ? (

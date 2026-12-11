@@ -16,6 +16,35 @@ import { WhatsAppLogoIcon } from "@cc/ui";
 import type { StaffOption, TeamOption } from "@/lib/inbox-server-data";
 import { useInboxStore } from "@/lib/inbox-store";
 
+const STAFF_PILLS_FULL = [
+  { key: "ALL", label: "All" },
+  { key: "UNREAD", label: "Unread" },
+  { key: "ACTIVE", label: "Open" },
+  { key: "RESOLVED", label: "Done" },
+] as const;
+
+const CUSTOMER_PILLS_FULL = [
+  { key: "ALL", label: "All" },
+  { key: "MINE", label: "Mine" },
+  { key: "NEEDS_REPLY", label: "Needs Reply" },
+  { key: "UNREAD", label: "Unread" },
+  { key: "EXPIRING_SOON", label: "Expiring" },
+  { key: "ACTIVE", label: "Open" },
+  { key: "RESOLVED", label: "Done" },
+] as const;
+
+const STAFF_PILLS_BASIC = [
+  { key: "ALL", label: "All" },
+  { key: "UNREAD", label: "Unread" },
+] as const;
+
+const CUSTOMER_PILLS_BASIC = [
+  { key: "MINE", label: "Mine" },
+  { key: "NEEDS_REPLY", label: "Needs Reply" },
+  { key: "UNREAD", label: "Unread" },
+  { key: "EXPIRING_SOON", label: "Expiring" },
+] as const;
+
 export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
   customerThreadsCount,
   customerUnreadCount,
@@ -313,32 +342,11 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {(canUseChatFilters
             ? audienceTab === "STAFF_ADMIN"
-              ? ([
-                  { key: "ALL", label: "All" },
-                  { key: "UNREAD", label: "Unread" },
-                  { key: "ACTIVE", label: "Open" },
-                  { key: "RESOLVED", label: "Done" },
-                ] as const)
-              : ([
-                  { key: "ALL", label: "All" },
-                  { key: "MINE", label: "Mine" },
-                  { key: "NEEDS_REPLY", label: "Needs Reply" },
-                  { key: "UNREAD", label: "Unread" },
-                  { key: "EXPIRING_SOON", label: "Expiring" },
-                  { key: "ACTIVE", label: "Open" },
-                  { key: "RESOLVED", label: "Done" },
-                ] as const)
+              ? STAFF_PILLS_FULL
+              : CUSTOMER_PILLS_FULL
             : audienceTab === "STAFF_ADMIN"
-            ? ([
-                { key: "ALL", label: "All" },
-                { key: "UNREAD", label: "Unread" },
-              ] as const)
-            : ([
-                { key: "MINE", label: "Mine" },
-                { key: "NEEDS_REPLY", label: "Needs Reply" },
-                { key: "UNREAD", label: "Unread" },
-                { key: "EXPIRING_SOON", label: "Expiring" },
-              ] as const)
+            ? STAFF_PILLS_BASIC
+            : CUSTOMER_PILLS_BASIC
           ).map((pill) => {
             const active = quickFilter === pill.key;
             return (

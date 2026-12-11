@@ -1,5 +1,3 @@
-"use client";
-
 import React from "react";
 import Link from "next/link";
 import {
@@ -8,7 +6,11 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
-import { ClassicConceptsWordmark, ClassicEdgeWordmark, WhatsAppLogoIcon } from "@cc/ui";
+import {
+  ClassicConceptsWordmark,
+  ClassicEdgeWordmark,
+  WhatsAppLogoIcon,
+} from "@cc/ui/brand";
 
 const PORTAL_HIGHLIGHTS = [
   {

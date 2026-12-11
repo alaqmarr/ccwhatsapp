@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Copy,
@@ -20,6 +20,12 @@ import {
 } from "./inbox-helpers";
 
 type VoiceTabId = "summary" | "transcript" | "translation";
+
+const VOICE_TRANSCRIBE_STEPS = [
+  "Step 1 of 3: Transcribing entire audio...",
+  "Step 2 of 3: Separating speakers & translating to clean English...",
+  "Step 3 of 3: Summarizing requirement & staff actions with chat/media context...",
+];
 
 const NON_SPEC_NOISE_RE =
   /^(?:[^:]+:\s*)?(?:none(?:\s+mentioned)?|not\s+applicable|n\/a|unknown|not\s+stated|nil|none\s+specified)\.?$/i;
@@ -47,7 +53,7 @@ export interface VoiceNoteInsightCardProps {
   onCopyToast: (msg: string) => void;
 }
 
-export function VoiceNoteInsightCard({
+export const VoiceNoteInsightCard = React.memo(function VoiceNoteInsightCard({
   messageId,
   senderName,
   sentAtLabel,
@@ -84,19 +90,96 @@ export function VoiceNoteInsightCard({
         label="Understanding voice note"
       />
       <ThinkingLine
-        steps={[
-          "Step 1 of 3: Transcribing entire audio...",
-          "Step 2 of 3: Separating speakers & translating to clean English...",
-          "Step 3 of 3: Summarizing requirement & staff actions with chat/media context...",
-        ]}
+        steps={VOICE_TRANSCRIBE_STEPS}
         size="xs"
       />
     </div>
   ) : null;
 
-  const hasData = Boolean(
-    vt?.englishTranslation || vt?.englishSummary || vt?.transcript
-  );
+  const derived = useMemo(() => {
+    const hasData = Boolean(
+      vt?.englishTranslation || vt?.englishSummary || vt?.transcript
+    );
+    const needsUpgrade = needsVoiceTranscriptUpgrade(vt);
+    const fullTranscriptText = String(
+      vt?.englishTranslation || vt?.englishSummary || vt?.transcript || ""
+    ).trim();
+    const rawSummary = String(
+      vt?.requirementSummary || vt?.englishSummary || ""
+    ).trim();
+    const summaryText =
+      rawSummary &&
+      !needsVoiceTranscriptUpgrade({
+        transcript: vt?.transcript,
+        englishTranslation: rawSummary,
+      })
+        ? rawSummary
+        : fullTranscriptText;
+    const dialogueTurns = Array.isArray(vt?.dialogueTurns)
+      ? vt.dialogueTurns.filter((t) => Boolean(t?.text))
+      : [];
+    const participants = Array.isArray(vt?.participants)
+      ? vt.participants.filter((p) => Boolean(p?.speaker))
+      : [];
+    const isMultiSpeaker =
+      Boolean(vt?.isMultiSpeakerCall) ||
+      dialogueTurns.length >= 2 ||
+      participants.length >= 2;
+    const staffActions = Array.isArray(vt?.staffActionItems)
+      ? vt.staffActionItems.filter(Boolean)
+      : [];
+    const concreteSpecs = filterConcreteSpecs(vt?.keySpecs);
+    const pairedNote = String(vt?.pairedContextNote || "").trim();
+    const corrections = Array.isArray(vt?.smartCorrections)
+      ? vt.smartCorrections.filter(Boolean)
+      : [];
+    const rawOriginal = String(vt?.transcript || "").trim();
+    const hasDifferentRaw = Boolean(rawOriginal) && rawOriginal !== fullTranscriptText;
+    const langLabel =
+      vt?.detectedLanguage &&
+      vt.detectedLanguage.toLowerCase() !== "detected automatically"
+        ? vt.detectedLanguage
+        : needsUpgrade
+        ? "Updating..."
+        : "";
+    const isNonEnglish =
+      Boolean(langLabel) && langLabel.toLowerCase() !== "english";
+    return {
+      hasData,
+      needsUpgrade,
+      fullTranscriptText,
+      summaryText,
+      dialogueTurns,
+      participants,
+      isMultiSpeaker,
+      staffActions,
+      concreteSpecs,
+      pairedNote,
+      corrections,
+      rawOriginal,
+      hasDifferentRaw,
+      langLabel,
+      isNonEnglish,
+    };
+  }, [vt]);
+
+  const {
+    hasData,
+    needsUpgrade,
+    fullTranscriptText,
+    summaryText,
+    dialogueTurns,
+    participants,
+    isMultiSpeaker,
+    staffActions,
+    concreteSpecs,
+    pairedNote,
+    corrections,
+    rawOriginal,
+    hasDifferentRaw,
+    langLabel,
+    isNonEnglish,
+  } = derived;
 
   if (!hasData) {
     if (isTranscribingVoice) {
@@ -123,51 +206,6 @@ export function VoiceNoteInsightCard({
     }
     return null;
   }
-
-  const needsUpgrade = needsVoiceTranscriptUpgrade(vt);
-  const fullTranscriptText = String(
-    vt?.englishTranslation || vt?.englishSummary || vt?.transcript || ""
-  ).trim();
-  const rawSummary = String(
-    vt?.requirementSummary || vt?.englishSummary || ""
-  ).trim();
-  const summaryText =
-    rawSummary &&
-    !needsVoiceTranscriptUpgrade({
-      transcript: vt?.transcript,
-      englishTranslation: rawSummary,
-    })
-      ? rawSummary
-      : fullTranscriptText;
-  const dialogueTurns = Array.isArray(vt?.dialogueTurns)
-    ? vt.dialogueTurns.filter((t) => Boolean(t?.text))
-    : [];
-  const participants = Array.isArray(vt?.participants)
-    ? vt.participants.filter((p) => Boolean(p?.speaker))
-    : [];
-  const isMultiSpeaker =
-    Boolean(vt?.isMultiSpeakerCall) ||
-    dialogueTurns.length >= 2 ||
-    participants.length >= 2;
-  const staffActions = Array.isArray(vt?.staffActionItems)
-    ? vt.staffActionItems.filter(Boolean)
-    : [];
-  const concreteSpecs = filterConcreteSpecs(vt?.keySpecs);
-  const pairedNote = String(vt?.pairedContextNote || "").trim();
-  const corrections = Array.isArray(vt?.smartCorrections)
-    ? vt.smartCorrections.filter(Boolean)
-    : [];
-  const rawOriginal = String(vt?.transcript || "").trim();
-  const hasDifferentRaw = Boolean(rawOriginal) && rawOriginal !== fullTranscriptText;
-  const langLabel =
-    vt?.detectedLanguage &&
-    vt.detectedLanguage.toLowerCase() !== "detected automatically"
-      ? vt.detectedLanguage
-      : needsUpgrade
-      ? "Updating..."
-      : "";
-  const isNonEnglish =
-    Boolean(langLabel) && langLabel.toLowerCase() !== "english";
   const showTranslationTab = isNonEnglish || hasDifferentRaw;
 
   const openModalOnTab = (tab: VoiceTabId) => {
@@ -739,4 +777,4 @@ export function VoiceNoteInsightCard({
         )}
     </>
   );
-}
+});

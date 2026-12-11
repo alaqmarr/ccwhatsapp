@@ -157,8 +157,7 @@ export function OnboardingClient({
       setCompletedSteps(next);
       if (finishAll) {
         if (initialUser.status === "ACTIVE") {
-          router.push("/dashboard/inbox");
-          router.refresh();
+          router.replace("/dashboard/inbox");
         }
       } else if (activeIdx < ONBOARDING_MODULES.length - 1) {
         setActiveIdx(activeIdx + 1);

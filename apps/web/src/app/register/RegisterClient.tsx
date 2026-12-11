@@ -108,8 +108,7 @@ export function RegisterClient() {
         setError(data.error || "Verification code did not match.");
         return;
       }
-      router.push("/onboarding");
-      router.refresh();
+      router.replace("/onboarding");
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {

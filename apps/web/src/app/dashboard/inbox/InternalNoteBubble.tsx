@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -114,7 +114,14 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
   onOpenTemplateDialog?: () => void;
 }) {
   const [copiedNote, setCopiedNote] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hideBodyTranslation, setHideBodyTranslation] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
   const [hiddenCaptionKeys, setHiddenCaptionKeys] = useState<Record<string, boolean>>({});
   const isAcrioNote = m.senderName === "ACRIO";
   const authorPhotoUrl = !isAcrioNote
@@ -172,7 +179,8 @@ export const InternalNoteBubble = React.memo(function InternalNoteBubble({
       await navigator.clipboard?.writeText(clean);
       setCopiedNote(true);
       onCopyToast("Note copied.");
-      setTimeout(() => setCopiedNote(false), 1600);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedNote(false), 1600);
     } catch {
       onCopyToast("Could not copy note text.");
     }

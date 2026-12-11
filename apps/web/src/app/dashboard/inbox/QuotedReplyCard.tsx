@@ -104,6 +104,7 @@ export function QuotedReplyMediaThumb({
             alt={quoted.fileName || "Quoted photo"}
             className="w-full h-full object-cover"
             loading="lazy"
+            decoding="async"
             onError={() => setImgFailed(true)}
           />
         </div>
@@ -126,7 +127,7 @@ export function QuotedReplyMediaThumb({
         >
           <video
             src={quoted.mediaUrl}
-            preload="metadata"
+            preload="none"
             muted
             playsInline
             onError={() => setVidFailed(true)}

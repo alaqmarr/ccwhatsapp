@@ -49,6 +49,14 @@ export function DashboardClient({
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [busyNotif, setBusyNotif] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [greeting, setGreeting] = useState("Welcome back");
+
+  useEffect(() => {
+    const hour = new Date().getHours();
+    setGreeting(
+      hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
+    );
+  }, []);
 
   useEffect(() => {
     if (!data || didAutoSelectTab) return;
@@ -253,9 +261,6 @@ export function DashboardClient({
 
   const { snapshot } = data;
   const recentEnquiries = data.recentEnquiries || [];
-  const hour = new Date().getHours();
-  const greeting =
-    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   return (
     <div className="w-full px-4 sm:px-5 py-4 space-y-4">

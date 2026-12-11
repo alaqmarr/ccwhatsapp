@@ -7,6 +7,18 @@
   "types": "./src/index.tsx",
   "exports": {
     ".": "./src/index.tsx",
+    "./brand": "./src/brand.tsx",
+    "./badges": "./src/badges.tsx",
+    "./ai-orb": "./src/ai-orb.tsx",
+    "./Tooltip": "./src/Tooltip.tsx",
+    "./ConfirmDialog": "./src/ConfirmDialog.tsx",
+    "./voice-glow": "./src/voice-glow.tsx",
+    "./dates": "./src/dates.ts",
+    "./formatting": "./src/formatting.ts",
+    "./helpers": "./src/helpers.ts",
+    "./domain-constants": "./src/domain-constants.ts",
+    "./whatsapp-error-help": "./src/whatsapp-error-help.ts",
+    "./motion-ui/*": "./src/motion-ui/*.tsx",
     "./*": ["./src/*.ts", "./src/*.tsx"]
   },
   "scripts": {

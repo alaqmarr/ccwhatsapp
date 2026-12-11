@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, FileText, Loader2, Search, Send, X } from "lucide-react";
 import { WhatsAppFormattedText } from "@cc/ui";
@@ -131,6 +131,14 @@ export function TemplateSendDialog({
     );
   }, [templates, query, cat]);
 
+  const varCountByTemplateId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of templates) {
+      map.set(t.id, varIndices(t.bodyText).length + varIndices(t.headerText).length);
+    }
+    return map;
+  }, [templates]);
+
   const bodyIdx = useMemo(() => varIndices(tpl?.bodyText), [tpl]);
   const headerIdx = useMemo(() => varIndices(tpl?.headerText), [tpl]);
   const needsHeaderMediaUrl =
@@ -228,17 +236,20 @@ export function TemplateSendDialog({
     else setError(res.error || "The template could not be sent.");
   }
 
+  const escapeStateRef = useRef({ onClose, sending });
+  escapeStateRef.current = { onClose, sending };
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !sending) {
+      if (e.key === "Escape" && !escapeStateRef.current.sending) {
         e.preventDefault();
-        onClose();
+        escapeStateRef.current.onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, sending, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -391,7 +402,7 @@ export function TemplateSendDialog({
               ) : (
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {filtered.map((t) => {
-                    const n = varIndices(t.bodyText).length + varIndices(t.headerText).length;
+                    const n = varCountByTemplateId.get(t.id) ?? 0;
                     const isInternalAlert = isInternalStaffAlertTemplate(t);
                     const initRank = getClientInitiationRank(t.name);
                     const blockedByExisting =

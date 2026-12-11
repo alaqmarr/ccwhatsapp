@@ -29,15 +29,14 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         return;
       }
       if (data.user?.status === "PENDING_EMAIL_OTP") {
-        router.push("/register");
+        router.replace("/register");
       } else if (data.user?.status !== "ACTIVE") {
-        router.push("/onboarding");
+        router.replace("/onboarding");
       } else if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
-        router.push(nextPath);
+        router.replace(nextPath);
       } else {
-        router.push("/dashboard");
+        router.replace("/dashboard");
       }
-      router.refresh();
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {

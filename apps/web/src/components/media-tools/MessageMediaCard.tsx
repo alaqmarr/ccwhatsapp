@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -28,6 +28,13 @@ export function MessageMediaRenderer({
 }) {
   const [copiedImg, setCopiedImg] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   if (media.mediaType === "IMAGE") {
     return (
@@ -52,6 +59,7 @@ export function MessageMediaRenderer({
                 src={media.url}
                 alt={media.productName || media.fileName || "Attached image"}
                 loading="lazy"
+                decoding="async"
                 className="w-full max-h-60 object-contain bg-white"
                 onError={() => setImgFailed(true)}
               />
@@ -65,7 +73,8 @@ export function MessageMediaRenderer({
                 const ok = await copyImageUrlToClipboard(media.url);
                 if (ok) {
                   setCopiedImg(true);
-                  setTimeout(() => setCopiedImg(false), 1600);
+                  if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                  copyTimerRef.current = setTimeout(() => setCopiedImg(false), 1600);
                 }
               }}
               title="Copy image (Ctrl+C)"
@@ -120,7 +129,7 @@ export function MessageMediaRenderer({
           <video
             src={media.url}
             controls
-            preload="metadata"
+            preload="none"
             className="w-full max-h-60 bg-black"
           />
           <div className="px-2.5 py-1.5 bg-neutral-900 text-white text-[11px] flex items-center justify-between gap-2">

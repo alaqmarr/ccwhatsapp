@@ -16,6 +16,8 @@ export interface RevealUploadProps {
   className?: string;
 }
 
+const DEFAULT_UPLOAD_FORMATS = ["Images", "PDF", "Video", "Docs", "Max 64 MB"];
+
 export function RevealUpload({
   onFilesSelected,
   accept,
@@ -25,7 +27,7 @@ export function RevealUpload({
   uploadingFileName,
   title = "Drop files here or click to browse",
   subtitle = "Attach photos, PDFs, videos, or documents",
-  formats = ["Images", "PDF", "Video", "Docs", "Max 64 MB"],
+  formats = DEFAULT_UPLOAD_FORMATS,
   compact = false,
   className = "",
 }: RevealUploadProps) {

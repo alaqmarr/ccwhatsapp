@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import {
   Activity,
   Bot,
@@ -37,61 +37,70 @@ export const UtmKpiAndBrandStrip = React.memo(function UtmKpiAndBrandStrip({
 }) {
   const { summary, brandComparison } = data;
 
-  const kpis = [
-    {
-      label: "Tracked Visits & Clicks",
-      value: summary.totalEvents.toLocaleString("en-IN"),
-      sub: `${summary.activeCampaigns} active campaigns`,
-      delta: summary.eventsDeltaPct,
-      icon: Activity,
-      tone: "text-[#008069] bg-emerald-50 border-emerald-200",
-    },
-    {
-      label: "Unique Visitors",
-      value: summary.uniqueVisitors.toLocaleString("en-IN"),
-      sub: "Deduplicated across 30 days",
-      delta: summary.visitorsDeltaPct,
-      icon: Users,
-      tone: "text-sky-700 bg-sky-50 border-sky-200",
-    },
-    {
-      label: "Shortlink Clicks (ccapl.cc)",
-      value: summary.shortlinkClicks.toLocaleString("en-IN"),
-      sub: "Tracked 6-char redirects",
-      delta: null,
-      icon: Link2,
-      tone: "text-teal-700 bg-teal-50 border-teal-200",
-    },
-    {
-      label: "Product & Site Views",
-      value: summary.websiteVisits.toLocaleString("en-IN"),
-      sub: `${summary.productViews.toLocaleString("en-IN")} product detail views`,
-      delta: null,
-      icon: Eye,
-      tone: "text-amber-700 bg-amber-50 border-amber-200",
-    },
-    {
-      label: "Lead Conversions",
-      value: summary.conversions.toLocaleString("en-IN"),
-      sub: `${summary.conversionRatePct}% conversion rate`,
-      delta: summary.conversionsDeltaPct,
-      icon: Target,
-      tone: "text-emerald-700 bg-emerald-50 border-emerald-200",
-    },
-    {
-      label: "Filtered Link Previews / Bots",
-      value: summary.botPreviewHits.toLocaleString("en-IN"),
-      sub: data.includeBots
-        ? "Included in active totals"
-        : "Hidden from human totals",
-      delta: null,
-      icon: Bot,
-      tone: "text-neutral-700 bg-neutral-100 border-neutral-200",
-    },
-  ];
+  const kpis = useMemo(
+    () => [
+      {
+        label: "Tracked Visits & Clicks",
+        value: summary.totalEvents.toLocaleString("en-IN"),
+        sub: `${summary.activeCampaigns} active campaigns`,
+        delta: summary.eventsDeltaPct,
+        icon: Activity,
+        tone: "text-[#008069] bg-emerald-50 border-emerald-200",
+      },
+      {
+        label: "Unique Visitors",
+        value: summary.uniqueVisitors.toLocaleString("en-IN"),
+        sub: "Deduplicated across 30 days",
+        delta: summary.visitorsDeltaPct,
+        icon: Users,
+        tone: "text-sky-700 bg-sky-50 border-sky-200",
+      },
+      {
+        label: "Shortlink Clicks (ccapl.cc)",
+        value: summary.shortlinkClicks.toLocaleString("en-IN"),
+        sub: "Tracked 6-char redirects",
+        delta: null,
+        icon: Link2,
+        tone: "text-teal-700 bg-teal-50 border-teal-200",
+      },
+      {
+        label: "Product & Site Views",
+        value: summary.websiteVisits.toLocaleString("en-IN"),
+        sub: `${summary.productViews.toLocaleString("en-IN")} product detail views`,
+        delta: null,
+        icon: Eye,
+        tone: "text-amber-700 bg-amber-50 border-amber-200",
+      },
+      {
+        label: "Lead Conversions",
+        value: summary.conversions.toLocaleString("en-IN"),
+        sub: `${summary.conversionRatePct}% conversion rate`,
+        delta: summary.conversionsDeltaPct,
+        icon: Target,
+        tone: "text-emerald-700 bg-emerald-50 border-emerald-200",
+      },
+      {
+        label: "Filtered Link Previews / Bots",
+        value: summary.botPreviewHits.toLocaleString("en-IN"),
+        sub: data.includeBots
+          ? "Included in active totals"
+          : "Hidden from human totals",
+        delta: null,
+        icon: Bot,
+        tone: "text-neutral-700 bg-neutral-100 border-neutral-200",
+      },
+    ],
+    [data.includeBots, summary]
+  );
 
-  const cc = brandComparison.find((b) => b.brand === "CLASSIC_CONCEPTS");
-  const ce = brandComparison.find((b) => b.brand === "CLASSIC_EDGE_53");
+  const cc = useMemo(
+    () => brandComparison.find((b) => b.brand === "CLASSIC_CONCEPTS"),
+    [brandComparison]
+  );
+  const ce = useMemo(
+    () => brandComparison.find((b) => b.brand === "CLASSIC_EDGE_53"),
+    [brandComparison]
+  );
 
   return (
     <div className="space-y-4">
@@ -149,6 +158,10 @@ export const UtmKpiAndBrandStrip = React.memo(function UtmKpiAndBrandStrip({
                 <img
                   src="/classic-concepts-icon.png"
                   alt="Classic Concepts"
+                  width={40}
+                  height={40}
+                  loading="lazy"
+                  decoding="async"
                   className="w-10 h-10 rounded-lg border border-neutral-200 object-contain bg-white p-1 shrink-0"
                 />
                 <div className="min-w-0">
@@ -243,6 +256,10 @@ export const UtmKpiAndBrandStrip = React.memo(function UtmKpiAndBrandStrip({
                 <img
                   src="/classic-edge-icon.png"
                   alt="Classic Edge 53"
+                  width={40}
+                  height={40}
+                  loading="lazy"
+                  decoding="async"
                   className="w-10 h-10 rounded-lg border border-neutral-200 object-contain bg-white p-1 shrink-0"
                 />
                 <div className="min-w-0">
