@@ -658,7 +658,9 @@ export function useInboxRealtimeAndData({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const chatParam = new URLSearchParams(window.location.search).get("chat");
-    if (chatParam) {
+    const wasBypassedByServer =
+      Boolean(initialData.requestedChatId) && !initialData.initialSelectedId;
+    if (chatParam && !wasBypassedByServer) {
       setMobilePane("CHAT");
       if (chatParam !== selectedIdRef.current) {
         setSelectedId(chatParam);

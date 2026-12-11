@@ -45,7 +45,11 @@ export function InboxClient({
   emptyChatSlot?: React.ReactNode;
 }) {
   const storeSelectedId = useInboxStore((s) => s.selectedId);
-  const selectedId = storeSelectedId ?? initialData.initialSelectedId;
+  const [hasHydratedSelection, setHasHydratedSelection] = useState(false);
+  const hasHydratedSelectionRef = useRef(false);
+  const selectedId = hasHydratedSelection
+    ? storeSelectedId
+    : (storeSelectedId ?? initialData.initialSelectedId);
   const initSelectedId = useInboxStore((s) => s.initSelectedId);
   const setSelectedId = useInboxStore((s) => s.setSelectedId);
   const selectConversationInStore = useInboxStore((s) => s.selectConversation);
@@ -59,7 +63,9 @@ export function InboxClient({
   const audienceTab = useInboxStore((s) => s.audienceTab);
   const setAudienceTab = useInboxStore((s) => s.setAudienceTab);
   const quickFilter = useInboxStore((s) => s.quickFilter);
+  const teamFilter = useInboxStore((s) => s.teamFilter);
   const setTeamFilter = useInboxStore((s) => s.setTeamFilter);
+  const staffFilter = useInboxStore((s) => s.staffFilter);
   const setStaffFilter = useInboxStore((s) => s.setStaffFilter);
   const searchQuery = useInboxStore((s) => s.searchQuery);
   const setSearchQuery = useInboxStore((s) => s.setSearchQuery);
@@ -90,14 +96,18 @@ export function InboxClient({
   const moveReplyDraftToNote = useInboxStore((s) => s.moveReplyDraftToNote);
   const getReplyText = useCallback(() => {
     const st = useInboxStore.getState();
-    const targetId = st.selectedId ?? initialData.initialSelectedId;
+    const targetId =
+      st.selectedId ??
+      (hasHydratedSelectionRef.current ? null : initialData.initialSelectedId);
     return st.draftsByKey[getDraftKey(targetId, st.composerMode)] ?? "";
   }, [initialData.initialSelectedId]);
   const setReplyText = useCallback(
     (next: string | ((prev: string) => string)) => {
+      const st = useInboxStore.getState();
       const targetId =
-        useInboxStore.getState().selectedId ?? initialData.initialSelectedId;
-      const targetMode = useInboxStore.getState().composerMode;
+        st.selectedId ??
+        (hasHydratedSelectionRef.current ? null : initialData.initialSelectedId);
+      const targetMode = st.composerMode;
       setDraft(targetId, targetMode, next);
     },
     [initialData.initialSelectedId, setDraft]
@@ -142,6 +152,8 @@ export function InboxClient({
   const lastAppliedNavKeyRef = useRef<string | null>(null);
   const inboxUrlHydratedRef = useRef(false);
   const inboxFromPopstateRef = useRef(false);
+  const skipNextFilterClearRef = useRef(false);
+  const prevFilterSigRef = useRef<string | null>(null);
   const timelineScrollRef = useRef<((msgId: string) => void) | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -219,28 +231,49 @@ export function InboxClient({
     const navKey = `${initialData.requestedChatId || ""}|${initialData.initialFilter || ""}|${initialData.initialAudienceTab || ""}`;
     if (lastAppliedNavKeyRef.current !== navKey) {
       lastAppliedNavKeyRef.current = navKey;
-      setAudienceTab(initialData.initialAudienceTab || "CUSTOMERS");
-      if (initialData.initialAudienceTab === "STAFF_ADMIN") {
-        setQuickFilter(initialData.initialFilter || "ALL");
-        setTeamFilter("ALL");
-        setStaffFilter("ALL");
-        setSearchQuery("");
-      } else if (!canUseChatFilters) {
-        setQuickFilter("MINE");
-        setTeamFilter("ALL");
-        setStaffFilter("ALL");
-      } else if (initialData.initialFilter) {
+      const curStore = useInboxStore.getState();
+      const targetAudience = initialData.initialAudienceTab || "CUSTOMERS";
+      const targetFilter =
+        targetAudience === "STAFF_ADMIN"
+          ? initialData.initialFilter || "ALL"
+          : !canUseChatFilters
+          ? "MINE"
+          : initialData.initialFilter || "ALL";
+      const resetSearch = Boolean(
+        targetAudience === "STAFF_ADMIN" || initialData.initialFilter
+      );
+      const targetSearch = resetSearch ? "" : curStore.searchQuery;
+      const filterWillChange =
+        targetAudience !== curStore.audienceTab ||
+        targetFilter !== curStore.quickFilter ||
+        curStore.teamFilter !== "ALL" ||
+        curStore.staffFilter !== "ALL" ||
+        targetSearch.trim() !== curStore.searchQuery.trim();
+      if (filterWillChange) {
+        skipNextFilterClearRef.current = true;
+      }
+
+      setAudienceTab(targetAudience);
+      if (initialData.initialFilter && (targetAudience === "STAFF_ADMIN" || canUseChatFilters)) {
         setQuickFilter(initialData.initialFilter);
-        setTeamFilter("ALL");
-        setStaffFilter("ALL");
+      } else {
+        setQuickFilter(targetFilter);
+      }
+      setTeamFilter("ALL");
+      setStaffFilter("ALL");
+      if (resetSearch) {
         setSearchQuery("");
       }
-      if (initialData.requestedChatId || initialData.initialFilter || initialData.initialAudienceTab) {
-        setSelectedId(initialData.initialSelectedId);
-        setMobilePane(initialData.requestedChatId ? "CHAT" : "LIST");
-      } else {
-        initSelectedId(initialData.initialSelectedId);
-      }
+
+      setSelectedId(initialData.initialSelectedId);
+      rt.selectedIdRef.current = initialData.initialSelectedId;
+      setMobilePane(initialData.initialSelectedId ? "CHAT" : "LIST");
+      hasHydratedSelectionRef.current = true;
+      setHasHydratedSelection(true);
+    } else if (!hasHydratedSelectionRef.current) {
+      initSelectedId(initialData.initialSelectedId);
+      hasHydratedSelectionRef.current = true;
+      setHasHydratedSelection(true);
     }
     if (initialData.initialSelectedId && initialData.initialDetail) {
       rt.queryClient.setQueryData(
@@ -264,7 +297,7 @@ export function InboxClient({
     setTeamFilter,
     setStaffFilter,
     setSearchQuery,
-    rt.queryClient,
+    rt,
   ]);
 
   useEffect(() => {
@@ -337,6 +370,9 @@ export function InboxClient({
   const handleSelectConversation = useCallback((convId: string) => {
     setMobilePane("CHAT");
     if (convId === MY_LEADS_THREAD_ID) {
+      if (useInboxStore.getState().audienceTab !== "CUSTOMERS") {
+        skipNextFilterClearRef.current = true;
+      }
       setAudienceTab("CUSTOMERS");
       selectConversationInStore(MY_LEADS_THREAD_ID);
       rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
@@ -345,7 +381,11 @@ export function InboxClient({
     }
     const targetThread = rt.threads.find((t) => t.id === convId);
     if (targetThread) {
-      setAudienceTab(targetThread.isInternalTeamChat ? "STAFF_ADMIN" : "CUSTOMERS");
+      const nextTab = targetThread.isInternalTeamChat ? "STAFF_ADMIN" : "CUSTOMERS";
+      if (useInboxStore.getState().audienceTab !== nextTab) {
+        skipNextFilterClearRef.current = true;
+      }
+      setAudienceTab(nextTab);
     }
     if (convId === selectedId && (detail || rt.syncingThread)) return;
     const nextUnread = targetThread?.unreadCount || 0;
@@ -406,16 +446,15 @@ export function InboxClient({
       setSearchQuery(urlQ);
     }
     const urlPane = (sp.get("pane") || "").toLowerCase();
-    if (urlPane === "info") {
-      setMobilePane("INFO");
-    } else if (urlPane === "chat") {
-      setMobilePane("CHAT");
-    }
-    if (!sp.get("chat") && (selectedId || initialData.initialSelectedId)) {
-      syncUrlParams(
-        { chat: selectedId || initialData.initialSelectedId || null },
-        "replace"
-      );
+    const urlChat = sp.get("chat");
+    if (urlChat && !initialData.initialSelectedId) {
+      syncUrlParams({ chat: null, pane: null }, "replace");
+    } else if (urlChat || initialData.initialSelectedId) {
+      if (urlPane === "info") {
+        setMobilePane("INFO");
+      } else if (urlPane === "chat") {
+        setMobilePane("CHAT");
+      }
     }
     inboxUrlHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -427,10 +466,18 @@ export function InboxClient({
       normalizeInboxAudienceTab(params.get("tab") ?? undefined) ?? "CUSTOMERS";
     const urlFilter =
       normalizeInboxQuickFilter(params.get("filter") ?? undefined) ??
-      (canUseChatFilters ? "ALL" : "MINE");
+      (urlTab === "STAFF_ADMIN" || canUseChatFilters ? "ALL" : "MINE");
     const urlQ = params.get("q") || "";
+    const curStore = useInboxStore.getState();
+    if (
+      urlTab !== curStore.audienceTab ||
+      (canUseChatFilters && urlFilter !== curStore.quickFilter) ||
+      urlQ !== curStore.searchQuery
+    ) {
+      skipNextFilterClearRef.current = true;
+    }
     setAudienceTab(urlTab);
-    if (canUseChatFilters) {
+    if (canUseChatFilters || urlTab === "STAFF_ADMIN") {
       setQuickFilter(urlFilter);
     }
     setSearchQuery(urlQ);
@@ -447,6 +494,9 @@ export function InboxClient({
           queryKey: inboxKeys.detail(urlChat),
         });
       }
+    } else if (!urlChat && selectedId !== null) {
+      setSelectedId(null);
+      rt.selectedIdRef.current = null;
     }
 
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -482,16 +532,52 @@ export function InboxClient({
   }, [mobilePane]);
 
   useEffect(() => {
-    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
-    const defaultFilter = canUseChatFilters ? "ALL" : "MINE";
+    const filterSig = `${audienceTab}|${quickFilter}|${teamFilter}|${staffFilter}|${searchQuery.trim()}`;
+    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) {
+      prevFilterSigRef.current = filterSig;
+      return;
+    }
+    if (prevFilterSigRef.current === null) {
+      prevFilterSigRef.current = filterSig;
+      return;
+    }
+    if (prevFilterSigRef.current === filterSig) {
+      return;
+    }
+    prevFilterSigRef.current = filterSig;
+
+    if (skipNextFilterClearRef.current) {
+      skipNextFilterClearRef.current = false;
+      return;
+    }
+
+    const defaultFilter =
+      audienceTab === "STAFF_ADMIN" || canUseChatFilters ? "ALL" : "MINE";
+    if (rt.selectedIdRef.current !== null) {
+      setSelectedId(null);
+      rt.selectedIdRef.current = null;
+      setMobilePane("LIST");
+    }
     syncUrlParams(
       {
+        chat: null,
+        pane: null,
         tab: audienceTab === "STAFF_ADMIN" ? "staff" : null,
         filter: quickFilter !== defaultFilter ? quickFilter : null,
       },
       "replace"
     );
-  }, [audienceTab, canUseChatFilters, quickFilter]);
+  }, [
+    audienceTab,
+    canUseChatFilters,
+    quickFilter,
+    rt,
+    searchQuery,
+    setMobilePane,
+    setSelectedId,
+    staffFilter,
+    teamFilter,
+  ]);
 
   useEffect(() => {
     if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
@@ -1060,7 +1146,7 @@ export function InboxClient({
         onForwardLead={handleForwardLead}
       />
 
-      {!isMyLeadsSelected && (
+      {!isMyLeadsSelected && Boolean(selectedId) && (
         <InboxRightDrawer
         selectedId={selectedId}
         detail={detail}
@@ -1089,7 +1175,7 @@ export function InboxClient({
       />
       )}
 
-      {!isMyLeadsSelected && !showRightDrawer && (
+      {!isMyLeadsSelected && Boolean(selectedId) && !showRightDrawer && (
         <button
           type="button"
           onClick={() => setShowRightDrawer(true)}

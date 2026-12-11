@@ -109,7 +109,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
   rightTab: "PROFILE",
 
   audienceTab: "CUSTOMERS",
-  quickFilter: "MINE",
+  quickFilter: "ALL",
   teamFilter: "ALL",
   staffFilter: "ALL",
   searchQuery: "",

@@ -183,6 +183,7 @@ export const InboxSidebarPane = React.memo(function InboxSidebarPane({
 
       <ThreadListPane
         audienceTab={audienceTab}
+        canUseChatFilters={canUseChatFilters}
         filteredThreads={filteredThreads}
         selectedId={selectedId}
         bulkMode={bulkMode}

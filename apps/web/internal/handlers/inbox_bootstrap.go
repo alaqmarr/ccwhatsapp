@@ -329,46 +329,34 @@ func normalizeInboxQuickFilterGo(raw string) string {
 	}
 }
 
-func pickInitialConversationIDGo(threads []convListItemDTO, currentUserID, selectedConvID, initialFilter, audienceTab string) *string {
-	if selectedConvID != "" {
-		for _, t := range threads {
-			if t.ID == selectedConvID {
-				id := selectedConvID
-				return &id
-			}
-		}
-	}
-	scoped := make([]convListItemDTO, 0, len(threads))
-	for _, t := range threads {
-		if audienceTab == "STAFF_ADMIN" {
-			if t.IsInternalTeamChat {
-				scoped = append(scoped, t)
-			}
-		} else if audienceTab == "CUSTOMERS" {
-			if !t.IsInternalTeamChat {
-				scoped = append(scoped, t)
-			}
-		} else {
-			scoped = append(scoped, t)
-		}
-	}
-	if initialFilter != "" {
-		for _, t := range scoped {
-			if matchesInboxQuickFilterBootstrapGo(t, initialFilter, currentUserID) {
-				id := t.ID
-				return &id
-			}
-		}
+func pickInitialConversationIDGo(threads []convListItemDTO, currentUserID, selectedConvID, requestedFilter, requestedTab string, canUseChatFilters bool) *string {
+	if selectedConvID == "" {
 		return nil
 	}
-	for _, t := range scoped {
-		if isConvMineGo(t, currentUserID) {
-			id := t.ID
-			return &id
+	if selectedConvID == "__MY_LEADS__" {
+		if requestedTab == "STAFF_ADMIN" {
+			return nil
 		}
+		id := selectedConvID
+		return &id
 	}
-	if len(scoped) > 0 {
-		id := scoped[0].ID
+	for _, t := range threads {
+		if t.ID != selectedConvID {
+			continue
+		}
+		if requestedTab == "CUSTOMERS" && t.IsInternalTeamChat {
+			return nil
+		}
+		if requestedTab == "STAFF_ADMIN" && !t.IsInternalTeamChat {
+			return nil
+		}
+		if requestedFilter != "" && !matchesInboxQuickFilterBootstrapGo(t, requestedFilter, currentUserID) {
+			return nil
+		}
+		if !canUseChatFilters && !t.IsInternalTeamChat && !isConvMineGo(t, currentUserID) {
+			return nil
+		}
+		id := selectedConvID
 		return &id
 	}
 	return nil
@@ -715,13 +703,15 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	}
 
 	canUseChatFilters := user.ChatFilterEnabled
+	preferredID := pickInitialConversationIDGo(threads, user.ID, requestedChatID, requestedFilter, requestedTab, canUseChatFilters)
+	explicitlyRequested := preferredID != nil && *preferredID != ""
+
 	resolvedAudienceTab := "CUSTOMERS"
 	if requestedTab != "" {
 		resolvedAudienceTab = requestedTab
-	}
-	if requestedChatID != "" {
+	} else if explicitlyRequested {
 		for _, t := range threads {
-			if t.ID == requestedChatID {
+			if t.ID == *preferredID {
 				if t.IsInternalTeamChat {
 					resolvedAudienceTab = "STAFF_ADMIN"
 				}
@@ -743,18 +733,15 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		effectiveInitialFilter = "MINE"
 	}
 
-	preferredID := pickInitialConversationIDGo(threads, user.ID, requestedChatID, effectiveInitialFilter, resolvedAudienceTab)
-	explicitlyRequested := requestedChatID != ""
-
 	var initialDetail any
-	if preferredID != nil && *preferredID != "" {
+	if preferredID != nil && *preferredID != "" && *preferredID != "__MY_LEADS__" {
 		bundle, errCode, _ := loadConversationDetailBundlePG(ctx, a, r, *preferredID, true, explicitlyRequested)
 		if errCode == 0 && bundle != nil {
 			initialDetail = bundle
 		}
 	}
 
-	if preferredID != nil && *preferredID != "" && explicitlyRequested {
+	if preferredID != nil && *preferredID != "" && *preferredID != "__MY_LEADS__" && explicitlyRequested {
 		for i := range threads {
 			if threads[i].ID == *preferredID {
 				threads[i].UnreadCount = 0

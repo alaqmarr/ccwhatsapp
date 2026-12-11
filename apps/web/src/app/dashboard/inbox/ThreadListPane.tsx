@@ -311,6 +311,7 @@ const ThreadRow = React.memo(function ThreadRow({
 
 export function ThreadListPane({
   audienceTab = "CUSTOMERS",
+  canUseChatFilters = true,
   filteredThreads,
   selectedId,
   bulkMode,
@@ -335,6 +336,7 @@ export function ThreadListPane({
   onTogglePin,
 }: {
   audienceTab?: InboxAudienceTab;
+  canUseChatFilters?: boolean;
   filteredThreads: ConversationSummary[];
   selectedId: string | null;
   bulkMode: boolean;
@@ -368,8 +370,10 @@ export function ThreadListPane({
   const setSearchQuery = useInboxStore((s) => s.setSearchQuery);
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const myLeadsOptionRef = useRef<HTMLButtonElement | null>(null);
+  const defaultQuickFilter =
+    audienceTab === "STAFF_ADMIN" || canUseChatFilters ? "ALL" : "MINE";
   const hasActiveFilters =
-    quickFilter !== "ALL" ||
+    quickFilter !== defaultQuickFilter ||
     teamFilter !== "ALL" ||
     staffFilter !== "ALL" ||
     searchQuery.trim() !== "";
@@ -576,7 +580,7 @@ export function ThreadListPane({
             <button
               type="button"
               onClick={() => {
-                setQuickFilter("ALL");
+                setQuickFilter(defaultQuickFilter);
                 setTeamFilter("ALL");
                 setStaffFilter("ALL");
                 setSearchQuery("");

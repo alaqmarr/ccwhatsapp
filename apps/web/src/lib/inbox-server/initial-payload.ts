@@ -16,7 +16,8 @@ import {
 } from "./internal-team-phones";
 import { mapApprovedTemplateRow } from "./template-mapper";
 import {
-  pickInitialConversationId,
+  matchesInboxAudienceTab,
+  matchesInboxQuickFilter,
   type InboxAudienceTab,
   type InboxQuickFilter,
 } from "@/lib/inbox-filter-helpers";
@@ -285,12 +286,47 @@ export async function getInitialInboxPayload(params: {
     currentUserRow?.chat_filter_enabled
   );
 
-  const requestedThread = params.selectedConversationId
-    ? threads.find((t) => t.id === params.selectedConversationId)
-    : undefined;
-  const resolvedAudienceTab: InboxAudienceTab = requestedThread?.isInternalTeamChat
-    ? "STAFF_ADMIN"
-    : params.initialAudienceTab || "CUSTOMERS";
+  let preferredId: string | null = null;
+  const requestedChatId = params.selectedConversationId?.trim() || "";
+  if (requestedChatId) {
+    if (requestedChatId === "__MY_LEADS__") {
+      if (params.initialAudienceTab !== "STAFF_ADMIN") {
+        preferredId = requestedChatId;
+      }
+    } else {
+      const requestedThread = threads.find((t) => t.id === requestedChatId);
+      if (requestedThread) {
+        const tabMismatch = Boolean(
+          params.initialAudienceTab &&
+            !matchesInboxAudienceTab(requestedThread, params.initialAudienceTab)
+        );
+        const filterMismatch = Boolean(
+          params.initialFilter &&
+            !matchesInboxQuickFilter(
+              requestedThread,
+              params.initialFilter,
+              params.userId
+            )
+        );
+        const restrictedMismatch = Boolean(
+          !canUseChatFilters &&
+            !requestedThread.isInternalTeamChat &&
+            !matchesInboxQuickFilter(requestedThread, "MINE", params.userId)
+        );
+        if (!tabMismatch && !filterMismatch && !restrictedMismatch) {
+          preferredId = requestedThread.id;
+        }
+      }
+    }
+  }
+
+  const matchedSelectedThread =
+    preferredId && preferredId !== "__MY_LEADS__"
+      ? threads.find((t) => t.id === preferredId)
+      : undefined;
+  const resolvedAudienceTab: InboxAudienceTab =
+    params.initialAudienceTab ||
+    (matchedSelectedThread?.isInternalTeamChat ? "STAFF_ADMIN" : "CUSTOMERS");
 
   const effectiveInitialFilter =
     resolvedAudienceTab === "STAFF_ADMIN"
@@ -299,20 +335,13 @@ export async function getInitialInboxPayload(params: {
       ? params.initialFilter
       : "MINE";
 
-  const preferredId = pickInitialConversationId({
-    threads,
-    currentUserId: params.userId,
-    selectedConversationId: params.selectedConversationId,
-    initialFilter: effectiveInitialFilter,
-    audienceTab: resolvedAudienceTab,
-  });
+  const explicitlyRequestedChat = Boolean(preferredId);
+  const initialDetail =
+    preferredId && preferredId !== "__MY_LEADS__"
+      ? await getConversationDetailServer(preferredId, explicitlyRequestedChat)
+      : null;
 
-  const explicitlyRequestedChat = Boolean(params.selectedConversationId);
-  const initialDetail = preferredId
-    ? await getConversationDetailServer(preferredId, explicitlyRequestedChat)
-    : null;
-
-  if (preferredId && explicitlyRequestedChat) {
+  if (preferredId && preferredId !== "__MY_LEADS__" && explicitlyRequestedChat) {
     const target = threads.find((t) => t.id === preferredId);
     if (target) target.unreadCount = 0;
   }
