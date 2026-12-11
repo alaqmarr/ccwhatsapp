@@ -467,12 +467,23 @@
   .cc-skeleton {
     background: linear-gradient(
       95deg,
-      #ececec 0%,
-      #f7f7f7 42%,
-      #eeeeee 82%
+      #ebeef0 0%,
+      #f6f8f9 44%,
+      #ebeef0 86%
     );
     background-size: 220% 100%;
-    animation: ccShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation: ccShimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .cc-skeleton-green {
+    background: linear-gradient(
+      95deg,
+      #c2eac0 0%,
+      #dcf8d9 44%,
+      #c2eac0 86%
+    );
+    background-size: 220% 100%;
+    animation: ccShimmer 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
   /* Concentric segmented control (R_outer = R_inner + track padding) */
@@ -823,6 +834,7 @@
   }
 
   .cc-skeleton,
+  .cc-skeleton-green,
   .cc-live-dot::after,
   .cc-progress-indeterminate::after,
   .cc-stream-cursor,

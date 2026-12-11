@@ -243,6 +243,11 @@ export function InboxClient({
 
   const { detail, queryClient } = rt;
   const activeConv = detail?.conversation || null;
+  const selectedThreadSummary = useMemo(
+    () =>
+      selectedId ? rt.threads.find((t) => t.id === selectedId) || null : null,
+    [rt.threads, selectedId]
+  );
   const messages = detail?.messages || [];
 
   const internalNotes = useMemo(
@@ -554,6 +559,7 @@ export function InboxClient({
       <InboxConversationPane
         mobilePane={mobilePane}
         selectedId={selectedId}
+        selectedThreadSummary={selectedThreadSummary}
         detail={detail}
         syncingThread={rt.syncingThread}
         detailError={rt.detailError}

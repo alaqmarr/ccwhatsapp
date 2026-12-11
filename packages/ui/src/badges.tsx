@@ -86,15 +86,17 @@ export function MetricStatCard({
 export function SkeletonBlock({
   className = "",
   delayMs = 0,
+  tone = "neutral",
 }: {
   className?: string;
   delayMs?: number;
+  tone?: "neutral" | "green";
 }) {
   return (
     <div
       aria-hidden="true"
       style={delayMs > 0 ? { animationDelay: `${delayMs}ms` } : undefined}
-      className={`cc-skeleton rounded-md ${className}`}
+      className={`${tone === "green" ? "cc-skeleton-green" : "cc-skeleton"} rounded-md ${className}`}
     />
   );
 }
@@ -197,49 +199,116 @@ export function ChatThreadListSkeleton({
   count?: number;
 }) {
   const total = rows ?? count ?? 6;
+  const nameWidths = ["w-28", "w-36", "w-24", "w-32"];
+  const previewWidths = ["w-44", "w-36", "w-48", "w-32"];
   return (
     <div className="divide-y divide-[#f0f2f5]" aria-busy="true">
-      {Array.from({ length: total }).map((_, idx) => (
-        <div key={idx} className="px-3 py-3 flex items-start gap-3 bg-white">
-          <SkeletonBlock className="w-11 h-11 rounded-full shrink-0" />
-          <div className="flex-1 min-w-0 space-y-2 pt-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <SkeletonBlock className="h-3.5 w-28" />
-              <SkeletonBlock className="h-2.5 w-10" />
-            </div>
-            <SkeletonBlock className="h-3 w-44" />
-            <div className="flex items-center gap-1.5">
-              <SkeletonBlock className="h-4 w-16 rounded" />
-              <SkeletonBlock className="h-4 w-20 rounded" />
+      {Array.from({ length: total }).map((_, idx) => {
+        const delayMs = idx * 45;
+        return (
+          <div key={idx} className="px-3 py-3 flex items-start gap-3 bg-white">
+            <SkeletonBlock className="w-11 h-11 rounded-full shrink-0" delayMs={delayMs} />
+            <div className="flex-1 min-w-0 space-y-2 pt-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <SkeletonBlock
+                  className={`h-3.5 ${nameWidths[idx % nameWidths.length]}`}
+                  delayMs={delayMs + 20}
+                />
+                <SkeletonBlock className="h-2.5 w-10" delayMs={delayMs + 35} />
+              </div>
+              <SkeletonBlock
+                className={`h-3 ${previewWidths[idx % previewWidths.length]}`}
+                delayMs={delayMs + 50}
+              />
+              <div className="flex items-center gap-1.5">
+                <SkeletonBlock className="h-4 w-16 rounded-full" delayMs={delayMs + 65} />
+                <SkeletonBlock className="h-4 w-20 rounded-full" delayMs={delayMs + 80} />
+              </div>
             </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
+const CHAT_BUBBLE_SKELETON_PRESETS: Array<{
+  outbound: boolean;
+  widthClass: string;
+  lines: string[];
+}> = [
+  {
+    outbound: false,
+    widthClass: "w-[220px] max-w-[68%]",
+    lines: ["w-[86%]"],
+  },
+  {
+    outbound: true,
+    widthClass: "w-[300px] max-w-[74%]",
+    lines: ["w-[92%]", "w-[64%]"],
+  },
+  {
+    outbound: false,
+    widthClass: "w-[265px] max-w-[70%]",
+    lines: ["w-[88%]", "w-[52%]"],
+  },
+  {
+    outbound: true,
+    widthClass: "w-[330px] max-w-[76%]",
+    lines: ["w-[94%]", "w-[84%]", "w-[46%]"],
+  },
+  {
+    outbound: false,
+    widthClass: "w-[185px] max-w-[60%]",
+    lines: ["w-[78%]"],
+  },
+];
+
 export function ChatMessagesSkeleton({ bubbles = 5 }: { bubbles?: number }) {
+  const count = Math.max(1, Math.min(bubbles, CHAT_BUBBLE_SKELETON_PRESETS.length));
+  const items = CHAT_BUBBLE_SKELETON_PRESETS.slice(0, count);
   return (
-    <div className="space-y-3 py-2" aria-busy="true">
-      {Array.from({ length: bubbles }).map((_, idx) => {
-        const outbound = idx % 2 === 1;
+    <div
+      className="w-full h-full flex flex-col justify-end px-4 sm:px-7 lg:px-10 py-5 gap-2.5 select-none"
+      aria-busy="true"
+    >
+      <div className="flex justify-center pb-1.5">
+        <div className="h-6 w-20 rounded-full bg-white/85 border border-black/[0.05] shadow-[0_1px_1px_rgba(11,20,26,0.06)] flex items-center justify-center">
+          <SkeletonBlock className="h-2 w-10 rounded-full" />
+        </div>
+      </div>
+      {items.map((preset, idx) => {
+        const delayMs = idx * 75;
+        const tone = preset.outbound ? "green" : "neutral";
         return (
           <div
             key={idx}
-            className={`flex ${outbound ? "justify-end" : "justify-start"}`}
+            className={`flex ${preset.outbound ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`w-[62%] max-w-md rounded-lg p-3 shadow-2xs space-y-2 ${
-                outbound ? "bg-[#d9fdd3]/80" : "bg-white/95"
+              className={`${preset.widthClass} px-3.5 py-2.5 shadow-[0_1px_1px_rgba(11,20,26,0.06)] space-y-2 ${
+                preset.outbound
+                  ? "bg-[#d9fdd3]/92 border border-[#008069]/[0.08] rounded-2xl rounded-tr-xs"
+                  : "bg-white/95 border border-black/[0.05] rounded-2xl rounded-tl-xs"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <SkeletonBlock className="h-2.5 w-20" />
-                <SkeletonBlock className="h-2.5 w-12" />
+              <div className="space-y-1.5">
+                {preset.lines.map((lineWidth, lIdx) => (
+                  <SkeletonBlock
+                    key={lIdx}
+                    tone={tone}
+                    delayMs={delayMs + lIdx * 35}
+                    className={`h-2.5 rounded-full ${lineWidth}`}
+                  />
+                ))}
               </div>
-              <SkeletonBlock className="h-3 w-full" />
-              <SkeletonBlock className="h-3 w-2/3" />
+              <div className="flex justify-end pt-0.5">
+                <SkeletonBlock
+                  tone={tone}
+                  delayMs={delayMs + preset.lines.length * 35}
+                  className={`h-2 rounded-full ${preset.outbound ? "w-11" : "w-9"}`}
+                />
+              </div>
             </div>
           </div>
         );

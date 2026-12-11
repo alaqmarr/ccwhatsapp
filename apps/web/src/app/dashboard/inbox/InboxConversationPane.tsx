@@ -6,11 +6,13 @@ import type {
   StaffTaskScheduledAction,
   StaffTaskScheduledAttachment,
 } from "@cc/database";
-import { ChevronDown, ChevronUp, Search, Upload, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Search, Upload, X } from "lucide-react";
 import {
+  AiThinkingOrb,
   CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE,
   ChatMessagesSkeleton,
   ElementErrorState,
+  SkeletonBlock,
   UploadCard,
   WhatsAppLogoIcon,
 } from "@cc/ui";
@@ -28,6 +30,7 @@ import type {
   ApprovedTemplateOption,
   ChatMessage,
   ConversationDetailBundle,
+  ConversationSummary,
   QuotedMessageRef,
   StaffOption,
   TeamMemberPhotoEntry,
@@ -42,6 +45,7 @@ import {
   SUPPORTED_INBOX_LANGUAGES,
   detectClientNonEnglishHint,
   extractNoteAttachments,
+  getInitials,
   isValidEnglishTranslation,
   needsVoiceTranscriptUpgrade,
   normalizeTranslationTextKey,
@@ -57,6 +61,7 @@ import { inboxKeys } from "@/lib/inbox-queries";
 export function InboxConversationPane({
   mobilePane,
   selectedId,
+  selectedThreadSummary,
   detail,
   syncingThread,
   detailError,
@@ -192,6 +197,7 @@ export function InboxConversationPane({
   ) => Promise<boolean | void>;
   mobilePane: InboxMobilePane;
   selectedId: string | null;
+  selectedThreadSummary?: ConversationSummary | null;
   detail: ConversationDetailBundle | null;
   syncingThread: boolean;
   detailError: string;
@@ -1287,41 +1293,113 @@ export function InboxConversationPane({
         </div>
       )}
       {!detail || !activeConv ? (
-        <div
-          style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
-          className="flex-1 flex flex-col justify-center overflow-y-auto"
-        >
-          {selectedId && syncingThread ? (
-            <ChatMessagesSkeleton />
-          ) : selectedId && detailError ? (
-            <div className="p-8 max-w-md mx-auto w-full">
-              <ElementErrorState
-                title="Could not load chat messages"
-                message={detailError}
-                onRetry={() => void fetchAndCacheDetail(selectedId, true)}
-                retrying={syncingThread}
-              />
-            </div>
-          ) : (
-            emptyChatSlot ?? (
-              <div className="p-8 text-center flex justify-center">
-                <div className="bg-white/95 border border-[#d1d7db] rounded-xl p-6 max-w-sm shadow-xs space-y-2.5">
-                  <div className="mx-auto w-12 h-12 rounded-full bg-[#e7fce3] flex items-center justify-center text-[#00a884]">
-                    <WhatsAppLogoIcon size={24} />
-                  </div>
-                  <h2 className="font-display text-lg font-bold tracking-tight text-[#111b21]">
-                    Classic Concepts WhatsApp Desk
-                  </h2>
-                  <p className="text-[13px] leading-relaxed text-[#54656f]">
-                    Select any customer chat on the left. New enquiries are
-                    handled automatically by ACRIO first and connected to Sales
-                    Team whenever human help is needed.
-                  </p>
-                </div>
+        selectedId && syncingThread ? (
+          <>
+            <header className="h-[60px] px-3 sm:px-4 cc-chrome-glass border-b border-[#d1d7db] flex items-center justify-between gap-2.5 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                {selectedThreadSummary ? (
+                  <>
+                    {selectedThreadSummary.assignedStaffId === "ACRIO" &&
+                    selectedThreadSummary.status !== "RESOLVED" ? (
+                      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#e8f5f0] border border-[#008069]/25 flex items-center justify-center shrink-0">
+                        <AiThinkingOrb
+                          state="breathing"
+                          size={32}
+                          theme="light"
+                          paused
+                          label="Handled by ACRIO AI"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#dfe5e7] text-[#3b4a54] flex items-center justify-center text-xs font-semibold shrink-0">
+                        {getInitials(selectedThreadSummary.customerName)}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-display text-[15px] sm:text-[16px] font-semibold tracking-tight text-[#111b21] truncate">
+                        {selectedThreadSummary.customerName}
+                      </h2>
+                      <div className="flex items-center gap-1.5 text-[11.5px] text-[#54656f] truncate">
+                        <span className="truncate">
+                          {selectedThreadSummary.customerPhone}
+                        </span>
+                        <span className="text-[#d1d7db]">•</span>
+                        <span className="inline-flex items-center gap-1 text-[#008069] font-medium shrink-0">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          Loading messages...
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <SkeletonBlock className="w-9 h-9 sm:w-10 sm:h-10 rounded-full shrink-0" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <SkeletonBlock className="h-3.5 w-36 rounded-full" />
+                      <SkeletonBlock className="h-2.5 w-48 rounded-full" delayMs={60} />
+                    </div>
+                  </>
+                )}
               </div>
-            )
-          )}
-        </div>
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                <SkeletonBlock className="h-7 w-20 rounded-md" />
+                <SkeletonBlock className="h-7 w-7 rounded-full" delayMs={60} />
+              </div>
+            </header>
+
+            <div
+              style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
+              className="flex-1 min-h-0 overflow-hidden"
+            >
+              <ChatMessagesSkeleton />
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="px-3 sm:px-4 py-2.5 bg-[#f0f2f5] border-t border-[#d1d7db] flex items-center gap-2.5 shrink-0"
+            >
+              <SkeletonBlock className="w-8 h-8 rounded-full shrink-0" />
+              <div className="flex-1 h-[42px] rounded-xl bg-white/90 border border-[#d1d7db]/80 px-3.5 flex items-center">
+                <SkeletonBlock className="h-2.5 w-40 rounded-full" />
+              </div>
+              <SkeletonBlock className="w-9 h-9 rounded-full shrink-0" delayMs={60} />
+            </div>
+          </>
+        ) : (
+          <div
+            style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
+            className="flex-1 flex flex-col justify-center overflow-y-auto"
+          >
+            {selectedId && detailError ? (
+              <div className="p-8 max-w-md mx-auto w-full">
+                <ElementErrorState
+                  title="Could not load chat messages"
+                  message={detailError}
+                  onRetry={() => void fetchAndCacheDetail(selectedId, true)}
+                  retrying={syncingThread}
+                />
+              </div>
+            ) : (
+              emptyChatSlot ?? (
+                <div className="p-8 text-center flex justify-center">
+                  <div className="bg-white/95 border border-[#d1d7db] rounded-xl p-6 max-w-sm shadow-xs space-y-2.5">
+                    <div className="mx-auto w-12 h-12 rounded-full bg-[#e7fce3] flex items-center justify-center text-[#00a884]">
+                      <WhatsAppLogoIcon size={24} />
+                    </div>
+                    <h2 className="font-display text-lg font-bold tracking-tight text-[#111b21]">
+                      Classic Concepts WhatsApp Desk
+                    </h2>
+                    <p className="text-[13px] leading-relaxed text-[#54656f]">
+                      Select any customer chat on the left. New enquiries are
+                      handled automatically by ACRIO first and connected to Sales
+                      Team whenever human help is needed.
+                    </p>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        )
       ) : (
         <>
           <InboxChatHeader
