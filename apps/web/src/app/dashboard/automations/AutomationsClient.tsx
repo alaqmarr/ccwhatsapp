@@ -18,6 +18,11 @@ import {
 import { AutomationSimulatorCard } from "./AutomationSimulatorCard";
 import { AutomationRuleCard } from "./AutomationRuleCard";
 import { AutomationRuleBuilderPanel } from "./AutomationRuleBuilderPanel";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 
 export function AutomationsClient({
   initialData,
@@ -72,6 +77,9 @@ export function AutomationsClient({
   const [simFirstContact, setSimFirstContact] = useState<boolean>(false);
   const [simLoading, setSimLoading] = useState<boolean>(false);
   const [simResult, setSimResult] = useState<DryRunResult | null>(null);
+  const autoUrlHydratedRef = useRef(false);
+  const autoFromPopstateRef = useRef(false);
+  const pendingEditRuleRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -120,6 +128,48 @@ export function AutomationsClient({
       void loadRules();
     }
   }, [initialData, loadRules]);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const editId = sp.get("edit")?.trim();
+    if (editId) pendingEditRuleRef.current = editId;
+    autoUrlHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const editId = pendingEditRuleRef.current;
+    if (!editId) return;
+    const match = rules.find((r) => r.id === editId);
+    if (match) {
+      pendingEditRuleRef.current = null;
+      startEditRule(match);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rules]);
+
+  usePopstateSync((params) => {
+    autoFromPopstateRef.current = true;
+    const editId = params.get("edit")?.trim() || null;
+    if (editId) {
+      const match = rules.find((r) => r.id === editId);
+      if (match) startEditRule(match);
+    } else {
+      pendingEditRuleRef.current = null;
+      resetForm();
+    }
+    setTimeout(() => {
+      autoFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!autoUrlHydratedRef.current || autoFromPopstateRef.current) return;
+    if (pendingEditRuleRef.current) return;
+    syncUrlParams(
+      { edit: editingRuleId || null },
+      editingRuleId ? "push" : "replace"
+    );
+  }, [editingRuleId]);
 
   function resetForm() {
     setEditingRuleId(null);

@@ -25,6 +25,11 @@ import type {
   DevPricingPayload,
   StaffMemberRecord,
 } from "./dev-types";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 
 const DevProfitTab = dynamic(() => import("./DevProfitTab"), {
   loading: () => <StatCardsSkeleton count={4} />,
@@ -47,6 +52,40 @@ export function DevClient({
     "profit"
   );
   const [range, setRange] = useState<string>("30d");
+  const devUrlHydratedRef = useRef(false);
+  const devFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const t = sp.get("tab")?.trim();
+    if (t === "profit" || t === "devs" || t === "backups") {
+      setActiveTab(t);
+    }
+    const r = sp.get("range")?.trim();
+    if (r) setRange(r);
+    devUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    devFromPopstateRef.current = true;
+    const t = params.get("tab")?.trim();
+    setActiveTab(t === "devs" || t === "backups" ? t : "profit");
+    setRange(params.get("range")?.trim() || "30d");
+    setTimeout(() => {
+      devFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!devUrlHydratedRef.current || devFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        tab: activeTab !== "profit" ? activeTab : null,
+        range: range !== "30d" ? range : null,
+      },
+      "push"
+    );
+  }, [activeTab, range]);
 
   const [pricing, setPricing] = useState<DevPricingPayload | null>(
     initialData?.pricing ?? null

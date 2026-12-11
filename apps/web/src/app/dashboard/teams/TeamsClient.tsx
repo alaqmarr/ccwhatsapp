@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
+import { useUrlParamState } from "@/lib/url-state";
 import dynamic from "next/dynamic";
 import {
   ArrowRight,
@@ -68,6 +69,34 @@ export function TeamsClient({
   const [showAiPanel, setShowAiPanel] = useState<boolean>(false);
   const [aiKeyInput, setAiKeyInput] = useState<string>("");
   const [showNewTeamModal, setShowNewTeamModal] = useState<boolean>(false);
+
+  const validTeamsTab = (v: string | null): TeamsViewTab | null => {
+    const up = (v || "").toUpperCase();
+    return up === "TEAMS" || up === "EMAILS" || up === "BRIDGES"
+      ? (up as TeamsViewTab)
+      : null;
+  };
+  useUrlParamState(
+    "tab",
+    activeView === "TEAMS" ? null : activeView,
+    useCallback((next) => setActiveView(validTeamsTab(next) ?? "TEAMS"), []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
+
+  const activeTeamsModal: string | null = showNewTeamModal
+    ? "new_team"
+    : showAiPanel
+    ? "ai"
+    : null;
+  useUrlParamState(
+    "modal",
+    activeTeamsModal,
+    useCallback((next) => {
+      setShowNewTeamModal(next === "new_team");
+      setShowAiPanel(next === "ai");
+    }, []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
 
   const totalOnlineResponders = ws.activeStaff.length;
 

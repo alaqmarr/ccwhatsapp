@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Download, RefreshCw } from "lucide-react";
@@ -62,6 +67,52 @@ export function AnalyticsClient({
 
   const [logSearch, setLogSearch] = useState<string>("");
   const [outcomeFilter, setOutcomeFilter] = useState<string>("ALL");
+  const analyticsUrlHydratedRef = useRef(false);
+  const analyticsFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const r = (sp.get("range") || "").toLowerCase();
+    if (r === "24h" || r === "7d" || r === "30d" || r === "all") {
+      setRange(r as AnalyticsRange);
+    }
+    const tm = sp.get("team");
+    if (tm && tm.trim()) setTeamFilter(tm.trim());
+    const oc = sp.get("outcome");
+    if (oc && oc.trim()) setOutcomeFilter(oc.trim());
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) setLogSearch(qParam);
+    analyticsUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    analyticsFromPopstateRef.current = true;
+    const r = (params.get("range") || "").toLowerCase();
+    setRange(
+      r === "24h" || r === "7d" || r === "30d" || r === "all"
+        ? (r as AnalyticsRange)
+        : "30d"
+    );
+    setTeamFilter(params.get("team")?.trim() || "ALL");
+    setOutcomeFilter(params.get("outcome")?.trim() || "ALL");
+    setLogSearch(params.get("q") || "");
+    setTimeout(() => {
+      analyticsFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!analyticsUrlHydratedRef.current || analyticsFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        range: range !== "30d" ? range : null,
+        team: teamFilter !== "ALL" ? teamFilter : null,
+        outcome: outcomeFilter !== "ALL" ? outcomeFilter : null,
+        q: logSearch.trim() || null,
+      },
+      "replace"
+    );
+  }, [range, teamFilter, outcomeFilter, logSearch]);
 
   const analyticsQuery = useQuery<AnalyticsResponse, Error>({
     queryKey: dashboardKeys.analytics(range, teamFilter),

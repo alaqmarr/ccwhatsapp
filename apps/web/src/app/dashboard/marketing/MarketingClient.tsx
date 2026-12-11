@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
+import { useUrlParamState } from "@/lib/url-state";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { FileText, RefreshCw, ShieldCheck, SlidersHorizontal } from "lucide-react";
@@ -36,6 +37,13 @@ export function MarketingClient({
 }) {
   const ws = useMarketingWorkspace(initialData);
   const [showSafetyPanel, setShowSafetyPanel] = useState<boolean>(false);
+
+  useUrlParamState(
+    "panel",
+    showSafetyPanel ? "safety" : null,
+    useCallback((next) => setShowSafetyPanel(next === "safety"), []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
 
   async function onSubmitSafety(e: React.FormEvent) {
     const ok = await ws.handleSaveSafetySettings(e);

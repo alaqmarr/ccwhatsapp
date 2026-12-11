@@ -22,6 +22,11 @@ import {
 import { AiLogsKpiStrip } from "./AiLogsKpiStrip";
 import { AiLogsFiltersBar } from "./AiLogsFiltersBar";
 import { AiLogEntryCard } from "./AiLogEntryCard";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 
 const AiLogDetailModal = dynamic(() => import("./AiLogDetailModal"), {
   ssr: false,
@@ -48,6 +53,9 @@ export function AiLogsClient({
   );
   const invalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logsUrlHydratedRef = useRef(false);
+  const logsFromPopstateRef = useRef(false);
+  const pendingInspectLogIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -130,6 +138,75 @@ export function AiLogsClient({
 
   const data = logsQuery.data ?? null;
   const entries = Array.isArray(data?.entries) ? data.entries : [];
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    if (sp.get("view") === "raw") setViewMode("raw");
+    const wsParam = sp.get("website")?.trim();
+    if (wsParam) setWebsiteFilter(wsParam);
+    const outParam = sp.get("outcome")?.trim();
+    if (outParam) setOutcomeFilter(outParam);
+    const cacheParam = sp.get("cache")?.trim();
+    if (cacheParam) setCacheFilter(cacheParam);
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) setSearchQuery(qParam);
+    const logId = sp.get("log")?.trim();
+    if (logId) pendingInspectLogIdRef.current = logId;
+    logsUrlHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const logId = pendingInspectLogIdRef.current;
+    if (!logId || entries.length === 0) return;
+    const match = entries.find((e) => e.id === logId);
+    if (match) {
+      pendingInspectLogIdRef.current = null;
+      setInspectedEntry(match);
+    }
+  }, [entries]);
+
+  usePopstateSync((params) => {
+    logsFromPopstateRef.current = true;
+    setViewMode(params.get("view") === "raw" ? "raw" : "structured");
+    setWebsiteFilter(params.get("website")?.trim() || "ALL");
+    setOutcomeFilter(params.get("outcome")?.trim() || "ALL");
+    setCacheFilter(params.get("cache")?.trim() || "ALL");
+    setSearchQuery(params.get("q") || "");
+    const logId = params.get("log")?.trim() || null;
+    if (logId) {
+      const match = entries.find((e) => e.id === logId) || null;
+      setInspectedEntry(match);
+    } else {
+      pendingInspectLogIdRef.current = null;
+      setInspectedEntry(null);
+    }
+    setTimeout(() => {
+      logsFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!logsUrlHydratedRef.current || logsFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        view: viewMode === "raw" ? "raw" : null,
+        website: websiteFilter !== "ALL" ? websiteFilter : null,
+        outcome: outcomeFilter !== "ALL" ? outcomeFilter : null,
+        cache: cacheFilter !== "ALL" ? cacheFilter : null,
+        q: searchQuery.trim() || null,
+      },
+      "replace"
+    );
+  }, [viewMode, websiteFilter, outcomeFilter, cacheFilter, searchQuery]);
+
+  useEffect(() => {
+    if (!logsUrlHydratedRef.current || logsFromPopstateRef.current) return;
+    if (pendingInspectLogIdRef.current) return;
+    syncUrlParams(
+      { log: inspectedEntry?.id || null },
+      inspectedEntry ? "push" : "replace"
+    );
+  }, [inspectedEntry]);
   const fullRawFile = rawQuery.data ?? "";
   const loading = logsQuery.isLoading && !data;
   const refreshing = logsQuery.isFetching || rawQuery.isFetching;

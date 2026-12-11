@@ -12,6 +12,12 @@ import {
   type CallQueueQueryData,
 } from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+  useUrlParamState,
+} from "@/lib/url-state";
 import type {
   AssignmentMode,
   CallDispatchItem,
@@ -88,6 +94,53 @@ export function CallQueueClient({
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(CALL_QUEUE_PAGE_SIZE);
+  const cqUrlHydratedRef = useRef(false);
+  const cqFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const t = (sp.get("tab") || "").toUpperCase();
+    if (t === "ALL" || t === "MINE" || t === "POOL" || t === "ACTIVE" || t === "RESOLVED") {
+      setTab(t);
+    }
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) {
+      setSearch(qParam);
+    }
+    cqUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    cqFromPopstateRef.current = true;
+    const t = (params.get("tab") || "").toUpperCase();
+    setTab(
+      t === "ALL" || t === "MINE" || t === "POOL" || t === "ACTIVE" || t === "RESOLVED"
+        ? t
+        : "ACTIVE"
+    );
+    setSearch(params.get("q") || "");
+    setTimeout(() => {
+      cqFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!cqUrlHydratedRef.current || cqFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        tab: tab !== "ACTIVE" ? tab : null,
+        q: search.trim() || null,
+      },
+      "replace"
+    );
+  }, [tab, search]);
+
+  useUrlParamState(
+    "modal",
+    showIntake ? "intake" : null,
+    useCallback((next) => setShowIntake(next === "intake"), []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
 
   const notify = useCallback((msg: string) => {
     setToast(msg);

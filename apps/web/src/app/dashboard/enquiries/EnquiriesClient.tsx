@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, RefreshCw } from "lucide-react";
@@ -12,6 +12,11 @@ import {
 } from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { EnquiriesKpiAndFilters } from "./EnquiriesKpiAndFilters";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 import { EnquiriesListPane } from "./EnquiriesListPane";
 import type {
   EcosystemEnquiry,
@@ -79,6 +84,63 @@ export function EnquiriesClient({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialData?.enquiries?.[0]?.id ?? null
   );
+  const enqUrlHydratedRef = useRef(false);
+  const enqFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const br = (sp.get("brand") || "").toUpperCase();
+    if (br === "CLASSIC_CONCEPTS" || br === "CLASSIC_EDGE_53") {
+      setBrandFilter(br);
+    }
+    const st = sp.get("status");
+    if (st === "New" || st === "Replied") {
+      setStatusFilter(st);
+    }
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) {
+      setSearchQuery(qParam);
+    }
+    const enqId = sp.get("enquiry");
+    if (enqId && enqId.trim()) {
+      setSelectedId(enqId.trim());
+    }
+    if (sp.get("pane") === "detail") {
+      setMobileShowDetail(true);
+    }
+    enqUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    enqFromPopstateRef.current = true;
+    const br = (params.get("brand") || "").toUpperCase();
+    setBrandFilter(
+      br === "CLASSIC_CONCEPTS" || br === "CLASSIC_EDGE_53" ? br : "ALL"
+    );
+    const st = params.get("status");
+    setStatusFilter(st === "New" || st === "Replied" ? st : "ALL");
+    setSearchQuery(params.get("q") || "");
+    const enqId = params.get("enquiry")?.trim();
+    if (enqId) {
+      setSelectedId(enqId);
+    }
+    setMobileShowDetail(params.get("pane") === "detail");
+    setTimeout(() => {
+      enqFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!enqUrlHydratedRef.current || enqFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        brand: brandFilter !== "ALL" ? brandFilter : null,
+        status: statusFilter !== "ALL" ? statusFilter : null,
+        q: searchQuery.trim() || null,
+      },
+      "replace"
+    );
+  }, [brandFilter, statusFilter, searchQuery]);
 
   const [replyText, setReplyText] = useState("");
   const [pendingAiDraft, setPendingAiDraft] = useState<string | null>(null);
@@ -396,13 +458,26 @@ export function EnquiriesClient({
           onSelectEnquiry={(id) => {
             setSelectedId(id);
             setMobileShowDetail(true);
+            syncUrlParams(
+              {
+                enquiry: id,
+                pane:
+                  typeof window !== "undefined" && window.innerWidth < 1024
+                    ? "detail"
+                    : null,
+              },
+              "push"
+            );
           }}
         />
 
         <EnquiryDetailPane
           selectedEnquiry={selectedEnquiry}
           mobileVisible={mobileShowDetail}
-          onMobileBack={() => setMobileShowDetail(false)}
+          onMobileBack={() => {
+            setMobileShowDetail(false);
+            syncUrlParams({ pane: null }, "replace");
+          }}
           replyText={replyText}
           setReplyText={setReplyText}
           pendingAiDraft={pendingAiDraft}

@@ -14,6 +14,7 @@ import {
   type StaffAccountItem,
   type StatusFilter,
 } from "./ApprovalsDirectoryTable";
+import { useUrlParamState } from "@/lib/url-state";
 
 export function ApprovalsClient({
   initialData,
@@ -41,6 +42,23 @@ export function ApprovalsClient({
     return next;
   });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+
+  const validApprovalStatus = (v: string | null): StatusFilter | null => {
+    const up = (v || "").toUpperCase();
+    return up === "ALL" ||
+      up === "PENDING" ||
+      up === "ACTIVE" ||
+      up === "REJECTED" ||
+      up === "SUSPENDED"
+      ? (up as StatusFilter)
+      : null;
+  };
+  useUrlParamState(
+    "status",
+    statusFilter === "ALL" ? null : statusFilter,
+    useCallback((next) => setStatusFilter(validApprovalStatus(next) ?? "ALL"), []),
+    { mode: "replace", closeMode: "replace", skipInitialSync: true }
+  );
   const [busyId, setBusyId] = useState<string>("");
   const [banner, setBanner] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");

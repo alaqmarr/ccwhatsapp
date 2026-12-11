@@ -14,6 +14,11 @@ import {
 } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
+import {
   ORDER_TRACKING_STAGES,
   normalizeTrackingStageKey,
   toDateInputValue,
@@ -78,6 +83,9 @@ export function TrackingClient({
   const [formError, setFormError] = useState<string>("");
   const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trkUrlHydratedRef = useRef(false);
+  const trkFromPopstateRef = useRef(false);
+  const pendingEditOrderRef = useRef<string | null>(null);
 
   const showToast = useCallback(
     (msg: string, variant: "success" | "error" = "success") => {
@@ -183,6 +191,77 @@ export function TrackingClient({
     setShowCreateForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) setQuery(qParam);
+    const br = (sp.get("brand") || "").toUpperCase();
+    if (br === "CLASSIC_CONCEPTS" || br === "CLASSIC_EDGE_53") {
+      setBrandFilter(br);
+    }
+    const st = sp.get("stage");
+    if (st && st.trim()) setStageFilter(st.trim());
+    const editId = sp.get("edit")?.trim();
+    if (editId) {
+      pendingEditOrderRef.current = editId;
+    }
+    trkUrlHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const editId = pendingEditOrderRef.current;
+    if (!editId) return;
+    const match = rows.find((r) => (r.orderno || r.orderId) === editId);
+    if (match) {
+      pendingEditOrderRef.current = null;
+      startEdit(match);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  usePopstateSync((params) => {
+    trkFromPopstateRef.current = true;
+    setQuery(params.get("q") || "");
+    const br = (params.get("brand") || "").toUpperCase();
+    setBrandFilter(
+      br === "CLASSIC_CONCEPTS" || br === "CLASSIC_EDGE_53" ? br : "ALL"
+    );
+    setStageFilter(params.get("stage")?.trim() || "ALL");
+    const editId = params.get("edit")?.trim() || null;
+    if (editId) {
+      const match = rows.find((r) => (r.orderno || r.orderId) === editId);
+      if (match) startEdit(match);
+    } else {
+      pendingEditOrderRef.current = null;
+      resetForm();
+      setShowCreateForm(false);
+    }
+    setTimeout(() => {
+      trkFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        q: query.trim() || null,
+        brand: brandFilter !== "ALL" ? brandFilter : null,
+        stage: stageFilter !== "ALL" ? stageFilter : null,
+      },
+      "replace"
+    );
+  }, [query, brandFilter, stageFilter]);
+
+  useEffect(() => {
+    if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
+    if (pendingEditOrderRef.current) return;
+    syncUrlParams(
+      { edit: editingOrderId || null },
+      editingOrderId ? "push" : "replace"
+    );
+  }, [editingOrderId]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();

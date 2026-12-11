@@ -13,6 +13,7 @@ import { DashboardEnquiriesAndTeam } from "./components/DashboardEnquiriesAndTea
 import { DashboardRightRail } from "./components/DashboardRightRail";
 import { useDashboardQuery } from "./components/useDashboardQuery";
 import { ago, type DashboardData, type LeadTabKey } from "./components/types";
+import { useUrlParamState } from "@/lib/url-state";
 
 export function DashboardClient({
   initialData,
@@ -29,6 +30,21 @@ export function DashboardClient({
     return "RECENT";
   });
   const [didAutoSelectTab, setDidAutoSelectTab] = useState(Boolean(initialData));
+
+  const validLeadTab = (v: string | null): LeadTabKey | null => {
+    const up = (v || "").toUpperCase();
+    return up === "ALL" || up === "MINE" || up === "RECENT" ? up : null;
+  };
+  useUrlParamState(
+    "tab",
+    leadTab === "ALL" ? null : leadTab,
+    (next) => {
+      const parsed = validLeadTab(next);
+      setLeadTab(parsed ?? "ALL");
+      setDidAutoSelectTab(true);
+    },
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
   const [busyCb, setBusyCb] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [busyNotif, setBusyNotif] = useState(false);

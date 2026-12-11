@@ -3,6 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -131,6 +136,8 @@ export function JustdialClient({
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
+  const jdUrlHydratedRef = useRef(false);
+  const jdFromPopstateRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const canDeleteLead =
@@ -205,6 +212,67 @@ export function JustdialClient({
     setNotesDraft(selectedLead?.notes || "");
     setConfirmDeleteId(null);
   }, [selectedLead?.id, selectedLead?.notes]);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const st = sp.get("status");
+    if (
+      st === "New" ||
+      st === "Contacted" ||
+      st === "Quoted" ||
+      st === "Converted" ||
+      st === "Closed"
+    ) {
+      setStatusFilter(st);
+    }
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) {
+      setSearchQuery(qParam);
+    }
+    if (sp.get("dnd") === "1") {
+      setDndOnly(true);
+    }
+    if (sp.get("pane") === "detail") {
+      setMobileShowDetail(true);
+    }
+    jdUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    jdFromPopstateRef.current = true;
+    const st = params.get("status");
+    setStatusFilter(
+      st === "New" ||
+        st === "Contacted" ||
+        st === "Quoted" ||
+        st === "Converted" ||
+        st === "Closed"
+        ? st
+        : "ALL"
+    );
+    setDndOnly(params.get("dnd") === "1");
+    setSearchQuery(params.get("q") || "");
+    const leadId = params.get("lead")?.trim();
+    if (leadId) {
+      setSelectedId(leadId);
+    }
+    setMobileShowDetail(params.get("pane") === "detail");
+    setTimeout(() => {
+      jdFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!jdUrlHydratedRef.current || jdFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        status: statusFilter !== "ALL" ? statusFilter : null,
+        dnd: dndOnly ? "1" : null,
+        q: searchQuery.trim() || null,
+      },
+      "replace"
+    );
+  }, [statusFilter, dndOnly, searchQuery]);
 
   useEffect(() => {
     if (requestedLeadId && leads.some((l) => l.id === requestedLeadId)) {
@@ -573,6 +641,16 @@ export function JustdialClient({
                     onClick={() => {
                       setSelectedId(lead.id);
                       setMobileShowDetail(true);
+                      syncUrlParams(
+                        {
+                          lead: lead.id,
+                          pane:
+                            typeof window !== "undefined" && window.innerWidth < 1024
+                              ? "detail"
+                              : null,
+                        },
+                        "push"
+                      );
                     }}
                     className={`w-full text-left p-4 transition-colors block cursor-pointer ${
                       isSelected
@@ -653,7 +731,10 @@ export function JustdialClient({
           <div className="lg:hidden px-4 py-3 border-b border-neutral-200 bg-neutral-50 flex items-center">
             <button
               type="button"
-              onClick={() => setMobileShowDetail(false)}
+              onClick={() => {
+                setMobileShowDetail(false);
+                syncUrlParams({ pane: null }, "replace");
+              }}
               className="cc-btn cc-btn-secondary min-h-[44px] text-xs font-semibold cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />

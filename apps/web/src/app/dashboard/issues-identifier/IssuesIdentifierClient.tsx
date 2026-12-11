@@ -15,6 +15,11 @@ import { IssuesSiteHealthCards } from "./IssuesSiteHealthCards";
 import { IssuesSystemHealthPanel, type IssuesAutoFixType } from "./IssuesSystemHealthPanel";
 import { IssuesAcrioConsole } from "./IssuesAcrioConsole";
 import { IssuesFindingsList } from "./IssuesFindingsList";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 
 export function IssuesIdentifierClient({
   initialData,
@@ -39,6 +44,45 @@ export function IssuesIdentifierClient({
   const [siteFilter, setSiteFilter] = useState<string>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const issUrlHydratedRef = useRef(false);
+  const issFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const sev = sp.get("severity")?.trim();
+    if (sev) setSeverityFilter(sev);
+    const st = sp.get("site")?.trim();
+    if (st) setSiteFilter(st);
+    const cat = sp.get("category")?.trim();
+    if (cat) setCategoryFilter(cat);
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) setSearchQuery(qParam);
+    issUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    issFromPopstateRef.current = true;
+    setSeverityFilter(params.get("severity")?.trim() || "ALL");
+    setSiteFilter(params.get("site")?.trim() || "ALL");
+    setCategoryFilter(params.get("category")?.trim() || "ALL");
+    setSearchQuery(params.get("q") || "");
+    setTimeout(() => {
+      issFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!issUrlHydratedRef.current || issFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        severity: severityFilter !== "ALL" ? severityFilter : null,
+        site: siteFilter !== "ALL" ? siteFilter : null,
+        category: categoryFilter !== "ALL" ? categoryFilter : null,
+        q: searchQuery.trim() || null,
+      },
+      "replace"
+    );
+  }, [severityFilter, siteFilter, categoryFilter, searchQuery]);
 
   useEffect(() => {
     return () => {

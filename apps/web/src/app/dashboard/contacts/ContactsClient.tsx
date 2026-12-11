@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
+import { useUrlParamState } from "@/lib/url-state";
 import dynamic from "next/dynamic";
 import {
   BookOpen,
@@ -56,6 +57,29 @@ export function ContactsClient({
   const [showBroadcastListModal, setShowBroadcastListModal] =
     useState<boolean>(false);
   const [showMobileFilters, setShowMobileFilters] = useState<boolean>(false);
+
+  const activeContactsModal: string | null = showAddModal
+    ? "add"
+    : showImportModal
+    ? "import"
+    : showBroadcastListModal
+    ? "groups"
+    : showMobileFilters
+    ? "filters"
+    : null;
+
+  const restoreContactsModal = useCallback((next: string | null) => {
+    setShowAddModal(next === "add");
+    setShowImportModal(next === "import");
+    setShowBroadcastListModal(next === "groups");
+    setShowMobileFilters(next === "filters");
+  }, []);
+
+  useUrlParamState("modal", activeContactsModal, restoreContactsModal, {
+    mode: "push",
+    closeMode: "replace",
+    skipInitialSync: true,
+  });
 
   const activeSidebarFiltersCount = [
     ws.optInFilter !== "ALL",

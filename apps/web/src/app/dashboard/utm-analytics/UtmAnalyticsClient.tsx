@@ -33,6 +33,11 @@ import { UtmProductsAndLinks } from "./UtmProductsAndLinks";
 import { UtmAudienceTech } from "./UtmAudienceTech";
 import { UtmLiveEventsTable } from "./UtmLiveEventsTable";
 import { UtmLinkBuilderPanel } from "./UtmLinkBuilderPanel";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
   SHORTLINK_CLICK: "Shortlink Click",
@@ -79,6 +84,97 @@ export function UtmAnalyticsClient({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const skippedInitialFetchRef = useRef<boolean>(true);
+  const utmUrlHydratedRef = useRef<boolean>(false);
+  const utmFromPopstateRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const t = (sp.get("tab") || "").toUpperCase();
+    if (
+      t === "OVERVIEW" ||
+      t === "CAMPAIGNS" ||
+      t === "PRODUCTS_LINKS" ||
+      t === "AUDIENCE" ||
+      t === "EVENTS" ||
+      t === "BUILDER"
+    ) {
+      setActiveTab(t);
+    }
+    const r = sp.get("range")?.trim();
+    if (r) setRange(r as UtmRangeOption);
+    const b = sp.get("brand")?.trim();
+    if (b) setBrand(b as UtmBrandFilter);
+    if (sp.get("bots") === "1") setIncludeBots(true);
+    if (sp.get("source")) setSource(sp.get("source") || "");
+    if (sp.get("medium")) setMedium(sp.get("medium") || "");
+    if (sp.get("campaign")) setCampaign(sp.get("campaign") || "");
+    if (sp.get("channel")) setChannel(sp.get("channel") || "");
+    if (sp.get("device")) setDevice(sp.get("device") || "");
+    if (sp.get("eventType")) setEventType(sp.get("eventType") || "");
+    if (sp.get("q")) setSearch(sp.get("q") || "");
+    utmUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    utmFromPopstateRef.current = true;
+    const t = (params.get("tab") || "").toUpperCase();
+    setActiveTab(
+      t === "CAMPAIGNS" ||
+        t === "PRODUCTS_LINKS" ||
+        t === "AUDIENCE" ||
+        t === "EVENTS" ||
+        t === "BUILDER"
+        ? (t as UtmSubTab)
+        : "OVERVIEW"
+    );
+    setRange((params.get("range")?.trim() as UtmRangeOption) || initialData.range);
+    setBrand((params.get("brand")?.trim() as UtmBrandFilter) || initialData.brandFilter);
+    setIncludeBots(params.get("bots") === "1");
+    setSource(params.get("source") || "");
+    setMedium(params.get("medium") || "");
+    setCampaign(params.get("campaign") || "");
+    setChannel(params.get("channel") || "");
+    setDevice(params.get("device") || "");
+    setEventType(params.get("eventType") || "");
+    setSearch(params.get("q") || "");
+    setTimeout(() => {
+      utmFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!utmUrlHydratedRef.current || utmFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        tab: activeTab !== "OVERVIEW" ? activeTab : null,
+        range: range !== initialData.range ? range : null,
+        brand: brand !== initialData.brandFilter ? brand : null,
+        bots: includeBots ? "1" : null,
+        source: source || null,
+        medium: medium || null,
+        campaign: campaign || null,
+        channel: channel || null,
+        device: device || null,
+        eventType: eventType || null,
+        q: search.trim() || null,
+      },
+      "replace"
+    );
+  }, [
+    activeTab,
+    range,
+    brand,
+    includeBots,
+    source,
+    medium,
+    campaign,
+    channel,
+    device,
+    eventType,
+    search,
+    initialData.range,
+    initialData.brandFilter,
+  ]);
 
   const buildQueryString = useCallback(() => {
     const sp = new URLSearchParams();

@@ -47,6 +47,12 @@ import {
 } from "@/lib/dashboard-queries";
 import { getMappedTemplateNameForOrderStage } from "@/lib/template-variables";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+  useUrlParamState,
+} from "@/lib/url-state";
 import { OrderDetailModal } from "./OrderDetailModal";
 import { OrdersApiGuidePanel } from "./OrdersApiGuidePanel";
 import {
@@ -125,6 +131,96 @@ export function OrdersClient({
     | { kind: "QUOTATION"; quotation: QuotationItemRow }
     | null
   >(null);
+
+  const ordersUrlHydratedRef = useRef(false);
+  const ordersFromPopstateRef = useRef(false);
+  const pendingRestoreOrderIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const t = (sp.get("tab") || "").toUpperCase();
+    if (t === "QUOTATIONS" || t === "ORDERS") {
+      setActiveTab(t);
+    }
+    const st = sp.get("status");
+    if (st && st.trim()) {
+      setStatusFilter(st.trim());
+    }
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) {
+      setQuery(qParam);
+    }
+    const ordId = sp.get("order");
+    if (ordId && ordId.trim()) {
+      pendingRestoreOrderIdRef.current = ordId.trim();
+    }
+    ordersUrlHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const targetId = pendingRestoreOrderIdRef.current;
+    if (!targetId) return;
+    const match = data.orders.find((o) => o.id === targetId);
+    if (match) {
+      pendingRestoreOrderIdRef.current = null;
+      setSelectedOrder(match);
+    }
+  }, [data.orders]);
+
+  usePopstateSync((params) => {
+    ordersFromPopstateRef.current = true;
+    const t = (params.get("tab") || "").toUpperCase();
+    setActiveTab(t === "QUOTATIONS" ? "QUOTATIONS" : "ORDERS");
+    setStatusFilter(params.get("status")?.trim() || "ALL");
+    setQuery(params.get("q") || "");
+    const ordId = params.get("order")?.trim() || null;
+    if (ordId) {
+      const found = data.orders.find((o) => o.id === ordId) || null;
+      setSelectedOrder(found);
+    } else {
+      pendingRestoreOrderIdRef.current = null;
+      setSelectedOrder(null);
+    }
+    setTimeout(() => {
+      ordersFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        tab: activeTab === "QUOTATIONS" ? "QUOTATIONS" : null,
+        status: statusFilter !== "ALL" ? statusFilter : null,
+        q: query.trim() || null,
+      },
+      "replace"
+    );
+  }, [activeTab, statusFilter, query]);
+
+  useEffect(() => {
+    if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;
+    if (pendingRestoreOrderIdRef.current) return;
+    syncUrlParams(
+      { order: selectedOrder?.id || null },
+      selectedOrder ? "push" : "replace"
+    );
+  }, [selectedOrder]);
+
+  const activeOrderModal: string | null = showAddOrder
+    ? "add"
+    : showApiPanel
+    ? "api"
+    : null;
+  const restoreOrderModal = useCallback((next: string | null) => {
+    setShowAddOrder(next === "add");
+    setShowApiPanel(next === "api");
+  }, []);
+  useUrlParamState("modal", activeOrderModal, restoreOrderModal, {
+    mode: "push",
+    closeMode: "replace",
+    skipInitialSync: true,
+  });
 
   const showToast = useCallback(
     (msg: string, variant: "success" | "error" = "success") => {

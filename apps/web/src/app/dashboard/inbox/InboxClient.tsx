@@ -19,6 +19,16 @@ import type {
 import { mergeChatAndVaultSharedMedia } from "./inbox-helpers";
 import type { MyLeadItem } from "@/lib/leads-types";
 import { getDraftKey, MY_LEADS_THREAD_ID, useInboxStore } from "@/lib/inbox-store";
+import {
+  normalizeInboxAudienceTab,
+  normalizeInboxQuickFilter,
+} from "@/lib/inbox-filter-helpers";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+  useUrlParamState,
+} from "@/lib/url-state";
 import { inboxKeys } from "@/lib/inbox-queries";
 import { useInboxRealtimeAndData } from "./useInboxRealtimeAndData";
 import { useInboxComposerHelpers } from "./useInboxComposerHelpers";
@@ -48,9 +58,12 @@ export function InboxClient({
   const initShowRightDrawer = useInboxStore((s) => s.initShowRightDrawer);
   const setShowRightDrawer = useInboxStore((s) => s.setShowRightDrawer);
   const setQuickFilter = useInboxStore((s) => s.setQuickFilter);
+  const audienceTab = useInboxStore((s) => s.audienceTab);
   const setAudienceTab = useInboxStore((s) => s.setAudienceTab);
+  const quickFilter = useInboxStore((s) => s.quickFilter);
   const setTeamFilter = useInboxStore((s) => s.setTeamFilter);
   const setStaffFilter = useInboxStore((s) => s.setStaffFilter);
+  const searchQuery = useInboxStore((s) => s.searchQuery);
   const setSearchQuery = useInboxStore((s) => s.setSearchQuery);
   const bulkMode = useInboxStore((s) => s.bulkMode);
   const setBulkMode = useInboxStore((s) => s.setBulkMode);
@@ -122,8 +135,12 @@ export function InboxClient({
   const [previewMedia, setPreviewMedia] =
     useState<NormalizedMessageMedia | null>(null);
 
-  const lastDraftChatRef = useRef<string | null>(null);
+  const lastDraftChatRef = useRef<string | null>(
+    initialData.initialSelectedId || null
+  );
   const lastAppliedNavKeyRef = useRef<string | null>(null);
+  const inboxUrlHydratedRef = useRef(false);
+  const inboxFromPopstateRef = useRef(false);
   const timelineScrollRef = useRef<((msgId: string) => void) | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -335,6 +352,14 @@ export function InboxClient({
     setUnreadDividerCount(nextUnread);
     selectConversationInStore(convId);
     rt.selectedIdRef.current = convId;
+    if (!inboxFromPopstateRef.current) {
+      const isMobileViewport =
+        typeof window !== "undefined" && window.innerWidth < 1024;
+      syncUrlParams(
+        { chat: convId, pane: isMobileViewport ? "chat" : null },
+        "push"
+      );
+    }
     const cached = queryClient.getQueryData<ConversationDetailBundle>(
       inboxKeys.detail(convId)
     );
@@ -346,6 +371,127 @@ export function InboxClient({
     }
     void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(convId) });
   }, [detail, queryClient, rt, selectConversationInStore, selectedId, setAudienceTab, setMobilePane, syncProfileFields]);
+
+  const activeInboxModal: string | null = showAssignModal
+    ? "assign"
+    : showResolveModal
+    ? "resolve"
+    : templateDialogOpen
+    ? "template"
+    : showNewChatModal
+    ? "new_chat"
+    : showQuickRepliesModal
+    ? "quick_replies"
+    : null;
+
+  const restoreInboxModal = useCallback((nextModal: string | null) => {
+    setShowAssignModal(nextModal === "assign");
+    setShowResolveModal(nextModal === "resolve");
+    setTemplateDialogOpen(nextModal === "template");
+    setShowNewChatModal(nextModal === "new_chat");
+    setShowQuickRepliesModal(nextModal === "quick_replies");
+  }, []);
+
+  useUrlParamState("modal", activeInboxModal, restoreInboxModal, {
+    mode: "push",
+    closeMode: "replace",
+    skipInitialSync: true,
+  });
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const urlQ = sp.get("q");
+    if (urlQ && urlQ.trim()) {
+      setSearchQuery(urlQ);
+    }
+    const urlPane = (sp.get("pane") || "").toLowerCase();
+    if (urlPane === "info") {
+      setMobilePane("INFO");
+    } else if (urlPane === "chat") {
+      setMobilePane("CHAT");
+    }
+    if (!sp.get("chat") && (selectedId || initialData.initialSelectedId)) {
+      syncUrlParams(
+        { chat: selectedId || initialData.initialSelectedId || null },
+        "replace"
+      );
+    }
+    inboxUrlHydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  usePopstateSync((params) => {
+    inboxFromPopstateRef.current = true;
+    const urlTab =
+      normalizeInboxAudienceTab(params.get("tab") ?? undefined) ?? "CUSTOMERS";
+    const urlFilter =
+      normalizeInboxQuickFilter(params.get("filter") ?? undefined) ??
+      (canUseChatFilters ? "ALL" : "MINE");
+    const urlQ = params.get("q") || "";
+    setAudienceTab(urlTab);
+    if (canUseChatFilters) {
+      setQuickFilter(urlFilter);
+    }
+    setSearchQuery(urlQ);
+
+    const urlChat = params.get("chat");
+    if (urlChat && urlChat !== selectedId) {
+      if (urlChat === MY_LEADS_THREAD_ID) {
+        selectConversationInStore(MY_LEADS_THREAD_ID);
+        rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
+      } else {
+        selectConversationInStore(urlChat);
+        rt.selectedIdRef.current = urlChat;
+        void queryClient.invalidateQueries({
+          queryKey: inboxKeys.detail(urlChat),
+        });
+      }
+    }
+
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      const urlPane = (params.get("pane") || "").toLowerCase();
+      if (urlPane === "info") {
+        setMobilePane("INFO");
+      } else if (urlPane === "chat") {
+        setMobilePane("CHAT");
+      } else {
+        setMobilePane("LIST");
+      }
+    }
+
+    setTimeout(() => {
+      inboxFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
+    if (typeof window === "undefined") return;
+    if (window.innerWidth >= 1024) {
+      syncUrlParams({ pane: null }, "replace");
+      return;
+    }
+    if (mobilePane === "INFO") {
+      syncUrlParams({ pane: "info" }, "push");
+    } else if (mobilePane === "CHAT") {
+      syncUrlParams({ pane: "chat" }, "replace");
+    } else {
+      syncUrlParams({ pane: null }, "replace");
+    }
+  }, [mobilePane]);
+
+  useEffect(() => {
+    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
+    const defaultFilter = canUseChatFilters ? "ALL" : "MINE";
+    syncUrlParams(
+      {
+        tab: audienceTab === "STAFF_ADMIN" ? "staff" : null,
+        filter: quickFilter !== defaultFilter ? quickFilter : null,
+        q: searchQuery.trim() || null,
+      },
+      "replace"
+    );
+  }, [audienceTab, canUseChatFilters, quickFilter, searchQuery]);
 
   useEffect(() => {
     const onOpenChat = (ev: Event) => {

@@ -8,6 +8,11 @@ import {
   dashboardKeys,
   fetchContactsData,
 } from "@/lib/dashboard-queries";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 import type {
   AddContactFormState,
   Contact360Detail,
@@ -91,6 +96,8 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
   const [savingDrawer, setSavingDrawer] = useState<boolean>(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const contactsUrlHydratedRef = useRef(false);
+  const contactsFromPopstateRef = useRef(false);
 
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
@@ -150,6 +157,87 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
       setDrawerLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) setSearchQuery(qParam);
+    const stageParam = sp.get("stage");
+    if (stageParam && stageParam.trim()) setStageFilter(stageParam.trim());
+    const optInParam = sp.get("optIn");
+    if (optInParam && optInParam.trim()) setOptInFilter(optInParam.trim());
+    const orgParam = sp.get("orgType");
+    if (orgParam && orgParam.trim()) setOrgFilter(orgParam.trim());
+    const srcParam = sp.get("source");
+    if (srcParam && srcParam.trim()) setSourceFilter(srcParam.trim());
+    const grpParam = sp.get("groupId");
+    if (grpParam && grpParam.trim()) setGroupFilter(grpParam.trim());
+    const tagParam = sp.get("tag");
+    if (tagParam && tagParam.trim()) setTagFilter(tagParam.trim());
+    const sortParam = sp.get("sort");
+    if (sortParam && sortParam.trim()) setSortBy(sortParam.trim());
+    const contactId = sp.get("contact")?.trim();
+    contactsUrlHydratedRef.current = true;
+    if (contactId) {
+      void loadContact360(contactId);
+    }
+  }, [loadContact360]);
+
+  usePopstateSync((params) => {
+    contactsFromPopstateRef.current = true;
+    setSearchQuery(params.get("q") || "");
+    setStageFilter(params.get("stage")?.trim() || "ALL");
+    setOptInFilter(params.get("optIn")?.trim() || "ALL");
+    setOrgFilter(params.get("orgType")?.trim() || "ALL");
+    setSourceFilter(params.get("source")?.trim() || "ALL");
+    setGroupFilter(params.get("groupId")?.trim() || "ALL");
+    setTagFilter(params.get("tag")?.trim() || "ALL");
+    setSortBy(params.get("sort")?.trim() || "recent");
+    const nextContactId = params.get("contact")?.trim() || null;
+    if (nextContactId) {
+      void loadContact360(nextContactId);
+    } else {
+      setDrawerContactId(null);
+      setDrawerDetail(null);
+    }
+    setTimeout(() => {
+      contactsFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!contactsUrlHydratedRef.current || contactsFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        q: debouncedSearch || null,
+        stage: stageFilter !== "ALL" ? stageFilter : null,
+        optIn: optInFilter !== "ALL" ? optInFilter : null,
+        orgType: orgFilter !== "ALL" ? orgFilter : null,
+        source: sourceFilter !== "ALL" ? sourceFilter : null,
+        groupId: groupFilter !== "ALL" ? groupFilter : null,
+        tag: tagFilter !== "ALL" ? tagFilter : null,
+        sort: sortBy !== "recent" ? sortBy : null,
+      },
+      "replace"
+    );
+  }, [
+    debouncedSearch,
+    stageFilter,
+    optInFilter,
+    orgFilter,
+    sourceFilter,
+    groupFilter,
+    tagFilter,
+    sortBy,
+  ]);
+
+  useEffect(() => {
+    if (!contactsUrlHydratedRef.current || contactsFromPopstateRef.current) return;
+    syncUrlParams(
+      { contact: drawerContactId || null },
+      drawerContactId ? "push" : "replace"
+    );
+  }, [drawerContactId]);
 
   const handleOpenChat = useCallback(
     async (contact: {

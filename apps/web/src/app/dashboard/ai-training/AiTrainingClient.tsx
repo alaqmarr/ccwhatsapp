@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, FileText, FlaskConical, Megaphone, RefreshCw, ShieldAlert } from "lucide-react";
 import { AiThinkingOrb, CardListSkeleton, ConfirmDialog, ElementErrorState } from "@cc/ui";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 import { AiTrainingExamplesTab } from "./AiTrainingExamplesTab";
 import type {
   AiTrainingInitialData,
@@ -90,6 +95,10 @@ export function AiTrainingClient({
   const [loadError, setLoadError] = useState("");
   const [togglingId, setTogglingId] = useState("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aitUrlHydratedRef = useRef(false);
+  const aitFromPopstateRef = useRef(false);
+  const pendingEditExRef = useRef<string | null>(null);
+  const pendingEditRuleRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -143,6 +152,90 @@ export function AiTrainingClient({
       void loadData();
     }
   }, [initialData, loadData]);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const t = (sp.get("tab") || "").toUpperCase();
+    if (t === "QA" || t === "RULES" || t === "DOCS" || t === "AD_MAPS" || t === "SIMULATOR") {
+      setTab(t);
+    }
+    const exId = sp.get("editEx")?.trim();
+    if (exId) pendingEditExRef.current = exId;
+    const rlId = sp.get("editRule")?.trim();
+    if (rlId) pendingEditRuleRef.current = rlId;
+    aitUrlHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const exId = pendingEditExRef.current;
+    if (!exId) return;
+    const match = examples.find((e) => e.id === exId);
+    if (match) {
+      pendingEditExRef.current = null;
+      startEditExample(match);
+    }
+  }, [examples]);
+
+  useEffect(() => {
+    const rlId = pendingEditRuleRef.current;
+    if (!rlId) return;
+    const match = rules.find((r) => r.id === rlId);
+    if (match) {
+      pendingEditRuleRef.current = null;
+      setEditRuleId(match.id);
+      setRuleTitle(match.title);
+      setRuleText(match.ruleText);
+      setRuleScope(match.scope);
+      setTab("RULES");
+    }
+  }, [rules]);
+
+  usePopstateSync((params) => {
+    aitFromPopstateRef.current = true;
+    const t = (params.get("tab") || "").toUpperCase();
+    setTab(
+      t === "RULES" || t === "DOCS" || t === "AD_MAPS" || t === "SIMULATOR"
+        ? t
+        : "QA"
+    );
+    const exId = params.get("editEx")?.trim() || null;
+    if (exId) {
+      const match = examples.find((e) => e.id === exId);
+      if (match) startEditExample(match);
+    } else {
+      pendingEditExRef.current = null;
+      setEditExId(null);
+    }
+    const rlId = params.get("editRule")?.trim() || null;
+    if (rlId) {
+      const match = rules.find((r) => r.id === rlId);
+      if (match) {
+        setEditRuleId(match.id);
+        setRuleTitle(match.title);
+        setRuleText(match.ruleText);
+        setRuleScope(match.scope);
+      }
+    } else {
+      pendingEditRuleRef.current = null;
+      setEditRuleId(null);
+    }
+    setTimeout(() => {
+      aitFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!aitUrlHydratedRef.current || aitFromPopstateRef.current) return;
+    if (pendingEditExRef.current || pendingEditRuleRef.current) return;
+    syncUrlParams(
+      {
+        tab: tab !== "QA" ? tab : null,
+        editEx: editExId || null,
+        editRule: editRuleId || null,
+      },
+      "push"
+    );
+  }, [tab, editExId, editRuleId]);
 
   function resetExampleForm(defaultMode: "INSTRUCTION" | "FIXED_ANSWER" = "INSTRUCTION") {
     setEditExId(null);

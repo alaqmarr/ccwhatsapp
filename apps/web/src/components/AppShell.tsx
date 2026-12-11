@@ -29,6 +29,7 @@ import {
 } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { prefetchDashboardRouteData } from "@/lib/dashboard-queries";
+import { useUrlParamState } from "@/lib/url-state";
 import { NotificationBell } from "@/components/NotificationBell";
 import { QuickJumpPalette } from "@/components/shell/QuickJumpPalette";
 import { StaffAvailabilityControl } from "@/components/shell/StaffAvailabilityControl";
@@ -87,6 +88,20 @@ export function AppShell({
   const quickJumpOpenRef = useRef(quickJumpOpen);
   quickJumpOpenRef.current = quickJumpOpen;
   const lastPrefetchedRef = useRef<Map<string, number>>(new Map());
+  const prevPathnameRef = useRef(pathname);
+
+  useUrlParamState(
+    "nav",
+    mobileNavOpen ? "1" : null,
+    useCallback((next) => setMobileNavOpen(next === "1"), []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
+  useUrlParamState(
+    "jump",
+    quickJumpOpen ? "1" : null,
+    useCallback((next) => setQuickJumpOpen(next === "1"), []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
 
   useEffect(() => {
     if (user.status !== "ACTIVE" || user.role === "CLIENT") return;
@@ -201,9 +216,12 @@ export function AppShell({
   );
 
   useEffect(() => {
-    setMobileNavOpen(false);
     setNavigatingTo(null);
-    setQuickJumpOpen(false);
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      setMobileNavOpen(false);
+      setQuickJumpOpen(false);
+    }
   }, [pathname]);
 
   useEffect(() => {

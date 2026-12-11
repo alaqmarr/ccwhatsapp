@@ -33,6 +33,11 @@ import {
   fetchTasksData,
 } from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
 
 interface TaskStaffOption {
   id: string;
@@ -178,6 +183,9 @@ export function TasksClient({
   const loadError = tasksQuery.error?.message ?? "";
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tasksUrlHydratedRef = useRef(false);
+  const tasksFromPopstateRef = useRef(false);
+  const pendingEditTaskRef = useRef<string | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -195,15 +203,106 @@ export function TasksClient({
   }, []);
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(OWNER_STORAGE_KEY);
-      if (saved === "ALL" || saved === "MINE") {
-        setOwnerFilter(saved);
+    const sp = getClientSearchParams();
+    const urlOwner = (sp.get("owner") || "").toUpperCase();
+    if (urlOwner === "ALL" || urlOwner === "MINE") {
+      setOwnerFilter(urlOwner);
+    } else {
+      try {
+        const saved = window.localStorage.getItem(OWNER_STORAGE_KEY);
+        if (saved === "ALL" || saved === "MINE") {
+          setOwnerFilter(saved);
+        }
+      } catch {
+        // ignore storage access issues
       }
-    } catch {
-      // ignore storage access issues
     }
+    const urlStatus = (sp.get("status") || "").toUpperCase();
+    if (urlStatus === "PENDING" || urlStatus === "DONE" || urlStatus === "ALL") {
+      setStatusFilter(urlStatus);
+    }
+    const urlBucket = (sp.get("bucket") || "").toUpperCase();
+    if (
+      urlBucket === "OVERDUE" ||
+      urlBucket === "TODAY" ||
+      urlBucket === "UPCOMING" ||
+      urlBucket === "DONE"
+    ) {
+      setBucketFilter(urlBucket);
+    }
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) {
+      setSearch(qParam);
+    }
+    const editId = sp.get("edit")?.trim();
+    if (editId) {
+      pendingEditTaskRef.current = editId;
+    }
+    tasksUrlHydratedRef.current = true;
   }, []);
+
+  useEffect(() => {
+    const editId = pendingEditTaskRef.current;
+    if (!editId) return;
+    const match = tasks.find((t) => t.id === editId);
+    if (match) {
+      pendingEditTaskRef.current = null;
+      openEditTask(match);
+    }
+  }, [tasks]);
+
+  usePopstateSync((params) => {
+    tasksFromPopstateRef.current = true;
+    const urlOwner = (params.get("owner") || "").toUpperCase();
+    setOwnerFilter(urlOwner === "ALL" ? "ALL" : "MINE");
+    const urlStatus = (params.get("status") || "").toUpperCase();
+    setStatusFilter(
+      urlStatus === "DONE" || urlStatus === "ALL" ? urlStatus : "PENDING"
+    );
+    const urlBucket = (params.get("bucket") || "").toUpperCase();
+    setBucketFilter(
+      urlBucket === "OVERDUE" ||
+        urlBucket === "TODAY" ||
+        urlBucket === "UPCOMING" ||
+        urlBucket === "DONE"
+        ? urlBucket
+        : "ALL"
+    );
+    setSearch(params.get("q") || "");
+    const editId = params.get("edit")?.trim() || null;
+    if (editId) {
+      const match = tasks.find((t) => t.id === editId);
+      if (match) openEditTask(match);
+    } else {
+      pendingEditTaskRef.current = null;
+      setEditingTaskId(null);
+    }
+    setTimeout(() => {
+      tasksFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        owner: ownerFilter !== "MINE" ? ownerFilter : null,
+        status: statusFilter !== "PENDING" ? statusFilter : null,
+        bucket: bucketFilter !== "ALL" ? bucketFilter : null,
+        q: search.trim() || null,
+      },
+      "replace"
+    );
+  }, [ownerFilter, statusFilter, bucketFilter, search]);
+
+  useEffect(() => {
+    if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;
+    if (pendingEditTaskRef.current) return;
+    syncUrlParams(
+      { edit: editingTaskId || null },
+      editingTaskId ? "push" : "replace"
+    );
+  }, [editingTaskId]);
 
   const handleSetOwnerFilter = (next: "ALL" | "MINE") => {
     setOwnerFilter(next);

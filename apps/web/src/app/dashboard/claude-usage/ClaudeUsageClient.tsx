@@ -26,6 +26,12 @@ import {
 } from "./claude-usage-types";
 import { ClaudeUsageIntegrationCard } from "./ClaudeUsageIntegrationCard";
 import { ClaudeUsageSharedWorkspaceCard } from "./ClaudeUsageSharedWorkspaceCard";
+import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+  useUrlParamState,
+} from "@/lib/url-state";
 
 const ClaudeUsageConfigDrawer = dynamic(
   () => import("./ClaudeUsageConfigDrawer"),
@@ -63,6 +69,69 @@ export function ClaudeUsageClient({
   );
 
   const [showConfigDrawer, setShowConfigDrawer] = useState<boolean>(false);
+  const cuUrlHydratedRef = useRef(false);
+  const cuFromPopstateRef = useRef(false);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const p = sp.get("preset")?.trim();
+    if (
+      p === "today" ||
+      p === "7d" ||
+      p === "mtd" ||
+      p === "30d" ||
+      p === "90d" ||
+      p === "custom"
+    ) {
+      setPreset(p as UsagePresetRange);
+    }
+    const st = sp.get("start")?.trim();
+    if (st) setCustomStart(st);
+    const en = sp.get("end")?.trim();
+    if (en) setCustomEnd(en);
+    cuUrlHydratedRef.current = true;
+  }, []);
+
+  usePopstateSync((params) => {
+    cuFromPopstateRef.current = true;
+    const p = params.get("preset")?.trim();
+    setPreset(
+      p === "today" ||
+        p === "7d" ||
+        p === "mtd" ||
+        p === "30d" ||
+        p === "90d" ||
+        p === "custom"
+        ? (p as UsagePresetRange)
+        : "mtd"
+    );
+    const st = params.get("start")?.trim();
+    if (st) setCustomStart(st);
+    const en = params.get("end")?.trim();
+    if (en) setCustomEnd(en);
+    setTimeout(() => {
+      cuFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!cuUrlHydratedRef.current || cuFromPopstateRef.current) return;
+    syncUrlParams(
+      {
+        preset: preset !== "mtd" ? preset : null,
+        start: preset === "custom" ? customStart : null,
+        end: preset === "custom" ? customEnd : null,
+      },
+      "replace"
+    );
+  }, [preset, customStart, customEnd]);
+
+  useUrlParamState(
+    "drawer",
+    showConfigDrawer ? "config" : null,
+    useCallback((next) => setShowConfigDrawer(next === "config"), []),
+    { mode: "push", closeMode: "replace", skipInitialSync: true }
+  );
   const [sharedAdminKeyDraft, setSharedAdminKeyDraft] = useState<string>("");
   const [acrioWorkspaceDraft, setAcrioWorkspaceDraft] = useState<string>(
     initialData?.acrio?.identity?.workspaceId || ""

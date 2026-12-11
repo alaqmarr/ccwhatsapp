@@ -5,6 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseLocalIstToUtcIso, formatShortLinkUrl } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import {
+  getClientSearchParams,
+  syncUrlParams,
+  usePopstateSync,
+} from "@/lib/url-state";
+import {
   DEFAULT_QUEUE_SAFETY_SETTINGS,
   type AcrioPreview,
   type BroadcastItem,
@@ -188,6 +193,49 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   const inspectBroadcastIdRef = useRef<string | null>(null);
   inspectBroadcastIdRef.current = inspectBroadcast?.id ?? null;
+  const mktUrlHydratedRef = useRef(false);
+  const mktFromPopstateRef = useRef(false);
+  const pendingQueueIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const qId = getClientSearchParams().get("queue")?.trim();
+    if (qId) pendingQueueIdRef.current = qId;
+    mktUrlHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const qId = pendingQueueIdRef.current;
+    if (!qId) return;
+    const found = broadcasts.find((b) => b.id === qId);
+    if (found) {
+      pendingQueueIdRef.current = null;
+      setInspectBroadcast(found);
+    }
+  }, [broadcasts]);
+
+  usePopstateSync((params) => {
+    mktFromPopstateRef.current = true;
+    const qId = params.get("queue")?.trim() || null;
+    if (qId) {
+      const found = broadcasts.find((b) => b.id === qId) || null;
+      setInspectBroadcast(found);
+    } else {
+      pendingQueueIdRef.current = null;
+      setInspectBroadcast(null);
+    }
+    setTimeout(() => {
+      mktFromPopstateRef.current = false;
+    }, 0);
+  });
+
+  useEffect(() => {
+    if (!mktUrlHydratedRef.current || mktFromPopstateRef.current) return;
+    if (pendingQueueIdRef.current) return;
+    syncUrlParams(
+      { queue: inspectBroadcast?.id || null },
+      inspectBroadcast ? "push" : "replace"
+    );
+  }, [inspectBroadcast]);
 
   useEffect(() => {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
