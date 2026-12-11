@@ -15,6 +15,39 @@ const LEAKED_JSON_KEYS = [
   "bodyText",
 ] as const;
 
+const LEAKED_JSON_FENCE_LOOKS_RE = /(?:^|\s)```(?:json)?\s*\{/i;
+const LEAKED_JSON_KEY_LOOKS_RE =
+  /\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i;
+const LEAKED_JSON_MENTION_RE =
+  /^(@[^\n{`]{1,60}?)\s+(```(?:json)?\s*\{|\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)")/i;
+const LEAKED_JSON_CLOSED_FENCE_RE = /```(?:json)?\s*([\s\S]*?)\s*```/i;
+const LEAKED_JSON_OPEN_FENCE_RE = /^```(?:json)?\s*/i;
+const LEAKED_JSON_END_FENCE_RE = /\s*```$/i;
+const LEAKED_JSON_COMMA_NEXT_RE = /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+"\s*:)/;
+const LEAKED_JSON_TRAILING_RE = /"?\s*\}?\s*`{0,3}\s*$/;
+const LEAKED_JSON_BOLD_RE = /\*\*([^*\n]+)\*\*/g;
+const LEAKED_KEY_EXTRACTORS = LEAKED_JSON_KEYS.map(
+  (key) => new RegExp(`"${key}"\\s*:\\s*"`)
+);
+
+const TOKEN_PATTERN_WITH_PHONE =
+  "(`[^`\\n]+`)|((?<![a-zA-Z0-9@./-])(?:https?:\\/\\/[^\\s<]+|www\\.[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+(?:\\/[^\\s<]*)?|(?:classicconcepts\\.in|classicedge53\\.com|ccapl\\.cc|track\\.ccapl\\.cc|rate\\.ccapl\\.cc|whatsapp\\.com)(?:\\/[^\\s<]*)?))|(\\*\\*[^*\\n]+\\*\\*)|((?<![a-zA-Z0-9])\\*[^\\s*\\n](?:[^*\\n]*[^\\s*\\n])?\\*(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])_[^\\s_\\n](?:[^_\\n]*[^\\s_\\n])?_(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])~[^\\s~\\n](?:[^~\\n]*[^\\s~\\n])?~(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9₹$#/.+-])(?:\\+\\d{1,3}[\\s.-]?(?:\\(?\\d{2,5}\\)?[\\s.-]?){2,4}\\d{2,5}|(?:0|91[\\s.-]?)?[6-9]\\d{4}[\\s.-]?\\d{5}|(?:0|91[\\s.-]?)?[6-9]\\d{2}[\\s.-]?\\d{3}[\\s.-]?\\d{4})(?![a-zA-Z0-9]))";
+
+const TOKEN_PATTERN_NO_PHONE =
+  "(`[^`\\n]+`)|((?<![a-zA-Z0-9@./-])(?:https?:\\/\\/[^\\s<]+|www\\.[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+(?:\\/[^\\s<]*)?|(?:classicconcepts\\.in|classicedge53\\.com|ccapl\\.cc|track\\.ccapl\\.cc|rate\\.ccapl\\.cc|whatsapp\\.com)(?:\\/[^\\s<]*)?))|(\\*\\*[^*\\n]+\\*\\*)|((?<![a-zA-Z0-9])\\*[^\\s*\\n](?:[^*\\n]*[^\\s*\\n])?\\*(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])_[^\\s_\\n](?:[^_\\n]*[^\\s_\\n])?_(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])~[^\\s~\\n](?:[^~\\n]*[^\\s~\\n])?~(?![a-zA-Z0-9]))";
+
+// Depth-indexed pool (0..2) so recursive spans never stomp each other's lastIndex
+const TOKEN_REGEXES_WITH_PHONE = [
+  new RegExp(TOKEN_PATTERN_WITH_PHONE, "g"),
+  new RegExp(TOKEN_PATTERN_WITH_PHONE, "g"),
+  new RegExp(TOKEN_PATTERN_WITH_PHONE, "g"),
+];
+const TOKEN_REGEXES_NO_PHONE = [
+  new RegExp(TOKEN_PATTERN_NO_PHONE, "g"),
+  new RegExp(TOKEN_PATTERN_NO_PHONE, "g"),
+  new RegExp(TOKEN_PATTERN_NO_PHONE, "g"),
+];
+
 /**
  * Pure, client-safe sanitizer that unwraps already-stored leaked AI JSON envelopes
  * (including truncated ```json blocks preceded by @Staff mentions) so historical messages
@@ -28,10 +61,8 @@ export function sanitizeLeakedAiJsonText(raw: string): string {
 
   const trimmed = input.trim();
   const looksLikeJson =
-    /(?:^|\s)```(?:json)?\s*\{/i.test(trimmed) ||
-    /\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)"\s*:/i.test(
-      trimmed
-    );
+    LEAKED_JSON_FENCE_LOOKS_RE.test(trimmed) ||
+    LEAKED_JSON_KEY_LOOKS_RE.test(trimmed);
   if (!looksLikeJson) {
     return input;
   }
@@ -39,34 +70,32 @@ export function sanitizeLeakedAiJsonText(raw: string): string {
   let prefix = "";
   let jsonRegion = trimmed;
 
-  const mentionMatch = trimmed.match(
-    /^(@[^\n{`]{1,60}?)\s+(```(?:json)?\s*\{|\{\s*"(?:answer|customerReply|polished|smartReplyText|whatsappSummaryText|reply|message|summary|bodyText)")/i
-  );
+  const mentionMatch = trimmed.match(LEAKED_JSON_MENTION_RE);
   if (mentionMatch && mentionMatch.index === 0) {
     prefix = `${mentionMatch[1].trim()} `;
     jsonRegion = trimmed.slice(mentionMatch[1].length).trim();
   }
 
-  const closedFence = jsonRegion.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const closedFence = jsonRegion.match(LEAKED_JSON_CLOSED_FENCE_RE);
   if (closedFence && closedFence[1] && closedFence[1].includes("{")) {
     jsonRegion = closedFence[1].trim();
   } else {
     jsonRegion = jsonRegion
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/i, "")
+      .replace(LEAKED_JSON_OPEN_FENCE_RE, "")
+      .replace(LEAKED_JSON_END_FENCE_RE, "")
       .trim();
   }
 
   let extracted = "";
-  for (const key of LEAKED_JSON_KEYS) {
-    const rx = new RegExp(`"${key}"\\s*:\\s*"`);
+  const len = jsonRegion.length;
+  for (const rx of LEAKED_KEY_EXTRACTORS) {
     const m = rx.exec(jsonRegion);
     if (!m || m.index === undefined) continue;
 
     const start = m.index + m[0].length;
-    let end = jsonRegion.length;
+    let end = len;
     let escaped = false;
-    for (let i = start; i < jsonRegion.length; i++) {
+    for (let i = start; i < len; i++) {
       const ch = jsonRegion[i];
       if (escaped) {
         escaped = false;
@@ -77,12 +106,17 @@ export function sanitizeLeakedAiJsonText(raw: string): string {
         continue;
       }
       if (ch === '"') {
-        const after = jsonRegion.slice(i + 1).trimStart();
+        let k = i + 1;
+        while (k < len && (jsonRegion[k] === " " || jsonRegion[k] === "\t" || jsonRegion[k] === "\n" || jsonRegion[k] === "\r")) {
+          k++;
+        }
+        const nextCh = k < len ? jsonRegion[k] : "";
         if (
-          after.length === 0 ||
-          after.startsWith("}") ||
-          after.startsWith("]") ||
-          /^,\s*(?:[}\]]|"[a-zA-Z0-9_]+"\s*:)/.test(after)
+          k === len ||
+          nextCh === "}" ||
+          nextCh === "]" ||
+          (nextCh === "," &&
+            LEAKED_JSON_COMMA_NEXT_RE.test(jsonRegion.slice(k, k + 64)))
         ) {
           end = i;
           break;
@@ -92,7 +126,7 @@ export function sanitizeLeakedAiJsonText(raw: string): string {
 
     const candidate = jsonRegion
       .slice(start, end)
-      .replace(/"?\s*\}?\s*`{0,3}\s*$/, "")
+      .replace(LEAKED_JSON_TRAILING_RE, "")
       .replace(/\\n/g, "\n")
       .replace(/\\r/g, "")
       .replace(/\\t/g, " ")
@@ -106,7 +140,7 @@ export function sanitizeLeakedAiJsonText(raw: string): string {
   }
 
   if (!extracted) return input;
-  const normalized = extracted.replace(/\*\*([^*\n]+)\*\*/g, "*$1*");
+  const normalized = extracted.replace(LEAKED_JSON_BOLD_RE, "*$1*");
   return prefix && !normalized.startsWith(prefix.trim())
     ? `${prefix}${normalized}`
     : normalized;
@@ -147,8 +181,10 @@ function renderWhatsAppInline(
   if (depth > 2) return [input];
 
   const nodes: React.ReactNode[] = [];
-  const tokenRegex =
-    /(`[^`\n]+`)|((?<![a-zA-Z0-9@./-])(?:https?:\/\/[^\s<]+|www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:\/[^\s<]*)?|(?:classicconcepts\.in|classicedge53\.com|ccapl\.cc|track\.ccapl\.cc|rate\.ccapl\.cc|whatsapp\.com)(?:\/[^\s<]*)?))|(\*\*[^*\n]+\*\*)|((?<![a-zA-Z0-9])\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])_[^\s_\n](?:[^_\n]*[^\s_\n])?_(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9])~[^\s~\n](?:[^~\n]*[^\s~\n])?~(?![a-zA-Z0-9]))|((?<![a-zA-Z0-9₹$#/.+-])(?:\+\d{1,3}[\s.-]?(?:\(?\d{2,5}\)?[\s.-]?){2,4}\d{2,5}|(?:0|91[\s.-]?)?[6-9]\d{4}[\s.-]?\d{5}|(?:0|91[\s.-]?)?[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4})(?![a-zA-Z0-9]))/g;
+  const tokenRegex = (
+    onPhoneClick ? TOKEN_REGEXES_WITH_PHONE : TOKEN_REGEXES_NO_PHONE
+  )[depth];
+  tokenRegex.lastIndex = 0;
 
   let lastIdx = 0;
   let match: RegExpExecArray | null;
@@ -301,22 +337,18 @@ export const WhatsAppFormattedText = React.memo(function WhatsAppFormattedText({
   className?: string;
   onPhoneClick?: (phone: string, rawDisplay: string) => void;
 }) {
-  if (!text) return null;
+  const renderedSegments = React.useMemo(() => {
+    if (!text) return null;
 
-  const normalized = String(text)
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .replace(/\\n/g, "\n");
+    const normalized = String(text)
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/\\n/g, "\n");
 
-  // Split by fenced ```code blocks``` first
-  const segments = normalized.split(/(```[\s\S]*?```)/g);
+    // Split by fenced ```code blocks``` first
+    const segments = normalized.split(/(```[\s\S]*?```)/g);
 
-  return h(
-    "div",
-    {
-      className: `min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-[1.48] ${className}`,
-    },
-    segments.map((seg, segIdx) => {
+    return segments.map((seg, segIdx) => {
       if (seg.startsWith("```") && seg.endsWith("```") && seg.length >= 6) {
         const codeBody = seg.slice(3, -3).replace(/^\n+|\n+$/g, "");
         return h(
@@ -434,6 +466,16 @@ export const WhatsAppFormattedText = React.memo(function WhatsAppFormattedText({
           );
         })
       );
-    })
+    });
+  }, [text, onPhoneClick]);
+
+  if (!renderedSegments) return null;
+
+  return h(
+    "div",
+    {
+      className: `min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-[1.48] ${className}`,
+    },
+    renderedSegments
   );
 });

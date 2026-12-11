@@ -19,13 +19,13 @@ export default async function PublicOrderTrackingPage({
 }: {
   searchParams: Promise<{ order?: string; notfound?: string }>;
 }) {
-  await ensureDatabasesBootstrapped();
-  const sp = await searchParams;
+  const [sp, h] = await Promise.all([searchParams, headers()]);
   const rawOrder = String(sp?.order || "").trim();
   const notFoundFlag = sp?.notfound === "1";
 
   let initialTracking = null;
   if (rawOrder && !notFoundFlag) {
+    await ensureDatabasesBootstrapped();
     const found = await lookupOrderTracking({
       orderInput: rawOrder,
       incrementCounter: false,
@@ -56,7 +56,6 @@ export default async function PublicOrderTrackingPage({
     }
   }
 
-  const h = await headers();
   const rawHost = (h.get("x-forwarded-host") || h.get("host") || "")
     .split(",")[0]
     .trim()

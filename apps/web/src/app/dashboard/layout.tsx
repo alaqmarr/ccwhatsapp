@@ -1,7 +1,12 @@
+import "./dashboard-astryx.css";
 import { redirect } from "next/navigation";
+import { Theme } from "@astryxdesign/core/theme";
 import { countPendingStaffApprovals } from "@cc/auth";
 import { isSuperAdminCapable } from "@cc/rbac";
 import { AppShell } from "@/components/AppShell";
+import { AppUpdateBanner } from "@/components/AppUpdateBanner";
+import { QueryProvider } from "@/components/QueryProvider";
+import { defaultThemeSlug, themes } from "@/lib/astryx-themes";
 import { getAppBootContext } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +36,13 @@ export default async function DashboardLayout({
     : 0;
 
   return (
-    <AppShell user={user} pendingApprovalsCount={pendingCount}>
-      {children}
-    </AppShell>
+    <Theme theme={themes[defaultThemeSlug]} mode="light">
+      <QueryProvider>
+        <AppUpdateBanner />
+        <AppShell user={user} pendingApprovalsCount={pendingCount}>
+          {children}
+        </AppShell>
+      </QueryProvider>
+    </Theme>
   );
 }

@@ -3,8 +3,6 @@
 
 @import "tailwindcss";
 @source "../../../../packages/ui/src";
-@import "@astryxdesign/core/reset.css";
-@import "@astryxdesign/core/astryx.css";
 
 @theme {
   --font-sans: var(--font-switzer), var(--font-devanagari), ui-sans-serif,

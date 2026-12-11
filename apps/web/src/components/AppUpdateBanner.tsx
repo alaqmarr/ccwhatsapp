@@ -20,6 +20,9 @@ type OfflineReason = "NO_INTERNET" | "SERVER_UNREACHABLE";
 
 export function AppUpdateBanner() {
   const pathname = usePathname();
+  const isDashboard = Boolean(pathname && pathname.startsWith("/dashboard"));
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   const baselineBuildRef = useRef<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
   const wasOfflineRef = useRef<boolean>(false);
@@ -117,7 +120,7 @@ export function AppUpdateBanner() {
       const changed = observeBuildId(json.buildId);
       if (!changed && wasOfflineRef.current) {
         wasOfflineRef.current = false;
-        if (pathname && pathname.startsWith("/dashboard")) {
+        if (pathnameRef.current && pathnameRef.current.startsWith("/dashboard")) {
           forceRealtimeReconnect();
         }
         setOverlayMode("BACK_ONLINE");
@@ -143,7 +146,7 @@ export function AppUpdateBanner() {
       }
       inFlightRef.current = false;
     }
-  }, [clearRetryTimer, enterOfflineLock, observeBuildId, pathname]);
+  }, [clearRetryTimer, enterOfflineLock, observeBuildId]);
 
   useEffect(() => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -218,7 +221,7 @@ export function AppUpdateBanner() {
   }, [checkServerHealthAndVersion, clearRetryTimer, enterOfflineLock, overlayMode]);
 
   useEffect(() => {
-    if (!pathname || !pathname.startsWith("/dashboard")) return;
+    if (!isDashboard) return;
     const unsubConnected = subscribeRealtimeEvent("connected", (ev) => {
       const payload = parseRealtimeEventPayload(ev);
       if (payload.buildId) {
@@ -239,7 +242,7 @@ export function AppUpdateBanner() {
       unsubStatus();
     };
   }, [
-    pathname,
+    isDashboard,
     observeBuildId,
     enterOfflineLock,
     checkServerHealthAndVersion,

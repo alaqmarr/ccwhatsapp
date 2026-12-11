@@ -100,6 +100,20 @@ function formatStatusLabel(status: string, orderstatus?: string): string {
   return STATUS_STEPS[idx]?.label || status;
 }
 
+const BRAND_FILTER_OPTIONS = [
+  { key: "AUTO", label: "All Orders", brand: null },
+  {
+    key: "CLASSIC_CONCEPTS",
+    label: "Classic Concepts",
+    brand: "CC" as const,
+  },
+  {
+    key: "CLASSIC_EDGE_53",
+    label: "Classic Edge 53",
+    brand: "CE53" as const,
+  },
+] as const;
+
 export function TrackingPortalClient({
   initialOrderId = "",
   initialNotFound = false,
@@ -121,11 +135,9 @@ export function TrackingPortalClient({
   const [notFoundId, setNotFoundId] = useState<string | null>(
     initialNotFound && initialOrderId ? initialOrderId : null
   );
-  const [tracking, setTracking] = useState<PublicTrackingData | null>(
-    initialTracking
-  );
+  const [tracking] = useState<PublicTrackingData | null>(initialTracking);
 
-  async function handleLookup(e: React.FormEvent) {
+  function handleLookup(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = orderInput.trim();
     if (!trimmed) {
@@ -137,41 +149,12 @@ export function TrackingPortalClient({
     setErrorMsg(null);
     setNotFoundId(null);
 
-    try {
-      const res = await fetch("/api/tracking/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: trimmed,
-          brand: brandFilter,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "Could not look up your order right now.");
-        setTracking(null);
-        return;
-      }
-
-      if (!data.found || !data.tracking) {
-        setTracking(null);
-        setNotFoundId(trimmed);
-        return;
-      }
-
-      const resolvedOrderKey = String(
-        data.tracking.orderno || data.tracking.orderId || trimmed
-      ).trim();
-      setTracking(data.tracking);
-      const detailHref = isTrackingHost
-        ? `/${encodeURIComponent(resolvedOrderKey)}`
-        : `/tracking/${encodeURIComponent(resolvedOrderKey)}`;
-      router.push(detailHref);
-    } catch {
-      setErrorMsg("Network error while checking order status. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    const qs =
+      brandFilter !== "AUTO" ? `?brand=${encodeURIComponent(brandFilter)}` : "";
+    const detailHref = isTrackingHost
+      ? `/${encodeURIComponent(trimmed)}${qs}`
+      : `/tracking/${encodeURIComponent(trimmed)}${qs}`;
+    router.push(detailHref);
   }
 
   const activeStep = tracking
@@ -224,21 +207,7 @@ export function TrackingPortalClient({
             <form onSubmit={handleLookup} className="space-y-4">
               {/* Brand Selector Tabs */}
               <div className="inline-flex flex-wrap gap-1 p-1 rounded-lg bg-neutral-100 border border-neutral-200 text-xs font-semibold">
-                {(
-                  [
-                    { key: "AUTO", label: "All Orders", brand: null },
-                    {
-                      key: "CLASSIC_CONCEPTS",
-                      label: "Classic Concepts",
-                      brand: "CC" as const,
-                    },
-                    {
-                      key: "CLASSIC_EDGE_53",
-                      label: "Classic Edge 53",
-                      brand: "CE53" as const,
-                    },
-                  ] as const
-                ).map((b) => (
+                {BRAND_FILTER_OPTIONS.map((b) => (
                   <button
                     key={b.key}
                     type="button"

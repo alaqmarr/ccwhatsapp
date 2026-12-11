@@ -8,6 +8,133 @@ import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 
 export type AvailabilityStatus = "ONLINE" | "LUNCH" | "AWAY" | "ON_LEAVE";
 
+interface SharedAvailabilityEntry {
+  status: AvailabilityStatus;
+  untilIso: string | null;
+  errorMsg: string | null;
+  loaded: boolean;
+  inFlight: Promise<void> | null;
+}
+
+const availabilityEntries = new Map<string, SharedAvailabilityEntry>();
+const availabilityListeners = new Map<string, Set<() => void>>();
+let availabilityUnsubRealtime: (() => void) | null = null;
+let availabilitySubscribersTotal = 0;
+
+function getOrCreateEntry(userId: string): SharedAvailabilityEntry {
+  let entry = availabilityEntries.get(userId);
+  if (!entry) {
+    entry = {
+      status: "ONLINE",
+      untilIso: null,
+      errorMsg: null,
+      loaded: false,
+      inFlight: null,
+    };
+    availabilityEntries.set(userId, entry);
+  }
+  return entry;
+}
+
+function notifyAvailabilityListeners(userId: string) {
+  const set = availabilityListeners.get(userId);
+  if (!set) return;
+  for (const listener of set) {
+    listener();
+  }
+}
+
+function setSharedAvailability(
+  userId: string,
+  status: AvailabilityStatus,
+  untilIso: string | null,
+  errorMsg: string | null
+) {
+  const entry = getOrCreateEntry(userId);
+  entry.status = status;
+  entry.untilIso = untilIso;
+  entry.errorMsg = errorMsg;
+  entry.loaded = true;
+  notifyAvailabilityListeners(userId);
+}
+
+function ensureSharedAvailabilityLoaded(userId: string) {
+  const entry = getOrCreateEntry(userId);
+  if (entry.loaded || entry.inFlight) return;
+  const req = fetch("/api/profile/availability", { cache: "no-store" })
+    .then(async (r) => {
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d?.ok) {
+        throw new Error(d?.error || "Could not load availability status.");
+      }
+      return d;
+    })
+    .then((d) => {
+      if (d?.status) {
+        setSharedAvailability(userId, d.status, d.untilIso || null, null);
+      } else {
+        entry.loaded = true;
+      }
+    })
+    .catch((err) => {
+      entry.errorMsg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not load availability status.";
+      notifyAvailabilityListeners(userId);
+    })
+    .finally(() => {
+      entry.inFlight = null;
+    });
+  entry.inFlight = req;
+}
+
+function subscribeAvailabilityStore(userId: string, cb: () => void): () => void {
+  let set = availabilityListeners.get(userId);
+  if (!set) {
+    set = new Set();
+    availabilityListeners.set(userId, set);
+  }
+  set.add(cb);
+  availabilitySubscribersTotal += 1;
+
+  if (!availabilityUnsubRealtime) {
+    availabilityUnsubRealtime = subscribeRealtimeEvent(
+      "staff:availability_changed",
+      (ev) => {
+        try {
+          const parsed = JSON.parse(String(ev.data || "{}"));
+          const p = (parsed?.payload ?? parsed) as {
+            userId?: string;
+            status?: AvailabilityStatus;
+            untilIso?: string | null;
+          };
+          if (p?.userId && p.status && availabilityListeners.has(p.userId)) {
+            setSharedAvailability(p.userId, p.status, p.untilIso || null, null);
+          }
+        } catch {
+          // ignore malformed payload
+        }
+      }
+    );
+  }
+
+  ensureSharedAvailabilityLoaded(userId);
+
+  return () => {
+    const s = availabilityListeners.get(userId);
+    if (s) {
+      s.delete(cb);
+      if (s.size === 0) availabilityListeners.delete(userId);
+    }
+    availabilitySubscribersTotal = Math.max(0, availabilitySubscribersTotal - 1);
+    if (availabilitySubscribersTotal === 0 && availabilityUnsubRealtime) {
+      availabilityUnsubRealtime();
+      availabilityUnsubRealtime = null;
+    }
+  };
+}
+
 const STATUS_META: Record<
   AvailabilityStatus,
   { label: string; dot: string; pill: string; hint: string }
@@ -45,11 +172,12 @@ export function StaffAvailabilityControl({
   userId: string;
   compactRail: boolean;
 }) {
-  const [status, setStatus] = useState<AvailabilityStatus>("ONLINE");
-  const [untilIso, setUntilIso] = useState<string | null>(null);
+  const initialEntry = getOrCreateEntry(userId);
+  const [status, setStatus] = useState<AvailabilityStatus>(initialEntry.status);
+  const [untilIso, setUntilIso] = useState<string | null>(initialEntry.untilIso);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialEntry.errorMsg);
   const [pos, setPos] = useState<{ top: number; left: number }>({
     top: 80,
     left: 12,
@@ -57,56 +185,17 @@ export function StaffAvailabilityControl({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/profile/availability", { cache: "no-store" })
-      .then(async (r) => {
-        const d = await r.json().catch(() => null);
-        if (!r.ok || !d?.ok) {
-          throw new Error(d?.error || "Could not load availability status.");
-        }
-        return d;
-      })
-      .then((d) => {
-        if (!cancelled && d?.status) {
-          setStatus(d.status);
-          setUntilIso(d.untilIso || null);
-          setErrorMsg(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setErrorMsg(
-            err instanceof Error && err.message
-              ? err.message
-              : "Could not load availability status."
-          );
-        }
-      });
-
-    const unsub = subscribeRealtimeEvent("staff:availability_changed", (ev) => {
-      try {
-        const parsed = JSON.parse(String(ev.data || "{}"));
-        const p = (parsed?.payload ?? parsed) as {
-          userId?: string;
-          status?: AvailabilityStatus;
-          untilIso?: string | null;
-        };
-        if (p?.userId === userId && p.status) {
-          setStatus(p.status);
-          setUntilIso(p.untilIso || null);
-          setErrorMsg(null);
-        }
-      } catch {
-        // ignore malformed payload
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsub();
+    const syncFromStore = () => {
+      const entry = getOrCreateEntry(userId);
+      setStatus(entry.status);
+      setUntilIso(entry.untilIso);
+      setErrorMsg(entry.errorMsg);
     };
+    syncFromStore();
+    return subscribeAvailabilityStore(userId, syncFromStore);
   }, [userId]);
 
   const updatePosition = useCallback(() => {
@@ -129,13 +218,24 @@ export function StaffAvailabilityControl({
       top = r.top - popHeight - 4;
     }
     top = Math.min(Math.max(8, top), Math.max(8, vh - popHeight - 8));
-    setPos({ top, left });
+    setPos((prev) =>
+      Math.abs(prev.top - top) < 1 && Math.abs(prev.left - left) < 1
+        ? prev
+        : { top, left }
+    );
   }, [compactRail]);
 
   useEffect(() => {
     if (!open) return;
     updatePosition();
     const rafId = window.requestAnimationFrame(updatePosition);
+    const schedulePositionUpdate = () => {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        updatePosition();
+      });
+    };
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -154,14 +254,23 @@ export function StaffAvailabilityControl({
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, { capture: true });
+    window.addEventListener("resize", schedulePositionUpdate, { passive: true });
+    window.addEventListener("scroll", schedulePositionUpdate, {
+      capture: true,
+      passive: true,
+    });
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, { capture: true });
+      window.removeEventListener("resize", schedulePositionUpdate);
+      window.removeEventListener("scroll", schedulePositionUpdate, {
+        capture: true,
+      });
     };
   }, [open, updatePosition]);
 
@@ -186,8 +295,7 @@ export function StaffAvailabilityControl({
           data?.error || "Could not update availability. Please try again."
         );
       }
-      setStatus(data.status);
-      setUntilIso(data.untilIso || null);
+      setSharedAvailability(userId, data.status, data.untilIso || null, null);
       setOpen(false);
     } catch (err) {
       setErrorMsg(

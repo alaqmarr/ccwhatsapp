@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,13 +32,20 @@ import { subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { prefetchDashboardRouteData } from "@/lib/dashboard-queries";
 import { useUrlParamState } from "@/lib/url-state";
 import { NotificationBell } from "@/components/NotificationBell";
-import { QuickJumpPalette } from "@/components/shell/QuickJumpPalette";
 import { StaffAvailabilityControl } from "@/components/shell/StaffAvailabilityControl";
 import {
   buildNavSections,
   buildPinnedInboxNavItem,
   type LiveSidebarBadges,
 } from "@/components/shell/navConfig";
+
+const QuickJumpPalette = dynamic(
+  () =>
+    import("@/components/shell/QuickJumpPalette").then(
+      (m) => m.QuickJumpPalette
+    ),
+  { ssr: false }
+);
 
 interface BridgeHealthSummary {
   cc3003: boolean;
@@ -107,18 +115,38 @@ export function AppShell({
     if (user.status !== "ACTIVE" || user.role === "CLIENT") return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let activeAbort: AbortController | null = null;
 
     const loadBadges = () => {
-      fetch("/api/shell-badges", { cache: "no-store" })
+      activeAbort?.abort();
+      const controller = new AbortController();
+      activeAbort = controller;
+      fetch("/api/shell-badges", { cache: "no-store", signal: controller.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (!cancelled && d?.ok) {
-            setLiveBadges({
-              unreadChats: Number(d.unreadChats || 0),
-              dueTasks: Number(d.dueTasks || 0),
-              pendingCalls: Number(d.pendingCalls || 0),
-              newEnquiries: Number(d.newEnquiries || 0),
-              newJustdialLeads: Number(d.newJustdialLeads || 0),
+            const nextUnread = Number(d.unreadChats || 0);
+            const nextDue = Number(d.dueTasks || 0);
+            const nextCalls = Number(d.pendingCalls || 0);
+            const nextEnq = Number(d.newEnquiries || 0);
+            const nextJd = Number(d.newJustdialLeads || 0);
+            setLiveBadges((prev) => {
+              if (
+                prev.unreadChats === nextUnread &&
+                prev.dueTasks === nextDue &&
+                prev.pendingCalls === nextCalls &&
+                prev.newEnquiries === nextEnq &&
+                prev.newJustdialLeads === nextJd
+              ) {
+                return prev;
+              }
+              return {
+                unreadChats: nextUnread,
+                dueTasks: nextDue,
+                pendingCalls: nextCalls,
+                newEnquiries: nextEnq,
+                newJustdialLeads: nextJd,
+              };
             });
           }
         })
@@ -146,6 +174,7 @@ export function AppShell({
 
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       if (timer) clearTimeout(timer);
       unsubs.forEach((fn) => fn());
     };
@@ -918,11 +947,13 @@ export function AppShell({
         </button>
       )}
 
-      <QuickJumpPalette
-        open={quickJumpOpen}
-        items={quickJumpItems}
-        onClose={() => setQuickJumpOpen(false)}
-      />
+      {quickJumpOpen && (
+        <QuickJumpPalette
+          open={quickJumpOpen}
+          items={quickJumpItems}
+          onClose={() => setQuickJumpOpen(false)}
+        />
+      )}
 
       {/* Independent Scrollable Main Workspace */}
       <main className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden flex flex-col scroll-contain">

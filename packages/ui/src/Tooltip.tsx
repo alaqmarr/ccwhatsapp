@@ -105,6 +105,13 @@ export function GlobalTooltipProvider() {
   }, []);
 
   const hideNow = useCallback(() => {
+    const hasActiveOrPending =
+      activeAnchorRef.current !== null ||
+      pendingAnchorRef.current !== null ||
+      timerRef.current !== null;
+    if (!hasActiveOrPending) {
+      return;
+    }
     clearTimer();
     pendingAnchorRef.current = null;
     if (activeAnchorRef.current) {
@@ -115,7 +122,7 @@ export function GlobalTooltipProvider() {
       lastClosedAtRef.current = Date.now();
     }
     setActive(null);
-    setCoords((prev) => ({ ...prev, ready: false }));
+    setCoords((prev) => (prev.ready ? { ...prev, ready: false } : prev));
   }, [clearTimer]);
 
   const showForAnchor = useCallback(
@@ -180,11 +187,6 @@ export function GlobalTooltipProvider() {
   useEffect(() => {
     setMounted(true);
 
-    // Strip any initial native browser `title` attributes into `data-tooltip`
-    document.querySelectorAll("[title]").forEach((el) => {
-      promoteNativeTitle(el);
-    });
-
     const onPointerOver = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
       const anchor = resolveTooltipTarget(e.target);
@@ -247,7 +249,7 @@ export function GlobalTooltipProvider() {
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("focusout", onFocusOut, true);
     document.addEventListener("pointerdown", onDismiss, true);
-    document.addEventListener("scroll", onDismiss, true);
+    document.addEventListener("scroll", onDismiss, { capture: true, passive: true });
     window.addEventListener("wheel", onDismiss, { passive: true });
     window.addEventListener("resize", onDismiss);
     window.addEventListener("blur", onDismiss);
@@ -343,23 +345,31 @@ export function GlobalTooltipProvider() {
 
   return createPortal(
     <div
-      ref={tipRef}
-      id={TOOLTIP_ID}
-      role="tooltip"
-      data-side={coords.resolvedSide}
-      data-ready={coords.ready ? "true" : "false"}
-      style={{ top: coords.top, left: coords.left }}
-      className="cc-tooltip fixed z-[9999] pointer-events-none select-none max-w-[270px] rounded-lg bg-[#111827] text-white px-2.5 py-1.5 text-[11.5px] font-medium leading-[1.35] tracking-[-0.005em] shadow-[0_10px_24px_-6px_rgba(17,24,39,0.42),0_2px_6px_-1px_rgba(17,24,39,0.22)] ring-1 ring-white/10"
+      style={{
+        top: 0,
+        left: 0,
+        transform: `translate3d(${coords.left}px, ${coords.top}px, 0)`,
+      }}
+      className="fixed z-[9999] pointer-events-none select-none"
     >
-      <div className="flex items-center gap-1.5">
-        <span className="break-words">{active.text}</span>
-        {active.shortcut && (
-          <kbd className="rounded bg-white/14 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-neutral-100 leading-none shrink-0">
-            {active.shortcut}
-          </kbd>
-        )}
+      <div
+        ref={tipRef}
+        id={TOOLTIP_ID}
+        role="tooltip"
+        data-side={coords.resolvedSide}
+        data-ready={coords.ready ? "true" : "false"}
+        className="cc-tooltip relative max-w-[270px] rounded-lg bg-[#111827] text-white px-2.5 py-1.5 text-[11.5px] font-medium leading-[1.35] tracking-[-0.005em] shadow-[0_10px_24px_-6px_rgba(17,24,39,0.42),0_2px_6px_-1px_rgba(17,24,39,0.22)] ring-1 ring-white/10"
+      >
+        <div className="flex items-center gap-1.5">
+          <span className="break-words">{active.text}</span>
+          {active.shortcut && (
+            <kbd className="rounded bg-white/14 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-neutral-100 leading-none shrink-0">
+              {active.shortcut}
+            </kbd>
+          )}
+        </div>
+        <span aria-hidden="true" style={arrowStyle} className="cc-tooltip-arrow" />
       </div>
-      <span aria-hidden="true" style={arrowStyle} className="cc-tooltip-arrow" />
     </div>,
     document.body
   );

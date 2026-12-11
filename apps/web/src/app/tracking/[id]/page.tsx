@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import {
   ensureDatabasesBootstrapped,
   lookupOrderTracking,
@@ -39,14 +40,19 @@ export async function generateMetadata({
 
 export default async function OrderTrackingDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ brand?: string }>;
 }) {
-  await ensureDatabasesBootstrapped();
-  const { id } = await params;
+  const [{ id }, sp, h] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve({} as { brand?: string }),
+    headers(),
+  ]);
   const decodedId = safeDecodeParam(id);
+  const preferredBrand = sp?.brand ? String(sp.brand).trim() : undefined;
 
-  const h = await headers();
   const rawHost = (h.get("x-forwarded-host") || h.get("host") || "")
     .split(",")[0]
     .trim()
@@ -60,11 +66,24 @@ export default async function OrderTrackingDetailPage({
 
   let initialTracking: PublicOrderTrackingDetail | null = null;
   if (decodedId) {
+    await ensureDatabasesBootstrapped();
     const found = await lookupOrderTracking({
       orderInput: decodedId,
-      incrementCounter: true,
+      preferredBrand,
+      incrementCounter: false,
     });
     if (found) {
+      try {
+        after(() => {
+          void lookupOrderTracking({
+            orderInput: decodedId,
+            preferredBrand,
+            incrementCounter: true,
+          }).catch(() => {});
+        });
+      } catch {
+        // ignore outside request scope (e.g. direct unit test invocation)
+      }
       initialTracking = {
         orderId: found.orderId,
         orderno: found.orderno,

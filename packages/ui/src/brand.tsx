@@ -1,6 +1,6 @@
 import React from "react";
 
-export function WhatsAppLogoIcon({
+export const WhatsAppLogoIcon = React.memo(function WhatsAppLogoIcon({
   size,
   className = "",
 }: {
@@ -20,12 +20,12 @@ export function WhatsAppLogoIcon({
       <path d="M20.52 3.449C18.24 1.245 15.24 0 12.045 0 5.463 0 .104 5.334.101 11.893c0 2.096.549 4.14 1.595 5.945L0 24l6.335-1.652c1.746.943 3.71 1.444 5.71 1.447h.005c6.585 0 11.944-5.336 11.947-11.896 0-3.181-1.248-6.177-3.477-8.45zM12.045 21.84c-1.774 0-3.51-.47-5.034-1.362l-.36-.21-3.743.975.99-3.633-.234-.37A9.873 9.873 0 0 1 2.095 11.9c.002-5.468 4.475-9.914 9.957-9.914 2.656 0 5.148 1.027 7.018 2.89 1.867 1.864 2.894 4.346 2.893 6.994-.003 5.467-4.477 9.913-9.918 9.913z" />
     </svg>
   );
-}
+});
 
 /**
  * Official Classic Concepts 3D multicolor hexagonal emblem PNG.
  */
-export function ClassicConceptsMark({
+export const ClassicConceptsMark = React.memo(function ClassicConceptsMark({
   size = 30,
   className = "",
 }: {
@@ -37,17 +37,18 @@ export function ClassicConceptsMark({
       src="/classic-concepts-icon.png"
       width={size}
       height={size}
+      decoding="async"
       alt="Classic Concepts"
       className={`object-contain select-none ${className}`}
       draggable={false}
     />
   );
-}
+});
 
 /**
  * Official Classic Concepts full logo wordmark (3D emblem + CLASSIC CONCEPTS + acrylic by design).
  */
-export function ClassicConceptsWordmark({
+export const ClassicConceptsWordmark = React.memo(function ClassicConceptsWordmark({
   height = 44,
   variant = "light",
   className = "",
@@ -60,21 +61,25 @@ export function ClassicConceptsWordmark({
     variant === "dark"
       ? "/classic-concepts-logo-dark.png"
       : "/classic-concepts-logo-light.png";
+  const intrinsicWidth = Math.max(1, Math.round(height * (822 / 303)));
   return (
     <img
       src={src}
+      width={intrinsicWidth}
+      height={height}
+      decoding="async"
       style={{ height, width: "auto" }}
       alt="Classic Concepts - acrylic by design"
       className={`object-contain select-none ${className}`}
       draggable={false}
     />
   );
-}
+});
 
 /**
  * Official Classic Edge 53 square geometric emblem PNG.
  */
-export function ClassicEdgeMark({
+export const ClassicEdgeMark = React.memo(function ClassicEdgeMark({
   size = 24,
   className = "",
 }: {
@@ -86,33 +91,38 @@ export function ClassicEdgeMark({
       src="/classic-edge-icon.png"
       width={size}
       height={size}
+      decoding="async"
       alt="Classic Edge 53"
       className={`object-contain select-none shrink-0 ${className}`}
       draggable={false}
     />
   );
-}
+});
 
 /**
  * Official Classic Edge 53 full logo wordmark (Precision In Acrylic Innovation).
  */
-export function ClassicEdgeWordmark({
+export const ClassicEdgeWordmark = React.memo(function ClassicEdgeWordmark({
   height = 34,
   className = "",
 }: {
   height?: number;
   className?: string;
 }) {
+  const intrinsicWidth = Math.max(1, Math.round(height * (1024 / 295)));
   return (
     <img
       src="/classic-edge-logo.png"
+      width={intrinsicWidth}
+      height={height}
+      decoding="async"
       style={{ height, width: "auto" }}
       alt="Classic Edge 53 - Precision In Acrylic Innovation"
       className={`object-contain select-none shrink-0 ${className}`}
       draggable={false}
     />
   );
-}
+});
 
 export const CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE: React.CSSProperties = {
   backgroundColor: "#efeae2",

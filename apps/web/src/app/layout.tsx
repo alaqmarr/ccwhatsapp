@@ -2,11 +2,7 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { IBM_Plex_Mono, Noto_Sans_Devanagari } from "next/font/google";
-import { Theme } from "@astryxdesign/core/theme";
-import { GlobalTooltipProvider } from "@cc/ui";
-import { AppUpdateBanner } from "@/components/AppUpdateBanner";
-import { QueryProvider } from "@/components/QueryProvider";
-import { defaultThemeSlug, themes } from "@/lib/astryx-themes";
+import { GlobalTooltipProvider } from "@cc/ui/Tooltip";
 
 const satoshi = localFont({
   src: [
@@ -44,6 +40,7 @@ const notoDevanagari = Noto_Sans_Devanagari({
   weight: ["400", "500", "600"],
   variable: "--font-devanagari",
   display: "swap",
+  preload: false,
 });
 
 export const viewport: Viewport = {
@@ -85,13 +82,8 @@ export default function RootLayout({
       className={`${switzer.variable} ${satoshi.variable} ${ibmPlexMono.variable} ${notoDevanagari.variable}`}
     >
       <body className="min-h-dvh w-full font-sans antialiased bg-neutral-50 text-neutral-900">
-        <Theme theme={themes[defaultThemeSlug]} mode="light">
-          <QueryProvider>
-            <GlobalTooltipProvider />
-            <AppUpdateBanner />
-            {children}
-          </QueryProvider>
-        </Theme>
+        <GlobalTooltipProvider />
+        {children}
       </body>
     </html>
   );
