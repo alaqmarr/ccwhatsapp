@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
@@ -110,6 +111,19 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 		}
 	}
 
+	devFlag := "0"
+	if user.Role == "DEV" {
+		devFlag = "1"
+	}
+	cacheKey := ""
+	if statusFilter == "ALL" && search == "" && !dndOnly && limit == 250 {
+		cacheKey = "justdial:" + poolCacheKeyPrefix(a) + devFlag + ":" + user.Role
+		if cached, ok := jsonRespCache.Get(cacheKey); ok {
+			writeCachedJSONBytes(w, cached)
+			return
+		}
+	}
+
 	where := make([]string, 0, 3)
 	args := make([]any, 0, 4)
 	addArg := func(v any) string {
@@ -134,39 +148,56 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 	}
 	sqlQuery += ` ORDER BY received_at DESC LIMIT ` + strconv.Itoa(limit)
 
-	rows, err := a.Pool.Query(ctx, sqlQuery, args...)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list Justdial leads"})
-		return
-	}
 	leads := make([]justdialLeadRecord, 0)
-	for rows.Next() {
-		if rec, sErr := scanJustdialLeadRow(rows.Scan); sErr == nil {
-			leads = append(leads, rec)
-		}
-	}
-	rows.Close()
-
+	var leadsErr error
 	now := time.Now()
 	todayIst := now.In(istLocation).Format("2006-01-02")
 	todayUTC := now.UTC().Format("2006-01-02")
-
 	var stats justdialLeadsStatsDTO
-	_ = a.Pool.QueryRow(ctx, `
-		SELECT COUNT(*),
-		       COALESCE(SUM(CASE WHEN status = 'New' THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN status = 'Contacted' THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN status = 'Quoted' THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN status = 'Converted' THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN dncmobile = 1 OR dncphone = 1 THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN lead_date = $1 OR SUBSTRING(received_at FROM 1 FOR 10) = $2 THEN 1 ELSE 0 END), 0)
-		FROM crm_orders.justdial_leads
-	`, todayIst, todayUTC).Scan(
-		&stats.Total, &stats.NewCount, &stats.ContactedCount, &stats.QuotedCount,
-		&stats.ConvertedCount, &stats.DndCount, &stats.TodayCount,
-	)
+	var allStaff []activeStaffOption
 
-	allStaff := listActiveNonClientStaffPG(ctx, a)
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.Go(func() error {
+		rows, qErr := a.Pool.Query(egCtx, sqlQuery, args...)
+		if qErr != nil {
+			leadsErr = qErr
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			if rec, sErr := scanJustdialLeadRow(rows.Scan); sErr == nil {
+				leads = append(leads, rec)
+			}
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		_ = a.Pool.QueryRow(egCtx, `
+			SELECT COUNT(*),
+			       COALESCE(SUM(CASE WHEN status = 'New' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN status = 'Contacted' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN status = 'Quoted' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN status = 'Converted' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN dncmobile = 1 OR dncphone = 1 THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN lead_date = $1 OR SUBSTRING(received_at FROM 1 FOR 10) = $2 THEN 1 ELSE 0 END), 0)
+			FROM crm_orders.justdial_leads
+		`, todayIst, todayUTC).Scan(
+			&stats.Total, &stats.NewCount, &stats.ContactedCount, &stats.QuotedCount,
+			&stats.ConvertedCount, &stats.DndCount, &stats.TodayCount,
+		)
+		return nil
+	})
+	eg.Go(func() error {
+		allStaff = listActiveNonClientStaffPG(egCtx, a)
+		return nil
+	})
+	_ = eg.Wait()
+
+	if leadsErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list Justdial leads"})
+		return
+	}
+
 	staffList := make([]activeStaffOption, 0, len(allStaff))
 	for _, s := range allStaff {
 		if s.Role != "DEV" || user.Role == "DEV" {
@@ -179,7 +210,7 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 		feedbackEmail = strings.TrimSpace(a.Cfg.JustdialFeedbackEmail)
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"ok":           true,
 		"leads":        leads,
 		"stats":        stats,
@@ -190,7 +221,12 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 			"guidePdfUrl":   "/downloads/Classic-Concepts-Justdial-Leads-API-Guide.pdf",
 			"feedbackEmail": feedbackEmail,
 		},
-	})
+	}
+	if cacheKey != "" {
+		writeJSONAndCache(w, cacheKey, 5*time.Second, payload)
+		return
+	}
+	runtime.WriteJSON(w, http.StatusOK, payload)
 }
 
 func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
@@ -202,6 +238,7 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		})
 		return
 	}
+	invalidateJustdialCachePG(a)
 	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return

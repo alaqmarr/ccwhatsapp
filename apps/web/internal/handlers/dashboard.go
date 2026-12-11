@@ -68,6 +68,16 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	canSeeTeam := auth.HasPermission(user.Role, "analytics:view", user.Status)
+	teamFlag := "0"
+	if canSeeTeam {
+		teamFlag = "1"
+	}
+	cacheKey := "dashboard:" + poolCacheKeyPrefix(a) + user.ID + "|" + teamFlag
+	if cached, ok := jsonRespCache.Get(cacheKey); ok {
+		writeCachedJSONBytes(w, cached)
+		return
+	}
+
 	now := time.Now().UTC()
 	nowMs := now.UnixMilli()
 	nowISO := now.Format(time.RFC3339Nano)
@@ -907,7 +917,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		myCallQueue = []map[string]any{}
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	writeJSONAndCache(w, cacheKey, 4*time.Second, map[string]any{
 		"ok":         true,
 		"generatedAt": nowISO,
 		"viewer":     map[string]any{"id": user.ID, "name": user.Name, "role": user.Role},

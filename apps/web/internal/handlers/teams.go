@@ -40,7 +40,11 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = checkAndEscalateWaitingChatsPG(r.Context(), a)
+	escKey := poolCacheKeyPrefix(a) + "esc"
+	if lastRun, ok := escalationThrottleCache.Get(escKey); !ok || time.Since(lastRun) >= 30*time.Second {
+		escalationThrottleCache.Set(escKey, time.Now(), 30*time.Second)
+		_ = checkAndEscalateWaitingChatsPG(r.Context(), a)
+	}
 
 	canManage := canManageTeamsRole(user.Role)
 
@@ -323,6 +327,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not create team."})
 			return
 		}
+		invalidateTeamsSimpleCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "teamId": id})
 
 	case "update_team":
@@ -389,6 +394,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			    auto_assign_enabled = COALESCE($8, auto_assign_enabled)
 			WHERE id = $9
 		`, nameArg, descArg, brandArg, kwArg, prioArg, p0Arg, p1Arg, autoArg, teamID)
+		invalidateTeamsSimpleCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "delete_team":
@@ -399,6 +405,7 @@ func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			_, _ = tx.Exec(r.Context(), `DELETE FROM conversations.teams WHERE id = $1`, teamID)
 			_ = tx.Commit(r.Context())
 		}
+		invalidateTeamsSimpleCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "add_member", "add_members_bulk":

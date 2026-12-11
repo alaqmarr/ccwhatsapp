@@ -86,10 +86,10 @@ func loadSharedMediaVaultPG(ctx context.Context, a *runtime.App, customerPhone, 
 			       COALESCE(received_via_name, ''), assigned_staff_id, assigned_staff_name,
 			       COALESCE(lead_context, ''), created_at
 			FROM conversations.customer_shared_media
-			WHERE customer_phone = $1 OR customer_phone LIKE $2 OR conversation_id = $3
+			WHERE customer_phone = $1 OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2 OR conversation_id = $3
 			ORDER BY created_at DESC
 			LIMIT 200
-		`, customerPhone, "%"+sfx, conversationID)
+		`, customerPhone, sfx, conversationID)
 	} else {
 		rows, err = a.Pool.Query(ctx, `
 			SELECT id, customer_phone, conversation_id, message_id, wa_media_id, local_media_id,
@@ -332,8 +332,8 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 	var enqArgs []any
 	enqArgs = append(enqArgs, customerPhone)
 	if len(lookupSFX) >= 10 {
-		enqQuery += ` OR customer_phone LIKE $2`
-		enqArgs = append(enqArgs, "%"+lookupSFX)
+		enqQuery += ` OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2`
+		enqArgs = append(enqArgs, lookupSFX)
 	}
 	if customerEmail != "" {
 		if len(enqArgs) == 2 {
@@ -590,29 +590,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 	})
 
 	g.Go(func() error {
-		rows, qErr := a.Pool.Query(gCtx, `
-			SELECT id, name, COALESCE(brand_scope, 'ALL'),
-			       COALESCE(p0_wait_minutes, 5), COALESCE(p1_wait_minutes, 12)
-			FROM conversations.teams
-			ORDER BY priority_rank ASC, name ASC
-		`)
-		if qErr != nil {
-			return nil
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var tID, tName, bScope string
-			var p0, p1 int64
-			if rows.Scan(&tID, &tName, &bScope, &p0, &p1) == nil {
-				teams = append(teams, map[string]any{
-					"id":            tID,
-					"name":          tName,
-					"brandScope":    bScope,
-					"p0WaitMinutes": p0,
-					"p1WaitMinutes": p1,
-				})
-			}
-		}
+		teams = listCachedTeamsSimplePG(gCtx, a)
 		return nil
 	})
 

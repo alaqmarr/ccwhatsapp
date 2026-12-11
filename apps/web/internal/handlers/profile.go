@@ -53,6 +53,7 @@ func HandleProfilePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
 		return
 	}
+	invalidateActiveStaffCachePG(a)
 	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
 	var body struct {
 		Name           *string `json:"name"`

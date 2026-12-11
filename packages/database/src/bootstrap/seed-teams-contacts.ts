@@ -458,7 +458,7 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
     });
   }
 
-  const [allCrmCusts, allConvRows, msgCountRows] = await Promise.all([
+  const [allCrmCusts, allConvRows, msgCountRows, existingContactPhonesRes] = await Promise.all([
     crm.execute(`SELECT * FROM customers`),
     conv.execute(`SELECT * FROM conversations`),
     conv.execute(
@@ -467,6 +467,7 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
        LEFT JOIN messages m ON m.conversation_id = c.id AND m.direction IN ('INBOUND', 'OUTBOUND')
        GROUP BY c.customer_phone`
     ),
+    contacts.execute(`SELECT phone FROM contacts`),
   ]);
 
   const msgCountByPhone = new Map<string, number>();
@@ -479,9 +480,18 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
     convByPhone.set(String(r.customer_phone || ""), r as Record<string, unknown>);
   }
 
+  const existingContactPhones = new Set<string>();
+  for (const r of existingContactPhonesRes.rows) {
+    const ph = String(r.phone || "").trim();
+    if (ph) existingContactPhones.add(ph);
+  }
+
+  const pendingContactStmts: Array<{ sql: string; args: (string | number | null)[] }> = [];
+
   for (const c of allCrmCusts.rows) {
     const phone = String(c.phone || "").trim();
-    if (!phone) continue;
+    if (!phone || existingContactPhones.has(phone)) continue;
+    existingContactPhones.add(phone);
     const convRow = convByPhone.get(phone);
     const ltv = Number(c.lifetime_value_inr ?? 0);
     const orders = Number(c.total_orders_count ?? 0);
@@ -510,7 +520,7 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
       autoGroups.push("grp_machines");
     }
 
-    await contacts.execute({
+    pendingContactStmts.push({
       sql: `INSERT OR IGNORE INTO contacts (
         id, phone, whatsapp_name, name, email, company_name, designation,
         organization_type, city, state, country, gst_number, source, stage,
@@ -553,8 +563,9 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
 
   for (const r of allConvRows.rows) {
     const phone = String(r.customer_phone || "").trim();
-    if (!phone) continue;
-    await contacts.execute({
+    if (!phone || existingContactPhones.has(phone)) continue;
+    existingContactPhones.add(phone);
+    pendingContactStmts.push({
       sql: `INSERT OR IGNORE INTO contacts (
         id, phone, whatsapp_name, name, organization_type, source, stage,
         acrio_segment, tags_json, opt_in_marketing, total_messages_count,
@@ -573,6 +584,10 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
         String(r.last_message_at || bootNowIso),
       ],
     });
+  }
+
+  for (let i = 0; i < pendingContactStmts.length; i += 200) {
+    await contacts.batch(pendingContactStmts.slice(i, i + 200), "write");
   }
 
   await auth

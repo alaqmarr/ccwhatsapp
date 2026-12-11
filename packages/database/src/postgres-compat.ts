@@ -651,9 +651,9 @@ function getPgHolder(): PgCompatHolder {
 function getPoolMaxForDomain(domain: DatabaseDomain): number {
   const multRaw = Number(process.env.PG_POOL_MAX_MULTIPLIER || "1");
   const mult = Number.isFinite(multRaw) && multRaw >= 1 && multRaw <= 4 ? multRaw : 1;
-  if (domain === "conversations") return Math.round(4 * mult);
-  if (domain === "crm_orders") return Math.round(3 * mult);
-  return Math.round(2 * mult);
+  if (domain === "conversations") return Math.round(6 * mult);
+  if (domain === "crm_orders") return Math.round(4 * mult);
+  return Math.round(4 * mult);
 }
 
 function isPgliteUrl(databaseUrl: string): boolean {
@@ -1146,6 +1146,13 @@ export async function closeAllPostgresPools(): Promise<void> {
   await Promise.all(poolEnds);
   holder.pools.clear();
   holder.schemaBootstrapPromises.clear();
+
+  const pendingChains = Array.from(holder.pgliteChains.values()).map((p) =>
+    Promise.resolve(p).catch(() => {})
+  );
+  if (pendingChains.length > 0) {
+    await Promise.all(pendingChains);
+  }
 
   for (const instPromise of holder.pgliteInstances.values()) {
     try {

@@ -119,6 +119,8 @@ func scanSavedCampaign(row pgx.Row) (*SavedUtmCampaignDTO, error) {
 }
 
 func invalidateShortLinkCache(a *runtime.App, ctx context.Context) {
+	invalidateCustomLinksCachePG(a)
+	invalidateUtmAnalyticsCachePG(a)
 	if a.Redis == nil {
 		return
 	}

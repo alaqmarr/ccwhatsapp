@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
@@ -18,6 +20,10 @@ func listCustomLinksSlicePG(a *runtime.App, r *http.Request) []map[string]any {
 	out := make([]map[string]any, 0)
 	if a == nil || a.Pool == nil {
 		return out
+	}
+	cKey := poolCacheKeyPrefix(a) + "custom-links:200"
+	if cached, ok := customLinksCache.Get(cKey); ok {
+		return cached
 	}
 	rows, err := a.Pool.Query(r.Context(), `
 		SELECT id, code, COALESCE(title, ''), target_url, COALESCE(link_type, 'CUSTOM_ADMIN'),
@@ -51,6 +57,7 @@ func listCustomLinksSlicePG(a *runtime.App, r *http.Request) []map[string]any {
 			})
 		}
 	}
+	customLinksCache.Set(cKey, out, 30*time.Second)
 	return out
 }
 
@@ -62,125 +69,142 @@ func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	canManage := auth.HasPermission(user.Role, "templates:manage", user.Status)
+	isDev := auth.IsDevRole(user.Role)
+	isSuper := auth.IsSuperAdminCapable(user.Role)
+	cKey := fmt.Sprintf("templates:%s%s|%v|%v|%v", poolCacheKeyPrefix(a), user.Role, canManage, isDev, isSuper)
+	if cached, ok := jsonRespCache.Get(cKey); ok {
+		writeCachedJSONBytes(w, cached)
+		return
+	}
+
 	catalog := getCachedEcosystemCatalogGo(ctx, a)
 	mktRate, otherRate := 0.95, 0.30
 	templates := make([]map[string]any, 0)
-	teams := make([]map[string]any, 0)
+	var teams []map[string]any
+	var customLinks []map[string]any
+
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.Go(func() error {
+		teams = listCachedTeamsSimplePG(egCtx, a)
+		return nil
+	})
+	eg.Go(func() error {
+		customLinks = listCustomLinksSlicePG(a, r)
+		return nil
+	})
 
 	if a != nil && a.Pool != nil {
-		var mR, oR *float64
-		if a.Pool.QueryRow(ctx, `SELECT client_marketing_rate_inr, client_other_rate_inr FROM billing_ops.pricing_config WHERE id = 'default' LIMIT 1`).Scan(&mR, &oR) == nil {
-			if mR != nil {
-				mktRate = *mR
+		eg.Go(func() error {
+			var mR, oR *float64
+			if a.Pool.QueryRow(egCtx, `SELECT client_marketing_rate_inr, client_other_rate_inr FROM billing_ops.pricing_config WHERE id = 'default' LIMIT 1`).Scan(&mR, &oR) == nil {
+				if mR != nil {
+					mktRate = *mR
+				}
+				if oR != nil {
+					otherRate = *oR
+				}
 			}
-			if oR != nil {
-				otherRate = *oR
-			}
-		}
+			return nil
+		})
 
-		tRows, err := a.Pool.Query(ctx, `
-			SELECT id, name, COALESCE(language, 'en'), category, COALESCE(header_type, 'NONE'),
-			       header_text, header_media_url, header_location_json, body_text, footer_text,
-			       cta_label, cta_url, COALESCE(buttons_json, '[]'), COALESCE(variables_schema_json, '[]'),
-			       meta_template_id, COALESCE(meta_quality_score, 'GREEN'), COALESCE(approval_status, 'APPROVED'),
-			       rejection_reason, COALESCE(allow_category_change, 1), code_expiration_minutes,
-			       COALESCE(sent_count, 0), COALESCE(created_by_name, 'System'),
-			       COALESCE(created_at, ''), COALESCE(updated_at, '')
-			FROM marketing.templates
-			ORDER BY COALESCE(updated_at, created_at) DESC
-		`)
-		if err == nil {
-			for tRows.Next() {
-				var (
-					id, name, lang, cat, hType, bodyText, btnsJSON, varsJSON, quality, appStatus, byName, cAt, uAt string
-					hText, hMedia, hLocJSON, fText, cLabel, cURL, metaID, rejReason                               *string
-					allowCat, sentCnt                                                                             int64
-					codeExp                                                                                       *int64
-				)
-				if tRows.Scan(
-					&id, &name, &lang, &cat, &hType, &hText, &hMedia, &hLocJSON, &bodyText, &fText,
-					&cLabel, &cURL, &btnsJSON, &varsJSON, &metaID, &quality, &appStatus, &rejReason,
-					&allowCat, &codeExp, &sentCnt, &byName, &cAt, &uAt,
-				) == nil {
-					if hType == "NONE" && hText != nil && *hText != "" {
-						hType = "TEXT"
-					}
-					var buttons []waTemplateButtonDTO
-					_ = json.Unmarshal([]byte(btnsJSON), &buttons)
-					if buttons == nil {
-						buttons = []waTemplateButtonDTO{}
-					}
-					var varsSchema []waTemplateVarSpecDTO
-					_ = json.Unmarshal([]byte(varsJSON), &varsSchema)
-					if varsSchema == nil {
-						varsSchema = []waTemplateVarSpecDTO{}
-					}
-					var hdrLoc *waTemplateLocationDTO
-					if hLocJSON != nil && *hLocJSON != "" {
-						var l waTemplateLocationDTO
-						if json.Unmarshal([]byte(*hLocJSON), &l) == nil {
-							hdrLoc = &l
+		eg.Go(func() error {
+			tRows, err := a.Pool.Query(egCtx, `
+				SELECT id, name, COALESCE(language, 'en'), category, COALESCE(header_type, 'NONE'),
+				       header_text, header_media_url, header_location_json, body_text, footer_text,
+				       cta_label, cta_url, COALESCE(buttons_json, '[]'), COALESCE(variables_schema_json, '[]'),
+				       meta_template_id, COALESCE(meta_quality_score, 'GREEN'), COALESCE(approval_status, 'APPROVED'),
+				       rejection_reason, COALESCE(allow_category_change, 1), code_expiration_minutes,
+				       COALESCE(sent_count, 0), COALESCE(created_by_name, 'System'),
+				       COALESCE(created_at, ''), COALESCE(updated_at, '')
+				FROM marketing.templates
+				ORDER BY COALESCE(updated_at, created_at) DESC
+			`)
+			if err == nil {
+				defer tRows.Close()
+				for tRows.Next() {
+					var (
+						id, name, lang, cat, hType, bodyText, btnsJSON, varsJSON, quality, appStatus, byName, cAt, uAt string
+						hText, hMedia, hLocJSON, fText, cLabel, cURL, metaID, rejReason                               *string
+						allowCat, sentCnt                                                                             int64
+						codeExp                                                                                       *int64
+					)
+					if tRows.Scan(
+						&id, &name, &lang, &cat, &hType, &hText, &hMedia, &hLocJSON, &bodyText, &fText,
+						&cLabel, &cURL, &btnsJSON, &varsJSON, &metaID, &quality, &appStatus, &rejReason,
+						&allowCat, &codeExp, &sentCnt, &byName, &cAt, &uAt,
+					) == nil {
+						if hType == "NONE" && hText != nil && *hText != "" {
+							hType = "TEXT"
 						}
+						var buttons []waTemplateButtonDTO
+						_ = json.Unmarshal([]byte(btnsJSON), &buttons)
+						if buttons == nil {
+							buttons = []waTemplateButtonDTO{}
+						}
+						var varsSchema []waTemplateVarSpecDTO
+						_ = json.Unmarshal([]byte(varsJSON), &varsSchema)
+						if varsSchema == nil {
+							varsSchema = []waTemplateVarSpecDTO{}
+						}
+						var hdrLoc *waTemplateLocationDTO
+						if hLocJSON != nil && *hLocJSON != "" {
+							var l waTemplateLocationDTO
+							if json.Unmarshal([]byte(*hLocJSON), &l) == nil {
+								hdrLoc = &l
+							}
+						}
+						def := waTemplateDefDTO{
+							ID:                    id,
+							Name:                  name,
+							Language:              lang,
+							Category:              cat,
+							HeaderType:            hType,
+							HeaderText:            hText,
+							HeaderMediaURL:        hMedia,
+							HeaderLocation:        hdrLoc,
+							BodyText:              bodyText,
+							FooterText:            fText,
+							Buttons:               buttons,
+							VariablesSchema:       varsSchema,
+							AllowCategoryChange:   allowCat == 1,
+							CodeExpirationMinutes: codeExp,
+						}
+						templates = append(templates, map[string]any{
+							"id":                    id,
+							"name":                  name,
+							"language":              lang,
+							"category":              cat,
+							"headerType":            hType,
+							"headerText":            hText,
+							"headerMediaUrl":        hMedia,
+							"headerLocation":        hdrLoc,
+							"bodyText":              bodyText,
+							"footerText":            fText,
+							"buttons":               buttons,
+							"variablesSchema":       varsSchema,
+							"allowCategoryChange":   allowCat == 1,
+							"codeExpirationMinutes": codeExp,
+							"ctaLabel":              cLabel,
+							"ctaUrl":                cURL,
+							"approvalStatus":        appStatus,
+							"metaTemplateId":        metaID,
+							"metaQualityScore":      quality,
+							"rejectionReason":       rejReason,
+							"sentCount":             sentCnt,
+							"createdByName":         byName,
+							"createdAt":             cAt,
+							"updatedAt":             firstNonEmptyStr(uAt, cAt),
+							"metaPayloadPreview":    buildMetaGraphTemplatePayloadGo(def, ""),
+						})
 					}
-					def := waTemplateDefDTO{
-						ID:                    id,
-						Name:                  name,
-						Language:              lang,
-						Category:              cat,
-						HeaderType:            hType,
-						HeaderText:            hText,
-						HeaderMediaURL:        hMedia,
-						HeaderLocation:        hdrLoc,
-						BodyText:              bodyText,
-						FooterText:            fText,
-						Buttons:               buttons,
-						VariablesSchema:       varsSchema,
-						AllowCategoryChange:   allowCat == 1,
-						CodeExpirationMinutes: codeExp,
-					}
-					templates = append(templates, map[string]any{
-						"id":                    id,
-						"name":                  name,
-						"language":              lang,
-						"category":              cat,
-						"headerType":            hType,
-						"headerText":            hText,
-						"headerMediaUrl":        hMedia,
-						"headerLocation":        hdrLoc,
-						"bodyText":              bodyText,
-						"footerText":            fText,
-						"buttons":               buttons,
-						"variablesSchema":       varsSchema,
-						"allowCategoryChange":   allowCat == 1,
-						"codeExpirationMinutes": codeExp,
-						"ctaLabel":              cLabel,
-						"ctaUrl":                cURL,
-						"approvalStatus":        appStatus,
-						"metaTemplateId":        metaID,
-						"metaQualityScore":      quality,
-						"rejectionReason":       rejReason,
-						"sentCount":             sentCnt,
-						"createdByName":         byName,
-						"createdAt":             cAt,
-						"updatedAt":             firstNonEmptyStr(uAt, cAt),
-						"metaPayloadPreview":    buildMetaGraphTemplatePayloadGo(def, ""),
-					})
 				}
 			}
-			tRows.Close()
-		}
-
-		teamRows, err := a.Pool.Query(ctx, `SELECT id, name FROM conversations.teams ORDER BY priority_rank ASC, name ASC`)
-		if err == nil {
-			for teamRows.Next() {
-				var tid, tname string
-				if teamRows.Scan(&tid, &tname) == nil {
-					teams = append(teams, map[string]any{"id": tid, "name": tname})
-				}
-			}
-			teamRows.Close()
-		}
+			return nil
+		})
 	}
+
+	_ = eg.Wait()
 
 	catalogMediaItems := make([]map[string]any, 0, 24)
 	for _, it := range catalog.AllItems {
@@ -210,18 +234,18 @@ func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	writeJSONAndCache(w, cKey, 5*time.Second, map[string]any{
 		"ok":                true,
-		"canManage":         auth.HasPermission(user.Role, "templates:manage", user.Status),
-		"isDev":             auth.IsDevRole(user.Role),
-		"isSuperAdmin":      auth.IsSuperAdminCapable(user.Role),
+		"canManage":         canManage,
+		"isDev":             isDev,
+		"isSuperAdmin":      isSuper,
 		"currentUserRole":   user.Role,
 		"rates": map[string]any{
 			"marketingRateInr": mktRate,
 			"otherRateInr":     otherRate,
 		},
 		"templates":         templates,
-		"customLinks":       listCustomLinksSlicePG(a, r),
+		"customLinks":       customLinks,
 		"catalogMediaItems": catalogMediaItems,
 		"teams":             teams,
 	})
@@ -237,6 +261,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
+	invalidateMarketingCachePG(a)
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any

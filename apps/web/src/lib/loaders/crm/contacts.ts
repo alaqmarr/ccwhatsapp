@@ -98,34 +98,36 @@ async function loadCachedContactsMeta() {
   return rememberWhatsAppCache(
     "contacts:meta:v1",
     ["contacts-meta"],
-    15,
+    30,
     async () => {
       const contactsDb = getRawLibSqlClient("contacts");
       const convDb = getRawLibSqlClient("conversations");
 
-      const [groupCountsRes, tagCountsRes, groupsRes, convPhonesRes] =
-        await Promise.all([
-          contactsDb.execute(
-            `SELECT CAST(j.value AS TEXT) AS gid, COUNT(*) AS cnt
-             FROM contacts,
-                  json_each(CASE WHEN json_valid(groups_json) AND json_type(groups_json) = 'array' THEN groups_json ELSE '[]' END) j
-             WHERE j.value IS NOT NULL AND CAST(j.value AS TEXT) != ''
-             GROUP BY gid`
-          ),
-          contactsDb.execute(
-            `SELECT CAST(j.value AS TEXT) AS tag, COUNT(*) AS cnt
-             FROM contacts,
-                  json_each(CASE WHEN json_valid(tags_json) AND json_type(tags_json) = 'array' THEN tags_json ELSE '[]' END) j
-             WHERE j.value IS NOT NULL AND CAST(j.value AS TEXT) != ''
-             GROUP BY tag`
-          ),
-          contactsDb.execute(
-            `SELECT id, name, description, color FROM contact_groups ORDER BY name ASC`
-          ),
-          convDb.execute(
-            `SELECT DISTINCT customer_phone FROM conversations WHERE customer_phone IS NOT NULL AND customer_phone != ''`
-          ),
-        ]);
+      const [jsonRowsRes, groupsRes, convPhonesRes] = await Promise.all([
+        contactsDb.execute(
+          `SELECT groups_json, tags_json
+           FROM contacts
+           WHERE (groups_json IS NOT NULL AND groups_json != '' AND groups_json != '[]')
+              OR (tags_json IS NOT NULL AND tags_json != '' AND tags_json != '[]')`
+        ),
+        contactsDb.execute(
+          `SELECT id, name, description, color FROM contact_groups ORDER BY name ASC`
+        ),
+        convDb.execute(
+          `SELECT DISTINCT customer_phone FROM conversations WHERE customer_phone IS NOT NULL AND customer_phone != ''`
+        ),
+      ]);
+
+      const groupMemberCounts = new Map<string, number>();
+      const tagCounts = new Map<string, number>();
+      for (const row of jsonRowsRes.rows) {
+        for (const gid of parseJsonArray(row.groups_json)) {
+          if (gid) groupMemberCounts.set(gid, (groupMemberCounts.get(gid) || 0) + 1);
+        }
+        for (const tag of parseJsonArray(row.tags_json)) {
+          if (tag) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+        }
+      }
 
       const activeChatPhones = Array.from(
         new Set(
@@ -149,18 +151,6 @@ async function loadCachedContactsMeta() {
         for (const res of chunks) {
           withActiveChatCount += Number(res.rows[0]?.cnt ?? 0);
         }
-      }
-
-      const groupMemberCounts = new Map<string, number>();
-      for (const g of groupCountsRes.rows) {
-        const gid = String(g.gid || "");
-        if (gid) groupMemberCounts.set(gid, Number(g.cnt ?? 0));
-      }
-
-      const tagCounts = new Map<string, number>();
-      for (const t of tagCountsRes.rows) {
-        const tag = String(t.tag || "");
-        if (tag) tagCounts.set(tag, Number(t.cnt ?? 0));
       }
 
       return {

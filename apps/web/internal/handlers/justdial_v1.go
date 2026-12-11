@@ -470,6 +470,7 @@ func HandleJustdialLeadsPOST(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	if strings.Contains(ct, "application/json") {
 		methodLabel = "POST (JSON)"
 	}
+	invalidateJustdialCachePG(a)
 	ingestJustdialLeadPG(a, w, r, raw, methodLabel)
 }
 

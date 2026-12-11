@@ -620,6 +620,7 @@ func HandleConversationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
+	invalidateOperationalReadCachesPG(a)
 
 	rawBytes, err := runtime.ReadLimitedBody(r, 2<<20)
 	if err != nil {

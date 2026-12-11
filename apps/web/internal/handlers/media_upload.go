@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -347,8 +348,9 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Stream straight to disk using a 32 KB scratch buffer while capturing only the first 512 bytes for MIME sniffing.
-	scratch := make([]byte, 32*1024)
+	// Stream straight to disk using a 256 KB buffered writer while capturing only the first 512 bytes for MIME sniffing.
+	bw := bufio.NewWriterSize(dstFile, 256*1024)
+	scratch := make([]byte, 256*1024)
 	headBuf := make([]byte, 0, 512)
 	var writtenBytes int64
 	var copyErr error
@@ -367,7 +369,7 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 				}
 				headBuf = append(headBuf, scratch[:need]...)
 			}
-			if _, wErr := dstFile.Write(scratch[:n]); wErr != nil {
+			if _, wErr := bw.Write(scratch[:n]); wErr != nil {
 				copyErr = wErr
 				break
 			}
@@ -377,6 +379,11 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 				copyErr = readErr
 			}
 			break
+		}
+	}
+	if copyErr == nil {
+		if fErr := bw.Flush(); fErr != nil {
+			copyErr = fErr
 		}
 	}
 	_ = dstFile.Close()

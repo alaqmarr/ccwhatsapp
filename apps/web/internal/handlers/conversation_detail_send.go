@@ -114,6 +114,7 @@ func HandleConversationDetailPOST(a *runtime.App, w http.ResponseWriter, r *http
 		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Conversation not found."})
 		return
 	}
+	invalidateOperationalReadCachesPG(a)
 
 	rawBytes, err := runtime.ReadLimitedBody(r, 4<<20)
 	if err != nil {

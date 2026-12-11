@@ -134,6 +134,7 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
         `CREATE INDEX IF NOT EXISTS idx_co_awb_trgm ON customer_orders USING GIN (awb_no gin_trgm_ops)`,
         `CREATE INDEX IF NOT EXISTS idx_eco_custname_trgm ON ecosystem_enquiries USING GIN (customer_name gin_trgm_ops)`,
         `CREATE INDEX IF NOT EXISTS idx_eco_custphone_trgm ON ecosystem_enquiries USING GIN (customer_phone gin_trgm_ops)`,
+        `CREATE INDEX IF NOT EXISTS idx_eco_phone_suffix10 ON ecosystem_enquiries (RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10))`,
         `CREATE INDEX IF NOT EXISTS idx_eco_product_trgm ON ecosystem_enquiries USING GIN (product_name gin_trgm_ops)`,
         `CREATE INDEX IF NOT EXISTS idx_jd_name_trgm ON justdial_leads USING GIN (name gin_trgm_ops)`,
         `CREATE INDEX IF NOT EXISTS idx_jd_mobile_trgm ON justdial_leads USING GIN (mobile gin_trgm_ops)`,

@@ -61,7 +61,15 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	var myPhoneRaw string
-	_ = a.Pool.QueryRow(r.Context(), `SELECT COALESCE(whatsapp_number, '') FROM core_auth.users WHERE id = $1 LIMIT 1`, user.ID).Scan(&myPhoneRaw)
+	for _, st := range listActiveNonClientStaffPG(r.Context(), a) {
+		if st.ID == user.ID {
+			myPhoneRaw = st.WhatsAppNumber
+			break
+		}
+	}
+	if myPhoneRaw == "" {
+		_ = a.Pool.QueryRow(r.Context(), `SELECT COALESCE(whatsapp_number, '') FROM core_auth.users WHERE id = $1 LIMIT 1`, user.ID).Scan(&myPhoneRaw)
+	}
 	myPhoneSuffix := phoneSuffix10(myPhoneRaw)
 
 	type fwRow struct {

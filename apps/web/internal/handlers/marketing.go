@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
@@ -199,151 +200,189 @@ func HandleMarketingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	queueSettings := getBroadcastQueueSettingsPG(ctx, a)
+	canManageTpls := auth.HasPermission(user.Role, "templates:manage", user.Status)
+	canSendBc := auth.HasPermission(user.Role, "marketing:send_broadcasts", user.Status)
+	permFlag := "0"
+	if canManageTpls {
+		permFlag = "1"
+	}
+	if canSendBc {
+		permFlag += "1"
+	} else {
+		permFlag += "0"
+	}
+	cacheKey := "marketing:" + poolCacheKeyPrefix(a) + permFlag
+	if cached, ok := jsonRespCache.Get(cacheKey); ok {
+		writeCachedJSONBytes(w, cached)
+		return
+	}
+
+	var queueSettings broadcastQueueSafetySettingsDTO
 	mktRate, otherRate := 0.95, 0.30
 	templates := make([]map[string]any, 0)
 	lists := make([]map[string]any, 0)
 	broadcasts := make([]map[string]any, 0)
+	var customLinks []map[string]any
+
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.Go(func() error {
+		queueSettings = getBroadcastQueueSettingsPG(egCtx, a)
+		return nil
+	})
+	eg.Go(func() error {
+		customLinks = listCustomLinksSlicePG(a, r)
+		return nil
+	})
 
 	if a != nil && a.Pool != nil {
-		var mR, oR *float64
-		if a.Pool.QueryRow(ctx, `SELECT client_marketing_rate_inr, client_other_rate_inr FROM billing_ops.pricing_config WHERE id = 'default' LIMIT 1`).Scan(&mR, &oR) == nil {
-			if mR != nil {
-				mktRate = *mR
+		eg.Go(func() error {
+			var mR, oR *float64
+			if a.Pool.QueryRow(egCtx, `SELECT client_marketing_rate_inr, client_other_rate_inr FROM billing_ops.pricing_config WHERE id = 'default' LIMIT 1`).Scan(&mR, &oR) == nil {
+				if mR != nil {
+					mktRate = *mR
+				}
+				if oR != nil {
+					otherRate = *oR
+				}
 			}
-			if oR != nil {
-				otherRate = *oR
-			}
-		}
-
-		tRows, err := a.Pool.Query(ctx, `
-			SELECT id, name, COALESCE(language, 'en'), category, COALESCE(header_type, 'NONE'),
-			       header_text, body_text, footer_text, cta_label, cta_url, approval_status, COALESCE(sent_count, 0)
-			FROM marketing.templates
-			ORDER BY created_at DESC
-		`)
-		if err == nil {
-			for tRows.Next() {
-				var id, name, lang, cat, hType, bodyText, appStatus string
-				var hText, fText, cLbl, cURL *string
-				var sCnt int64
-				if tRows.Scan(&id, &name, &lang, &cat, &hType, &hText, &bodyText, &fText, &cLbl, &cURL, &appStatus, &sCnt) == nil {
-					if hType == "NONE" && hText != nil && *hText != "" {
-						hType = "TEXT"
+			tRows, err := a.Pool.Query(egCtx, `
+				SELECT id, name, COALESCE(language, 'en'), category, COALESCE(header_type, 'NONE'),
+				       header_text, body_text, footer_text, cta_label, cta_url, approval_status, COALESCE(sent_count, 0)
+				FROM marketing.templates
+				ORDER BY created_at DESC
+			`)
+			if err == nil {
+				defer tRows.Close()
+				for tRows.Next() {
+					var id, name, lang, cat, hType, bodyText, appStatus string
+					var hText, fText, cLbl, cURL *string
+					var sCnt int64
+					if tRows.Scan(&id, &name, &lang, &cat, &hType, &hText, &bodyText, &fText, &cLbl, &cURL, &appStatus, &sCnt) == nil {
+						if hType == "NONE" && hText != nil && *hText != "" {
+							hType = "TEXT"
+						}
+						templates = append(templates, map[string]any{
+							"id":             id,
+							"name":           name,
+							"language":       lang,
+							"category":       cat,
+							"headerType":     hType,
+							"headerText":     hText,
+							"bodyText":       bodyText,
+							"footerText":     fText,
+							"ctaLabel":       cLbl,
+							"ctaUrl":         cURL,
+							"approvalStatus": appStatus,
+							"sentCount":      sCnt,
+						})
 					}
-					templates = append(templates, map[string]any{
-						"id":             id,
-						"name":           name,
-						"language":       lang,
-						"category":       cat,
-						"headerType":     hType,
-						"headerText":     hText,
-						"bodyText":       bodyText,
-						"footerText":     fText,
-						"ctaLabel":       cLbl,
-						"ctaUrl":         cURL,
-						"approvalStatus": appStatus,
-						"sentCount":      sCnt,
-					})
 				}
 			}
-			tRows.Close()
-		}
+			return nil
+		})
 
-		lRows, err := a.Pool.Query(ctx, `
-			SELECT id, name, description, COALESCE(source_type, 'ACRIO_SMART'), acrio_prompt,
-			       COALESCE(members_count, 0), COALESCE(member_phones_json, '[]'), created_by_name, updated_at
-			FROM marketing.marketing_lists
-			ORDER BY updated_at DESC
-		`)
-		if err == nil {
-			for lRows.Next() {
-				var id, name, desc, srcType, phonesJSON, by, uAt string
-				var prompt *string
-				var mCnt int64
-				if lRows.Scan(&id, &name, &desc, &srcType, &prompt, &mCnt, &phonesJSON, &by, &uAt) == nil {
-					var phones []string
-					_ = json.Unmarshal([]byte(phonesJSON), &phones)
-					if phones == nil {
-						phones = []string{}
+		eg.Go(func() error {
+			lRows, err := a.Pool.Query(egCtx, `
+				SELECT id, name, description, COALESCE(source_type, 'ACRIO_SMART'), acrio_prompt,
+				       COALESCE(members_count, 0), COALESCE(member_phones_json, '[]'), created_by_name, updated_at
+				FROM marketing.marketing_lists
+				ORDER BY updated_at DESC
+			`)
+			if err == nil {
+				defer lRows.Close()
+				for lRows.Next() {
+					var id, name, desc, srcType, phonesJSON, by, uAt string
+					var prompt *string
+					var mCnt int64
+					if lRows.Scan(&id, &name, &desc, &srcType, &prompt, &mCnt, &phonesJSON, &by, &uAt) == nil {
+						var phones []string
+						_ = json.Unmarshal([]byte(phonesJSON), &phones)
+						if phones == nil {
+							phones = []string{}
+						}
+						lists = append(lists, map[string]any{
+							"id":            id,
+							"name":          name,
+							"description":   desc,
+							"sourceType":    srcType,
+							"acrioPrompt":   prompt,
+							"membersCount":  mCnt,
+							"memberPhones":  phones,
+							"createdByName": by,
+							"updatedAt":     uAt,
+						})
 					}
-					lists = append(lists, map[string]any{
-						"id":            id,
-						"name":          name,
-						"description":   desc,
-						"sourceType":    srcType,
-						"acrioPrompt":   prompt,
-						"membersCount":  mCnt,
-						"memberPhones":  phones,
-						"createdByName": by,
-						"updatedAt":     uAt,
-					})
 				}
 			}
-			lRows.Close()
-		}
+			return nil
+		})
 
-		bRows, err := a.Pool.Query(ctx, `
-			SELECT id, name, list_name, template_name, COALESCE(billing_category, 'MARKETING'),
-			       status, COALESCE(pacing_mode, 'SAFE_STEADY'), COALESCE(delay_seconds, 4),
-			       COALESCE(batch_size, 25), COALESCE(batch_pause_seconds, 20),
-			       COALESCE(total_recipients, 0), COALESCE(queued_count, 0), COALESCE(skipped_count, 0),
-			       COALESCE(failed_count, 0), COALESCE(sent_count, 0), COALESCE(delivered_count, 0),
-			       COALESCE(read_count, 0), paused_reason, scheduled_for, next_dispatch_at,
-			       completed_at, COALESCE(client_billed_inr, 0), created_by_name, created_at
-			FROM marketing.broadcasts
-			ORDER BY created_at DESC
-			LIMIT 50
-		`)
-		if err == nil {
-			for bRows.Next() {
-				var (
-					id, name, lName, tName, bCat, st, pMode, by, cAt string
-					dSec, bSz, pSec, tot, qC, skC, fC, sC, dlC, rC   int64
-					pReason, schFor, nxtDisp, compAt                 *string
-					billedInr                                        float64
-				)
-				if bRows.Scan(
-					&id, &name, &lName, &tName, &bCat, &st, &pMode, &dSec, &bSz, &pSec,
-					&tot, &qC, &skC, &fC, &sC, &dlC, &rC, &pReason, &schFor, &nxtDisp,
-					&compAt, &billedInr, &by, &cAt,
-				) == nil {
-					broadcasts = append(broadcasts, map[string]any{
-						"id":                id,
-						"name":              name,
-						"listName":          lName,
-						"templateName":      tName,
-						"billingCategory":   bCat,
-						"status":            st,
-						"pacingMode":        pMode,
-						"delaySeconds":      dSec,
-						"batchSize":         bSz,
-						"batchPauseSeconds": pSec,
-						"totalRecipients":   tot,
-						"queuedCount":       qC,
-						"skippedCount":      skC,
-						"failedCount":       fC,
-						"sentCount":         sC,
-						"deliveredCount":    dlC,
-						"readCount":         rC,
-						"pausedReason":      pReason,
-						"scheduledFor":      schFor,
-						"nextDispatchAt":    nxtDisp,
-						"completedAt":       compAt,
-						"clientBilledInr":   billedInr,
-						"createdByName":     by,
-						"createdAt":         cAt,
-					})
+		eg.Go(func() error {
+			bRows, err := a.Pool.Query(egCtx, `
+				SELECT id, name, list_name, template_name, COALESCE(billing_category, 'MARKETING'),
+				       status, COALESCE(pacing_mode, 'SAFE_STEADY'), COALESCE(delay_seconds, 4),
+				       COALESCE(batch_size, 25), COALESCE(batch_pause_seconds, 20),
+				       COALESCE(total_recipients, 0), COALESCE(queued_count, 0), COALESCE(skipped_count, 0),
+				       COALESCE(failed_count, 0), COALESCE(sent_count, 0), COALESCE(delivered_count, 0),
+				       COALESCE(read_count, 0), paused_reason, scheduled_for, next_dispatch_at,
+				       completed_at, COALESCE(client_billed_inr, 0), created_by_name, created_at
+				FROM marketing.broadcasts
+				ORDER BY created_at DESC
+				LIMIT 50
+			`)
+			if err == nil {
+				defer bRows.Close()
+				for bRows.Next() {
+					var (
+						id, name, lName, tName, bCat, st, pMode, by, cAt string
+						dSec, bSz, pSec, tot, qC, skC, fC, sC, dlC, rC   int64
+						pReason, schFor, nxtDisp, compAt                 *string
+						billedInr                                        float64
+					)
+					if bRows.Scan(
+						&id, &name, &lName, &tName, &bCat, &st, &pMode, &dSec, &bSz, &pSec,
+						&tot, &qC, &skC, &fC, &sC, &dlC, &rC, &pReason, &schFor, &nxtDisp,
+						&compAt, &billedInr, &by, &cAt,
+					) == nil {
+						broadcasts = append(broadcasts, map[string]any{
+							"id":                id,
+							"name":              name,
+							"listName":          lName,
+							"templateName":      tName,
+							"billingCategory":   bCat,
+							"status":            st,
+							"pacingMode":        pMode,
+							"delaySeconds":      dSec,
+							"batchSize":         bSz,
+							"batchPauseSeconds": pSec,
+							"totalRecipients":   tot,
+							"queuedCount":       qC,
+							"skippedCount":      skC,
+							"failedCount":       fC,
+							"sentCount":         sC,
+							"deliveredCount":    dlC,
+							"readCount":         rC,
+							"pausedReason":      pReason,
+							"scheduledFor":      schFor,
+							"nextDispatchAt":    nxtDisp,
+							"completedAt":       compAt,
+							"clientBilledInr":   billedInr,
+							"createdByName":     by,
+							"createdAt":         cAt,
+						})
+					}
 				}
 			}
-			bRows.Close()
-		}
+			return nil
+		})
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	_ = eg.Wait()
+
+	writeJSONAndCache(w, cacheKey, 5*time.Second, map[string]any{
 		"ok":                 true,
-		"canManageTemplates": auth.HasPermission(user.Role, "templates:manage", user.Status),
-		"canSendBroadcasts":  auth.HasPermission(user.Role, "marketing:send_broadcasts", user.Status),
+		"canManageTemplates": canManageTpls,
+		"canSendBroadcasts":  canSendBc,
 		"rates": map[string]any{
 			"marketingRateInr": mktRate,
 			"otherRateInr":     otherRate,
@@ -352,7 +391,7 @@ func HandleMarketingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		"templates":     templates,
 		"lists":         lists,
 		"broadcasts":    broadcasts,
-		"customLinks":   listCustomLinksSlicePG(a, r),
+		"customLinks":   customLinks,
 	})
 }
 
@@ -881,6 +920,8 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
 		return
 	}
+	invalidateMarketingCachePG(a)
+	invalidateCustomLinksCachePG(a)
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any

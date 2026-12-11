@@ -228,115 +228,148 @@ func syncAndListEcosystemEnquiriesPG(ctx context.Context, a *runtime.App, brand,
 	}
 	ensureEnquiriesClaimColsPG(ctx, a)
 
-	bridgeKey := strings.TrimSpace(a.Cfg.EcosystemBridgeKey)
-	if bridgeKey == "" && a.Cfg.NodeEnv != "production" {
-		bridgeKey = "cc_ecosystem_dev_bridge_key"
-	}
+	syncThrottleKey := poolCacheKeyPrefix(a) + "enq:sync"
+	lastSync, syncedRecently := enqSyncThrottleCache.Get(syncThrottleKey)
+	shouldRunSync := !syncedRecently || time.Since(lastSync) >= 30*time.Second
+	if shouldRunSync {
+		enqSyncThrottleCache.Set(syncThrottleKey, time.Now(), 30*time.Second)
 
-	if a.Cfg.NodeEnv != "test" && bridgeKey != "" {
-		targets := []struct {
-			url   string
-			brand string
-		}{
-			{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicConceptsInternalURL, "https://classicconcepts.in"), "/"), brand: "CLASSIC_CONCEPTS"},
-			{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicEdgeInternalURL, "https://classicedge53.com"), "/"), brand: "CLASSIC_EDGE_53"},
+		bridgeKey := strings.TrimSpace(a.Cfg.EcosystemBridgeKey)
+		if bridgeKey == "" && a.Cfg.NodeEnv != "production" {
+			bridgeKey = "cc_ecosystem_dev_bridge_key"
 		}
-		var wg sync.WaitGroup
-		httpClient := sharedHTTPClient(2200 * time.Millisecond)
-		for _, t := range targets {
-			if strings.Contains(strings.ToLower(t.url), "localhost") || strings.Contains(t.url, "127.0.0.1") {
-				continue
+
+		if a.Cfg.NodeEnv != "test" && bridgeKey != "" {
+			targets := []struct {
+				url   string
+				brand string
+			}{
+				{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicConceptsInternalURL, "https://classicconcepts.in"), "/"), brand: "CLASSIC_CONCEPTS"},
+				{url: strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicEdgeInternalURL, "https://classicedge53.com"), "/"), brand: "CLASSIC_EDGE_53"},
 			}
-			wg.Add(1)
-			go func(baseURL, bCode string) {
-				defer wg.Done()
-				reqCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
-				defer cancel()
-				req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL+"/api/internal/bridge?action=enquiries&limit=100", nil)
-				if err != nil {
-					return
+			var wg sync.WaitGroup
+			httpClient := sharedHTTPClient(2200 * time.Millisecond)
+			for _, t := range targets {
+				if strings.Contains(strings.ToLower(t.url), "localhost") || strings.Contains(t.url, "127.0.0.1") {
+					continue
 				}
-				req.Header.Set("x-cc-bridge-key", bridgeKey)
-				resp, err := httpClient.Do(req)
-				if err != nil {
-					return
+				wg.Add(1)
+				go func(baseURL, bCode string) {
+					defer wg.Done()
+					reqCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+					defer cancel()
+					req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL+"/api/internal/bridge?action=enquiries&limit=100", nil)
+					if err != nil {
+						return
+					}
+					req.Header.Set("x-cc-bridge-key", bridgeKey)
+					resp, err := httpClient.Do(req)
+					if err != nil {
+						return
+					}
+					rawB, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+					_ = resp.Body.Close()
+					if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+						return
+					}
+					var parsed struct {
+						Enquiries []map[string]any `json:"enquiries"`
+					}
+					if json.Unmarshal(rawB, &parsed) != nil {
+						return
+					}
+					for _, e := range parsed.Enquiries {
+						msgC := reEnqMachineTag.ReplaceAllString(jdCleanStr(e["message"], 4000), "")
+						upsertEcosystemEnquiryPG(ctx, a, map[string]any{
+							"externalId":    e["id"],
+							"brand":         bCode,
+							"customerName":  firstNonEmptyStr(jdCleanStr(e["name"], 160), "Customer"),
+							"customerEmail": e["email"],
+							"customerPhone": e["phone"],
+							"productName":   e["productName"],
+							"source":        e["source"],
+							"message":       msgC,
+							"status":        firstNonEmptyStr(jdCleanStr(e["status"], 40), "New"),
+							"createdAt":     e["createdAt"],
+						})
+					}
+				}(t.url, t.brand)
+			}
+			wg.Wait()
+		}
+
+		// Merge recent website_enquiry_sync_logs rows not yet projected (skip already projected IDs in 1 query)
+		sRows, sErr := a.Pool.Query(ctx, `
+			SELECT external_key, brand, COALESCE(customer_name, 'Customer'), COALESCE(customer_phone, ''),
+			       COALESCE(customer_email, ''), conversation_id, COALESCE(smart_reply_text, ''), COALESCE(created_at, '')
+			FROM crm_orders.website_enquiry_sync_logs
+			ORDER BY created_at DESC LIMIT 100
+		`)
+		if sErr == nil {
+			type sLog struct {
+				computedID, extID, br, cName, cPhone, cEmail, aiRep, cAt string
+				convID                                                   *string
+			}
+			var sls []sLog
+			candidateIDs := make([]string, 0, 100)
+			for sRows.Next() {
+				var extKey, br, cName, cPhone, cEmail, aiRep, cAt string
+				var convID *string
+				if sRows.Scan(&extKey, &br, &cName, &cPhone, &cEmail, &convID, &aiRep, &cAt) == nil {
+					bCode := "CLASSIC_CONCEPTS"
+					prefix := "cc_"
+					if br == "CLASSIC_EDGE_53" {
+						bCode = "CLASSIC_EDGE_53"
+						prefix = "ce53_"
+					}
+					extID := reEnqExtKeyStrip.ReplaceAllString(extKey, "")
+					cleanExt := strings.TrimSpace(reEnqPrefixStrip.ReplaceAllString(extID, ""))
+					if extID == "" || cleanExt == "" {
+						continue
+					}
+					cid := prefix + cleanExt
+					sls = append(sls, sLog{
+						computedID: cid, extID: extID, br: bCode, cName: cName, cPhone: cPhone,
+						cEmail: cEmail, convID: convID, aiRep: aiRep, cAt: cAt,
+					})
+					candidateIDs = append(candidateIDs, cid)
 				}
-				rawB, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-				_ = resp.Body.Close()
-				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-					return
+			}
+			sRows.Close()
+
+			if len(sls) > 0 {
+				existingIDs := make(map[string]bool, len(sls))
+				if exRows, exErr := a.Pool.Query(ctx, `SELECT id FROM crm_orders.ecosystem_enquiries WHERE id = ANY($1)`, candidateIDs); exErr == nil {
+					for exRows.Next() {
+						var exID string
+						if exRows.Scan(&exID) == nil {
+							existingIDs[exID] = true
+						}
+					}
+					exRows.Close()
 				}
-				var parsed struct {
-					Enquiries []map[string]any `json:"enquiries"`
-				}
-				if json.Unmarshal(rawB, &parsed) != nil {
-					return
-				}
-				for _, e := range parsed.Enquiries {
-					msgC := reEnqMachineTag.ReplaceAllString(jdCleanStr(e["message"], 4000), "")
+				for _, x := range sls {
+					if existingIDs[x.computedID] {
+						continue
+					}
+					cidStr := ""
+					if x.convID != nil {
+						cidStr = *x.convID
+					}
 					upsertEcosystemEnquiryPG(ctx, a, map[string]any{
-						"externalId":    e["id"],
-						"brand":         bCode,
-						"customerName":  firstNonEmptyStr(jdCleanStr(e["name"], 160), "Customer"),
-						"customerEmail": e["email"],
-						"customerPhone": e["phone"],
-						"productName":   e["productName"],
-						"source":        e["source"],
-						"message":       msgC,
-						"status":        firstNonEmptyStr(jdCleanStr(e["status"], 40), "New"),
-						"createdAt":     e["createdAt"],
+						"externalId":       x.extID,
+						"brand":            x.br,
+						"customerName":     firstNonEmptyStr(x.cName, "Customer"),
+						"customerEmail":    x.cEmail,
+						"customerPhone":    x.cPhone,
+						"source":           brandLabelForCodeGo(x.br),
+						"message":          x.aiRep,
+						"aiSuggestedReply": x.aiRep,
+						"conversationId":   cidStr,
+						"createdAt":        x.cAt,
 					})
 				}
-			}(t.url, t.brand)
-		}
-		wg.Wait()
-	}
-
-	// Merge recent website_enquiry_sync_logs rows not yet projected
-	sRows, sErr := a.Pool.Query(ctx, `
-		SELECT external_key, brand, COALESCE(customer_name, 'Customer'), COALESCE(customer_phone, ''),
-		       COALESCE(customer_email, ''), conversation_id, COALESCE(smart_reply_text, ''), COALESCE(created_at, '')
-		FROM crm_orders.website_enquiry_sync_logs
-		ORDER BY created_at DESC LIMIT 100
-	`)
-	if sErr == nil {
-		type sLog struct {
-			extKey, br, cName, cPhone, cEmail, aiRep, cAt string
-			convID                                        *string
-		}
-		var sls []sLog
-		for sRows.Next() {
-			var x sLog
-			if sRows.Scan(&x.extKey, &x.br, &x.cName, &x.cPhone, &x.cEmail, &x.convID, &x.aiRep, &x.cAt) == nil {
-				sls = append(sls, x)
 			}
-		}
-		sRows.Close()
-		for _, x := range sls {
-			bCode := "CLASSIC_CONCEPTS"
-			if x.br == "CLASSIC_EDGE_53" {
-				bCode = "CLASSIC_EDGE_53"
-			}
-			extID := reEnqExtKeyStrip.ReplaceAllString(x.extKey, "")
-			if extID == "" {
-				continue
-			}
-			cidStr := ""
-			if x.convID != nil {
-				cidStr = *x.convID
-			}
-			upsertEcosystemEnquiryPG(ctx, a, map[string]any{
-				"externalId":       extID,
-				"brand":            bCode,
-				"customerName":     firstNonEmptyStr(x.cName, "Customer"),
-				"customerEmail":    x.cEmail,
-				"customerPhone":    x.cPhone,
-				"source":           brandLabelForCodeGo(bCode),
-				"message":          x.aiRep,
-				"aiSuggestedReply": x.aiRep,
-				"conversationId":   cidStr,
-				"createdAt":        x.cAt,
-			})
 		}
 	}
 
@@ -673,36 +706,57 @@ func HandleEnquiriesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		lim = n
 	}
 
-	enquiries := syncAndListEcosystemEnquiriesPG(ctx, a, brand, status, search, lim)
-	allUnfiltered := syncAndListEcosystemEnquiriesPG(ctx, a, "ALL", "ALL", "", 500)
+	isDefaultUnfiltered := brand == "ALL" && status == "ALL" && search == "" && lim == 250
+	cacheKey := "enquiries:" + poolCacheKeyPrefix(a) + brand + "|" + status + "|" + search + "|" + fmt.Sprintf("%d", lim)
+	if cached, ok := jsonRespCache.Get(cacheKey); ok {
+		writeCachedJSONBytes(w, cached)
+		return
+	}
 
-	newCnt, repCnt, ccCnt, ceCnt := 0, 0, 0, 0
-	for _, e := range allUnfiltered {
-		if e.Status == "New" {
-			newCnt++
-		} else if e.Status == "Replied" {
-			repCnt++
+	enquiries := syncAndListEcosystemEnquiriesPG(ctx, a, brand, status, search, lim)
+
+	var totalCnt, newCnt, repCnt, ccCnt, ceCnt int
+	if isDefaultUnfiltered && len(enquiries) < 250 {
+		totalCnt = len(enquiries)
+		for _, e := range enquiries {
+			if e.Status == "New" {
+				newCnt++
+			} else if e.Status == "Replied" {
+				repCnt++
+			}
+			if e.Brand == "CLASSIC_CONCEPTS" {
+				ccCnt++
+			} else if e.Brand == "CLASSIC_EDGE_53" {
+				ceCnt++
+			}
 		}
-		if e.Brand == "CLASSIC_CONCEPTS" {
-			ccCnt++
-		} else if e.Brand == "CLASSIC_EDGE_53" {
-			ceCnt++
-		}
+	} else if a != nil && a.Pool != nil {
+		var tC, nC, rC, c1C, c2C int64
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT COUNT(*),
+			       COALESCE(SUM(CASE WHEN COALESCE(status, 'New') = 'New' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN status = 'Replied' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN brand = 'CLASSIC_CONCEPTS' THEN 1 ELSE 0 END), 0),
+			       COALESCE(SUM(CASE WHEN brand = 'CLASSIC_EDGE_53' THEN 1 ELSE 0 END), 0)
+			FROM crm_orders.ecosystem_enquiries
+		`).Scan(&tC, &nC, &rC, &c1C, &c2C)
+		totalCnt, newCnt, repCnt, ccCnt, ceCnt = int(tC), int(nC), int(rC), int(c1C), int(c2C)
 	}
 
 	bridgeHealth := checkEcosystemBridgesHealthGo(ctx, a)
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"ok":        true,
 		"enquiries": enquiries,
 		"stats": map[string]any{
-			"total":        len(allUnfiltered),
+			"total":        totalCnt,
 			"newCount":     newCnt,
 			"repliedCount": repCnt,
 			"ccCount":      ccCnt,
 			"ce53Count":    ceCnt,
 		},
 		"bridgeHealth": bridgeHealth,
-	})
+	}
+	writeJSONAndCache(w, cacheKey, 5*time.Second, payload)
 }
 
 func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
@@ -712,6 +766,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
 		return
 	}
+	invalidateEnquiriesCachePG(a)
 
 	ensureEnquiriesClaimColsPG(ctx, a)
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)

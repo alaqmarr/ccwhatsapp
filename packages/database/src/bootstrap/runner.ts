@@ -12,20 +12,38 @@ import {
 } from "./tables-core-conv";
 import { createCrmMarketingBillingQueueTables } from "./tables-crm-mkt-bill";
 
-let bootstrapPromise: Promise<void> | null = null;
+interface GlobalBootstrapState {
+  key: string;
+  promise: Promise<void>;
+}
+
+const globalBootstrapHolder = globalThis as unknown as {
+  __ccDatabaseBootstrapState?: GlobalBootstrapState | null;
+};
+
+function currentBootstrapKey(): string {
+  return `${process.env.DATABASE_ENGINE || ""}::${process.env.DATABASE_URL || ""}::${process.env.DATABASE_DATA_DIR || ""}`;
+}
 
 export function resetBootstrapCache(): void {
-  bootstrapPromise = null;
+  globalBootstrapHolder.__ccDatabaseBootstrapState = null;
 }
 
 export async function ensureDatabasesBootstrapped(): Promise<void> {
-  if (!bootstrapPromise) {
-    bootstrapPromise = runBootstrapInternal().catch((err) => {
-      bootstrapPromise = null;
+  const key = currentBootstrapKey();
+  const existing = globalBootstrapHolder.__ccDatabaseBootstrapState;
+  if (!existing || existing.key !== key) {
+    const promise = runBootstrapInternal().catch((err) => {
+      const cur = globalBootstrapHolder.__ccDatabaseBootstrapState;
+      if (cur && cur.promise === promise) {
+        globalBootstrapHolder.__ccDatabaseBootstrapState = null;
+      }
       throw err;
     });
+    globalBootstrapHolder.__ccDatabaseBootstrapState = { key, promise };
+    return promise;
   }
-  return bootstrapPromise;
+  return existing.promise;
 }
 
 async function runBootstrapInternal(): Promise<void> {

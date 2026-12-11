@@ -102,6 +102,7 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
+	invalidateActiveStaffCachePG(a)
 
 	raw, _ := runtime.ReadLimitedBody(r, 256*1024)
 	var body map[string]any

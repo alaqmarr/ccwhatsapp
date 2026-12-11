@@ -237,16 +237,16 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 		webEnquiries := make([]map[string]any, 0)
 		sfx := phoneSuffix10(phone)
-		if len(sfx) >= 7 || email != "" {
+		if len(sfx) >= 10 || email != "" {
 			wRows, errWeb := a.Pool.Query(ctx, `
 				SELECT id, COALESCE(customer_name, ''), COALESCE(customer_email, ''), COALESCE(customer_phone, ''),
 				       COALESCE(message, ''), COALESCE(product_name, ''), COALESCE(brand_label, ''),
 				       COALESCE(source, 'Website Form'), COALESCE(status, 'New'), COALESCE(created_at, '')
 				FROM crm_orders.ecosystem_enquiries
-				WHERE ($1 != '' AND customer_phone LIKE $2) OR ($3 != '' AND LOWER(customer_email) = LOWER($3))
+				WHERE ($1 != '' AND RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $1) OR ($2 != '' AND LOWER(customer_email) = LOWER($2))
 				ORDER BY created_at DESC
 				LIMIT 8
-			`, sfx, "%"+sfx+"%", email)
+			`, sfx, email)
 			if errWeb == nil {
 				for wRows.Next() {
 					var eid, ename, eemail, ephone, emsg, eprod, ebrand, esrc, estat, ecreated string
@@ -996,6 +996,8 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
+	invalidateAnalyticsCachePG(a)
+	invalidateMarketingCachePG(a)
 
 	ctx := r.Context()
 	rawBytes, _ := runtime.ReadLimitedBody(r, 8<<20)

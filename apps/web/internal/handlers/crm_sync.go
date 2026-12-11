@@ -96,6 +96,10 @@ func listActiveNonClientStaffPG(ctx context.Context, a *runtime.App) []activeSta
 	if a == nil || a.Pool == nil {
 		return []activeStaffOption{}
 	}
+	cacheKey := poolCacheKeyPrefix(a) + "staff:active"
+	if cached, ok := activeStaffCache.Get(cacheKey); ok {
+		return cached
+	}
 	rows, err := a.Pool.Query(ctx, `
 		SELECT id, name, email, role, COALESCE(department, 'Sales & Support'),
 		       COALESCE(whatsapp_number, ''), COALESCE(assignments_enabled, 1), chat_filter_enabled
@@ -131,6 +135,7 @@ func listActiveNonClientStaffPG(ctx context.Context, a *runtime.App) []activeSta
 		}
 		out = append(out, item)
 	}
+	activeStaffCache.Set(cacheKey, out, 30*time.Second)
 	return out
 }
 

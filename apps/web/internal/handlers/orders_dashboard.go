@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
@@ -55,76 +57,218 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 	statusFilter := strings.ToLower(strings.TrimSpace(firstNonEmptyStr(uQuery.Get("status"), "ALL")))
 	qFilter := strings.ToLower(strings.TrimSpace(uQuery.Get("q")))
 
+	canManageKey := user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "MANAGER" || user.Role == "ADMIN"
+	canRotateKey := auth.IsSuperAdminCapable(user.Role)
+	cacheKey := ""
+	if statusFilter == "all" && qFilter == "" {
+		mgrFlag := "0"
+		if canManageKey {
+			mgrFlag = "1"
+		}
+		rotFlag := "0"
+		if canRotateKey {
+			rotFlag = "1"
+		}
+		cacheKey = "orders:" + poolCacheKeyPrefix(a) + mgrFlag + ":" + rotFlag
+		if cached, ok := jsonRespCache.Get(cacheKey); ok {
+			writeCachedJSONBytes(w, cached)
+			return
+		}
+	}
+
 	allOrders := make([]orderRecordDTO, 0)
 	allQuotations := make([]quotationRecord, 0)
 	convMap := make(map[string]string)
+	approvedTemplates := make([]map[string]any, 0)
+	mktRate, otherRate := 0.95, 0.30
+	salespersonPhones := make(map[string]string)
+	var apiKey, keySource, updatedAt string
 
 	if a != nil && a.Pool != nil {
-		cRows, err := a.Pool.Query(ctx, `SELECT id, customer_phone FROM conversations.conversations`)
-		if err == nil {
-			for cRows.Next() {
-				var cid, ph string
-				if cRows.Scan(&cid, &ph) == nil && cid != "" && ph != "" {
-					convMap[ph] = cid
-					if norm := normalizeWhatsAppPhoneGo(ph); norm != "" && convMap[norm] == "" {
-						convMap[norm] = cid
-					}
-					if sfx := phoneSuffix10(ph); len(sfx) == 10 && convMap["suffix:"+sfx] == "" {
-						convMap["suffix:"+sfx] = cid
+		eg, egCtx := errgroup.WithContext(ctx)
+
+		eg.Go(func() error {
+			oRows, err := a.Pool.Query(egCtx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders ORDER BY ordered_at DESC LIMIT 300`)
+			if err == nil {
+				defer oRows.Close()
+				for oRows.Next() {
+					if rec, sErr := scanCustomerOrderDTO(oRows.Scan, nil); sErr == nil {
+						allOrders = append(allOrders, rec)
 					}
 				}
 			}
-			cRows.Close()
-		}
+			return nil
+		})
 
-		oRows, err := a.Pool.Query(ctx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders ORDER BY ordered_at DESC LIMIT 300`)
-		if err == nil {
-			for oRows.Next() {
-				rec, err := scanCustomerOrderDTO(oRows.Scan, nil)
-				if err != nil {
-					continue
+		eg.Go(func() error {
+			qRows, err := a.Pool.Query(egCtx, `
+				SELECT id, COALESCE(external_quotation_id, ''), COALESCE(quotation_no, ''),
+				       COALESCE(quotation_link, ''), COALESCE(custname, ''), COALESCE(custmobile, ''),
+				       COALESCE(customer_phone, ''), customer_id, conversation_id,
+				       COALESCE(amount, ''), COALESCE(salesperson, ''), COALESCE(notes, ''),
+				       COALESCE(msgstatus, 'pending'), last_sent_at, last_sent_by,
+				       COALESCE(source, 'EXTERNAL_API'), COALESCE(created_at, ''), COALESCE(updated_at, '')
+				FROM crm_orders.quotations
+				ORDER BY created_at DESC
+				LIMIT 300
+			`)
+			if err == nil {
+				defer qRows.Close()
+				for qRows.Next() {
+					var q quotationRecord
+					if qRows.Scan(
+						&q.ID, &q.ExternalQuotationID, &q.QuotationNo, &q.QuotationLink, &q.Custname, &q.Custmobile,
+						&q.CustomerPhone, &q.CustomerID, &q.ConversationID, &q.Amount, &q.Salesperson, &q.Notes,
+						&q.Msgstatus, &q.LastSentAt, &q.LastSentBy, &q.Source, &q.CreatedAt, &q.UpdatedAt,
+					) == nil {
+						allQuotations = append(allQuotations, q)
+					}
 				}
-				norm := normalizeWhatsAppPhoneGo(rec.CustomerPhone)
-				sfx := phoneSuffix10(rec.CustomerPhone)
-				if cid := firstNonEmptyStr(convMap[rec.CustomerPhone], convMap[norm], convMap["suffix:"+sfx]); cid != "" {
-					rec.ConversationID = &cid
-				}
-				allOrders = append(allOrders, rec)
 			}
-			oRows.Close()
+			return nil
+		})
+
+		eg.Go(func() error {
+			tRows, err := a.Pool.Query(egCtx, `
+				SELECT id, name, category, language, header_text, COALESCE(header_type, 'NONE'),
+				       header_media_url, COALESCE(body_text, ''), footer_text, cta_url,
+				       COALESCE(buttons_json, '[]'), COALESCE(variables_schema_json, '[]')
+				FROM marketing.templates
+				WHERE approval_status = 'APPROVED'
+				ORDER BY name ASC
+			`)
+			if err == nil {
+				defer tRows.Close()
+				for tRows.Next() {
+					var id, name, cat, lang, hType, bodyText, btnsJSON, varsJSON string
+					var hText, hMedia, fText, cURL *string
+					if tRows.Scan(&id, &name, &cat, &lang, &hText, &hType, &hMedia, &bodyText, &fText, &cURL, &btnsJSON, &varsJSON) == nil {
+						var btns []map[string]any
+						_ = json.Unmarshal([]byte(btnsJSON), &btns)
+						if btns == nil {
+							btns = []map[string]any{}
+						}
+						var vSpecs []waTemplateVarSpecDTO
+						_ = json.Unmarshal([]byte(varsJSON), &vSpecs)
+						if vSpecs == nil {
+							vSpecs = []waTemplateVarSpecDTO{}
+						}
+						approvedTemplates = append(approvedTemplates, map[string]any{
+							"id":              id,
+							"name":            name,
+							"category":        cat,
+							"language":        lang,
+							"headerText":      hText,
+							"headerType":      hType,
+							"headerMediaUrl":  hMedia,
+							"bodyText":        bodyText,
+							"footerText":      fText,
+							"ctaUrl":          cURL,
+							"buttons":         btns,
+							"variablesSchema": vSpecs,
+						})
+					}
+				}
+			}
+			var mR, oR *float64
+			if a.Pool.QueryRow(egCtx, `SELECT client_marketing_rate_inr, client_other_rate_inr FROM billing_ops.pricing_config LIMIT 1`).Scan(&mR, &oR) == nil {
+				if mR != nil {
+					mktRate = *mR
+				}
+				if oR != nil {
+					otherRate = *oR
+				}
+			}
+			return nil
+		})
+
+		eg.Go(func() error {
+			for _, st := range listActiveNonClientStaffPG(egCtx, a) {
+				if strings.TrimSpace(st.WhatsAppNumber) != "" {
+					fullLow := strings.ToLower(strings.TrimSpace(st.Name))
+					salespersonPhones[fullLow] = st.WhatsAppNumber
+					if parts := strings.Fields(fullLow); len(parts) > 0 && salespersonPhones[parts[0]] == "" {
+						salespersonPhones[parts[0]] = st.WhatsAppNumber
+					}
+				}
+			}
+			apiKey, keySource, updatedAt = resolveExternalOrdersAPIKeyMetaPG(egCtx, a)
+			return nil
+		})
+
+		_ = eg.Wait()
+
+		phoneSeen := make(map[string]bool)
+		sfxSeen := make(map[string]bool)
+		lookupPhones := make([]string, 0, len(allOrders)+len(allQuotations))
+		lookupSuffixes := make([]string, 0, len(allOrders)+len(allQuotations))
+		addPhoneKey := func(raw string) {
+			raw = strings.TrimSpace(raw)
+			if raw != "" && !phoneSeen[raw] {
+				phoneSeen[raw] = true
+				lookupPhones = append(lookupPhones, raw)
+			}
+			if norm := normalizeWhatsAppPhoneGo(raw); norm != "" && !phoneSeen[norm] {
+				phoneSeen[norm] = true
+				lookupPhones = append(lookupPhones, norm)
+			}
+			if sfx := phoneSuffix10(raw); len(sfx) == 10 && !sfxSeen[sfx] {
+				sfxSeen[sfx] = true
+				lookupSuffixes = append(lookupSuffixes, sfx)
+			}
+		}
+		for _, o := range allOrders {
+			addPhoneKey(o.CustomerPhone)
+			addPhoneKey(o.Custmobile)
+		}
+		for _, qt := range allQuotations {
+			if qt.ConversationID == nil || *qt.ConversationID == "" {
+				addPhoneKey(firstNonEmptyStr(qt.CustomerPhone, qt.Custmobile))
+			}
 		}
 
-		qRows, err := a.Pool.Query(ctx, `
-			SELECT id, COALESCE(external_quotation_id, ''), COALESCE(quotation_no, ''),
-			       COALESCE(quotation_link, ''), COALESCE(custname, ''), COALESCE(custmobile, ''),
-			       COALESCE(customer_phone, ''), customer_id, conversation_id,
-			       COALESCE(amount, ''), COALESCE(salesperson, ''), COALESCE(notes, ''),
-			       COALESCE(msgstatus, 'pending'), last_sent_at, last_sent_by,
-			       COALESCE(source, 'EXTERNAL_API'), COALESCE(created_at, ''), COALESCE(updated_at, '')
-			FROM crm_orders.quotations
-			ORDER BY created_at DESC
-			LIMIT 300
-		`)
-		if err == nil {
-			for qRows.Next() {
-				var q quotationRecord
-				if qRows.Scan(
-					&q.ID, &q.ExternalQuotationID, &q.QuotationNo, &q.QuotationLink, &q.Custname, &q.Custmobile,
-					&q.CustomerPhone, &q.CustomerID, &q.ConversationID, &q.Amount, &q.Salesperson, &q.Notes,
-					&q.Msgstatus, &q.LastSentAt, &q.LastSentBy, &q.Source, &q.CreatedAt, &q.UpdatedAt,
-				) == nil {
-					if q.ConversationID == nil || *q.ConversationID == "" {
-						rawP := firstNonEmptyStr(q.CustomerPhone, q.Custmobile)
-						norm := normalizeWhatsAppPhoneGo(rawP)
-						sfx := phoneSuffix10(rawP)
-						if cid := firstNonEmptyStr(convMap[q.CustomerPhone], convMap[norm], convMap["suffix:"+sfx]); cid != "" {
-							q.ConversationID = &cid
+		if len(lookupPhones) > 0 || len(lookupSuffixes) > 0 {
+			cRows, err := a.Pool.Query(ctx, `
+				SELECT id, customer_phone
+				FROM conversations.conversations
+				WHERE customer_phone = ANY($1)
+				   OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = ANY($2)
+			`, lookupPhones, lookupSuffixes)
+			if err == nil {
+				for cRows.Next() {
+					var cid, ph string
+					if cRows.Scan(&cid, &ph) == nil && cid != "" && ph != "" {
+						convMap[ph] = cid
+						if norm := normalizeWhatsAppPhoneGo(ph); norm != "" && convMap[norm] == "" {
+							convMap[norm] = cid
+						}
+						if sfx := phoneSuffix10(ph); len(sfx) == 10 && convMap["suffix:"+sfx] == "" {
+							convMap["suffix:"+sfx] = cid
 						}
 					}
-					allQuotations = append(allQuotations, q)
+				}
+				cRows.Close()
+			}
+		}
+
+		for i := range allOrders {
+			rec := &allOrders[i]
+			norm := normalizeWhatsAppPhoneGo(rec.CustomerPhone)
+			sfx := phoneSuffix10(rec.CustomerPhone)
+			if cid := firstNonEmptyStr(convMap[rec.CustomerPhone], convMap[norm], convMap["suffix:"+sfx]); cid != "" {
+				rec.ConversationID = &cid
+			}
+		}
+		for i := range allQuotations {
+			qt := &allQuotations[i]
+			if qt.ConversationID == nil || *qt.ConversationID == "" {
+				rawP := firstNonEmptyStr(qt.CustomerPhone, qt.Custmobile)
+				norm := normalizeWhatsAppPhoneGo(rawP)
+				sfx := phoneSuffix10(rawP)
+				if cid := firstNonEmptyStr(convMap[qt.CustomerPhone], convMap[norm], convMap["suffix:"+sfx]); cid != "" {
+					qt.ConversationID = &cid
 				}
 			}
-			qRows.Close()
 		}
 	}
 
@@ -172,79 +316,6 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		filteredQuotations = append(filteredQuotations, qt)
 	}
 
-	approvedTemplates := make([]map[string]any, 0)
-	mktRate, otherRate := 0.95, 0.30
-	if a != nil && a.Pool != nil {
-		tRows, err := a.Pool.Query(ctx, `
-			SELECT id, name, category, language, header_text, COALESCE(header_type, 'NONE'),
-			       header_media_url, COALESCE(body_text, ''), footer_text, cta_url,
-			       COALESCE(buttons_json, '[]'), COALESCE(variables_schema_json, '[]')
-			FROM marketing.templates
-			WHERE approval_status = 'APPROVED'
-			ORDER BY name ASC
-		`)
-		if err == nil {
-			for tRows.Next() {
-				var id, name, cat, lang, hType, bodyText, btnsJSON, varsJSON string
-				var hText, hMedia, fText, cURL *string
-				if tRows.Scan(&id, &name, &cat, &lang, &hText, &hType, &hMedia, &bodyText, &fText, &cURL, &btnsJSON, &varsJSON) == nil {
-					var btns []map[string]any
-					_ = json.Unmarshal([]byte(btnsJSON), &btns)
-					if btns == nil {
-						btns = []map[string]any{}
-					}
-					var vSpecs []waTemplateVarSpecDTO
-					_ = json.Unmarshal([]byte(varsJSON), &vSpecs)
-					if vSpecs == nil {
-						vSpecs = []waTemplateVarSpecDTO{}
-					}
-					approvedTemplates = append(approvedTemplates, map[string]any{
-						"id":              id,
-						"name":            name,
-						"category":        cat,
-						"language":        lang,
-						"headerText":      hText,
-						"headerType":      hType,
-						"headerMediaUrl":  hMedia,
-						"bodyText":        bodyText,
-						"footerText":      fText,
-						"ctaUrl":          cURL,
-						"buttons":         btns,
-						"variablesSchema": vSpecs,
-					})
-				}
-			}
-			tRows.Close()
-		}
-		var mR, oR *float64
-		if a.Pool.QueryRow(ctx, `SELECT client_marketing_rate_inr, client_other_rate_inr FROM billing_ops.pricing_config LIMIT 1`).Scan(&mR, &oR) == nil {
-			if mR != nil {
-				mktRate = *mR
-			}
-			if oR != nil {
-				otherRate = *oR
-			}
-		}
-	}
-
-	salespersonPhones := make(map[string]string)
-	if a != nil && a.Pool != nil {
-		uRows, err := a.Pool.Query(ctx, `SELECT name, COALESCE(whatsapp_number, '') FROM core_auth.users WHERE status = 'ACTIVE'`)
-		if err == nil {
-			for uRows.Next() {
-				var name, ph string
-				if uRows.Scan(&name, &ph) == nil && strings.TrimSpace(ph) != "" {
-					fullLow := strings.ToLower(strings.TrimSpace(name))
-					salespersonPhones[fullLow] = ph
-					if parts := strings.Fields(fullLow); len(parts) > 0 && salespersonPhones[parts[0]] == "" {
-						salespersonPhones[parts[0]] = ph
-					}
-				}
-			}
-			uRows.Close()
-		}
-	}
-
 	providers := make([]trackingProviderDTO, 0, len(trackingShippingProviders))
 	for _, p := range trackingShippingProviders {
 		providers = append(providers, trackingProviderDTO{
@@ -254,15 +325,15 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		})
 	}
 
-	apiKey, keySource, updatedAt := resolveExternalOrdersAPIKeyMetaPG(ctx, a)
-	canManageKey := user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "MANAGER" || user.Role == "ADMIN"
-	canRotateKey := auth.IsSuperAdminCapable(user.Role)
+	if apiKey == "" {
+		apiKey, keySource, updatedAt = resolveExternalOrdersAPIKeyMetaPG(ctx, a)
+	}
 	shownKey := maskOrdersAPIKeyGo(apiKey)
 	if canManageKey {
 		shownKey = apiKey
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"ok":                true,
 		"orders":            filteredOrders,
 		"quotations":        filteredQuotations,
@@ -275,14 +346,19 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		},
 		"providers": providers,
 		"apiIntegration": map[string]any{
-			"baseUrl":        "https://api.ccapl.cc/v1",
-			"apiKey":         shownKey,
-			"keySource":      keySource,
-			"updatedAt":      updatedAt,
-			"canViewFullKey": canManageKey,
+			"baseUrl":         "https://api.ccapl.cc/v1",
+			"apiKey":          shownKey,
+			"keySource":       keySource,
+			"updatedAt":       updatedAt,
+			"canViewFullKey":  canManageKey,
 			"canRotateApiKey": canRotateKey,
 		},
-	})
+	}
+	if cacheKey != "" {
+		writeJSONAndCache(w, cacheKey, 5*time.Second, payload)
+		return
+	}
+	runtime.WriteJSON(w, http.StatusOK, payload)
 }
 
 func updateOrderFieldsDashboardPG(ctx context.Context, a *runtime.App, idParam string, rawBody map[string]any) (order *orderRecordDTO, status int, errMsg string) {
@@ -377,6 +453,7 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
 		return
 	}
+	invalidateOrdersCachePG(a)
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any

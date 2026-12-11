@@ -72,7 +72,7 @@ module.exports = {
       name: "ccwhatsapp",
       cwd: path.join(__dirname, "apps", "web"),
       script: path.join(__dirname, "node_modules", "next", "dist", "bin", "next"),
-      args: `start -p ${port}`,
+      args: `start -p ${port} --keepAliveTimeout 65000`,
       instances: webInstances,
       exec_mode: webInstances > 1 ? "cluster" : "fork",
       // Proactive V8 heap ceiling & graceful auto-restart to prevent Linux OOM 502s

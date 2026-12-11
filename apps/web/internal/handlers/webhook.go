@@ -166,8 +166,11 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if enqueued && a.Hub != nil {
-		a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+	if enqueued {
+		invalidateOperationalReadCachesPG(a)
+		if a.Hub != nil {
+			a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
+		}
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})

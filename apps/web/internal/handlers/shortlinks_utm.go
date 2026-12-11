@@ -1023,6 +1023,9 @@ func HandleUtmCollectPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 		recorded++
 		lastID = id
 	}
+	if recorded > 0 {
+		invalidateUtmAnalyticsCachePG(a)
+	}
 
 	runtime.WriteJSONWithHeaders(w, http.StatusOK, corsHeaders, map[string]any{
 		"ok":       true,

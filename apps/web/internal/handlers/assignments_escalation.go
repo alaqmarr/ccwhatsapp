@@ -658,6 +658,10 @@ type ecosystemBridgeHealthDTO struct {
 }
 
 func checkEcosystemBridgesHealthGo(ctx context.Context, a *runtime.App) ecosystemBridgeHealthDTO {
+	bKey := poolCacheKeyPrefix(a) + "bridge-health"
+	if cached, ok := bridgeHealthCache.Get(bKey); ok {
+		return cached
+	}
 	ceURL := "http://127.0.0.1:3002"
 	ccURL := "http://127.0.0.1:3003"
 	bridgeKey := ""
@@ -726,5 +730,6 @@ func checkEcosystemBridgesHealthGo(ctx context.Context, a *runtime.App) ecosyste
 	out.Whatsapp3007.Online = true
 	out.Whatsapp3007.Port = 3007
 	out.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	bridgeHealthCache.Set(bKey, out, 30*time.Second)
 	return out
 }

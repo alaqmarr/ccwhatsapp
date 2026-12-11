@@ -181,6 +181,16 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	fDevice := strings.TrimSpace(q.Get("device"))
 	fEventType := strings.ToUpper(strings.TrimSpace(q.Get("eventType")))
 	fSearch := strings.ToLower(strings.TrimSpace(q.Get("search")))
+	isCsv := q.Get("format") == "csv"
+
+	cacheKey := ""
+	if !isCsv {
+		cacheKey = "utm:" + poolCacheKeyPrefix(a) + r.URL.RawQuery
+		if cached, ok := jsonRespCache.Get(cacheKey); ok {
+			writeCachedJSONBytes(w, cached)
+			return
+		}
+	}
 
 	fetchSinceISO := cutoffISO
 	if prevCutoffISO != "" {
@@ -1076,7 +1086,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		savedCampaigns = []SavedUtmCampaignDTO{}
 	}
 
-	runtime.WriteJSON(w, http.StatusOK, map[string]any{
+	writeJSONAndCache(w, cacheKey, 8*time.Second, map[string]any{
 		"ok":              true,
 		"generatedAt":     now.Format(time.RFC3339Nano),
 		"range":           normRange,
