@@ -426,10 +426,25 @@ export function TasksClient({
       const trimmedTitle = values.title.trim();
       const trimmedDesc = values.description.trim();
       const trimmedSched = values.scheduledMessageText.trim();
+      const parseLocalIstIso = (raw: string): string | null => {
+        const clean = raw.trim();
+        if (!clean) return null;
+        const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(clean)
+          ? clean
+          : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(clean)
+          ? `${clean}:00`
+          : clean;
+        const d = new Date(
+          /[zZ]|[+-]\d{2}:\d{2}$/.test(normalized)
+            ? normalized
+            : `${normalized}+05:30`
+        );
+        return Number.isNaN(d.getTime()) ? null : d.toISOString();
+      };
       const optimisticDueAt = values.duePreset
         ? t.dueAt
         : values.customDueAt
-        ? new Date(`${values.customDueAt}:00+05:30`).toISOString()
+        ? parseLocalIstIso(values.customDueAt) ?? t.dueAt
         : t.dueAt;
       updateTasksCache((prev) =>
         prev.map((item) =>
@@ -459,9 +474,8 @@ export function TasksClient({
         if (values.duePreset) {
           payload.dueText = values.duePreset;
         } else if (values.customDueAt) {
-          payload.dueAt = new Date(
-            `${values.customDueAt}:00+05:30`
-          ).toISOString();
+          const parsedIso = parseLocalIstIso(values.customDueAt);
+          if (parsedIso) payload.dueAt = parsedIso;
         }
         if (t.autoSendToClient) {
           payload.scheduledMessageText = trimmedSched;

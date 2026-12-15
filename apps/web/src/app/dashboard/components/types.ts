@@ -145,12 +145,18 @@ export function fmtDuration(sec: number | null | undefined): string {
   return `${Math.floor(sec / 86400)}d ${Math.floor((sec % 86400) / 3600)}h`;
 }
 
-export function ago(iso: string): string {
-  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+export function ago(iso: string, nowMs: number = Date.now()): string {
+  const parsedMs = new Date(iso).getTime();
+  if (!iso || Number.isNaN(parsedMs)) return "recently";
+  const s = Math.max(0, Math.floor((nowMs - parsedMs) / 1000));
   return s < 60 ? "just now" : `${fmtDuration(s)} ago`;
 }
 
 export function dayLabel(day: string): string {
-  const d = new Date(`${day}T00:00:00`);
-  return d.toLocaleDateString("en-IN", { weekday: "short" });
+  const d = new Date(`${day}T00:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return day;
+  return d.toLocaleDateString("en-IN", {
+    weekday: "short",
+    timeZone: "Asia/Kolkata",
+  });
 }

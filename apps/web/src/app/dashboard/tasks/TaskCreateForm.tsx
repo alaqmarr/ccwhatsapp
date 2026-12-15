@@ -50,8 +50,19 @@ export function TaskCreateForm({
     setCreating(true);
     try {
       const assignee = staffList.find((s) => s.id === newAssigneeId);
-      const customIso = newCustomDueAt
-        ? new Date(`${newCustomDueAt}:00+05:30`).toISOString()
+      const cleanCustom = newCustomDueAt.trim();
+      const customIso = cleanCustom
+        ? (() => {
+            const norm = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(cleanCustom)
+              ? cleanCustom
+              : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(cleanCustom)
+              ? `${cleanCustom}:00`
+              : cleanCustom;
+            const d = new Date(
+              /[zZ]|[+-]\d{2}:\d{2}$/.test(norm) ? norm : `${norm}+05:30`
+            );
+            return Number.isNaN(d.getTime()) ? null : d.toISOString();
+          })()
         : null;
       const cleanPhone = newCustomerPhone.trim();
       const cleanScheduledMsg = newAutoSendMsg.trim();

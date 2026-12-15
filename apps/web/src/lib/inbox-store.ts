@@ -76,6 +76,7 @@ interface InboxUiState {
   removeStagedAttachmentAt: (index: number) => void;
   setPendingSendConfirm: (target: PreSendFileConfirmationTarget | null) => void;
   setHighlightedMsgId: (id: string | null) => void;
+  resetInboxState: () => void;
 }
 
 const INBOX_DRAFTS_STORAGE_KEY = "cc_inbox_drafts_v1";
@@ -324,4 +325,19 @@ export const useInboxStore = create<InboxUiState>((set) => ({
     }),
   setPendingSendConfirm: (pendingSendConfirm) => set({ pendingSendConfirm }),
   setHighlightedMsgId: (highlightedMsgId) => set({ highlightedMsgId }),
+  resetInboxState: () =>
+    set({
+      selectedId: null,
+      mobilePane: "LIST",
+      bulkMode: false,
+      selectedThreadIds: [],
+      replyingTo: null,
+      replyingToByConvId: {},
+      stagedAttachment: null,
+      stagedAttachments: [],
+      stagedAttachmentsByConvId: {},
+      draftsByKey: {},
+      pendingSendConfirm: null,
+      highlightedMsgId: null,
+    }),
 }));

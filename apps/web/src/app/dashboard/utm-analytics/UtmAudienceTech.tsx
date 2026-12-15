@@ -132,7 +132,7 @@ export function UtmAudienceTech({ data }: { data: UtmAnalyticsPayload }) {
               Visitor Locations
             </h2>
             <p className="text-xs text-neutral-500">
-              City, state/region, and country when forwarded by CDN/proxy headers.
+              City, state/region, and country when location details are available.
             </p>
           </div>
           <div className="overflow-x-auto">

@@ -547,7 +547,12 @@ export function useInboxRealtimeAndData({
   );
 
   useEffect(() => {
-    const t = setInterval(() => setNowMs(Date.now() + serverOffsetMsRef.current), 15000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      setNowMs(Date.now() + serverOffsetMsRef.current);
+    }, 15000);
     return () => clearInterval(t);
   }, []);
 

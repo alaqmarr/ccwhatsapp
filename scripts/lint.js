@@ -15,7 +15,8 @@ function checkFile(filePath) {
   // (Exempting assertions, test files, and regex character classes)
   const isTestOrHarness =
     relPath.startsWith("local-tests" + path.sep) ||
-    relPath.startsWith("tests" + path.sep);
+    relPath.startsWith("tests" + path.sep) ||
+    filePath.endsWith("_test.go");
   const isClientsRegex = relPath.includes("packages" + path.sep + "database" + path.sep + "src" + path.sep + "clients.ts");
   const isThisLintScript = relPath.includes("scripts" + path.sep + "lint.js");
 
@@ -25,6 +26,10 @@ function checkFile(filePath) {
       // Allow prompt guidelines explaining zero em-dashes to the LLM
       if (line.includes("\u2014") && !/zero\s+em-dashes/i.test(line)) {
         console.error(`[LINT ERROR] Forbidden em-dash (—) found in ${relPath}:${idx + 1}`);
+        errorCount++;
+      }
+      if (line.includes(" \u2013 ") && !/en-dash/i.test(line)) {
+        console.error(`[LINT ERROR] Forbidden spaced en-dash found in ${relPath}:${idx + 1}`);
         errorCount++;
       }
     });
@@ -81,7 +86,7 @@ function walk(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walk(full);
-    } else if (/\.(ts|tsx|js|json)$/.test(entry.name)) {
+    } else if (/\.(ts|tsx|js|mjs|go|css|json)$/.test(entry.name)) {
       checkFile(full);
     }
   }

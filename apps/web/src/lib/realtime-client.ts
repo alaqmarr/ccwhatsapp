@@ -18,6 +18,7 @@ interface SingletonRealtimeHub {
   hasOpenedOnce: boolean;
   wasDisconnected: boolean;
   lastAuthProbeAt: number;
+  lastResyncAt: number;
   cleanupWindowSync: (() => void) | null;
 }
 
@@ -36,6 +37,7 @@ function getHub(): SingletonRealtimeHub {
       hasOpenedOnce: false,
       wasDisconnected: false,
       lastAuthProbeAt: 0,
+      lastResyncAt: 0,
       cleanupWindowSync: null,
     };
   }
@@ -142,7 +144,11 @@ function ensureWindowSyncAttached(hub: SingletonRealtimeHub) {
     } else if (hub.es?.readyState === EventSource.OPEN) {
       notifyConnectionStatus(hub, "CONNECTED");
     }
-    dispatchSyntheticEvent(hub, "realtime:resync");
+    const now = Date.now();
+    if (now - hub.lastResyncAt >= 3000) {
+      hub.lastResyncAt = now;
+      dispatchSyntheticEvent(hub, "realtime:resync");
+    }
   };
   window.addEventListener("offline", handleOffline);
   window.addEventListener("online", handleWakeOrOnline);

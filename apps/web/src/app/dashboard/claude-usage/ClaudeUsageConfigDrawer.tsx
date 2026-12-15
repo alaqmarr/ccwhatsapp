@@ -87,10 +87,8 @@ export default function ClaudeUsageConfigDrawer({
             <span>Anthropic Admin API &amp; Workspace / API Key Attribution Settings</span>
           </h2>
           <p className="text-[11px] text-neutral-500">
-            Stored server-side only in <code>core_auth.db</code> (or set via{" "}
-            <code>.env</code>). Used exclusively for{" "}
-            <code>/v1/organizations/usage_report/messages</code> and{" "}
-            <code>/v1/organizations/cost_report</code>.
+            Stored securely on the server (or configured via environment settings). Used
+            exclusively for Claude organization usage and billing reports.
           </p>
         </div>
         <button

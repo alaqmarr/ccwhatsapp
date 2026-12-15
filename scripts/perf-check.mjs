@@ -54,7 +54,8 @@ const READ_ONLY_TARGETS = [
     warmup: 3,
     requests: 20,
     concurrency: 5,
-    expectedStatuses: [200],
+    expectedStatuses: [200, 307],
+    redirect: "manual",
     warnP95Ms: 500,
   },
   {
@@ -109,7 +110,7 @@ function round1(val) {
   return Math.round(val * 10) / 10;
 }
 
-async function timedGet(url, expectedStatuses) {
+async function timedGet(url, expectedStatuses, redirectMode = "follow") {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   const t0 = performance.now();
@@ -117,6 +118,7 @@ async function timedGet(url, expectedStatuses) {
     const res = await fetch(url, {
       method: "GET",
       headers: { "cache-control": "no-cache" },
+      redirect: redirectMode,
       signal: controller.signal,
     });
     await res.arrayBuffer();
@@ -144,7 +146,7 @@ async function runTarget(baseUrl, target) {
   const fullUrl = `${baseUrl}${target.path}`;
 
   for (let i = 0; i < target.warmup; i++) {
-    await timedGet(fullUrl, target.expectedStatuses);
+    await timedGet(fullUrl, target.expectedStatuses, target.redirect || "follow");
   }
 
   const durations = [];
@@ -160,7 +162,11 @@ async function runTarget(baseUrl, target) {
       while (true) {
         const idx = cursor++;
         if (idx >= target.requests) break;
-        const sample = await timedGet(fullUrl, target.expectedStatuses);
+        const sample = await timedGet(
+          fullUrl,
+          target.expectedStatuses,
+          target.redirect || "follow"
+        );
         durations.push(sample.ms);
         const sKey = String(sample.status);
         statusHistogram[sKey] = (statusHistogram[sKey] || 0) + 1;

@@ -535,8 +535,15 @@ export const InboxComposer = React.memo(function InboxComposer({
     }
     rec.onstop = () => {
       rec.stream.getTracks().forEach((tr) => tr.stop());
-      const mime = rec.mimeType || "audio/ogg";
-      const ext = mime.includes("ogg") ? "ogg" : "webm";
+      const mime = rec.mimeType || "audio/mp4";
+      const lowMime = mime.toLowerCase();
+      const ext = lowMime.includes("ogg")
+        ? "ogg"
+        : lowMime.includes("mp4") || lowMime.includes("m4a")
+        ? "m4a"
+        : lowMime.includes("webm")
+        ? "webm"
+        : "ogg";
       const blob = new Blob(recordChunksRef.current, { type: mime });
       recordChunksRef.current = [];
       if (

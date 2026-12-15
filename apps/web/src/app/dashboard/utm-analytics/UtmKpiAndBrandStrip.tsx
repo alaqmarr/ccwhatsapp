@@ -50,7 +50,12 @@ export const UtmKpiAndBrandStrip = React.memo(function UtmKpiAndBrandStrip({
       {
         label: "Unique Visitors",
         value: summary.uniqueVisitors.toLocaleString("en-IN"),
-        sub: "Deduplicated across 30 days",
+        sub:
+          data.range === "all"
+            ? "Deduplicated across all time"
+            : data.range === "24h"
+            ? "Deduplicated across last 24 hours"
+            : `Deduplicated across ${data.range.replace("d", " days")}`,
         delta: summary.visitorsDeltaPct,
         icon: Users,
         tone: "text-sky-700 bg-sky-50 border-sky-200",

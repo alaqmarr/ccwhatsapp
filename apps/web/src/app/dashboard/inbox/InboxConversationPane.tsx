@@ -549,6 +549,16 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     setManualTargetLanguage(null);
   }, [selectedId]);
 
+  const noteAttachmentsByMsgId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof extractNoteAttachments>>();
+    for (const m of messages) {
+      if (m.direction === "INTERNAL" || m.messageType === "INTERNAL_NOTE") {
+        map.set(m.id, extractNoteAttachments(m, detail?.sharedMediaVault, messages));
+      }
+    }
+    return map;
+  }, [messages, detail?.sharedMediaVault]);
+
   const customerDetectedLanguage = useMemo<CustomerDetectedLanguage | null>(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const m = messages[i];
@@ -630,7 +640,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
       }
       const noteHint = detectClientNonEnglishHint(stripRedundantPanelAttachmentLine(m.body));
       if (noteHint) return noteHint;
-      const atts = extractNoteAttachments(m, detail?.sharedMediaVault, messages);
+      const atts = noteAttachmentsByMsgId.get(m.id) || [];
       for (const att of atts) {
         if (!att.caption) continue;
         const capHint = detectClientNonEnglishHint(att.caption);
@@ -640,7 +650,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     return null;
   }, [
     messages,
-    detail?.sharedMediaVault,
+    noteAttachmentsByMsgId,
     translationsByMsgId,
     attachmentTranslationsByMsgId,
   ]);
@@ -681,9 +691,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
         !isValidEnglishTranslation(bodyTextToCheck, savedBody?.englishText) &&
         Boolean(detectClientNonEnglishHint(bodyTextToCheck));
 
-      const noteAtts = isStaffNote
-        ? extractNoteAttachments(m, detail?.sharedMediaVault, messages)
-        : [];
+      const noteAtts = isStaffNote ? noteAttachmentsByMsgId.get(m.id) || [] : [];
       const untranslatedCaptions: string[] = [];
       for (const att of noteAtts) {
         if (!att.caption) continue;
@@ -785,7 +793,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   }, [
     selectedId,
     messages,
-    detail?.sharedMediaVault,
+    noteAttachmentsByMsgId,
     syncTranslationsToQueryCache,
   ]);
 
@@ -802,9 +810,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
             existingMsg.messageType === "INTERNAL_NOTE")
       );
       const noteAtts =
-        existingMsg && isStaffNote
-          ? extractNoteAttachments(existingMsg, detail?.sharedMediaVault, messages)
-          : [];
+        existingMsg && isStaffNote ? noteAttachmentsByMsgId.get(existingMsg.id) || [] : [];
       const savedAttMap = {
         ...((existingMsg?.metadata?.attachmentTranslations as
           | Record<string, MessageAiTranslationData>

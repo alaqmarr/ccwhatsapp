@@ -157,11 +157,11 @@ export const INITIAL_ADD_CONTACT_FORM: AddContactFormState = {
 
 export const STAGE_OPTIONS = [
   { value: "NEW_LEAD", label: "New Lead", badge: "bg-sky-50 text-sky-800 border-sky-200" },
-  { value: "QUALIFIED", label: "Qualified", badge: "bg-indigo-50 text-indigo-800 border-indigo-200" },
+  { value: "QUALIFIED", label: "Qualified", badge: "bg-cyan-50 text-cyan-800 border-cyan-200" },
   { value: "QUOTED", label: "Quote Sent", badge: "bg-amber-50 text-amber-900 border-amber-200" },
   { value: "CUSTOMER", label: "Customer", badge: "bg-emerald-50 text-emerald-800 border-emerald-200" },
   { value: "REPEAT_BUYER", label: "Repeat Buyer", badge: "bg-teal-50 text-teal-900 border-teal-200" },
-  { value: "VIP", label: "VIP Account", badge: "bg-purple-50 text-purple-900 border-purple-200" },
+  { value: "VIP", label: "VIP Account", badge: "bg-amber-100 text-amber-900 border-amber-300" },
   { value: "INACTIVE", label: "Inactive", badge: "bg-neutral-100 text-neutral-700 border-neutral-300" },
 ] as const;
 

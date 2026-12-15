@@ -231,7 +231,12 @@ export function CallQueueClient({
                         ...item,
                         assignedStaffId: extra?.targetStaffId || null,
                         assignedStaffName: targetStaff?.name || item.assignedStaffName,
-                        status: item.status === "RESOLVED" ? "PENDING" : "IN_PROGRESS",
+                        status:
+                          action === "reassign"
+                            ? item.status
+                            : item.status === "RESOLVED"
+                            ? "PENDING"
+                            : "IN_PROGRESS",
                       };
                     }
                     return item;

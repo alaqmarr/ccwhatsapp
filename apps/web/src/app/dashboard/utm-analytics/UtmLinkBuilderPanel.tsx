@@ -102,18 +102,21 @@ export function UtmLinkBuilderPanel({
     utmId,
   ]);
 
+  const DEFAULT_CC_URL = "https://classicconcepts.in/shop/p/acrylic-podium-ccp054";
+  const DEFAULT_CE53_URL = "https://classicedge53.com/machines";
+
   const handleBrandSwitch = (nextBrand: "CLASSIC_CONCEPTS" | "CLASSIC_EDGE_53") => {
     setBrand(nextBrand);
     if (nextBrand === "CLASSIC_EDGE_53") {
-      if (destinationUrl.includes("classicconcepts.in")) {
-        setDestinationUrl("https://classicedge53.com/machines");
+      if (destinationUrl.trim() === DEFAULT_CC_URL || destinationUrl.trim() === "") {
+        setDestinationUrl(DEFAULT_CE53_URL);
       }
       if (utmCampaign === "auto_classicconcepts") {
         setUtmCampaign("ce53_machines");
       }
     } else {
-      if (destinationUrl.includes("classicedge53.com")) {
-        setDestinationUrl("https://classicconcepts.in/shop/p/acrylic-podium-ccp054");
+      if (destinationUrl.trim() === DEFAULT_CE53_URL || destinationUrl.trim() === "") {
+        setDestinationUrl(DEFAULT_CC_URL);
       }
       if (utmCampaign === "ce53_machines") {
         setUtmCampaign("auto_classicconcepts");

@@ -585,7 +585,7 @@ export function MyLeadsChatWindow({
       </div>
 
       {/* Bottom Read-Only Info Bar */}
-      <div className="px-4 py-2.5 bg-[#f0f2f5] border-t border-[#d1d7db] text-[11.5px] text-[#54656f] text-center shrink-0">
+      <div className="px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#f0f2f5] border-t border-[#d1d7db] text-[11.5px] text-[#54656f] text-center shrink-0">
         This pinned chat collects all leads assigned to you. Use Open Chat or
         Send Template on any lead to follow up with the customer.
       </div>

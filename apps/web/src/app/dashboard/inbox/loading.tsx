@@ -9,7 +9,7 @@ import {
 
 export default function InboxLoading() {
   return (
-    <div className="h-[calc(100dvh-48px)] lg:h-full w-full flex overflow-hidden bg-[#f0f2f5]">
+    <div className="h-[calc(100dvh-56px)] lg:h-full w-full flex overflow-hidden bg-[#f0f2f5]">
       <div className="w-full lg:w-[340px] xl:w-[375px] shrink-0 border-r border-[#d1d7db] bg-white flex flex-col">
         <div className="h-[60px] px-4 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between gap-3">
           <SkeletonBlock className="h-4 w-32 rounded-full" />

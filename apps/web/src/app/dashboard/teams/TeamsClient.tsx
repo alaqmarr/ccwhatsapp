@@ -99,7 +99,7 @@ export function TeamsClient({
 
   const validTeamsTab = (v: string | null): TeamsViewTab | null => {
     const up = (v || "").toUpperCase();
-    return up === "TEAMS" || up === "EMAILS" || up === "BRIDGES"
+    return up === "TEAMS" || up === "EMAIL_DISPATCH" || up === "BRIDGES"
       ? (up as TeamsViewTab)
       : null;
   };

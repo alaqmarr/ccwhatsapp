@@ -155,7 +155,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
               title="Filter by staff, team, or status"
               aria-label="Filter chats"
               aria-expanded={showFiltersPanel}
-              className={`cc-press w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 ${
+              className={`cc-press min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center cursor-pointer relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 ${
                 showFiltersPanel || hasExtraFilterActive
                   ? "bg-[#e8f5f0] text-[#008069]"
                   : "hover:bg-[#e9edef] text-[#54656f]"
@@ -174,7 +174,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
             title="More options"
             aria-label="More chat list options"
             aria-expanded={showMenu}
-            className="cc-press w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35"
+            className="cc-press min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center hover:bg-[#e9edef] text-[#54656f] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35"
           >
             <MoreVertical className="w-4 h-4" />
           </button>

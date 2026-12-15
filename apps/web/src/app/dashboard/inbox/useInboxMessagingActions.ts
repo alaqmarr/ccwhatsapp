@@ -296,6 +296,14 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
                 p.setDraft(currentConvId, "NOTE", "");
               }
               p.setDraft(currentConvId, prevComposerMode, rawDraftToRestore);
+              const remainingAtts = iterations
+                .slice(idx)
+                .map((it) => it.att)
+                .filter((a): a is StagedComposerAttachment => Boolean(a));
+              if (remainingAtts.length > 0) {
+                p.setStagedAttachments?.(remainingAtts);
+                p.setStagedAttachment(remainingAtts[0]);
+              }
               p.showToast(noteData?.error || "Failed to save internal note.");
               return false;
             }
@@ -334,6 +342,14 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
                   errorMessage: data.error || "Message failed to send.",
                 },
               });
+              const remainingAtts = iterations
+                .slice(idx)
+                .map((it) => it.att)
+                .filter((a): a is StagedComposerAttachment => Boolean(a));
+              if (remainingAtts.length > 0) {
+                p.setStagedAttachments?.(remainingAtts);
+                p.setStagedAttachment(remainingAtts[0]);
+              }
               p.showToast(data.error || "Message failed to send.");
               return false;
             }
@@ -345,6 +361,14 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             p.scheduleThreadsRefresh(150);
           }
         } catch {
+          const remainingAtts = iterations
+            .slice(idx)
+            .map((it) => it.att)
+            .filter((a): a is StagedComposerAttachment => Boolean(a));
+          if (remainingAtts.length > 0) {
+            p.setStagedAttachments?.(remainingAtts);
+            p.setStagedAttachment(remainingAtts[0]);
+          }
           if (effectiveMode === "NOTE") {
             p.removeOptimisticMessage?.(currentConvId, tempId);
             if (prevComposerMode !== "NOTE") {
@@ -636,13 +660,18 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     dismissOnly?: boolean
   ) {
     if (!p.selectedId || acrioActionBusyId) return;
+    const cleanCustomText =
+      typeof customText === "string" ? customText.trim() : undefined;
+    if (!dismissOnly && cleanCustomText !== undefined && !cleanCustomText) {
+      return;
+    }
     const convId = p.selectedId;
     setAcrioActionBusyId(noteMessageId);
 
     const tempId = !dismissOnly
       ? `optimistic_${Date.now()}_${++p.optimisticSeqRef.current}`
       : null;
-    if (tempId && customText) {
+    if (tempId && cleanCustomText) {
       p.appendOptimisticMessage(convId, {
         id: tempId,
         direction: "OUTBOUND",
@@ -650,7 +679,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         senderName: p.currentUserName,
         messageType: "TEXT",
         billingCategory: "FREE_CHAT",
-        body: customText,
+        body: cleanCustomText,
         templateName: null,
         deliveryStatus: "SENDING",
         createdAt: new Date().toISOString(),
@@ -665,7 +694,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         body: JSON.stringify({
           action: "send_note_in_chat",
           noteMessageId,
-          ...(customText ? { customText } : {}),
+          ...(cleanCustomText ? { customText: cleanCustomText } : {}),
           ...(dismissOnly ? { dismissOnly: true } : {}),
         }),
       });

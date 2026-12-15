@@ -81,7 +81,7 @@ export function trackingStageBadgeClass(stage: string): string {
     case "shipped":
       return "bg-sky-50 text-sky-800 border-sky-200";
     case "ready to ship":
-      return "bg-indigo-50 text-indigo-800 border-indigo-200";
+      return "bg-teal-50 text-teal-800 border-teal-200";
     case "under cutting":
       return "bg-amber-50 text-amber-900 border-amber-200";
     case "new":

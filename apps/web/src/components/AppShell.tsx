@@ -29,6 +29,7 @@ import {
   WhatsAppLogoIcon,
 } from "@cc/ui";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import { useInboxStore } from "@/lib/inbox-store";
 import { prefetchDashboardRouteData } from "@/lib/dashboard-queries";
 import { useUrlParamState } from "@/lib/url-state";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -422,6 +423,8 @@ export function AppShell({
         const d = await res.json().catch(() => null);
         throw new Error(d?.error || "Could not sign out. Please try again.");
       }
+      queryClient.clear();
+      useInboxStore.getState().resetInboxState();
       router.push("/login");
       router.refresh();
     } catch (err) {

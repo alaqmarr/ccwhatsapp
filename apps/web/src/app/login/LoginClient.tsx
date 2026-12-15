@@ -26,7 +26,10 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         setError(data.error || "Sign in failed. Please check your credentials.");
         return;
       }
-      if (data.user?.status === "PENDING_EMAIL_OTP") {
+      if (
+        data.user?.status === "UNVERIFIED_EMAIL" ||
+        data.user?.status === "PENDING_EMAIL_OTP"
+      ) {
         window.location.assign("/register");
       } else if (data.user?.status !== "ACTIVE") {
         window.location.assign("/onboarding");

@@ -158,7 +158,7 @@ const AnalyticsPerformanceTables = React.memo(
                   <th className="py-2.5 px-4">Team</th>
                   <th className="py-2.5 px-3 text-right">Assigned</th>
                   <th className="py-2.5 px-3 text-right">Avg 1st Reply</th>
-                  <th className="py-2.5 px-4 text-right">Escalation Split</th>
+                  <th className="py-2.5 px-4 text-right">Follow-up Level</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
@@ -169,7 +169,7 @@ const AnalyticsPerformanceTables = React.memo(
                     <td className="py-3 px-3 text-right font-semibold text-emerald-800 tabular-nums">
                       {formatDuration(tm.avgFirstResponseSeconds)}
                     </td>
-                    <td className="py-3 px-4 text-right text-neutral-700 tabular-nums">
+                    <td className="py-3 px-4 text-right text-neutral-700 tabular-nums" title="1st / 2nd / Lead follow-ups">
                       {tm.p0Count} / {tm.p1Count} / {tm.p2Count}
                     </td>
                   </tr>
