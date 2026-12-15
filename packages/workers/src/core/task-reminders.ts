@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
-import { analyzeChatBeforeAcrioAction } from "@cc/connections";
+import {
+  analyzeChatBeforeAcrioAction,
+  isWhatsAppServiceWindowOpen,
+} from "@cc/connections";
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
@@ -403,7 +406,7 @@ export async function executeScheduledStaffTask(
     const winExp = convRow.rows[0]?.window_expires_at
       ? String(convRow.rows[0].window_expires_at)
       : "";
-    const winOpen = !winExp || Date.parse(winExp) > Date.now();
+    const winOpen = Boolean(winExp) && isWhatsAppServiceWindowOpen(winExp);
 
     if (!winOpen) {
       const winErrText =

@@ -1014,8 +1014,8 @@ export async function requeueStaleStaffNoteJobs(): Promise<void> {
   const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
   await db
     .execute({
-      sql: `UPDATE jobs SET status = 'PENDING', run_after = ?
-            WHERE queue_name = ? AND status = 'PROCESSING' AND attempts < max_attempts AND created_at < ?`,
+      sql: `UPDATE jobs SET status = 'PENDING', run_after = ?, processed_at = NULL
+            WHERE queue_name = ? AND status = 'PROCESSING' AND attempts < max_attempts AND COALESCE(processed_at, created_at) < ?`,
       args: [new Date().toISOString(), STAFF_NOTE_QUEUE, cutoff],
     })
     .catch(() => {});

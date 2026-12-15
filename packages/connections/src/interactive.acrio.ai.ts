@@ -123,6 +123,7 @@ export interface AcrioTurnParams {
     sha256?: string;
     isSticker?: boolean;
     buffer?: Buffer;
+    voiceTranscriptText?: string;
   } | null;
   /**
    * Files the customer sent in the same burst of messages (voice notes, photos, videos, documents), plus messages

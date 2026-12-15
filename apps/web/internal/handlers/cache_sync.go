@@ -93,7 +93,7 @@ func HandleCacheSyncPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	var user *auth.AuthenticatedUser
 	if !isBridge {
 		var ok bool
-		user, ok = requireActiveUser(a, w, r)
+		user, ok = requireActiveInternalUser(a, w, r)
 		if !ok {
 			return
 		}

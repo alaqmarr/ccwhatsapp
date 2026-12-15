@@ -162,15 +162,27 @@ export async function loadPendingInboundBurst(
         mediaId: mediaId || undefined,
         sha256: sha256 || undefined,
       });
-    } else if (mType === "AUDIO" || /^\[(?:audio|voice\s*note)\b[^\]]*\]$/i.test(t)) {
-      burstAttachments.audios++;
-      burstAttachments.nonImageItems.push({
-        mediaType: "AUDIO",
-        filename: filename || undefined,
-        mimeType: mimeType || undefined,
-        mediaId: mediaId || undefined,
-        sha256: sha256 || undefined,
-      });
+    }
+
+    let audioTranscriptText = "";
+    if (mType === "AUDIO" || /^\[(?:audio|voice\s*note)\b[^\]]*\]$/i.test(t)) {
+      const vt =
+        rowMeta.voiceTranscript && typeof rowMeta.voiceTranscript === "object"
+          ? (rowMeta.voiceTranscript as Record<string, any>)
+          : null;
+      audioTranscriptText = String(
+        vt?.englishTranslation || vt?.englishText || vt?.transcript || vt?.englishSummary || ""
+      ).trim();
+      if (!audioTranscriptText) {
+        burstAttachments.audios++;
+        burstAttachments.nonImageItems.push({
+          mediaType: "AUDIO",
+          filename: filename || undefined,
+          mimeType: mimeType || undefined,
+          mediaId: mediaId || undefined,
+          sha256: sha256 || undefined,
+        });
+      }
     } else if (
       rowMeta.unsupportedAttachment ||
       /^\[(?:unsupported|view-once|edited\s+message|whatsapp\s+poll|disappearing\s+message|empty\s+whatsapp\s+message)\b[^\]]*\]$/i.test(t)
@@ -187,18 +199,19 @@ export async function loadPendingInboundBurst(
       burstAttachments.unreadable++;
     }
 
-    if (!t) continue;
-    if (allLines[allLines.length - 1] !== t) {
-      allLines.push(t);
+    const effectiveRowText = audioTranscriptText || t;
+    if (!effectiveRowText) continue;
+    if (allLines[allLines.length - 1] !== effectiveRowText) {
+      allLines.push(effectiveRowText);
     }
     const isBarePlaceholder =
       /^\[(?:image|photo|picture|sticker|document|pdf|file|video|audio|voice\s*note|message|media|attachment|unsupported(?:\s+attachment)?|view-once[^[\]]*|edited\s+message[^[\]]*|whatsapp\s+poll|disappearing\s+message|empty\s+whatsapp\s+message|reaction\s+removed)\b[^\]]*\]$/i.test(
-        t
+        effectiveRowText
       ) ||
-      /^Reacted\s+.+\s+to\s+your\s+message$/i.test(t) ||
-      /^Removed\s+a\s+reaction$/i.test(t);
-    if (!isBarePlaceholder && textLines[textLines.length - 1] !== t) {
-      textLines.push(t);
+      /^Reacted\s+.+\s+to\s+your\s+message$/i.test(effectiveRowText) ||
+      /^Removed\s+a\s+reaction$/i.test(effectiveRowText);
+    if (!isBarePlaceholder && textLines[textLines.length - 1] !== effectiveRowText) {
+      textLines.push(effectiveRowText);
     }
   }
   const latest = pendingRes.rows[pendingRes.rows.length - 1];

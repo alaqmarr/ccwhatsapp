@@ -270,7 +270,7 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		if brand == "CLASSIC_EDGE_53" {
 			formSrc = "CLASSICEDGE53_FORM"
 		}
-		_, contactID, _, _, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
+		contactID, _, _, _, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
 			Phone:           normPhone,
 			Name:            custName,
 			Email:           custEmail,
@@ -280,6 +280,9 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 			Tags:            []string{brandTag, "Website Enquiry"},
 			LastContactedAt: nowISO,
 		})
+		var custID string
+		_ = a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, normPhone).Scan(&custID)
+		resolvedConvCustomerID := firstNonEmptyStr(custID, contactID)
 
 		var exConvID string
 		var winExp *string
@@ -315,8 +318,8 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 			convID = &newCID
 			tagsB, _ := json.Marshal([]string{brandTag, "Website Form"})
 			var cIDPtr *string
-			if contactID != "" {
-				cIDPtr = &contactID
+			if resolvedConvCustomerID != "" {
+				cIDPtr = &resolvedConvCustomerID
 			}
 			_, _ = a.Pool.Exec(ctx, `
 				INSERT INTO conversations.conversations (

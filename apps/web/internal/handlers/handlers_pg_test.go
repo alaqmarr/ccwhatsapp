@@ -2062,6 +2062,74 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("POST /api/failed-messages bulk_retry expected succeededCount:1, got %d %s", fmBulk.Code, fmBulk.Body.String())
 		}
 	}
+
+	// 38. Wave 1 P0 hardening checks against PostgreSQL
+	{
+		// 38a. NODE_ENV=production omits devPreviewCode from POST /api/auth/register even if SMTP fails
+		origNodeEnv := app.Cfg.NodeEnv
+		app.Cfg.NodeEnv = "production"
+		prodEmail := "w1_prod_" + strconv.FormatInt(time.Now().UnixNano(), 10) + "@ccapl.cc"
+		regProdReq := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"name":"W1 Prod User","email":"`+prodEmail+`","whatsappNumber":"9876501299","password":"Password123","department":"Sales"}`))
+		regProdRec := httptest.NewRecorder()
+		HandleAuthRegisterPOST(app, regProdRec, regProdReq)
+		app.Cfg.NodeEnv = origNodeEnv
+		_, _ = pool.Exec(ctx, `DELETE FROM core_auth.email_verifications WHERE LOWER(email) = $1`, strings.ToLower(prodEmail))
+		_, _ = pool.Exec(ctx, `DELETE FROM core_auth.users WHERE LOWER(email) = $1`, strings.ToLower(prodEmail))
+		if regProdRec.Code != http.StatusOK || strings.Contains(regProdRec.Body.String(), `"devPreviewCode"`) {
+			t.Fatalf("expected production register response without devPreviewCode leak, got %d %s", regProdRec.Code, regProdRec.Body.String())
+		}
+
+		// 38b. Unauthenticated / non-DEV GET /api/setup strips Facebook IDs, tokens, and AI key sources when DEV exists
+		setupUnauthRec := httptest.NewRecorder()
+		HandleSetupGET(app, setupUnauthRec, httptest.NewRequest(http.MethodGet, "/api/setup", nil))
+		if setupUnauthRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 GET /api/setup, got %d", setupUnauthRec.Code)
+		}
+		var setupBody struct {
+			HasDevAccount  bool           `json:"hasDevAccount"`
+			FacebookConfig map[string]any `json:"facebookConfig"`
+			AiKeys         map[string]any `json:"aiKeys"`
+		}
+		_ = json.Unmarshal(setupUnauthRec.Body.Bytes(), &setupBody)
+		if setupBody.HasDevAccount {
+			if setupBody.FacebookConfig["webhookVerifyToken"] != "" || setupBody.FacebookConfig["businessDisplayPhone"] != "" || setupBody.FacebookConfig["metaAppId"] != "" {
+				t.Fatalf("expected redacted facebookConfig fields for unauthenticated caller, got %#v", setupBody.FacebookConfig)
+			}
+			if setupBody.AiKeys["clientSource"] != "" || setupBody.AiKeys["adminSource"] != "" {
+				t.Fatalf("expected redacted aiKeys sources for unauthenticated caller, got %#v", setupBody.AiKeys)
+			}
+		}
+
+		// 38c. draft_ai_reply accepts nested enquiry object + toneInstruction and returns `draft` key
+		draftReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/enquiries", bytes.NewBufferString(`{"action":"draft_ai_reply","toneInstruction":"Friendly concise reply","enquiry":{"brand":"CLASSIC_CONCEPTS","customerName":"S56 Lead","customerPhone":"+919618443558","productName":"Acrylic Podium","message":"Need quote for 2 podiums"}}`)), devTok)
+		draftRec := httptest.NewRecorder()
+		HandleEnquiriesPOST(app, draftRec, draftReq)
+		if draftRec.Code != http.StatusOK || !strings.Contains(draftRec.Body.String(), `"draft":`) || !strings.Contains(draftRec.Body.String(), `"draftEmailReply":`) {
+			t.Fatalf("expected draft_ai_reply to return draft + draftEmailReply, got %d %s", draftRec.Code, draftRec.Body.String())
+		}
+
+		// 38d. Rotated external orders DB key overrides cfg env var
+		var origExtVal string
+		hasOrigExt := pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = $1 LIMIT 1`, externalOrdersSetupKey).Scan(&origExtVal) == nil
+		rotatedBytes, _ := json.Marshal(map[string]any{"apiKey": "cc_ord_rotated_test_key_56"})
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO core_auth.setup_state (key, value_json, updated_at)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = EXCLUDED.updated_at
+		`, externalOrdersSetupKey, string(rotatedBytes), time.Now().UTC().Format(time.RFC3339Nano))
+		origEnvExt := app.Cfg.ExternalOrdersAPIKey
+		app.Cfg.ExternalOrdersAPIKey = "env_should_not_override_rotated"
+		resolvedExt := resolveExternalOrdersAPIKeyPG(ctx, app)
+		app.Cfg.ExternalOrdersAPIKey = origEnvExt
+		if hasOrigExt {
+			_, _ = pool.Exec(ctx, `UPDATE core_auth.setup_state SET value_json = $1 WHERE key = $2`, origExtVal, externalOrdersSetupKey)
+		} else {
+			_, _ = pool.Exec(ctx, `DELETE FROM core_auth.setup_state WHERE key = $1`, externalOrdersSetupKey)
+		}
+		if resolvedExt != "cc_ord_rotated_test_key_56" {
+			t.Fatalf("expected rotated DB key to override env var, got %q", resolvedExt)
+		}
+	}
 }
 
 func strconvQuote(s string) string {

@@ -329,7 +329,10 @@ func HandleSetupGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	var devCount int64
-	_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount)
+	if err := a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount); err != nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+		return
+	}
 	hasDevAccount := devCount > 0
 
 	user := a.CurrentUser(ctx, r, false)
@@ -347,20 +350,26 @@ func HandleSetupGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		fbCfg.StepsCompleted.SystemTokenSaved
 
 	if hasDevAccount && !isDev {
-		if fbCfg.MetaAppSecret != "" {
-			fbCfg.MetaAppSecret = "••••••••"
-		}
-		if fbCfg.SystemUserAccessToken != "" {
-			fbCfg.SystemUserAccessToken = "••••••••"
-		}
+		fbCfg.BusinessPortfolioID = ""
+		fbCfg.MetaAppID = ""
+		fbCfg.MetaAppSecret = ""
+		fbCfg.WabaID = ""
+		fbCfg.PhoneNumberID = ""
+		fbCfg.BusinessDisplayPhone = ""
+		fbCfg.SystemUserAccessToken = ""
+		fbCfg.WebhookVerifyToken = ""
 	}
 
 	clientKey, clientSrc, adminKey, adminSrc := loadAcrioKeysStatusPG(ctx, a)
 	clientMasked := ""
 	adminMasked := ""
+	safeClientSrc := ""
+	safeAdminSrc := ""
 	if !hasDevAccount || isDev {
 		clientMasked = maskAnthropicKeyForSetup(clientKey)
 		adminMasked = maskAnthropicKeyForSetup(adminKey)
+		safeClientSrc = clientSrc
+		safeAdminSrc = adminSrc
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
@@ -372,10 +381,10 @@ func HandleSetupGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		"aiKeys": map[string]any{
 			"clientConnected": clientKey != "",
 			"clientMasked":    clientMasked,
-			"clientSource":    clientSrc,
+			"clientSource":    safeClientSrc,
 			"adminConnected":  adminKey != "",
 			"adminMasked":     adminMasked,
-			"adminSource":     adminSrc,
+			"adminSource":     safeAdminSrc,
 		},
 		"currentUser": fullCurrentUser,
 	})
@@ -397,7 +406,10 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	if action == "create_dev" {
 		var devCount int64
-		_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount)
+		if err := a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount); err != nil {
+			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+			return
+		}
 		if devCount > 0 {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
 				"ok":    false,
@@ -463,7 +475,10 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	if action == "update_facebook" {
 		var devCount int64
-		_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount)
+		if err := a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount); err != nil {
+			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+			return
+		}
 		if devCount > 0 {
 			if _, ok := requireRole(a, w, r, "Only a DEV account can modify Facebook Cloud API setup.", "DEV"); !ok {
 				return

@@ -100,6 +100,50 @@ export async function getOrCreateExternalOrdersApiConfig(): Promise<{
   updatedBy: string;
 }> {
   resolveMonorepoRoot();
+
+  const auth = getRawLibSqlClient("core_auth");
+  const existing = await auth
+    .execute({
+      sql: `SELECT value_json, updated_at FROM setup_state WHERE key = ? LIMIT 1`,
+      args: [SETUP_STATE_KEY],
+    })
+    .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+  let dbRecord: {
+    apiKey: string;
+    updatedAt: string;
+    updatedBy: string;
+    isRotated: boolean;
+  } | null = null;
+  if (existing.rows[0]) {
+    try {
+      const parsed = JSON.parse(String(existing.rows[0].value_json || "{}"));
+      const savedKey = String(parsed.apiKey || "").trim();
+      const updatedBy = String(parsed.updatedBy || "System").trim();
+      if (savedKey) {
+        dbRecord = {
+          apiKey: savedKey,
+          updatedAt: String(existing.rows[0].updated_at || parsed.updatedAt || ""),
+          updatedBy,
+          isRotated:
+            savedKey !== DEFAULT_EXTERNAL_ORDERS_API_KEY ||
+            (updatedBy !== "" && updatedBy !== "System Default"),
+        };
+      }
+    } catch {
+      // Fall through to env / seed default key
+    }
+  }
+
+  if (dbRecord?.isRotated) {
+    return {
+      apiKey: dbRecord.apiKey,
+      source: "database",
+      updatedAt: dbRecord.updatedAt,
+      updatedBy: dbRecord.updatedBy,
+    };
+  }
+
   const envKey = (
     process.env.CC_EXTERNAL_API_KEY ||
     process.env.EXTERNAL_ORDERS_API_KEY ||
@@ -114,29 +158,13 @@ export async function getOrCreateExternalOrdersApiConfig(): Promise<{
     };
   }
 
-  const auth = getRawLibSqlClient("core_auth");
-  const existing = await auth
-    .execute({
-      sql: `SELECT value_json, updated_at FROM setup_state WHERE key = ? LIMIT 1`,
-      args: [SETUP_STATE_KEY],
-    })
-    .catch(() => ({ rows: [] as Record<string, unknown>[] }));
-
-  if (existing.rows[0]) {
-    try {
-      const parsed = JSON.parse(String(existing.rows[0].value_json || "{}"));
-      const savedKey = String(parsed.apiKey || "").trim();
-      if (savedKey) {
-        return {
-          apiKey: savedKey,
-          source: "database",
-          updatedAt: String(existing.rows[0].updated_at || parsed.updatedAt || ""),
-          updatedBy: String(parsed.updatedBy || "System"),
-        };
-      }
-    } catch {
-      // Fall through to seed default key
-    }
+  if (dbRecord) {
+    return {
+      apiKey: dbRecord.apiKey,
+      source: "database",
+      updatedAt: dbRecord.updatedAt,
+      updatedBy: dbRecord.updatedBy,
+    };
   }
 
   const nowIso = new Date().toISOString();

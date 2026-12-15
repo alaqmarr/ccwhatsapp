@@ -98,7 +98,7 @@ export async function listPushTokensForStaff(
   const res = await authDb.execute(`
     SELECT t.token, t.staff_id, t.platform, t.device_name, t.updated_at
     FROM staff_push_tokens t
-    INNER JOIN staff_accounts a ON a.id = t.staff_id
+    INNER JOIN users a ON a.id = t.staff_id
     WHERE a.status = 'ACTIVE' AND a.role != 'CLIENT'
   `);
   return res.rows.map((r) => ({

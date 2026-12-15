@@ -37,6 +37,13 @@ const globalWorkerRunner = globalThis as unknown as {
   __ccLastMidnightBackupDate?: string;
   __ccBroadcastLoopTimer?: ReturnType<typeof setTimeout> | null;
   __ccWorkerTimers?: ReturnType<typeof setInterval>[];
+  __ccQueueDrainRunning?: boolean;
+  __ccQueueDrainPending?: boolean;
+  __ccBroadcastTickRunning?: boolean;
+  __ccEscalationRunning?: boolean;
+  __ccUnseenReminderRunning?: boolean;
+  __ccBackupCronRunning?: boolean;
+  __ccPruneRunning?: boolean;
 };
 
 /**
@@ -53,6 +60,13 @@ export function stopBackgroundWorkersForTest(): void {
   }
   globalWorkerRunner.__ccWorkerTimers = [];
   globalWorkerRunner.__ccBackgroundWorkersStarted = false;
+  globalWorkerRunner.__ccQueueDrainRunning = false;
+  globalWorkerRunner.__ccQueueDrainPending = false;
+  globalWorkerRunner.__ccBroadcastTickRunning = false;
+  globalWorkerRunner.__ccEscalationRunning = false;
+  globalWorkerRunner.__ccUnseenReminderRunning = false;
+  globalWorkerRunner.__ccBackupCronRunning = false;
+  globalWorkerRunner.__ccPruneRunning = false;
 }
 
 function areInProcessWorkersDisabled(): boolean {
@@ -98,16 +112,28 @@ async function runBroadcastQueueTick(): Promise<void> {
   if (!globalWorkerRunner.__ccBackgroundWorkersStarted || areInProcessWorkersDisabled()) {
     return;
   }
-  let dispatched = 0;
-  try {
-    dispatched = await processMarketingBroadcastQueue();
-  } catch {
-    dispatched = 0;
+  if (globalWorkerRunner.__ccBroadcastTickRunning) {
+    return;
   }
-  const hasMore = dispatched > 0 || (await hasActiveOrDueBroadcasts());
-  scheduleNextBroadcastTick(
-    hasMore ? ACTIVE_BROADCAST_POLL_MS : IDLE_BROADCAST_POLL_MS
-  );
+  globalWorkerRunner.__ccBroadcastTickRunning = true;
+  let hasMore = false;
+  try {
+    let dispatched = 0;
+    try {
+      dispatched = await processMarketingBroadcastQueue();
+    } catch (err) {
+      console.error("[ccwhatsapp-worker] Broadcast tick failed:", err);
+      dispatched = 0;
+    }
+    hasMore = dispatched > 0 || (await hasActiveOrDueBroadcasts());
+  } finally {
+    globalWorkerRunner.__ccBroadcastTickRunning = false;
+    if (globalWorkerRunner.__ccBackgroundWorkersStarted && !areInProcessWorkersDisabled()) {
+      scheduleNextBroadcastTick(
+        hasMore ? ACTIVE_BROADCAST_POLL_MS : IDLE_BROADCAST_POLL_MS
+      );
+    }
+  }
 }
 
 /**
@@ -183,77 +209,104 @@ function isInteractiveFastQueue(queueName: string): boolean {
  * Processes pending jobs across queues (`webhook:events`, `acrio:inbound_turn`, `backup:midnight_gdrive`, `whatsapp:broadcast`, etc.)
  */
 export async function drainPendingWorkerJobs(): Promise<number> {
-  await Promise.all([
-    requeueStaleStaffNoteJobs().catch(() => {}),
-    requeueStaleProcessingJobs().catch(() => 0),
-  ]);
-  let processed = 0;
+  if (globalWorkerRunner.__ccQueueDrainRunning) {
+    globalWorkerRunner.__ccQueueDrainPending = true;
+    return 0;
+  }
+  globalWorkerRunner.__ccQueueDrainRunning = true;
+  let totalProcessed = 0;
 
-  for (let pass = 0; pass < 6; pass++) {
-    const jobs = await claimPendingJobs(undefined, 12);
-    if (jobs.length === 0) break;
+  try {
+    do {
+      globalWorkerRunner.__ccQueueDrainPending = false;
+      await Promise.all([
+        requeueStaleStaffNoteJobs().catch((err) => {
+          console.error("[ccwhatsapp-worker] requeueStaleStaffNoteJobs failed:", err);
+        }),
+        requeueStaleProcessingJobs().catch((err) => {
+          console.error("[ccwhatsapp-worker] requeueStaleProcessingJobs failed:", err);
+          return 0;
+        }),
+      ]);
+      let processed = 0;
 
-    const fastJobs = jobs.filter((j) => isInteractiveFastQueue(j.queueName));
-    const heavyJobs = jobs.filter((j) => !isInteractiveFastQueue(j.queueName));
+      for (let pass = 0; pass < 6; pass++) {
+        const jobs = await claimPendingJobs(undefined, 12);
+        if (jobs.length === 0) break;
 
-    const runOne = async (job: QueuedJob) => {
-      try {
-        await executeWorkerQueueJob(job);
-        await completeJob(job.id);
-        processed++;
-      } catch (err: any) {
-        console.error("[ccwhatsapp-worker] Job failed:", job.queueName, job.id, err);
-        await failJob(job, err?.message || "Worker job error");
+        const fastJobs = jobs.filter((j) => isInteractiveFastQueue(j.queueName));
+        const heavyJobs = jobs.filter((j) => !isInteractiveFastQueue(j.queueName));
+
+        const runOne = async (job: QueuedJob) => {
+          try {
+            await executeWorkerQueueJob(job);
+            await completeJob(job.id);
+            processed++;
+          } catch (err: any) {
+            console.error("[ccwhatsapp-worker] Job failed:", job.queueName, job.id, err);
+            await failJob(job, err?.message || "Worker job error").catch(() => {});
+          }
+        };
+
+        for (let i = 0; i < fastJobs.length; i += 4) {
+          await Promise.all(fastJobs.slice(i, i + 4).map(runOne));
+        }
+        for (const job of heavyJobs) {
+          await runOne(job);
+        }
+
+        if (jobs.length < 12) break;
       }
-    };
 
-    for (let i = 0; i < fastJobs.length; i += 4) {
-      await Promise.all(fastJobs.slice(i, i + 4).map(runOne));
-    }
-    for (const job of heavyJobs) {
-      await runOne(job);
-    }
+      totalProcessed += processed;
+      await recordWorkerHeartbeat("cc-primary-worker", "ONLINE", totalProcessed, {
+        lastCheckedAt: new Date().toISOString(),
+      }).catch(() => {});
 
-    if (jobs.length < 12) break;
+      if (processed > 0) {
+        socketHub.emit("queue:updated", { processed });
+      }
+    } while (globalWorkerRunner.__ccQueueDrainPending);
+  } finally {
+    globalWorkerRunner.__ccQueueDrainRunning = false;
   }
 
-  await recordWorkerHeartbeat("cc-primary-worker", "ONLINE", processed, {
-    lastCheckedAt: new Date().toISOString(),
-  });
-
-  if (processed > 0) {
-    socketHub.emit("queue:updated", { processed });
-  }
-  return processed;
+  return totalProcessed;
 }
 
 async function pruneOldJobs(): Promise<void> {
-  await ensureDatabasesBootstrapped();
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-
+  if (globalWorkerRunner.__ccPruneRunning) return;
+  globalWorkerRunner.__ccPruneRunning = true;
   try {
-    const qDb = getRawLibSqlClient("queue_jobs");
-    const completedCutoff = new Date(nowMs - 7 * 86400000).toISOString();
-    const failedCutoff = new Date(nowMs - 30 * 86400000).toISOString();
-    await qDb.execute({
-      sql: `DELETE FROM jobs
-            WHERE (status = 'COMPLETED' AND created_at < ?)
-               OR (status = 'FAILED' AND created_at < ?)`,
-      args: [completedCutoff, failedCutoff],
-    });
-  } catch {
-    // Non-blocking job cleanup
-  }
+    await ensureDatabasesBootstrapped();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
 
-  try {
-    const authDb = getRawLibSqlClient("core_auth");
-    await authDb.execute({
-      sql: `DELETE FROM sessions WHERE expires_at <= ?`,
-      args: [nowIso],
-    });
-  } catch {
-    // Non-blocking session cleanup
+    try {
+      const qDb = getRawLibSqlClient("queue_jobs");
+      const completedCutoff = new Date(nowMs - 7 * 86400000).toISOString();
+      const failedCutoff = new Date(nowMs - 30 * 86400000).toISOString();
+      await qDb.execute({
+        sql: `DELETE FROM jobs
+              WHERE (status = 'COMPLETED' AND created_at < ?)
+                 OR (status = 'FAILED' AND created_at < ?)`,
+        args: [completedCutoff, failedCutoff],
+      });
+    } catch (err) {
+      console.error("[ccwhatsapp-worker] Job prune failed:", err);
+    }
+
+    try {
+      const authDb = getRawLibSqlClient("core_auth");
+      await authDb.execute({
+        sql: `DELETE FROM sessions WHERE expires_at <= ?`,
+        args: [nowIso],
+      });
+    } catch (err) {
+      console.error("[ccwhatsapp-worker] Session prune failed:", err);
+    }
+  } finally {
+    globalWorkerRunner.__ccPruneRunning = false;
   }
 }
 
@@ -272,45 +325,76 @@ export function ensureBackgroundWorkersRunning(): void {
   // Initial heartbeat
   void recordWorkerHeartbeat("midnight-gdrive-scheduler", "ONLINE", 0, {
     schedule: "Daily Midnight IST (Configurable in Dev Panel)",
+  }).catch((err) => {
+    console.error("[ccwhatsapp-worker] Initial heartbeat failed:", err);
   });
-  void drainPendingWorkerJobs();
-  void runBroadcastQueueTick();
+  void drainPendingWorkerJobs().catch((err) => {
+    console.error("[ccwhatsapp-worker] Initial drain failed:", err);
+  });
+  void runBroadcastQueueTick().catch((err) => {
+    console.error("[ccwhatsapp-worker] Initial broadcast tick failed:", err);
+  });
 
   // Queue consumer loop (1.5s poll alongside instant Redis Pub/Sub queue_wake)
   const queueTimer = setInterval(() => {
     if (areInProcessWorkersDisabled()) return;
-    void drainPendingWorkerJobs().catch(() => {});
+    void drainPendingWorkerJobs().catch((err) => {
+      console.error("[ccwhatsapp-worker] Queue drain error:", err);
+    });
   }, 1500);
   queueTimer.unref();
 
   // Automatic P0 -> P1 -> P2 customer wait-time escalation loop (every 15 seconds)
   const escalationTimer = setInterval(() => {
-    if (areInProcessWorkersDisabled()) return;
-    void checkAndEscalateWaitingChats().catch(() => {});
+    if (areInProcessWorkersDisabled() || globalWorkerRunner.__ccEscalationRunning) return;
+    globalWorkerRunner.__ccEscalationRunning = true;
+    void checkAndEscalateWaitingChats()
+      .catch((err) => {
+        console.error("[ccwhatsapp-worker] Wait-time escalation error:", err);
+      })
+      .finally(() => {
+        globalWorkerRunner.__ccEscalationRunning = false;
+      });
   }, 15000);
   escalationTimer.unref();
 
   // Due-time staff follow-up task reminder & scheduled send check (every 10 seconds)
-  void checkAndSendDueTaskReminders().catch(() => {});
+  void checkAndSendDueTaskReminders().catch((err) => {
+    console.error("[ccwhatsapp-worker] Initial task reminder check failed:", err);
+  });
   const taskReminderTimer = setInterval(() => {
     if (areInProcessWorkersDisabled()) return;
-    void checkAndSendDueTaskReminders().catch(() => {});
+    void checkAndSendDueTaskReminders().catch((err) => {
+      console.error("[ccwhatsapp-worker] Task reminder error:", err);
+    });
   }, 10000);
   taskReminderTimer.unref();
 
   // Working-hours 1-hour unseen client message watcher (every 60 seconds)
-  void checkAndRemindUnseenClientMessages().catch(() => {});
+  void checkAndRemindUnseenClientMessages().catch((err) => {
+    console.error("[ccwhatsapp-worker] Initial unseen reminder check failed:", err);
+  });
   const unseenReminderTimer = setInterval(() => {
-    if (areInProcessWorkersDisabled()) return;
-    void checkAndRemindUnseenClientMessages().catch(() => {});
+    if (areInProcessWorkersDisabled() || globalWorkerRunner.__ccUnseenReminderRunning) return;
+    globalWorkerRunner.__ccUnseenReminderRunning = true;
+    void checkAndRemindUnseenClientMessages()
+      .catch((err) => {
+        console.error("[ccwhatsapp-worker] Unseen message reminder error:", err);
+      })
+      .finally(() => {
+        globalWorkerRunner.__ccUnseenReminderRunning = false;
+      });
   }, 60000);
   unseenReminderTimer.unref();
 
   // Midnight IST Google Drive Backup + Morning/Evening Shift Digest loop
   const backupTimer = setInterval(async () => {
-    if (areInProcessWorkersDisabled()) return;
-    void checkAndSendDailyShiftDigest().catch(() => {});
+    if (areInProcessWorkersDisabled() || globalWorkerRunner.__ccBackupCronRunning) return;
+    globalWorkerRunner.__ccBackupCronRunning = true;
     try {
+      void checkAndSendDailyShiftDigest().catch((err) => {
+        console.error("[ccwhatsapp-worker] Daily shift digest error:", err);
+      });
       await ensureDatabasesBootstrapped();
       const bill = getRawLibSqlClient("billing_ops");
       const res = await bill.execute(
@@ -342,17 +426,23 @@ export function ensureBackgroundWorkersRunning(): void {
         ).padStart(2, "0")} IST`,
         enabled: Number(cfg.enabled ?? 1) === 1,
       });
-    } catch {
-      // Non-blocking cron guard
+    } catch (err) {
+      console.error("[ccwhatsapp-worker] Backup scheduler error:", err);
+    } finally {
+      globalWorkerRunner.__ccBackupCronRunning = false;
     }
   }, 30000);
   backupTimer.unref();
 
   // Periodic queue & expired session hygiene
-  void pruneOldJobs();
+  void pruneOldJobs().catch((err) => {
+    console.error("[ccwhatsapp-worker] Initial job prune failed:", err);
+  });
   const pruneTimer = setInterval(() => {
     if (areInProcessWorkersDisabled()) return;
-    void pruneOldJobs();
+    void pruneOldJobs().catch((err) => {
+      console.error("[ccwhatsapp-worker] Periodic job prune failed:", err);
+    });
   }, 6 * 60 * 60 * 1000);
   pruneTimer.unref();
 

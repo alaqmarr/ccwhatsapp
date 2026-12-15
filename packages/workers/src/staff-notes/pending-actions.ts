@@ -146,38 +146,47 @@ export async function dispatchStaffCustomerReply(params: {
     ],
   });
 
-  const shouldAutoAssign =
-    !cRow?.assigned_staff_id || String(cRow.assigned_staff_id) === "ACRIO";
-  await conv.execute({
-    sql: `UPDATE conversations
-          SET status = CASE WHEN ? = 1 THEN 'ASSIGNED' ELSE status END,
-              assigned_staff_id = CASE WHEN ? = 1 THEN ? ELSE assigned_staff_id END,
-              assigned_staff_name = CASE WHEN ? = 1 THEN ? ELSE assigned_staff_name END,
-              assigned_team_id = CASE WHEN ? = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
-              assigned_team_name = CASE
-                WHEN ? = 1 AND (assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)') THEN 'Sales Team'
-                ELSE assigned_team_name
-              END,
-              waiting_since = NULL,
-              last_message_preview = ?,
-              last_message_at = ?,
-              last_message_direction = 'OUTBOUND',
-              last_message_status = ?
-          WHERE id = ?`,
-    args: [
-      shouldAutoAssign ? 1 : 0,
-      shouldAutoAssign ? 1 : 0,
-      params.actorStaffId,
-      shouldAutoAssign ? 1 : 0,
-      params.actorStaffName,
-      shouldAutoAssign ? 1 : 0,
-      shouldAutoAssign ? 1 : 0,
-      previewText,
-      nowIso,
-      sendRes.deliveryStatus,
-      params.conversationId,
-    ],
-  });
+  if (sendRes.ok) {
+    const shouldAutoAssign =
+      !cRow?.assigned_staff_id || String(cRow.assigned_staff_id) === "ACRIO";
+    await conv.execute({
+      sql: `UPDATE conversations
+            SET status = CASE WHEN ? = 1 THEN 'ASSIGNED' ELSE status END,
+                assigned_staff_id = CASE WHEN ? = 1 THEN ? ELSE assigned_staff_id END,
+                assigned_staff_name = CASE WHEN ? = 1 THEN ? ELSE assigned_staff_name END,
+                assigned_team_id = CASE WHEN ? = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
+                assigned_team_name = CASE
+                  WHEN ? = 1 AND (assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)') THEN 'Sales Team'
+                  ELSE assigned_team_name
+                END,
+                waiting_since = NULL,
+                last_message_preview = ?,
+                last_message_at = ?,
+                last_message_direction = 'OUTBOUND',
+                last_message_status = ?
+            WHERE id = ?`,
+      args: [
+        shouldAutoAssign ? 1 : 0,
+        shouldAutoAssign ? 1 : 0,
+        params.actorStaffId,
+        shouldAutoAssign ? 1 : 0,
+        params.actorStaffName,
+        shouldAutoAssign ? 1 : 0,
+        shouldAutoAssign ? 1 : 0,
+        previewText,
+        nowIso,
+        sendRes.deliveryStatus,
+        params.conversationId,
+      ],
+    });
+  } else {
+    await conv.execute({
+      sql: `UPDATE conversations
+            SET last_message_status = ?
+            WHERE id = ?`,
+      args: [sendRes.deliveryStatus, params.conversationId],
+    });
+  }
 
   if (!params.deferRealtimeEmit) {
     socketHub.emit("message:new", {

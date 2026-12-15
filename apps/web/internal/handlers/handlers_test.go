@@ -1632,3 +1632,50 @@ func TestSessionGuardMediaMimeAndFailedMessagesHelpers(t *testing.T) {
 		t.Fatalf("expected 503 with nil pool, got %d", fmStaffNoPool.Code)
 	}
 }
+
+func TestWave1AuthOTPPreviewCacheSyncAndExternalOrderKeyHelpers(t *testing.T) {
+	// 1. allowDevOTPPreview is disabled strictly in NODE_ENV=production
+	prodApp := runtime.NewForTest(&config.Config{NodeEnv: "production"}, nil, nil, nil, nil)
+	if allowDevOTPPreview(prodApp) {
+		t.Fatal("expected allowDevOTPPreview to return false when NodeEnv=production")
+	}
+	devApp := runtime.NewForTest(&config.Config{NodeEnv: "development"}, nil, nil, nil, nil)
+	if !allowDevOTPPreview(devApp) {
+		t.Fatal("expected allowDevOTPPreview to return true in non-production NodeEnv")
+	}
+
+	// 2. HandleCacheSyncPOST rejects CLIENT accounts while still permitting internal bridge key
+	store := &stubSessionStore{
+		users: map[string]*auth.AuthenticatedUser{
+			"client-tok": {
+				ID:     "usr_client_1",
+				Name:   "Portal Client",
+				Role:   "CLIENT",
+				Status: "ACTIVE",
+			},
+		},
+	}
+	syncApp := runtime.NewForTest(&config.Config{RepoRoot: "."}, nil, nil, store, sse.NewHub(nil))
+
+	clientReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/cache/sync", bytes.NewBufferString(`{"action":"sync"}`)), "client-tok")
+	clientRec := httptest.NewRecorder()
+	HandleCacheSyncPOST(syncApp, clientRec, clientReq)
+	if clientRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for CLIENT role on /api/cache/sync, got %d (%s)", clientRec.Code, clientRec.Body.String())
+	}
+
+	bridgeReq := httptest.NewRequest(http.MethodPost, "/api/cache/sync", bytes.NewBufferString(`{"action":"save_ai_key"}`))
+	bridgeReq.Header.Set("x-cc-bridge-key", "cc_internal_bridge_2026")
+	bridgeRec := httptest.NewRecorder()
+	HandleCacheSyncPOST(syncApp, bridgeRec, bridgeReq)
+	if bridgeRec.Code != http.StatusForbidden {
+		// Bridge passes auth gate, then save_ai_key action rejects bridge as Admin-only -> confirms bridge key itself is accepted cleanly
+		t.Fatalf("expected bridge request to pass auth gate and hit Admin-only save_ai_key guard (403), got %d (%s)", bridgeRec.Code, bridgeRec.Body.String())
+	}
+
+	// 3. Preserved fallback external orders API key works with nil pool
+	nilPoolApp := runtime.NewForTest(&config.Config{}, nil, nil, nil, nil)
+	if got := resolveExternalOrdersAPIKeyPG(context.Background(), nilPoolApp); got != "cc_orders_live_8f42a9c1e7b04d65" {
+		t.Fatalf("expected preserved fallback key cc_orders_live_8f42a9c1e7b04d65, got %q", got)
+	}
+}

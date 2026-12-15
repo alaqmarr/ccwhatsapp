@@ -73,6 +73,13 @@ func ensureEmailChangeTablePG(ctx context.Context, a *runtime.App) {
 	})
 }
 
+func allowDevOTPPreview(a *runtime.App) bool {
+	if a == nil || a.Cfg == nil {
+		return true
+	}
+	return !strings.EqualFold(strings.TrimSpace(a.Cfg.NodeEnv), "production")
+}
+
 func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ip := ratelimit.ExtractClientIP(r)
 	if allowed, retryAfter := a.Limiter.Allow("auth-register", ip, 20, time.Minute); !allowed {
@@ -145,8 +152,10 @@ func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 				"email":            cleanEmail,
 				"deliveredViaSmtp": delivered,
 			}
-			if preview != "" {
+			if !delivered && preview != "" && allowDevOTPPreview(a) {
 				resp["devPreviewCode"] = preview
+			} else if !delivered {
+				resp["message"] = "We could not send the verification email right now. Please try again shortly or ask an admin for help."
 			}
 			runtime.WriteJSON(w, http.StatusOK, resp)
 			return
@@ -206,8 +215,10 @@ func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		"email":            cleanEmail,
 		"deliveredViaSmtp": delivered,
 	}
-	if preview != "" {
+	if !delivered && preview != "" && allowDevOTPPreview(a) {
 		resp["devPreviewCode"] = preview
+	} else if !delivered {
+		resp["message"] = "We could not send the verification email right now. Please try again shortly or ask an admin for help."
 	}
 	runtime.WriteJSON(w, http.StatusOK, resp)
 }

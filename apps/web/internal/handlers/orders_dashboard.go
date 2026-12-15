@@ -28,19 +28,31 @@ func maskOrdersAPIKeyGo(key string) string {
 func resolveExternalOrdersAPIKeyMetaPG(ctx context.Context, a *runtime.App) (apiKey, source, updatedAt string) {
 	apiKey = resolveExternalOrdersAPIKeyPG(ctx, a)
 	source = "default"
-	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey) != "" {
-		return apiKey, "env", time.Now().UTC().Format(time.RFC3339Nano)
-	}
 	if a != nil && a.Pool != nil {
 		var raw, upd string
 		if a.Pool.QueryRow(ctx, `SELECT COALESCE(value_json, ''), COALESCE(updated_at, '') FROM core_auth.setup_state WHERE key = $1 LIMIT 1`, externalOrdersSetupKey).Scan(&raw, &upd) == nil && raw != "" {
 			var parsed struct {
+				APIKey    string `json:"apiKey"`
+				UpdatedBy string `json:"updatedBy"`
 				UpdatedAt string `json:"updatedAt"`
 			}
 			_ = json.Unmarshal([]byte(raw), &parsed)
+			dbKey := strings.TrimSpace(parsed.APIKey)
+			updBy := strings.TrimSpace(parsed.UpdatedBy)
+			isRotated := dbKey != "" && (dbKey != defaultExternalOrdersAPIKey || (updBy != "" && updBy != "System Default"))
+			if isRotated && apiKey == dbKey {
+				return apiKey, "database", firstNonEmptyStr(upd, parsed.UpdatedAt)
+			}
+			if a.Cfg != nil && strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey) != "" {
+				return apiKey, "env", time.Now().UTC().Format(time.RFC3339Nano)
+			}
 			source = "database"
 			updatedAt = firstNonEmptyStr(upd, parsed.UpdatedAt)
+			return apiKey, source, updatedAt
 		}
+	}
+	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey) != "" {
+		return apiKey, "env", time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	return apiKey, source, updatedAt
 }

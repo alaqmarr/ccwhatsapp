@@ -643,6 +643,7 @@ wait_for_http_health() {
 update_classicedge() {
   local repo_dir="$CE53_DIR"
   local app_name="classicedge"
+  local worker_app_name=""
   local default_port="3002"
   local pm2_cfg="ecosystem.config.js"
   local staging_dir="${repo_dir}/.deploy-staging"
@@ -756,9 +757,14 @@ update_classicedge() {
   local down_start phase_b_ok=1 modules_swapped=0
   down_start="$(date +%s)"
 
-  log "[${app_name} 5/6] Pausing '${app_name}' & '${worker_app_name}' briefly for atomic swap..."
-  pm2 stop "$app_name" >/dev/null 2>&1 || true
-  pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  if [ -n "$worker_app_name" ]; then
+    log "[${app_name} 5/6] Pausing '${app_name}' & '${worker_app_name}' briefly for atomic swap..."
+    pm2 stop "$app_name" >/dev/null 2>&1 || true
+    pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  else
+    log "[${app_name} 5/6] Pausing '${app_name}' briefly for atomic swap..."
+    pm2 stop "$app_name" >/dev/null 2>&1 || true
+  fi
 
   if [ -n "$db_file" ] && [ "$db_file" != "REMOTE" ] && [ -f "$db_file" ]; then
     local preswap_backup="${repo_dir}/backups/pre-update-${ts}.db"
@@ -814,9 +820,11 @@ update_classicedge() {
     (
       cd "$repo_dir"
       pm2 flush "$app_name" >/dev/null 2>&1 || true
-      pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
       pm2 delete "$app_name" >/dev/null 2>&1 || true
-      pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      if [ -n "$worker_app_name" ]; then
+        pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
+        pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      fi
       pm2 start "$pm2_cfg" --update-env
     ) || phase_b_ok=0
     app_port="$(read_pm2_port "${repo_dir}/${pm2_cfg}" "$default_port")"
@@ -845,7 +853,9 @@ update_classicedge() {
   # Automatic Rollback
   log "WARNING [${app_name}]: Swap or health check failed. Rolling back automatically..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
-  pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  if [ -n "$worker_app_name" ]; then
+    pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  fi
   git -C "$repo_dir" reset --hard "$prev_sha" >/dev/null 2>&1 || true
   if [ -d "$rollback_next" ] && [ -f "${rollback_next}/BUILD_ID" ]; then
     rm -rf "${repo_dir}/.next"
@@ -865,7 +875,9 @@ update_classicedge() {
   (
     cd "$repo_dir"
     pm2 delete "$app_name" >/dev/null 2>&1 || true
-    pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    if [ -n "$worker_app_name" ]; then
+      pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    fi
     pm2 start "$pm2_cfg" --update-env >/dev/null 2>&1 || true
   )
   rm -rf "$staging_dir"
@@ -881,6 +893,7 @@ update_classicedge() {
 update_classicconcepts() {
   local repo_dir="$CC_DIR"
   local app_name="classicconcepts"
+  local worker_app_name=""
   local default_port="3003"
   local pm2_cfg="ecosystem.config.cjs"
   local staging_dir="${repo_dir}/.deploy-staging"
@@ -1069,9 +1082,11 @@ update_classicconcepts() {
     (
       cd "$repo_dir"
       pm2 flush "$app_name" >/dev/null 2>&1 || true
-      pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
       pm2 delete "$app_name" >/dev/null 2>&1 || true
-      pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      if [ -n "$worker_app_name" ]; then
+        pm2 flush "$worker_app_name" >/dev/null 2>&1 || true
+        pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+      fi
       pm2 start "$pm2_cfg" --update-env
     ) || phase_b_ok=0
     app_port="$(read_pm2_port "${repo_dir}/${pm2_cfg}" "$default_port")"
@@ -1102,7 +1117,9 @@ update_classicconcepts() {
   # Automatic Rollback
   log "WARNING [${app_name}]: Swap or health check failed. Rolling back automatically..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
-  pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  if [ -n "$worker_app_name" ]; then
+    pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  fi
   git -C "$repo_dir" reset --hard "$prev_sha" >/dev/null 2>&1 || true
   if [ -d "$rollback_next" ] && [ -f "${rollback_next}/BUILD_ID" ]; then
     rm -rf "${repo_dir}/.next"
@@ -1122,7 +1139,9 @@ update_classicconcepts() {
   (
     cd "$repo_dir"
     pm2 delete "$app_name" >/dev/null 2>&1 || true
-    pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    if [ -n "$worker_app_name" ]; then
+      pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    fi
     pm2 start "$pm2_cfg" --update-env >/dev/null 2>&1 || true
   )
   rm -rf "$staging_dir"
@@ -1382,9 +1401,14 @@ update_ccwhatsapp() {
   local down_start phase_b_ok=1 modules_swapped=0
   down_start="$(date +%s)"
 
-  log "[${app_name} 5/6] Pausing '${app_name}' & '${worker_app_name}' briefly for atomic swap..."
-  pm2 stop "$app_name" >/dev/null 2>&1 || true
-  pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  if [ -n "$worker_app_name" ]; then
+    log "[${app_name} 5/6] Pausing '${app_name}' & '${worker_app_name}' briefly for atomic swap..."
+    pm2 stop "$app_name" >/dev/null 2>&1 || true
+    pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  else
+    log "[${app_name} 5/6] Pausing '${app_name}' briefly for atomic swap..."
+    pm2 stop "$app_name" >/dev/null 2>&1 || true
+  fi
   pm2 stop ccwhatsapp-go-api >/dev/null 2>&1 || true
 
   if ! git -C "$repo_dir" merge --ff-only "$target_ref" >/dev/null 2>&1; then
@@ -1510,7 +1534,9 @@ update_ccwhatsapp() {
   # Automatic Rollback
   log "WARNING [${app_name}]: Swap or health check failed. Rolling back automatically..."
   pm2 stop "$app_name" >/dev/null 2>&1 || true
-  pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  if [ -n "$worker_app_name" ]; then
+    pm2 stop "$worker_app_name" >/dev/null 2>&1 || true
+  fi
   git -C "$repo_dir" reset --hard "$prev_sha" >/dev/null 2>&1 || true
   if [ -d "$rollback_next" ] && [ -f "${rollback_next}/BUILD_ID" ]; then
     rm -rf "${repo_dir}/apps/web/.next"
@@ -1539,7 +1565,9 @@ update_ccwhatsapp() {
   (
     cd "$repo_dir"
     pm2 delete "$app_name" >/dev/null 2>&1 || true
-    pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    if [ -n "$worker_app_name" ]; then
+      pm2 delete "$worker_app_name" >/dev/null 2>&1 || true
+    fi
     pm2 start "$pm2_cfg" --update-env >/dev/null 2>&1 || true
   )
   rm -rf "$staging_dir"

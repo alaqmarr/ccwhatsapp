@@ -38,6 +38,7 @@ export interface InboundAutomationParams {
     sha256?: string;
     isSticker?: boolean;
     buffer?: Buffer;
+    voiceTranscriptText?: string;
   } | null;
   onBeforeAcrioSend?: () => Promise<void> | void;
   visionAnalyzerOverride?: Parameters<typeof runAcrioAutonomousTurn>[0]["visionAnalyzerOverride"];

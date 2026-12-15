@@ -1005,24 +1005,6 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 			WHERE id = $11
 		`, resetInt, resetInt, resetInt, resetInt, resetInt, humanInt, nowISO, preview, nowISO, windowExp, convID)
 		incrementStaffConvUnreadPG(ctx, a, convID, nowISO)
-	} else {
-		_, _ = a.Pool.Exec(ctx, `
-			UPDATE conversations.conversations
-			SET status = 'ASSIGNED',
-			    assigned_staff_id = $1,
-			    assigned_staff_name = $2,
-			    assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
-			    assigned_team_name = CASE
-			      WHEN assigned_team_id IS NULL THEN 'Sales Team'
-			      ELSE assigned_team_name
-			    END,
-			    waiting_since = NULL,
-			    last_message_preview = $3,
-			    last_message_at = $4,
-			    last_message_direction = 'OUTBOUND',
-			    last_message_status = 'SENT'
-			WHERE id = $5
-		`, user.ID, user.Name, preview, nowISO, convID)
 	}
 
 	resetToAcrio := !isNew && direction == "INBOUND" && prevStatus == "RESOLVED"
@@ -1200,12 +1182,31 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 			sandboxMode = sendRes.Ok && sendRes.Mode == "SANDBOX_SIMULATOR"
 		}
 
-		_, _ = a.Pool.Exec(ctx, `
-			UPDATE conversations.conversations
-			SET last_message_direction = 'OUTBOUND',
-			    last_message_status = $1
-			WHERE id = $2
-		`, deliveryStatus, convID)
+		if !isNew && sendSucceeded {
+			_, _ = a.Pool.Exec(ctx, `
+				UPDATE conversations.conversations
+				SET status = 'ASSIGNED',
+				    assigned_staff_id = $1,
+				    assigned_staff_name = $2,
+				    assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
+				    assigned_team_name = CASE
+				      WHEN assigned_team_id IS NULL THEN 'Sales Team'
+				      ELSE assigned_team_name
+				    END,
+				    waiting_since = NULL,
+				    last_message_preview = $3,
+				    last_message_at = $4,
+				    last_message_direction = 'OUTBOUND',
+				    last_message_status = $5
+				WHERE id = $6
+			`, user.ID, user.Name, preview, nowISO, deliveryStatus, convID)
+		} else {
+			_, _ = a.Pool.Exec(ctx, `
+				UPDATE conversations.conversations
+				SET last_message_status = $1
+				WHERE id = $2
+			`, deliveryStatus, convID)
+		}
 	} else {
 		_, _ = a.Pool.Exec(ctx, `
 			UPDATE conversations.messages
@@ -1319,7 +1320,7 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		`, msgID, convID, direction, senderType, senderStaffArg, senderName, msgType, billCat, text, tplNameArg, metadataJSON, waMessageID, deliveryStatus, nowISO)
 	}
 
-	if direction == "OUTBOUND" {
+	if direction == "OUTBOUND" && sendSucceeded {
 		recordAssignedFirstResponseConvPG(ctx, a, convID, user.ID, user.Name, "team_sales", "Sales Team", msgID, nowISO, nil)
 	}
 

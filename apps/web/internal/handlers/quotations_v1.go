@@ -55,19 +55,30 @@ func extractExternalAPIKey(r *http.Request) string {
 }
 
 func resolveExternalOrdersAPIKeyPG(ctx context.Context, a *runtime.App) string {
-	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey) != "" {
-		return strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey)
-	}
+	var dbKey string
+	var isExplicitlyRotated bool
 	if a != nil && a.Pool != nil {
 		var valueJSON string
 		err := a.Pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = $1 LIMIT 1`, externalOrdersSetupKey).Scan(&valueJSON)
 		if err == nil && strings.TrimSpace(valueJSON) != "" {
 			var parsed struct {
-				APIKey string `json:"apiKey"`
+				APIKey    string `json:"apiKey"`
+				UpdatedBy string `json:"updatedBy"`
 			}
 			if json.Unmarshal([]byte(valueJSON), &parsed) == nil && strings.TrimSpace(parsed.APIKey) != "" {
-				return strings.TrimSpace(parsed.APIKey)
+				dbKey = strings.TrimSpace(parsed.APIKey)
+				updBy := strings.TrimSpace(parsed.UpdatedBy)
+				isExplicitlyRotated = dbKey != defaultExternalOrdersAPIKey || (updBy != "" && updBy != "System Default")
 			}
+		}
+		if isExplicitlyRotated && dbKey != "" {
+			return dbKey
+		}
+		if a.Cfg != nil && strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey) != "" {
+			return strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey)
+		}
+		if dbKey != "" {
+			return dbKey
 		}
 
 		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
@@ -81,6 +92,10 @@ func resolveExternalOrdersAPIKeyPG(ctx context.Context, a *runtime.App) string {
 			VALUES ($1, $2, $3)
 			ON CONFLICT (key) DO NOTHING
 		`, externalOrdersSetupKey, string(seedBytes), nowISO)
+		return defaultExternalOrdersAPIKey
+	}
+	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey) != "" {
+		return strings.TrimSpace(a.Cfg.ExternalOrdersAPIKey)
 	}
 	return defaultExternalOrdersAPIKey
 }

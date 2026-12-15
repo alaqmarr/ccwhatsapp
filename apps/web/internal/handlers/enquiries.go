@@ -817,25 +817,37 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 
 	switch action {
 	case "draft_ai_reply":
+		enqMap, _ := body["enquiry"].(map[string]any)
+		getEnqField := func(key string, maxLen int) string {
+			v := strings.TrimSpace(jdCleanStr(body[key], maxLen))
+			if v == "" && enqMap != nil {
+				v = strings.TrimSpace(jdCleanStr(enqMap[key], maxLen))
+			}
+			return v
+		}
 		brand := "CLASSIC_CONCEPTS"
-		if body["brand"] == "CLASSIC_EDGE_53" {
+		if getEnqField("brand", 60) == "CLASSIC_EDGE_53" {
 			brand = "CLASSIC_EDGE_53"
 		}
-		custName := firstNonEmptyStr(strings.TrimSpace(jdCleanStr(body["customerName"], 160)), "Customer")
-		prodName := strings.TrimSpace(jdCleanStr(body["productName"], 240))
-		msgTxt := strings.TrimSpace(jdCleanStr(body["message"], 4000))
-		customTone := strings.TrimSpace(jdCleanStr(body["customTone"], 600))
+		custName := firstNonEmptyStr(getEnqField("customerName", 160), "Customer")
+		prodName := getEnqField("productName", 240)
+		msgTxt := getEnqField("message", 4000)
+		customTone := firstNonEmptyStr(
+			strings.TrimSpace(jdCleanStr(body["customTone"], 600)),
+			strings.TrimSpace(jdCleanStr(body["toneInstruction"], 600)),
+		)
 		combinedMsg := msgTxt
 		if customTone != "" {
 			combinedMsg += "\n\n[Staff Note / Tone: " + customTone + "]"
 		}
-		evalRes := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, jdCleanStr(body["customerPhone"], 60), prodName, combinedMsg)
-		if id := strings.TrimSpace(jdCleanStr(body["id"], 120)); id != "" {
+		evalRes := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, getEnqField("customerPhone", 60), prodName, combinedMsg)
+		if id := getEnqField("id", 120); id != "" {
 			_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.ecosystem_enquiries SET ai_suggested_reply = $1, updated_at = $2 WHERE id = $3`, evalRes.SmartReplyText, nowISO, id)
 			invalidateEnquiriesCachePG(a)
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":                 true,
+			"draft":              evalRes.SmartReplyText,
 			"draftEmailReply":    evalRes.SmartReplyText,
 			"draftWhatsAppReply": evalRes.WhatsappSummaryText,
 			"smartCategory":      evalRes.SmartCategory,
@@ -920,6 +932,9 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				Source:          formSrc,
 				LastContactedAt: nowISO,
 			})
+			var custID string
+			_ = a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, normPhone).Scan(&custID)
+			resolvedConvCustomerID := firstNonEmptyStr(custID, contactID)
 
 			var exConvID string
 			var winExp *string
@@ -933,8 +948,8 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				}
 				tagsB, _ := json.Marshal([]string{brandTag, "Website Enquiry"})
 				var cIDArg *string
-				if contactID != "" {
-					cIDArg = &contactID
+				if resolvedConvCustomerID != "" {
+					cIDArg = &resolvedConvCustomerID
 				}
 				_, _ = a.Pool.Exec(ctx, `
 					INSERT INTO conversations.conversations (

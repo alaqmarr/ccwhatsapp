@@ -82,6 +82,8 @@ export async function processInboundMediaAndVision(ctx: {
   const attMime = String(params.attachment?.mimeType || "").trim();
   const attMediaId = String(params.attachment?.mediaId || "").trim();
   const attSha = String(params.attachment?.sha256 || "").trim();
+  const hasTranscribedAudioAttachment =
+    attType === "AUDIO" && Boolean(String(params.attachment?.voiceTranscriptText || "").trim());
   const isStickerOnly =
     Boolean(params.attachment?.isSticker) &&
     cleanCustomerText.length === 0 &&
@@ -198,10 +200,11 @@ export async function processInboundMediaAndVision(ctx: {
   const rawNonImageItems =
     params.burstAttachments?.nonImageItems && params.burstAttachments.nonImageItems.length > 0
       ? params.burstAttachments.nonImageItems
-      : attType === "DOCUMENT" ||
-        attType === "VIDEO" ||
-        attType === "AUDIO" ||
-        attType === "UNSUPPORTED"
+      : !hasTranscribedAudioAttachment &&
+        (attType === "DOCUMENT" ||
+          attType === "VIDEO" ||
+          attType === "AUDIO" ||
+          attType === "UNSUPPORTED")
       ? [
           {
             mediaType: attType,
@@ -229,9 +232,9 @@ export async function processInboundMediaAndVision(ctx: {
     attType === "VIDEO" ? 1 : 0
   );
   const burstAudios = Math.max(
-    burstStripped.audios,
+    hasTranscribedAudioAttachment ? 0 : burstStripped.audios,
     params.burstAttachments?.audios || 0,
-    attType === "AUDIO" ? 1 : 0
+    attType === "AUDIO" && !hasTranscribedAudioAttachment ? 1 : 0
   );
   const burstUnsupported = Math.max(
     rawNonImageItems.filter((item) => item.mediaType === "UNSUPPORTED").length,

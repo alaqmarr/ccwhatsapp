@@ -33,10 +33,14 @@ export async function loadSetupPayload() {
       ? setup.facebookConfig
       : {
           ...setup.facebookConfig,
-          metaAppSecret: setup.facebookConfig.metaAppSecret ? "••••••••" : "",
-          systemUserAccessToken: setup.facebookConfig.systemUserAccessToken
-            ? "••••••••"
-            : "",
+          businessPortfolioId: "",
+          metaAppId: "",
+          metaAppSecret: "",
+          wabaId: "",
+          phoneNumberId: "",
+          businessDisplayPhone: "",
+          systemUserAccessToken: "",
+          webhookVerifyToken: "",
         };
 
   const safeAiKeys =
@@ -45,10 +49,10 @@ export async function loadSetupPayload() {
       : {
           clientConnected: aiKeys.clientConnected,
           clientMasked: "",
-          clientSource: aiKeys.clientSource,
+          clientSource: "",
           adminConnected: aiKeys.adminConnected,
           adminMasked: "",
-          adminSource: aiKeys.adminSource,
+          adminSource: "",
         };
 
   return {

@@ -1069,80 +1069,80 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	if shouldAutoAssign {
 		autoAsgInt = 1
 	}
-	preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
-	_, _ = a.Pool.Exec(ctx, `
-		UPDATE conversations.conversations
-		SET status = 'ASSIGNED',
-		    assigned_staff_id = CASE WHEN $1 = 1 THEN $2 ELSE assigned_staff_id END,
-		    assigned_staff_name = CASE WHEN $3 = 1 THEN $4 ELSE assigned_staff_name END,
-		    assigned_team_id = CASE WHEN $5 = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
-		    assigned_team_name = CASE
-		      WHEN $6 = 1 AND (assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)') THEN 'Sales Team'
-		      ELSE assigned_team_name
-		    END,
-		    waiting_since = NULL,
-		    unread_count = 0,
-		    last_response_seconds = $7,
-		    escalation_level = 'P0',
-		    last_message_preview = $8,
-		    last_message_at = $9,
-		    last_message_direction = 'OUTBOUND',
-		    last_message_status = $10
-		WHERE id = $11
-	`, autoAsgInt, ac.User.ID, autoAsgInt, ac.User.Name, autoAsgInt, autoAsgInt,
-		responseSeconds, previewBody, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
-
-	if isTemplate && templateName != "" && sendRes.Ok {
-		_, _ = a.Pool.Exec(ctx, `UPDATE marketing.templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = $1`, templateName)
-	}
-
-	curTeamID := "team_sales"
-	if cRow.AssignedTeamID != nil && *cRow.AssignedTeamID != "" {
-		curTeamID = *cRow.AssignedTeamID
-	}
-	curTeamName := "Sales Team"
-	if cRow.AssignedTeamName != nil && *cRow.AssignedTeamName != "" && *cRow.AssignedTeamName != "System (ACRIO)" {
-		curTeamName = *cRow.AssignedTeamName
-	}
-
-	if shouldAutoAssign {
-		fromID := "ACRIO"
-		if curStaff != "" {
-			fromID = curStaff
-		}
-		fromNm := "ACRIO"
-		if cRow.AssignedStaffName != nil && *cRow.AssignedStaffName != "" {
-			fromNm = *cRow.AssignedStaffName
-		}
-		fromTeam := "System (ACRIO)"
-		if cRow.AssignedTeamName != nil && *cRow.AssignedTeamName != "" {
-			fromTeam = *cRow.AssignedTeamName
-		}
-		logConversationAssignmentPG(ctx, a, logAssignmentInput{
-			ConversationID:   ac.ID,
-			CustomerPhone:    cRow.CustomerPhone,
-			CustomerName:     cRow.CustomerName,
-			FromStaffID:      &fromID,
-			FromStaffName:    &fromNm,
-			FromTeamName:     &fromTeam,
-			ToStaffID:        &ac.User.ID,
-			ToStaffName:      ac.User.Name,
-			ToTeamID:         &curTeamID,
-			ToTeamName:       curTeamName,
-			EscalationLevel:  "P0",
-			AssignmentSource: "STAFF_TAKEOVER",
-			AssignedByName:   ac.User.Name,
-			Reason:           fmt.Sprintf("%s replied in chat and took ownership", ac.User.Name),
-			AssignedAt:       ac.NowISO,
-		})
-	}
-
-	frSecs := recordAssignedFirstResponseConvPG(ctx, a, ac.ID, ac.User.ID, ac.User.Name, curTeamID, curTeamName, msgID, ac.NowISO, responseSeconds)
-	if responseSeconds == nil && frSecs != nil {
-		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_response_seconds = $1 WHERE id = $2`, *frSecs, ac.ID)
-	}
-
 	if sendRes.Ok {
+		preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
+		_, _ = a.Pool.Exec(ctx, `
+			UPDATE conversations.conversations
+			SET status = 'ASSIGNED',
+			    assigned_staff_id = CASE WHEN $1 = 1 THEN $2 ELSE assigned_staff_id END,
+			    assigned_staff_name = CASE WHEN $3 = 1 THEN $4 ELSE assigned_staff_name END,
+			    assigned_team_id = CASE WHEN $5 = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
+			    assigned_team_name = CASE
+			      WHEN $6 = 1 AND (assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)') THEN 'Sales Team'
+			      ELSE assigned_team_name
+			    END,
+			    waiting_since = NULL,
+			    unread_count = 0,
+			    last_response_seconds = $7,
+			    escalation_level = 'P0',
+			    last_message_preview = $8,
+			    last_message_at = $9,
+			    last_message_direction = 'OUTBOUND',
+			    last_message_status = $10
+			WHERE id = $11
+		`, autoAsgInt, ac.User.ID, autoAsgInt, ac.User.Name, autoAsgInt, autoAsgInt,
+			responseSeconds, previewBody, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
+
+		if isTemplate && templateName != "" {
+			_, _ = a.Pool.Exec(ctx, `UPDATE marketing.templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = $1`, templateName)
+		}
+
+		curTeamID := "team_sales"
+		if cRow.AssignedTeamID != nil && *cRow.AssignedTeamID != "" {
+			curTeamID = *cRow.AssignedTeamID
+		}
+		curTeamName := "Sales Team"
+		if cRow.AssignedTeamName != nil && *cRow.AssignedTeamName != "" && *cRow.AssignedTeamName != "System (ACRIO)" {
+			curTeamName = *cRow.AssignedTeamName
+		}
+
+		if shouldAutoAssign {
+			fromID := "ACRIO"
+			if curStaff != "" {
+				fromID = curStaff
+			}
+			fromNm := "ACRIO"
+			if cRow.AssignedStaffName != nil && *cRow.AssignedStaffName != "" {
+				fromNm = *cRow.AssignedStaffName
+			}
+			fromTeam := "System (ACRIO)"
+			if cRow.AssignedTeamName != nil && *cRow.AssignedTeamName != "" {
+				fromTeam = *cRow.AssignedTeamName
+			}
+			logConversationAssignmentPG(ctx, a, logAssignmentInput{
+				ConversationID:   ac.ID,
+				CustomerPhone:    cRow.CustomerPhone,
+				CustomerName:     cRow.CustomerName,
+				FromStaffID:      &fromID,
+				FromStaffName:    &fromNm,
+				FromTeamName:     &fromTeam,
+				ToStaffID:        &ac.User.ID,
+				ToStaffName:      ac.User.Name,
+				ToTeamID:         &curTeamID,
+				ToTeamName:       curTeamName,
+				EscalationLevel:  "P0",
+				AssignmentSource: "STAFF_TAKEOVER",
+				AssignedByName:   ac.User.Name,
+				Reason:           fmt.Sprintf("%s replied in chat and took ownership", ac.User.Name),
+				AssignedAt:       ac.NowISO,
+			})
+		}
+
+		frSecs := recordAssignedFirstResponseConvPG(ctx, a, ac.ID, ac.User.ID, ac.User.Name, curTeamID, curTeamName, msgID, ac.NowISO, responseSeconds)
+		if responseSeconds == nil && frSecs != nil {
+			_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_response_seconds = $1 WHERE id = $2`, *frSecs, ac.ID)
+		}
+
 		ledgerCat := "SERVICE"
 		if isTemplate {
 			ledgerCat = tplBillCat
@@ -1155,45 +1155,48 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 			StaffName:      ac.User.Name,
 			DeliveryMode:   sendRes.Mode,
 		})
-	}
 
-	if cRow.SmartCategory != "Internal Team" {
-		if attachment != nil && !isTemplate {
-			mediaIDArg := optStrPtr(firstNonEmptyStr(attachment.MediaID, attachment.WaMediaID))
-			var waMedArg *string
-			if attachment.WaMediaID != "" {
-				waMedArg = &attachment.WaMediaID
+		if cRow.SmartCategory != "Internal Team" {
+			if attachment != nil && !isTemplate {
+				mediaIDArg := optStrPtr(firstNonEmptyStr(attachment.MediaID, attachment.WaMediaID))
+				var waMedArg *string
+				if attachment.WaMediaID != "" {
+					waMedArg = &attachment.WaMediaID
+				}
+				var szArg *int64
+				if attachment.SizeBytes > 0 {
+					szArg = &attachment.SizeBytes
+				}
+				_, _ = a.Pool.Exec(ctx, `
+					INSERT INTO conversations.customer_shared_media (
+						id, customer_phone, conversation_id, message_id, wa_media_id, local_media_id,
+						item_kind, title, caption, mime_type, file_size_bytes,
+						source_type, source_label, received_via_name, assigned_staff_id, assigned_staff_name, created_at
+					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'STAFF_SHARED', $12, $13, $14, $15, $16)
+				`, randomHexID("csm_", 5), cRow.CustomerPhone, ac.ID, msgID, waMedArg, mediaIDArg,
+					attachment.MediaType, firstNonEmptyStr(attachment.FileName, attachment.ProductName, attachment.MediaType),
+					rawText, attachment.MimeType, szArg,
+					"Shared by "+ac.User.Name, ac.User.Name, ac.User.ID, ac.User.Name, ac.NowISO)
 			}
-			var szArg *int64
-			if attachment.SizeBytes > 0 {
-				szArg = &attachment.SizeBytes
+			if locationPin != nil {
+				locMsgID := msgID
+				if pinMsgID != nil {
+					locMsgID = *pinMsgID
+				}
+				_, _ = a.Pool.Exec(ctx, `
+					INSERT INTO conversations.customer_shared_media (
+						id, customer_phone, conversation_id, message_id, item_kind, title, caption,
+						latitude, longitude, location_address, maps_url,
+						source_type, source_label, received_via_name, assigned_staff_id, assigned_staff_name, created_at
+					) VALUES ($1, $2, $3, $4, 'LOCATION', $5, $6, $7, $8, $9, $10, 'STAFF_SHARED', $11, $12, $13, $14, $15)
+				`, randomHexID("csm_", 5), cRow.CustomerPhone, ac.ID, locMsgID, locationPin.Name, rawText,
+					locationPin.Latitude, locationPin.Longitude, locationPin.Address, locationPin.MapsURL,
+					"Location shared by "+ac.User.Name, ac.User.Name, ac.User.ID, ac.User.Name, ac.NowISO)
 			}
-			_, _ = a.Pool.Exec(ctx, `
-				INSERT INTO conversations.customer_shared_media (
-					id, customer_phone, conversation_id, message_id, wa_media_id, local_media_id,
-					item_kind, title, caption, mime_type, file_size_bytes,
-					source_type, source_label, received_via_name, assigned_staff_id, assigned_staff_name, created_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'STAFF_SHARED', $12, $13, $14, $15, $16)
-			`, randomHexID("csm_", 5), cRow.CustomerPhone, ac.ID, msgID, waMedArg, mediaIDArg,
-				attachment.MediaType, firstNonEmptyStr(attachment.FileName, attachment.ProductName, attachment.MediaType),
-				rawText, attachment.MimeType, szArg,
-				"Shared by "+ac.User.Name, ac.User.Name, ac.User.ID, ac.User.Name, ac.NowISO)
+			invalidateConversationDrawerCachePG(a)
 		}
-		if locationPin != nil {
-			locMsgID := msgID
-			if pinMsgID != nil {
-				locMsgID = *pinMsgID
-			}
-			_, _ = a.Pool.Exec(ctx, `
-				INSERT INTO conversations.customer_shared_media (
-					id, customer_phone, conversation_id, message_id, item_kind, title, caption,
-					latitude, longitude, location_address, maps_url,
-					source_type, source_label, received_via_name, assigned_staff_id, assigned_staff_name, created_at
-				) VALUES ($1, $2, $3, $4, 'LOCATION', $5, $6, $7, $8, $9, $10, 'STAFF_SHARED', $11, $12, $13, $14, $15)
-			`, randomHexID("csm_", 5), cRow.CustomerPhone, ac.ID, locMsgID, locationPin.Name, rawText,
-				locationPin.Latitude, locationPin.Longitude, locationPin.Address, locationPin.MapsURL,
-				"Location shared by "+ac.User.Name, ac.User.Name, ac.User.ID, ac.User.Name, ac.NowISO)
-		}
+	} else {
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_message_status = $1 WHERE id = $2`, sendRes.DeliveryStatus, ac.ID)
 		invalidateConversationDrawerCachePG(a)
 	}
 
@@ -1672,39 +1675,44 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 	if len(preview) > 140 {
 		preview = preview[:140]
 	}
-	preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
-	_, _ = a.Pool.Exec(ctx, `
-		UPDATE conversations.conversations
-		SET status = 'ASSIGNED',
-		    assigned_staff_id = CASE WHEN $1 = 1 THEN $2 ELSE assigned_staff_id END,
-		    assigned_staff_name = CASE WHEN $3 = 1 THEN $4 ELSE assigned_staff_name END,
-		    assigned_team_id = CASE WHEN $5 = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
-		    assigned_team_name = CASE
-		      WHEN $6 = 1 AND (assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)') THEN 'Sales Team'
-		      ELSE assigned_team_name
-		    END,
-		    waiting_since = NULL,
-		    unread_count = 0,
-		    last_response_seconds = $7,
-		    escalation_level = 'P0',
-		    last_message_preview = $8,
-		    last_message_at = $9,
-		    last_message_direction = 'OUTBOUND',
-		    last_message_status = $10
-		WHERE id = $11
-	`, autoAsgInt, ac.User.ID, autoAsgInt, ac.User.Name, autoAsgInt, autoAsgInt,
-		responseSeconds, preview, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
-	invalidateConversationDrawerCachePG(a)
+	if sendRes.Ok {
+		preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
+		_, _ = a.Pool.Exec(ctx, `
+			UPDATE conversations.conversations
+			SET status = 'ASSIGNED',
+			    assigned_staff_id = CASE WHEN $1 = 1 THEN $2 ELSE assigned_staff_id END,
+			    assigned_staff_name = CASE WHEN $3 = 1 THEN $4 ELSE assigned_staff_name END,
+			    assigned_team_id = CASE WHEN $5 = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
+			    assigned_team_name = CASE
+			      WHEN $6 = 1 AND (assigned_team_id IS NULL OR assigned_team_name = 'System (ACRIO)') THEN 'Sales Team'
+			      ELSE assigned_team_name
+			    END,
+			    waiting_since = NULL,
+			    unread_count = 0,
+			    last_response_seconds = $7,
+			    escalation_level = 'P0',
+			    last_message_preview = $8,
+			    last_message_at = $9,
+			    last_message_direction = 'OUTBOUND',
+			    last_message_status = $10
+			WHERE id = $11
+		`, autoAsgInt, ac.User.ID, autoAsgInt, ac.User.Name, autoAsgInt, autoAsgInt,
+			responseSeconds, preview, ac.NowISO, sendRes.DeliveryStatus, ac.ID)
+		invalidateConversationDrawerCachePG(a)
 
-	curTeamID := "team_sales"
-	if ac.Conv.AssignedTeamID != nil && *ac.Conv.AssignedTeamID != "" {
-		curTeamID = *ac.Conv.AssignedTeamID
+		curTeamID := "team_sales"
+		if ac.Conv.AssignedTeamID != nil && *ac.Conv.AssignedTeamID != "" {
+			curTeamID = *ac.Conv.AssignedTeamID
+		}
+		curTeamName := "Sales Team"
+		if ac.Conv.AssignedTeamName != nil && *ac.Conv.AssignedTeamName != "" && *ac.Conv.AssignedTeamName != "System (ACRIO)" {
+			curTeamName = *ac.Conv.AssignedTeamName
+		}
+		recordAssignedFirstResponseConvPG(ctx, a, ac.ID, ac.User.ID, ac.User.Name, curTeamID, curTeamName, msgID, ac.NowISO, responseSeconds)
+	} else {
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_message_status = $1 WHERE id = $2`, sendRes.DeliveryStatus, ac.ID)
+		invalidateConversationDrawerCachePG(a)
 	}
-	curTeamName := "Sales Team"
-	if ac.Conv.AssignedTeamName != nil && *ac.Conv.AssignedTeamName != "" && *ac.Conv.AssignedTeamName != "System (ACRIO)" {
-		curTeamName = *ac.Conv.AssignedTeamName
-	}
-	recordAssignedFirstResponseConvPG(ctx, a, ac.ID, ac.User.ID, ac.User.Name, curTeamID, curTeamName, msgID, ac.NowISO, responseSeconds)
 
 	if a.Hub != nil {
 		a.Hub.Emit("message:new", map[string]any{

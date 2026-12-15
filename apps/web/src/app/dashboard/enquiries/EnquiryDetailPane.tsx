@@ -103,24 +103,32 @@ function EnquiryDetailPaneInner({
       setAiDrafting(true);
       onSetBanner(null);
       try {
+        const effectiveTone =
+          toneInstruction ||
+          customTone.trim() ||
+          "Helpful, warm reply in clear everyday English";
         const res = await fetch("/api/enquiries", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
             action: "draft_ai_reply",
+            id: selectedEnquiry.id,
+            brand: selectedEnquiry.brand,
+            customerName: selectedEnquiry.customerName,
+            customerPhone: selectedEnquiry.customerPhone,
+            productName: selectedEnquiry.productName,
+            message: selectedEnquiry.message,
+            customTone: effectiveTone,
             enquiry: selectedEnquiry,
-            toneInstruction:
-              toneInstruction ||
-              customTone.trim() ||
-              "Helpful, warm reply in clear everyday English",
+            toneInstruction: effectiveTone,
           }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
           throw new Error(data.error || "Could not create ACRIO draft");
         }
-        setPendingAiDraft(String(data.draft || ""));
+        setPendingAiDraft(String(data.draft || data.draftEmailReply || ""));
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
         onSetBanner({

@@ -433,9 +433,10 @@ export async function handleInboundMessage(
   // Always cache inbound WhatsApp media to durable local vault storage, and tag direct client shares by customer phone
   const staffMatch = await resolveInternalStaffCallerByPhone(e164).catch(() => null);
   const isInternalCaller = isOwnerWhatsAppPhone(e164) || Boolean(staffMatch);
+  let voiceSttPromise: Promise<string | null> | null = null;
   if (parsed.mediaMeta?.mediaId) {
     const mediaMeta = parsed.mediaMeta;
-    void downloadAndPersistMetaMediaToDisk({
+    const mediaPipelinePromise = downloadAndPersistMetaMediaToDisk({
       mediaId: mediaMeta.mediaId,
       customerPhone: isInternalCaller ? undefined : e164,
       fileName: mediaMeta.filename,
@@ -444,16 +445,16 @@ export async function handleInboundMessage(
         ? `Owner/Staff (${staffMatch?.name || contactName})`
         : `Client (${contactName})`,
     })
-      .then(async (dl) => {
+      .then(async (dl): Promise<string | null> => {
         if (
           parsed.messageType !== "AUDIO" ||
           !dl?.ok ||
           !(await hasConfiguredVoiceSttKeyAsync())
         ) {
-          return;
+          return null;
         }
         const cached = await readLocalCachedMedia(mediaMeta.mediaId);
-        if (!cached) return;
+        if (!cached) return null;
         const conversationContext = await loadVoiceConversationContext(
           convId,
           inboundMsgId
@@ -464,7 +465,7 @@ export async function handleInboundMessage(
           fileName: cached.fileName || mediaMeta.filename || "voice.ogg",
           conversationContext,
         });
-        if (!stt.ok) return;
+        if (!stt.ok) return null;
         const convClient = getRawLibSqlClient("conversations");
         const existingMsgRes = await convClient.execute({
           sql: `SELECT metadata_json FROM messages WHERE id = ? LIMIT 1`,
@@ -490,8 +491,17 @@ export async function handleInboundMessage(
           messageId: inboundMsgId,
           voiceTranscript: stt.data,
         });
+        const transcriptText = String(
+          stt.data.englishTranslation || stt.data.transcript || stt.data.englishSummary || ""
+        ).trim();
+        return transcriptText || null;
       })
-      .catch(() => {});
+      .catch(() => null);
+    if (parsed.messageType === "AUDIO") {
+      voiceSttPromise = mediaPipelinePromise;
+    } else {
+      void mediaPipelinePromise;
+    }
   }
   if (!isInternalCaller) {
     if (parsed.mediaMeta?.mediaId && (parsed.messageType === "IMAGE" || parsed.messageType === "VIDEO" || parsed.messageType === "DOCUMENT" || parsed.messageType === "AUDIO")) {
@@ -619,10 +629,32 @@ export async function handleInboundMessage(
     return;
   }
 
+  let effectiveInboundText = String(parsed.textBody);
+  let voiceTranscriptText = "";
+  if (voiceSttPromise) {
+    const waitMs = Math.max(
+      500,
+      Number(process.env.ACRIO_VOICE_STT_WAIT_MS ?? 8000) || 8000
+    );
+    let waitTimer: ReturnType<typeof setTimeout> | null = null;
+    const waitedTranscript = await Promise.race([
+      voiceSttPromise,
+      new Promise<null>((resolve) => {
+        waitTimer = setTimeout(() => resolve(null), waitMs);
+        waitTimer.unref?.();
+      }),
+    ]);
+    if (waitTimer) clearTimeout(waitTimer);
+    if (waitedTranscript && waitedTranscript.trim()) {
+      voiceTranscriptText = waitedTranscript.trim();
+      effectiveInboundText = voiceTranscriptText;
+    }
+  }
+
   void processInboundAutomations({
     conversationId: convId,
     customerPhone: e164,
-    inboundText: String(parsed.textBody),
+    inboundText: effectiveInboundText,
     isNewConversation: isNew || prevStatus === "RESOLVED",
     isButtonClick: parsed.isButtonClick,
     buttonPayload: parsed.buttonPayload || undefined,
@@ -639,6 +671,7 @@ export async function handleInboundMessage(
           mediaId: parsed.mediaMeta.mediaId,
           sha256: parsed.mediaMeta.sha256,
           isSticker: Boolean(parsed.mediaMeta.isSticker),
+          voiceTranscriptText: voiceTranscriptText || undefined,
         }
       : parsed.isUnsupportedMessage
       ? {
