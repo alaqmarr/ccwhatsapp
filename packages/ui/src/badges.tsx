@@ -360,49 +360,8 @@ export function RightDrawerSkeleton() {
   );
 }
 
-export const ElementErrorState = React.memo(function ElementErrorState({
-  title = "Could not load this section",
-  message = "Please check your connection and try again.",
-  onRetry,
-  retrying = false,
-  compact = false,
-}: {
-  title?: string;
-  message?: string;
-  onRetry?: () => void;
-  retrying?: boolean;
-  compact?: boolean;
-}) {
-  const displayMessage =
-    /Minified React error|Server Components render|react\.dev\/errors/i.test(
-      message || ""
-    )
-      ? "A temporary problem stopped this page from loading. Please click Try Again or refresh the page."
-      : message;
-  return (
-    <div
-      role="alert"
-      className={`rounded-lg bg-red-50/80 border border-red-200 text-red-950 ${
-        compact ? "p-3" : "p-4"
-      } flex flex-wrap items-center justify-between gap-3`}
-    >
-      <div className="space-y-0.5 min-w-0">
-        <p className="text-xs font-semibold text-red-900">{title}</p>
-        <p className="text-xs text-red-800">{displayMessage}</p>
-      </div>
-      {onRetry && (
-        <button
-          type="button"
-          disabled={retrying}
-          onClick={onRetry}
-          className="cc-btn cc-btn-sm bg-white hover:bg-red-100/70 border border-red-300 text-red-900 cursor-pointer disabled:opacity-60 shrink-0"
-        >
-          {retrying ? "Retrying..." : "Try Again"}
-        </button>
-      )}
-    </div>
-  );
-});
+// ElementErrorState lives in ./ElementErrorState.tsx so client hooks do not pull Server Component badge imports into a client boundary.
+export { ElementErrorState } from "./ElementErrorState";
 
 // ============================================================================
 // WHATSAPP DELIVERY & READ TICKS (Single, Double Grey, Double Blue + Status Label)

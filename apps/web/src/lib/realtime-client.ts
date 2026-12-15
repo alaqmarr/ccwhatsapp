@@ -15,6 +15,8 @@ interface SingletonRealtimeHub {
   totalSubscribers: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   reconnectAttempt: number;
+  hasOpenedOnce: boolean;
+  wasDisconnected: boolean;
   lastAuthProbeAt: number;
   cleanupWindowSync: (() => void) | null;
 }
@@ -31,6 +33,8 @@ function getHub(): SingletonRealtimeHub {
       totalSubscribers: 0,
       reconnectTimer: null,
       reconnectAttempt: 0,
+      hasOpenedOnce: false,
+      wasDisconnected: false,
       lastAuthProbeAt: 0,
       cleanupWindowSync: null,
     };
@@ -118,10 +122,12 @@ function scheduleReconnect(hub: SingletonRealtimeHub) {
 function ensureWindowSyncAttached(hub: SingletonRealtimeHub) {
   if (typeof window === "undefined" || hub.cleanupWindowSync) return;
   const handleOffline = () => {
+    hub.wasDisconnected = true;
     notifyConnectionStatus(hub, "OFFLINE");
   };
   const handleWakeOrOnline = () => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      hub.wasDisconnected = true;
       notifyConnectionStatus(hub, "OFFLINE");
       return;
     }
@@ -175,9 +181,16 @@ function ensureSocketConnected(hub: SingletonRealtimeHub) {
   hub.es = es;
   es.onopen = () => {
     hub.reconnectAttempt = 0;
+    const shouldResync = Boolean(hub.hasOpenedOnce && hub.wasDisconnected);
+    hub.hasOpenedOnce = true;
+    hub.wasDisconnected = false;
     notifyConnectionStatus(hub, "CONNECTED");
+    if (shouldResync) {
+      dispatchSyntheticEvent(hub, "realtime:resync");
+    }
   };
   es.onerror = () => {
+    hub.wasDisconnected = true;
     const isOffline =
       typeof navigator !== "undefined" && navigator.onLine === false;
     notifyConnectionStatus(hub, isOffline ? "OFFLINE" : "RECONNECTING");

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ElementErrorState } from "@cc/ui";
+import { RouteErrorRecovery } from "@/components/RouteErrorRecovery";
 
 export default function MarketingError({
   error,
@@ -11,15 +11,11 @@ export default function MarketingError({
   reset: () => void;
 }) {
   return (
-    <div className="w-full p-6">
-      <ElementErrorState
-        title="Could not load Broadcast Queue & Short Links"
-        message={
-          error?.message ||
-          "Could not load broadcast queue data. Click Try Again to reload."
-        }
-        onRetry={() => reset()}
-      />
-    </div>
+    <RouteErrorRecovery
+      error={error}
+      reset={reset}
+      title="Could not load Broadcast Queue & Short Links"
+      fallbackMessage="Could not load broadcast queue data. It will retry automatically when online."
+    />
   );
 }

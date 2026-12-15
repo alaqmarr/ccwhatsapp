@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ElementErrorState } from "@cc/ui";
+import { RouteErrorRecovery } from "@/components/RouteErrorRecovery";
 
 export default function DashboardError({
   error,
@@ -11,15 +11,11 @@ export default function DashboardError({
   reset: () => void;
 }) {
   return (
-    <div className="w-full p-6">
-      <ElementErrorState
-        title="Could not load this workspace page"
-        message={
-          error?.message ||
-          "Something went wrong while loading data. Click Try Again to reload."
-        }
-        onRetry={() => reset()}
-      />
-    </div>
+    <RouteErrorRecovery
+      error={error}
+      reset={reset}
+      title="Could not load this workspace page"
+      fallbackMessage="Something went wrong while loading data. It will retry automatically when online."
+    />
   );
 }

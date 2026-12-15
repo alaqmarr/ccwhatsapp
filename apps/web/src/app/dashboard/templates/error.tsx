@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ElementErrorState } from "@cc/ui";
+import { RouteErrorRecovery } from "@/components/RouteErrorRecovery";
 
 export default function TemplatesError({
   error,
@@ -11,15 +11,11 @@ export default function TemplatesError({
   reset: () => void;
 }) {
   return (
-    <div className="w-full p-6">
-      <ElementErrorState
-        title="Could not load Message Templates Studio"
-        message={
-          error?.message ||
-          "Could not load WhatsApp templates. Click Try Again to reload."
-        }
-        onRetry={() => reset()}
-      />
-    </div>
+    <RouteErrorRecovery
+      error={error}
+      reset={reset}
+      title="Could not load Message Templates Studio"
+      fallbackMessage="Could not load WhatsApp templates right now. It will retry automatically when online."
+    />
   );
 }

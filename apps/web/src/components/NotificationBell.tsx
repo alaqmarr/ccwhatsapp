@@ -223,7 +223,7 @@ async function loadSharedNotifications(
       errorMsg:
         err instanceof Error && err.message
           ? err.message
-          : "Could not load notifications. Check your connection and try again.",
+          : "Could not load notifications right now. Will retry automatically.",
     });
   } finally {
     if (notifFetchController === controller) {
@@ -299,6 +299,15 @@ function acquireNotificationCoordinator(
     };
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    const onBackOnline = () => {
+      if (storeState.errorMsg) {
+        updateStore({ errorMsg: null });
+      }
+      scheduleLoadSharedNotifications(150);
+    };
+    window.addEventListener("cc:back-online", onBackOnline);
+    window.addEventListener("online", onBackOnline);
 
     const checkTabFocused = () =>
       typeof document !== "undefined" &&
@@ -414,6 +423,8 @@ function acquireNotificationCoordinator(
       }
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.removeEventListener("cc:back-online", onBackOnline);
+      window.removeEventListener("online", onBackOnline);
       if (notifDebounceTimer) {
         clearTimeout(notifDebounceTimer);
         notifDebounceTimer = null;

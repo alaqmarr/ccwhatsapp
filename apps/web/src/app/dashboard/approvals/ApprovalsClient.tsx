@@ -84,7 +84,7 @@ export function ApprovalsClient({
       }
     } catch {
       setLoadError(
-        "Network error while loading staff approvals. Click Try Again."
+        "Network error while loading staff approvals. Will retry automatically."
       );
     } finally {
       setLoading(false);

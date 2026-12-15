@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ElementErrorState } from "@cc/ui";
+import { RouteErrorRecovery } from "@/components/RouteErrorRecovery";
 
 export default function TeamsError({
   error,
@@ -11,15 +11,11 @@ export default function TeamsError({
   reset: () => void;
 }) {
   return (
-    <div className="w-full p-6">
-      <ElementErrorState
-        title="Could not load Teams & Escalation"
-        message={
-          error?.message ||
-          "Could not load team routing settings. Click Try Again."
-        }
-        onRetry={() => reset()}
-      />
-    </div>
+    <RouteErrorRecovery
+      error={error}
+      reset={reset}
+      title="Could not load Teams & Escalation"
+      fallbackMessage="Could not load team routing settings. It will retry automatically when online."
+    />
   );
 }

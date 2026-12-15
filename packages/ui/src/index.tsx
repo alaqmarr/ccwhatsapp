@@ -87,9 +87,9 @@ export {
   ChatThreadListSkeleton,
   ChatMessagesSkeleton,
   RightDrawerSkeleton,
-  ElementErrorState,
   WhatsAppMessageTicks,
 } from "./badges";
+export { ElementErrorState } from "./ElementErrorState";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export {
   GlobalTooltipProvider,

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ElementErrorState } from "@cc/ui";
+import { RouteErrorRecovery } from "@/components/RouteErrorRecovery";
 
 export default function InboxError({
   error,
@@ -11,15 +11,11 @@ export default function InboxError({
   reset: () => void;
 }) {
   return (
-    <div className="w-full p-6">
-      <ElementErrorState
-        title="Could not load Customer Chats"
-        message={
-          error?.message ||
-          "A temporary issue stopped chats from loading. Click Try Again."
-        }
-        onRetry={() => reset()}
-      />
-    </div>
+    <RouteErrorRecovery
+      error={error}
+      reset={reset}
+      title="Could not load Customer Chats"
+      fallbackMessage="A temporary issue stopped chats from loading. It will retry automatically when online."
+    />
   );
 }

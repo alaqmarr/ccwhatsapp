@@ -1,6 +1,7 @@
 "use client";
 
-import { ElementErrorState } from "@cc/ui";
+import React from "react";
+import { RouteErrorRecovery } from "@/components/RouteErrorRecovery";
 
 export default function ContactsError({
   error,
@@ -10,15 +11,11 @@ export default function ContactsError({
   reset: () => void;
 }) {
   return (
-    <div className="w-full px-6 py-8">
-      <ElementErrorState
-        title="Could not open Contacts"
-        message={
-          error?.message ||
-          "Something went wrong while loading your contacts directory."
-        }
-        onRetry={reset}
-      />
-    </div>
+    <RouteErrorRecovery
+      error={error}
+      reset={reset}
+      title="Could not open Contacts"
+      fallbackMessage="Something went wrong while loading your contacts directory. It will retry automatically when online."
+    />
   );
 }

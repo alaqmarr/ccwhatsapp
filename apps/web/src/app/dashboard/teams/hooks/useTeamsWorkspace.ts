@@ -118,7 +118,7 @@ export function useTeamsWorkspace({
       }
     } catch {
       setReloadError(
-        "Network error while refreshing teams. Click Try Again."
+        "Network error while refreshing teams. Will retry automatically."
       );
     } finally {
       setReloading(false);

@@ -175,11 +175,16 @@ export function AppShell({
       "justdial:updated",
     ] as const;
     const unsubs = events.map((ev) => subscribeRealtimeEvent(ev, scheduleReload));
+    const onBackOnline = () => {
+      loadBadges();
+    };
+    window.addEventListener("cc:back-online", onBackOnline);
 
     return () => {
       cancelled = true;
       activeAbort?.abort();
       if (timer) clearTimeout(timer);
+      window.removeEventListener("cc:back-online", onBackOnline);
       unsubs.forEach((fn) => fn());
     };
   }, [user.id, user.role, user.status]);
@@ -313,12 +318,19 @@ export function AppShell({
 
   // Only probe local website bridges automatically on Enquiries / Dev pages.
   useEffect(() => {
+    if (!shouldAutoProbeBridge(pathname)) return;
     if (cachedBridgeHealth && cachedBridgeHealth.expiresAt > Date.now()) {
       setBridgeSummary(cachedBridgeHealth.value);
-      return;
+    } else {
+      void checkBridgeHealth(false);
     }
-    if (!shouldAutoProbeBridge(pathname)) return;
-    void checkBridgeHealth(false);
+    const onBackOnline = () => {
+      void checkBridgeHealth(true);
+    };
+    window.addEventListener("cc:back-online", onBackOnline);
+    return () => {
+      window.removeEventListener("cc:back-online", onBackOnline);
+    };
   }, [pathname, checkBridgeHealth]);
 
   const isActiveAccount = user.status === "ACTIVE";

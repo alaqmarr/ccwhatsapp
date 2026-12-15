@@ -105,7 +105,7 @@ export function PricingClient({
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setLoadError(
-        "Network error while loading cost breakdown. Click Try Again."
+        "Network error while loading cost breakdown. Will retry automatically."
       );
     } finally {
       if (!controller.signal.aborted) {

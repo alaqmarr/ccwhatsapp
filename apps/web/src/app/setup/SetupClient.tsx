@@ -123,7 +123,7 @@ export function SetupClient({
       }
     } catch {
       setLoadError(
-        "Network error while loading Facebook setup. Click Try Again."
+        "Network error while loading Facebook setup. Will retry automatically."
       );
     } finally {
       setLoading(false);

@@ -13,6 +13,7 @@
     "./Tooltip": "./src/Tooltip.tsx",
     "./ConfirmDialog": "./src/ConfirmDialog.tsx",
     "./voice-glow": "./src/voice-glow.tsx",
+    "./ElementErrorState": "./src/ElementErrorState.tsx",
     "./dates": "./src/dates.ts",
     "./formatting": "./src/formatting.ts",
     "./helpers": "./src/helpers.ts",

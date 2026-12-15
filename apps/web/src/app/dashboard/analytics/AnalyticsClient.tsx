@@ -167,7 +167,7 @@ export function AnalyticsClient({
         setManualError(
           err instanceof Error
             ? err.message
-            : "Network error while loading analytics. Click Try Again."
+            : "Network error while loading analytics. Will retry automatically."
         );
       } finally {
         setManualRefreshing(false);

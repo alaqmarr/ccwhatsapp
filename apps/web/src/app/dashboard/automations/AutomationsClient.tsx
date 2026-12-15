@@ -88,7 +88,7 @@ export function AutomationsClient({
       }
     } catch {
       setLoadError(
-        "Network error while loading auto-reply rules. Click Try Again."
+        "Network error while loading auto-reply rules. Will retry automatically."
       );
     } finally {
       setLoading(false);
