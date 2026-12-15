@@ -35,7 +35,12 @@ const CREATE_AI_TRANSLATION_CACHE_SQL = `
 
 function isMissingTableError(err: unknown): boolean {
   const msg = String((err as Error)?.message || err || "").toLowerCase();
-  return msg.includes("no such table") && msg.includes("ai_translation_cache");
+  return (
+    (msg.includes("no such table") ||
+      msg.includes("does not exist") ||
+      msg.includes("42p01")) &&
+    msg.includes("ai_translation_cache")
+  );
 }
 
 async function ensureTranslationCacheTable(): Promise<void> {

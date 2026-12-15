@@ -458,7 +458,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			       COALESCE(from_name, ''), COALESCE(customer_name, ''), COALESCE(text, ''),
 			       COALESCE(is_read, 0), COALESCE(is_archived, 0), archived_at, COALESCE(created_at, '')
 			FROM conversations.staff_notifications
-			WHERE staff_id = $1 AND COALESCE(is_archived, 0) = 0
+			WHERE staff_id = $1 AND is_archived = 0
 			ORDER BY created_at DESC
 			LIMIT 8
 		`, user.ID)
@@ -479,7 +479,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		var unread int64
 		_ = a.Pool.QueryRow(gCtx, `
 			SELECT COUNT(*) FROM conversations.staff_notifications
-			WHERE staff_id = $1 AND COALESCE(is_read, 0) = 0 AND COALESCE(is_archived, 0) = 0
+			WHERE staff_id = $1 AND is_archived = 0 AND is_read = 0
 		`, user.ID).Scan(&unread)
 		dataMu.Lock()
 		notifications = list

@@ -257,15 +257,20 @@ export async function drainPendingWorkerJobs(): Promise<number> {
   try {
     do {
       globalWorkerRunner.__ccQueueDrainPending = false;
-      await Promise.all([
-        requeueStaleStaffNoteJobs().catch((err) => {
-          console.error("[ccwhatsapp-worker] requeueStaleStaffNoteJobs failed:", err);
-        }),
-        requeueStaleProcessingJobs().catch((err) => {
-          console.error("[ccwhatsapp-worker] requeueStaleProcessingJobs failed:", err);
-          return 0;
-        }),
-      ]);
+      const nowRecoverMs = Date.now();
+      const lastRecoverMs = (globalWorkerRunner as unknown as { __ccLastStaleRecoverAtMs?: number }).__ccLastStaleRecoverAtMs ?? 0;
+      if (nowRecoverMs - lastRecoverMs >= 30_000) {
+        (globalWorkerRunner as unknown as { __ccLastStaleRecoverAtMs?: number }).__ccLastStaleRecoverAtMs = nowRecoverMs;
+        await Promise.all([
+          requeueStaleStaffNoteJobs().catch((err) => {
+            console.error("[ccwhatsapp-worker] requeueStaleStaffNoteJobs failed:", err);
+          }),
+          requeueStaleProcessingJobs().catch((err) => {
+            console.error("[ccwhatsapp-worker] requeueStaleProcessingJobs failed:", err);
+            return 0;
+          }),
+        ]);
+      }
       let processed = 0;
 
       for (let pass = 0; pass < 6; pass++) {
@@ -536,7 +541,7 @@ export function ensureBackgroundWorkersRunning(): void {
           conversationId: p.conversationId ? String(p.conversationId) : "",
           kind: "message",
         }).catch(() => {});
-      } else if (evt.type === "staff:mention" && p.staffId) {
+      } else if (evt.type === "staff:mention" && p.staffId && !p.silent) {
         void dispatchExpoPushToStaff({
           staffIds: [String(p.staffId)],
           title: `${String(p.fromName || "Teammate")} mentioned you`,
@@ -544,20 +549,23 @@ export function ensureBackgroundWorkersRunning(): void {
           conversationId: p.conversationId ? String(p.conversationId) : "",
           kind: "mention",
         }).catch(() => {});
-      } else if (
-        evt.type === "conversation:assigned" &&
-        p.toStaffId &&
-        String(p.toStaffId) !== "ACRIO"
-      ) {
-        void dispatchExpoPushToStaff({
-          staffIds: [String(p.toStaffId)],
-          title: "Chat assigned to you",
-          body: String(p.customerName || "A customer chat needs your reply"),
-          conversationId: p.conversationId ? String(p.conversationId) : "",
-          kind: "assignment",
-        }).catch(() => {});
+      } else if (evt.type === "conversation:assigned") {
+        const assignedTargetId = String(
+          p.toStaffId || p.staffId || p.assignedStaffId || ""
+        ).trim();
+        if (assignedTargetId && assignedTargetId !== "ACRIO") {
+          void dispatchExpoPushToStaff({
+            staffIds: [assignedTargetId],
+            title: "Chat assigned to you",
+            body: String(p.customerName || "A customer chat needs your reply"),
+            conversationId: p.conversationId ? String(p.conversationId) : "",
+            kind: "assignment",
+          }).catch(() => {});
+        }
       } else if (evt.type === "callback:new") {
+        const cbStaff = p.assignedStaffId ? String(p.assignedStaffId).trim() : "";
         void dispatchExpoPushToStaff({
+          staffIds: cbStaff ? [cbStaff] : undefined,
           title: "New callback request",
           body: `${String(p.customerName || p.customerPhone || "Customer")} requested a call`,
           conversationId: p.conversationId ? String(p.conversationId) : "",

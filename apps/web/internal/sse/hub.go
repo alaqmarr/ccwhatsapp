@@ -253,13 +253,14 @@ func (h *Hub) deliverBytes(eventType string, targetUserID string, frame []byte) 
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for c := range h.clients {
-		if c.Role == "CLIENT" {
+		role := strings.ToUpper(strings.TrimSpace(c.Role))
+		if role == "CLIENT" {
 			continue
 		}
-		if (eventType == "ai:log" || strings.HasPrefix(eventType, "dev:")) && c.Role != "DEV" {
+		if (eventType == "ai:log" || eventType == "backup:completed" || strings.HasPrefix(eventType, "dev:")) && role != "DEV" {
 			continue
 		}
-		if eventType == "settings:updated" && c.Role != "DEV" && c.Role != "SUPERADMIN" && c.Role != "MANAGER" && c.Role != "ADMIN" {
+		if eventType == "settings:updated" && role != "DEV" && role != "SUPERADMIN" && role != "MANAGER" && role != "ADMIN" {
 			continue
 		}
 		if eventType == "staff:mention" && c.UserID != targetUserID {

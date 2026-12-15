@@ -52,36 +52,47 @@ export interface RankedStaffCandidate {
   performanceScore: number;
 }
 
+let callDispatchTableReady: Promise<void> | null = null;
+
 async function ensureCallDispatchTable(): Promise<void> {
-  const conv = getRawLibSqlClient("conversations");
-  await conv.execute(`CREATE TABLE IF NOT EXISTS call_dispatch_queue (
-    id TEXT PRIMARY KEY,
-    customer_phone TEXT NOT NULL DEFAULT '',
-    customer_name TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT 'Direct Call',
-    product_topic TEXT NOT NULL DEFAULT '',
-    notes TEXT NOT NULL DEFAULT '',
-    recording_url TEXT DEFAULT '',
-    recording_file_name TEXT DEFAULT '',
-    recording_mime_type TEXT DEFAULT '',
-    attachment_url TEXT DEFAULT '',
-    attachment_name TEXT DEFAULT '',
-    assignment_mode TEXT NOT NULL DEFAULT 'AUTO_PERFORMANCE',
-    assignment_reason TEXT DEFAULT '',
-    assigned_staff_id TEXT,
-    assigned_staff_name TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'PENDING',
-    priority TEXT NOT NULL DEFAULT 'NORMAL',
-    conversation_id TEXT,
-    resolution_notes TEXT DEFAULT '',
-    submitted_by_id TEXT,
-    submitted_by_name TEXT NOT NULL DEFAULT 'Desk',
-    picked_up_at TEXT,
-    resolved_at TEXT,
-    resolved_by_name TEXT DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`);
+  if (callDispatchTableReady) {
+    return callDispatchTableReady;
+  }
+  callDispatchTableReady = (async () => {
+    const conv = getRawLibSqlClient("conversations");
+    await conv.execute(`CREATE TABLE IF NOT EXISTS call_dispatch_queue (
+      id TEXT PRIMARY KEY,
+      customer_phone TEXT NOT NULL DEFAULT '',
+      customer_name TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'Direct Call',
+      product_topic TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      recording_url TEXT DEFAULT '',
+      recording_file_name TEXT DEFAULT '',
+      recording_mime_type TEXT DEFAULT '',
+      attachment_url TEXT DEFAULT '',
+      attachment_name TEXT DEFAULT '',
+      assignment_mode TEXT NOT NULL DEFAULT 'AUTO_PERFORMANCE',
+      assignment_reason TEXT DEFAULT '',
+      assigned_staff_id TEXT,
+      assigned_staff_name TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      priority TEXT NOT NULL DEFAULT 'NORMAL',
+      conversation_id TEXT,
+      resolution_notes TEXT DEFAULT '',
+      submitted_by_id TEXT,
+      submitted_by_name TEXT NOT NULL DEFAULT 'Desk',
+      picked_up_at TEXT,
+      resolved_at TEXT,
+      resolved_by_name TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+  })().catch((err) => {
+    callDispatchTableReady = null;
+    throw err;
+  });
+  return callDispatchTableReady;
 }
 
 export async function computePerformanceRankedStaff(): Promise<RankedStaffCandidate[]> {

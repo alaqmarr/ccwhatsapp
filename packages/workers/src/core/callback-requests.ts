@@ -18,28 +18,39 @@ const CALLBACK_SLOT_LABELS: Record<string, string> = {
   evening: "Evening (5 PM to 8 PM)",
 };
 
+let callbackRequestsTableReady: Promise<void> | null = null;
+
 async function ensureCallbackRequestsTable(): Promise<void> {
-  const conv = getRawLibSqlClient("conversations");
-  await conv.execute(`CREATE TABLE IF NOT EXISTS callback_requests (
-    id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL,
-    customer_phone TEXT NOT NULL,
-    customer_name TEXT NOT NULL DEFAULT '',
-    preferred_slot TEXT NOT NULL,
-    topic TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'PENDING',
-    assigned_staff_id TEXT,
-    assigned_staff_name TEXT,
-    handled_by TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`);
-  await conv
-    .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_id TEXT`)
-    .catch(() => {});
-  await conv
-    .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_name TEXT`)
-    .catch(() => {});
+  if (callbackRequestsTableReady) {
+    return callbackRequestsTableReady;
+  }
+  callbackRequestsTableReady = (async () => {
+    const conv = getRawLibSqlClient("conversations");
+    await conv.execute(`CREATE TABLE IF NOT EXISTS callback_requests (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      customer_name TEXT NOT NULL DEFAULT '',
+      preferred_slot TEXT NOT NULL,
+      topic TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      assigned_staff_id TEXT,
+      assigned_staff_name TEXT,
+      handled_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+    await conv
+      .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_id TEXT`)
+      .catch(() => {});
+    await conv
+      .execute(`ALTER TABLE callback_requests ADD COLUMN assigned_staff_name TEXT`)
+      .catch(() => {});
+  })().catch((err) => {
+    callbackRequestsTableReady = null;
+    throw err;
+  });
+  return callbackRequestsTableReady;
 }
 
 export async function listCallbackRequests(status?: string): Promise<Record<string, unknown>[]> {

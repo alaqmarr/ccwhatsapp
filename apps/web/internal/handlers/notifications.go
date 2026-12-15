@@ -87,14 +87,14 @@ func HandleNotificationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		             COALESCE(from_name, ''), COALESCE(customer_name, ''), COALESCE(text, ''),
 		             COALESCE(is_read, 0), COALESCE(is_archived, 0), archived_at, created_at
 		      FROM conversations.staff_notifications
-		      WHERE staff_id = $1 AND COALESCE(is_archived, 0) = 0
+		      WHERE staff_id = $1 AND is_archived = 0
 		      ORDER BY created_at DESC LIMIT 40`
 		if showArchived {
 			q = `SELECT id, staff_id, type, conversation_id, COALESCE(message_id, ''),
 			            COALESCE(from_name, ''), COALESCE(customer_name, ''), COALESCE(text, ''),
 			            COALESCE(is_read, 0), COALESCE(is_archived, 0), archived_at, created_at
 			     FROM conversations.staff_notifications
-			     WHERE staff_id = $1 AND COALESCE(is_archived, 0) = 1
+			     WHERE staff_id = $1 AND is_archived = 1
 			     ORDER BY COALESCE(archived_at, created_at) DESC LIMIT 40`
 		}
 		rows, err := a.Pool.Query(gCtx, q, user.ID)
@@ -121,14 +121,14 @@ func HandleNotificationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	g.Go(func() error {
 		return a.Pool.QueryRow(gCtx, `
 			SELECT COUNT(*) FROM conversations.staff_notifications
-			WHERE staff_id = $1 AND COALESCE(is_read, 0) = 0 AND COALESCE(is_archived, 0) = 0
+			WHERE staff_id = $1 AND is_archived = 0 AND is_read = 0
 		`, user.ID).Scan(&unreadCount)
 	})
 
 	g.Go(func() error {
 		return a.Pool.QueryRow(gCtx, `
 			SELECT COUNT(*) FROM conversations.staff_notifications
-			WHERE staff_id = $1 AND COALESCE(is_archived, 0) = 1
+			WHERE staff_id = $1 AND is_archived = 1
 		`, user.ID).Scan(&archivedCount)
 	})
 

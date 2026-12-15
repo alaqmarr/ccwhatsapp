@@ -176,9 +176,12 @@ export async function enqueueBroadcastIntoSafeQueue(params: {
       const exRes = await conv.execute({
         sql: `SELECT DISTINCT c.customer_phone
               FROM conversations c
-              INNER JOIN messages m ON m.conversation_id = c.id
               WHERE c.customer_phone IN (${placeholders})
-                AND m.message_type != 'INTERNAL_NOTE'`,
+                AND EXISTS (
+                  SELECT 1 FROM messages m
+                  WHERE m.conversation_id = c.id
+                    AND m.message_type != 'INTERNAL_NOTE'
+                )`,
         args: chunk,
       });
       for (const r of exRes.rows) {

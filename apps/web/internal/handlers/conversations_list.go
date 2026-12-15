@@ -421,6 +421,16 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	if acrioOnly {
 		whereParts = append(whereParts, "c.assigned_staff_id = 'ACRIO'")
 	}
+	if mineOnly {
+		mp := addArg(user.ID)
+		mcp := addArg("%" + user.ID + "%")
+		whereParts = append(whereParts, fmt.Sprintf("(c.assigned_staff_id = %s OR COALESCE(c.collaborators_json, '') LIKE %s)", mp, mcp))
+	}
+	if staffFilter != "ALL" {
+		sp := addArg(staffFilter)
+		scp := addArg("%" + staffFilter + "%")
+		whereParts = append(whereParts, fmt.Sprintf("(c.assigned_staff_id = %s OR COALESCE(c.collaborators_json, '') LIKE %s)", sp, scp))
+	}
 	if searchQuery != "" {
 		p := addArg("%" + searchQuery + "%")
 		whereParts = append(whereParts, fmt.Sprintf("(c.customer_name ILIKE %s OR c.customer_phone ILIKE %s OR c.last_message_preview ILIKE %s)", p, p, p))
@@ -748,17 +758,23 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 	}
 
 	if targetStaffID != "ACRIO" {
-		var uName, uEmail, uRole string
-		if a.Pool.QueryRow(ctx, `SELECT name, email, role FROM core_auth.users WHERE id = $1 LIMIT 1`, targetStaffID).Scan(&uName, &uEmail, &uRole) == nil {
-			targetStaffName = firstNonEmptyStr(strings.TrimSpace(uName), targetStaffName)
-			targetEmail = strings.TrimSpace(uEmail)
-			if strings.EqualFold(uRole, "DEV") && targetStaffID != user.ID && !auth.CanAssignToDev(user.Role) {
-				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-					"ok":    false,
-					"error": "Only Managers and Superadmins can assign Dev accounts.",
-				})
-				return
-			}
+		var uName, uEmail, uRole, uStatus string
+		uErr := a.Pool.QueryRow(ctx, `SELECT name, email, role, status FROM core_auth.users WHERE id = $1 LIMIT 1`, targetStaffID).Scan(&uName, &uEmail, &uRole, &uStatus)
+		if uErr != nil || !strings.EqualFold(strings.TrimSpace(uStatus), "ACTIVE") || strings.EqualFold(strings.TrimSpace(uRole), "CLIENT") {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "Select an active teammate or ACRIO to assign these chats.",
+			})
+			return
+		}
+		targetStaffName = firstNonEmptyStr(strings.TrimSpace(uName), targetStaffName)
+		targetEmail = strings.TrimSpace(uEmail)
+		if strings.EqualFold(uRole, "DEV") && targetStaffID != user.ID && !auth.CanAssignToDev(user.Role) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+				"ok":    false,
+				"error": "Only Managers and Superadmins can assign Dev accounts.",
+			})
+			return
 		}
 	}
 

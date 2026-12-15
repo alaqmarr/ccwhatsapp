@@ -25,6 +25,9 @@ var (
 )
 
 func isAuthorizedBridgeCallGo(a *runtime.App, r *http.Request) bool {
+	if a == nil || a.Cfg == nil {
+		return false
+	}
 	key := strings.TrimSpace(r.Header.Get("x-cc-bridge-key"))
 	if key == "" {
 		return false
@@ -68,6 +71,10 @@ func HandleWebsiteEnquiryGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	if !isAuthorizedBridgeCallGo(a, r) {
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid bridge key"})
+		return
+	}
+	if a == nil || a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
 	defer func() {

@@ -68,11 +68,13 @@ func isTrustedProxyIP(ip net.IP) bool {
 
 func ExtractClientIP(r *http.Request) string {
 	remoteIP := parseRemoteIP(r)
-	trustProxyHeaders := remoteIP == nil || isTrustedProxyIP(remoteIP)
+	trustProxyHeaders := remoteIP != nil && isTrustedProxyIP(remoteIP)
 	if trustProxyHeaders {
-		if cf := strings.TrimSpace(r.Header.Get("cf-connecting-ip")); cf != "" {
-			if parsed := net.ParseIP(cf); parsed != nil {
-				return parsed.String()
+		if strings.TrimSpace(os.Getenv("TRUST_CLOUDFLARE_HEADERS")) != "0" {
+			if cf := strings.TrimSpace(r.Header.Get("cf-connecting-ip")); cf != "" {
+				if parsed := net.ParseIP(cf); parsed != nil {
+					return parsed.String()
+				}
 			}
 		}
 		if xff := strings.TrimSpace(r.Header.Get("x-forwarded-for")); xff != "" {

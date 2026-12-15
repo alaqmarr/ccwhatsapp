@@ -131,6 +131,10 @@ func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 6 characters."})
 		return
 	}
+	if len([]byte(body.Password)) > 72 {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at most 72 bytes."})
+		return
+	}
 	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Registration failed."})
 		return
@@ -151,6 +155,17 @@ func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	`, cleanEmail).Scan(&existingID, &existingStatus)
 	if err == nil && existingID != "" {
 		if existingStatus == "UNVERIFIED_EMAIL" {
+			if a.Limiter != nil {
+				if allowed, retryAfter := a.Limiter.Allow("auth-register-resend", cleanEmail, 5, 15*time.Minute); !allowed {
+					runtime.WriteJSONWithHeaders(w, http.StatusTooManyRequests, map[string]string{
+						"Retry-After": strconv.Itoa(retryAfter),
+					}, map[string]any{
+						"ok":    false,
+						"error": "Too many verification code requests for this email. Please wait before requesting another code.",
+					})
+					return
+				}
+			}
 			_, insErr := a.Pool.Exec(r.Context(), `
 				INSERT INTO core_auth.email_verifications (id, user_id, email, otp_code, expires_at, created_at)
 				VALUES ($1, $2, $3, $4, $5, $6)

@@ -151,8 +151,10 @@ export async function tryStickyStaffAutoAssign(params: {
 
   socketHub.emit("conversation:assigned", {
     conversationId: params.conversationId,
+    toStaffId: staffPref.staffId,
     assignedTeamName: "Sales Team",
     assignedStaffName: staffPref.staffName,
+    customerName: String(params.convRow?.customer_name || params.customerPhone || ""),
     escalationLevel: "P0",
   });
   return true;
@@ -537,8 +539,10 @@ export async function smartAssignConversation(params: {
 
   socketHub.emit("conversation:assigned", {
     conversationId: params.conversationId,
+    toStaffId: staffId,
     assignedTeamName: teamName,
     assignedStaffName: staffName,
+    customerName: String(current.customer_name || current.customer_phone || ""),
     escalationLevel: chosenTier,
   });
 

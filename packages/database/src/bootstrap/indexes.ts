@@ -34,18 +34,24 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
     applyIndexesSafely(conv, [
       `CREATE INDEX IF NOT EXISTS idx_conv_assign_conv ON conversation_assignments (conversation_id, assigned_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_assign_staff ON conversation_assignments (to_staff_id, assigned_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_assign_assigned_at ON conversation_assignments (assigned_at DESC, to_team_id, to_staff_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_assign_open ON conversation_assignments (conversation_id, assigned_at DESC) WHERE ended_at IS NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_assign_phone ON conversation_assignments (customer_phone, assigned_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_status_last_msg ON conversations (status, last_message_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_team_status ON conversations (assigned_team_id, status)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_phone ON conversations (customer_phone)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_last_msg ON conversations (last_message_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_staff_status ON conversations (assigned_staff_id, status, last_message_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_waiting ON conversations (waiting_since, assigned_staff_id)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_created ON conversations (created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_conv_resolved ON conversations (status, resolved_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_conv_resolved_only ON conversations (resolved_at DESC) WHERE resolved_at IS NOT NULL`,
       `CREATE INDEX IF NOT EXISTS idx_scs_user_pinned ON staff_conversation_states (user_id, pinned_at)`,
       `CREATE INDEX IF NOT EXISTS idx_scs_user_unread ON staff_conversation_states (user_id, unread_count)`,
       `CREATE INDEX IF NOT EXISTS idx_scs_conv ON staff_conversation_states (conversation_id)`,
       `CREATE INDEX IF NOT EXISTS idx_scs_conv_user ON staff_conversation_states (conversation_id, user_id)`,
       `CREATE INDEX IF NOT EXISTS idx_staff_notif_staff_read ON staff_notifications (staff_id, is_read, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_staff_notif_staff_arch_read ON staff_notifications (staff_id, is_archived, is_read, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_callback_status_created ON callback_requests (status, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_callback_conv_status ON callback_requests (conversation_id, status)`,
       `CREATE INDEX IF NOT EXISTS idx_team_members_staff ON team_members (staff_id)`,
@@ -69,6 +75,7 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_lead_fwd_status_created ON lead_forwards (delivery_status, created_at ASC)`,
       `CREATE INDEX IF NOT EXISTS idx_lead_fwd_staff_status ON lead_forwards (staff_id, delivery_status, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_tasks_staff_status_due ON staff_tasks (assigned_staff_id, status, due_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON staff_tasks (status, due_at)`,
       `CREATE INDEX IF NOT EXISTS idx_tasks_conv_status_created ON staff_tasks (conversation_id, status, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_call_queue_staff_created ON call_dispatch_queue (assigned_staff_id, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_csm_phone_created ON customer_shared_media (customer_phone, created_at DESC)`,
@@ -85,6 +92,7 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
     ]),
     applyIndexesSafely(crm, [
       `CREATE INDEX IF NOT EXISTS idx_order_trackings_lookup ON order_trackings (lookup_key)`,
+      `CREATE INDEX IF NOT EXISTS idx_order_trackings_lower_awb ON order_trackings (LOWER(awb_number))`,
       `CREATE INDEX IF NOT EXISTS idx_order_trackings_phone ON order_trackings (customer_phone)`,
       `CREATE INDEX IF NOT EXISTS idx_order_trackings_updated ON order_trackings (updated_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_eco_enq_created ON ecosystem_enquiries (created_at DESC)`,
@@ -108,6 +116,7 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_bc_rec_broadcast_status ON broadcast_recipients (broadcast_id, status)`,
       `CREATE INDEX IF NOT EXISTS idx_br_wa_msg_id ON broadcast_recipients (wa_message_id)`,
       `CREATE INDEX IF NOT EXISTS idx_br_bc_status_sched ON broadcast_recipients (broadcast_id, status, scheduled_at ASC, created_at ASC)`,
+      `CREATE INDEX IF NOT EXISTS idx_br_status_sched ON broadcast_recipients (status, scheduled_at)`,
       `CREATE INDEX IF NOT EXISTS idx_br_status_sent ON broadcast_recipients (status, sent_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_bc_rec_phone_sent ON broadcast_recipients (customer_phone, sent_at)`,
       `CREATE INDEX IF NOT EXISTS idx_broadcasts_queue ON broadcasts (status, next_dispatch_at, created_at)`,
@@ -137,6 +146,7 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_jobs_queue_status ON jobs (queue_name, status, run_after)`,
       `CREATE INDEX IF NOT EXISTS idx_jobs_status_run_after ON jobs (status, run_after ASC)`,
       `CREATE INDEX IF NOT EXISTS idx_jobs_status_proc ON jobs (status, processed_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_jobs_processing ON jobs (processed_at) WHERE status = 'PROCESSING'`,
       `CREATE INDEX IF NOT EXISTS idx_jobs_cleanup ON jobs (status, created_at)`,
     ]),
   ]);
@@ -160,8 +170,9 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
     await Promise.all([
       applyIndexesSafely(conv, [
         `CREATE INDEX IF NOT EXISTS idx_conv_phone_suffix10 ON conversations (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10))`,
+        `CREATE INDEX IF NOT EXISTS idx_conv_assign_phone_suffix10 ON conversation_assignments (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10), assigned_at DESC)`,
         `CREATE INDEX IF NOT EXISTS idx_csm_phone_suffix10 ON customer_shared_media (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10))`,
-        `CREATE INDEX IF NOT EXISTS idx_callback_phone_suffix10 ON callback_requests (RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10))`,
+        `CREATE INDEX IF NOT EXISTS idx_callback_phone_suffix10 ON callback_requests (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10))`,
         ...(hasPgTrgm
           ? [
               `CREATE INDEX IF NOT EXISTS idx_conv_cust_name_trgm ON conversations USING GIN (customer_name public.gin_trgm_ops)`,
@@ -189,6 +200,8 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
         `CREATE INDEX IF NOT EXISTS idx_eco_phone_suffix10 ON ecosystem_enquiries (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10))`,
         `CREATE INDEX IF NOT EXISTS idx_customers_phone_suffix10 ON customers (RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10))`,
         `CREATE INDEX IF NOT EXISTS idx_co_lower_orderno ON customer_orders (LOWER(orderno))`,
+        `CREATE INDEX IF NOT EXISTS idx_co_lower_order_num ON customer_orders (LOWER(order_number))`,
+        `CREATE INDEX IF NOT EXISTS idx_co_lower_eff_orderno ON customer_orders (LOWER(COALESCE(NULLIF(orderno, ''), order_number)))`,
         `CREATE INDEX IF NOT EXISTS idx_co_phone_suffix10 ON customer_orders (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10))`,
         ...(hasPgTrgm
           ? [

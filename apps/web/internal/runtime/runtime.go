@@ -279,6 +279,17 @@ func (a *App) InvalidateTeamMapCache() {
 	a.TeamMapMu.Unlock()
 }
 
+// PoolSafe returns the active pgxpool.Pool synchronized with EnsurePool.
+func (a *App) PoolSafe() *pgxpool.Pool {
+	if a == nil {
+		return nil
+	}
+	a.PoolMu.RLock()
+	p := a.Pool
+	a.PoolMu.RUnlock()
+	return p
+}
+
 // EnsurePool attempts lazy PG pool recovery if the runtime started before PostgreSQL was reachable.
 func (a *App) EnsurePool(ctx context.Context) *pgxpool.Pool {
 	if a == nil {
@@ -556,9 +567,10 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 		cfg.WebhookVerifyToken = "cc_whatsapp_verify_2026"
 	}
 
-	dbReadOK := a.Pool == nil
-	if a.Pool != nil {
-		rows, err := a.Pool.Query(ctx, `
+	pool := a.PoolSafe()
+	dbReadOK := pool == nil
+	if pool != nil {
+		rows, err := pool.Query(ctx, `
 			SELECT key, value_json FROM core_auth.setup_state
 			WHERE key IN ('facebook_whatsapp_config', 'facebook_config')
 		`)

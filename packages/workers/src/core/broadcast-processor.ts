@@ -44,14 +44,33 @@ async function recoverStaleSendingBroadcastRecipients(
     const bcId = String(row.broadcast_id || "");
     if (!bcId) continue;
     const remRes = await mkt.execute({
-      sql: `SELECT COUNT(*) as cnt FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'QUEUED'`,
+      sql: `SELECT
+              COALESCE(SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END), 0) as qcnt,
+              COALESCE(SUM(CASE WHEN status = 'SENDING' THEN 1 ELSE 0 END), 0) as scnt,
+              COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END), 0) as fcnt
+            FROM broadcast_recipients WHERE broadcast_id = ?`,
       args: [bcId],
     });
-    const remainingQueued = Number(remRes.rows[0]?.cnt ?? 0);
-    await mkt.execute({
-      sql: `UPDATE broadcasts SET queued_count = ? WHERE id = ?`,
-      args: [remainingQueued, bcId],
-    });
+    const remainingQueued = Number(remRes.rows[0]?.qcnt ?? 0);
+    const remainingSending = Number(remRes.rows[0]?.scnt ?? 0);
+    const failedCount = Number(remRes.rows[0]?.fcnt ?? 0);
+    if (remainingQueued + remainingSending === 0) {
+      await mkt.execute({
+        sql: `UPDATE broadcasts
+              SET queued_count = 0,
+                  failed_count = ?,
+                  status = CASE WHEN status IN ('QUEUED', 'SENDING') THEN 'COMPLETED' ELSE status END,
+                  next_dispatch_at = CASE WHEN status IN ('QUEUED', 'SENDING') THEN NULL ELSE next_dispatch_at END,
+                  completed_at = COALESCE(completed_at, ?)
+              WHERE id = ?`,
+        args: [failedCount, nowIso, bcId],
+      });
+    } else {
+      await mkt.execute({
+        sql: `UPDATE broadcasts SET queued_count = ?, failed_count = ? WHERE id = ?`,
+        args: [remainingQueued, failedCount, bcId],
+      });
+    }
   }
 }
 

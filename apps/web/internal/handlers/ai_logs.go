@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -94,7 +95,7 @@ func resolveAiLogsPath(a *runtime.App) string {
 func isAuthorizedInternalAiLogsCaller(a *runtime.App, r *http.Request) bool {
 	provided := strings.TrimSpace(r.Header.Get("x-cc-bridge-key"))
 	expected := ""
-	if a.Cfg != nil {
+	if a != nil && a.Cfg != nil {
 		expected = a.Cfg.EcosystemBridgeKey
 	}
 	if provided != "" && expected != "" && len(provided) == len(expected) &&
@@ -102,23 +103,21 @@ func isAuthorizedInternalAiLogsCaller(a *runtime.App, r *http.Request) bool {
 		return true
 	}
 
-	if a.Cfg != nil && a.Cfg.NodeEnv == "production" {
+	if a != nil && a.Cfg != nil && a.Cfg.NodeEnv == "production" {
 		return false
 	}
 
-	host := strings.ToLower(r.Host)
-	if host == "" {
-		host = strings.ToLower(r.Header.Get("Host"))
+	// Non-prod fallback: require the actual TCP peer IP (RemoteAddr) to be loopback and not forwarded from an external client
+	if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" ||
+		strings.TrimSpace(r.Header.Get("CF-Connecting-IP")) != "" {
+		return false
 	}
-	fwd := strings.ToLower(r.Header.Get("X-Forwarded-For"))
-	isLocalHost := strings.HasPrefix(host, "127.0.0.1") ||
-		strings.HasPrefix(host, "localhost") ||
-		strings.HasPrefix(host, "[::1]")
-	isLocalFwd := fwd == "" ||
-		strings.HasPrefix(fwd, "127.0.0.1") ||
-		strings.HasPrefix(fwd, "::1") ||
-		strings.Contains(fwd, "localhost")
-	return isLocalHost && isLocalFwd
+	host := strings.TrimSpace(r.RemoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func ensureAiLogFileInitialized(filePath string) {

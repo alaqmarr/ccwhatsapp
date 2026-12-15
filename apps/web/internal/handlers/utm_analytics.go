@@ -282,8 +282,12 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	if a.Pool != nil {
 		g, gCtx := errgroup.WithContext(ctx)
 
+		botClause := ""
+		if !includeBots {
+			botClause = " AND COALESCE(is_bot, 0) = 0"
+		}
 		g.Go(func() error {
-			rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1 ORDER BY occurred_at DESC LIMIT 15000`, cutoffISO)
+			rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1`+botClause+` ORDER BY occurred_at DESC LIMIT 15000`, cutoffISO)
 			if err != nil {
 				return nil
 			}
@@ -296,7 +300,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 
 		if prevCutoffISO != "" {
 			g.Go(func() error {
-				rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1 AND occurred_at < $2 ORDER BY occurred_at DESC LIMIT 15000`, prevCutoffISO, cutoffISO)
+				rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1 AND occurred_at < $2`+botClause+` ORDER BY occurred_at DESC LIMIT 15000`, prevCutoffISO, cutoffISO)
 				if err != nil {
 					return nil
 				}

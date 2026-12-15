@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { normalizeWhatsAppPhone, upsertSyncedContact } from "./contacts-sync";
-import { resolveMonorepoRoot } from "./env-config";
+import { isPostgresDatabaseActive, resolveMonorepoRoot } from "./env-config";
 import { getRawLibSqlClient } from "./handles";
 import {
   SHIPPING_PROVIDERS,
@@ -456,13 +456,19 @@ async function syncCustomerAndAggregates(params: {
 
   let convRes = exactConvRes;
   if (!convRes.rows[0] && convSuffix) {
+    const sql = isPostgresDatabaseActive()
+      ? `SELECT id
+         FROM conversations
+         WHERE RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = ?
+         LIMIT 1`
+      : `SELECT id
+         FROM conversations
+         WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+         LIMIT 1`;
     convRes = await conv
       .execute({
-        sql: `SELECT id
-              FROM conversations
-              WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
-              LIMIT 1`,
-        args: [`%${convSuffix}`],
+        sql,
+        args: [isPostgresDatabaseActive() ? convSuffix : `%${convSuffix}`],
       })
       .catch(() => exactConvRes);
   }

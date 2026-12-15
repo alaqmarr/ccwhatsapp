@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -349,15 +350,17 @@ func HandleSetupGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		fbCfg.StepsCompleted.WebhookSubscribed &&
 		fbCfg.StepsCompleted.SystemTokenSaved
 
+	if !isDev {
+		fbCfg.MetaAppSecret = ""
+		fbCfg.SystemUserAccessToken = ""
+		fbCfg.WebhookVerifyToken = ""
+	}
 	if hasDevAccount && !isDev {
 		fbCfg.BusinessPortfolioID = ""
 		fbCfg.MetaAppID = ""
-		fbCfg.MetaAppSecret = ""
 		fbCfg.WabaID = ""
 		fbCfg.PhoneNumberID = ""
 		fbCfg.BusinessDisplayPhone = ""
-		fbCfg.SystemUserAccessToken = ""
-		fbCfg.WebhookVerifyToken = ""
 	}
 
 	clientKey, clientSrc, adminKey, adminSrc := loadAcrioKeysStatusPG(ctx, a)
@@ -404,20 +407,26 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 	action := firstNonEmptyStr(jdCleanStr(body["action"], 64), "create_dev")
 
-	if action == "create_dev" {
-		var devCount int64
-		if err := a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount); err != nil {
-			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
-			return
+	bootstrapSecret := strings.TrimSpace(os.Getenv("SETUP_BOOTSTRAP_SECRET"))
+	checkBootstrapSecret := func() bool {
+		if bootstrapSecret == "" {
+			return true
 		}
-		if devCount > 0 {
-			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+		provided := strings.TrimSpace(r.Header.Get("x-setup-secret"))
+		if provided == "" {
+			provided = strings.TrimSpace(jdCleanStr(body["setupSecret"], 256))
+		}
+		return provided != "" && provided == bootstrapSecret
+	}
+
+	if action == "create_dev" {
+		if !checkBootstrapSecret() {
+			runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
 				"ok":    false,
-				"error": "Primary DEV account already exists. Sign in as DEV to manage /setup.",
+				"error": "Valid setup bootstrap secret is required.",
 			})
 			return
 		}
-
 		cleanName := firstNonEmptyStr(strings.TrimSpace(jdCleanStr(body["name"], 255)), "Lead Developer")
 		cleanEmail := strings.ToLower(strings.TrimSpace(jdCleanStr(body["email"], 255)))
 		if !strings.Contains(cleanEmail, "@") {
@@ -434,6 +443,10 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 6 characters."})
 			return
 		}
+		if len([]byte(password)) > 72 {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at most 72 bytes."})
+			return
+		}
 
 		hashBytes, err := bcrypt.GenerateFromPassword([]byte(password), 10)
 		if err != nil {
@@ -443,7 +456,29 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 		userID := randomHexID("usr_dev_", 4)
 		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-		_, err = a.Pool.Exec(ctx, `
+		tx, txErr := a.Pool.Begin(ctx)
+		if txErr != nil {
+			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+			return
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(77202601)`); err != nil {
+			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+			return
+		}
+		var devCount int64
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount); err != nil {
+			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable"})
+			return
+		}
+		if devCount > 0 {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "Primary DEV account already exists. Sign in as DEV to manage /setup.",
+			})
+			return
+		}
+		_, err = tx.Exec(ctx, `
 			INSERT INTO core_auth.users (
 				id, name, email, whatsapp_number, password_hash, role, status,
 				department, email_verified_at, approved_by_id, approved_by_name, approved_at, created_at
@@ -451,6 +486,10 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		`, userID, cleanName, cleanEmail, e164Phone, string(hashBytes), nowISO, userID, nowISO, nowISO)
 		if err != nil {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Could not create DEV account."})
+			return
+		}
+		if err := tx.Commit(ctx); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to finalize DEV account."})
 			return
 		}
 
@@ -483,6 +522,12 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			if _, ok := requireRole(a, w, r, "Only a DEV account can modify Facebook Cloud API setup.", "DEV"); !ok {
 				return
 			}
+		} else if !checkBootstrapSecret() {
+			runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
+				"ok":    false,
+				"error": "Valid setup bootstrap secret is required.",
+			})
+			return
 		}
 
 		fbPatch, _ := body["facebookConfig"].(map[string]any)

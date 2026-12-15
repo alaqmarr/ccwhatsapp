@@ -1,7 +1,7 @@
-import crypto from "node:crypto";
 import {
   cleanDisplayProductName,
   ensureDatabasesBootstrapped,
+  generateSixCharShortCode,
   getRawLibSqlClient,
 } from "@cc/database";
 import { invalidateWhatsAppCacheTags } from "@cc/storage";
@@ -78,14 +78,17 @@ export async function executeAcrioEcosystemAutoFix(
       ) {
         continue;
       }
-      const code =
+      let code =
         item.shortCode && !existingCodes.has(item.shortCode.toLowerCase())
           ? item.shortCode
-          : crypto
-              .createHash("sha256")
-              .update(prefixedSlug)
-              .digest("base64url")
-              .slice(0, 6);
+          : "";
+      if (!code) {
+        let salt = 0;
+        do {
+          code = generateSixCharShortCode(prefixedSlug, salt);
+          salt++;
+        } while (existingCodes.has(code.toLowerCase()) && salt < 12);
+      }
       existingCodes.add(code.toLowerCase());
       existingBySlug.add(prefixedSlug.toLowerCase());
       const canonicalTarget =
@@ -93,7 +96,7 @@ export async function executeAcrioEcosystemAutoFix(
         (item.brand === "CLASSIC_EDGE_53"
           ? `https://classicedge.in/machines/${item.slug}`
           : `https://classicconcepts.in/shop/p/${item.slug}`);
-      await conv
+      const insRes = await conv
         .execute({
           sql: `INSERT OR IGNORE INTO custom_links (
             id, code, title, target_url, link_type, product_slug, utm_campaign, created_by_name, clicks_count, created_at
@@ -108,8 +111,10 @@ export async function executeAcrioEcosystemAutoFix(
             nowIso,
           ],
         })
-        .catch(() => {});
-      fixedCount++;
+        .catch(() => null);
+      if (Number(insRes?.rowsAffected ?? 0) > 0) {
+        fixedCount++;
+      }
     }
 
     await invalidateWhatsAppCacheTags(["cc-products", "ce53-machines"]);

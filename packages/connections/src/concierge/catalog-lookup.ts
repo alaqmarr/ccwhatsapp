@@ -724,6 +724,7 @@ export async function executeConciergeCatalogLookup(ctx: {
         explicitCodes: explicitCodesInTurn.length,
         budgetLabel,
         languageMode: convState.languageMode,
+        hidePrices: Boolean(convState.hidePrices),
       });
     }
 

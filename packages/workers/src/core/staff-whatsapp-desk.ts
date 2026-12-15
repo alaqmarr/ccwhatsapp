@@ -364,8 +364,10 @@ export async function handleInternalStaffInbound(params: {
               .catch(() => {});
             socketHub.emit("conversation:assigned", {
               conversationId: targetConvId,
+              toStaffId: claimantId,
               staffId: claimantId,
               staffName: claimantName,
+              customerName: custLabel,
               teamName: "Sales Team",
               escalationLevel: "P0",
             });

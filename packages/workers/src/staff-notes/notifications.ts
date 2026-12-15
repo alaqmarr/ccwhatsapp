@@ -318,13 +318,6 @@ export async function notifyCallbackRequest(params: {
       })
       .catch(() => {});
 
-    socketHub.emit("callback:new", {
-      conversationId: params.conversationId,
-      requestId: params.requestId,
-      assignedStaffId: targetStaff.id,
-      assignedStaffName: targetStaff.name,
-    });
-
     if (params.onlyAssignIfUnset) {
       return { assignedStaffId: targetStaff.id, assignedStaffName: targetStaff.name };
     }
