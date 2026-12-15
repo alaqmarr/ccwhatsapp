@@ -32,41 +32,108 @@ read_repo_env_value() {
   ' "$SCRIPT_DIR" "$target_key"
 }
 
+parse_pg_uri_json() {
+  node -e '
+    const raw = process.argv[1] || "";
+    const safeDecode = (s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    };
+    const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/:/g, "\\:");
+    let host = "";
+    let port = "5432";
+    let db = "postgres";
+    let user = "postgres";
+    let pass = "";
+    let ssl = "";
+    let sockHost = "";
+    let parsed = false;
+
+    try {
+      const u = new URL(raw);
+      host = u.hostname || "";
+      port = u.port || "5432";
+      db = safeDecode((u.pathname || "/postgres").replace(/^\/+/, "") || "postgres");
+      user = safeDecode(u.username || "postgres");
+      pass = safeDecode(u.password || "");
+      ssl = u.searchParams.get("sslmode") || "";
+      sockHost = u.searchParams.get("host") || "";
+      parsed = Boolean(host || sockHost);
+    } catch {
+      const m = raw.match(/^postgres(?:ql)?:\/\/([^:\/?#]+)(?::(.*))?@([^\/@?#]*)\/([^?#]+)(?:\?(.*))?$/i);
+      if (m) {
+        user = safeDecode(m[1] || "postgres");
+        pass = safeDecode(m[2] || "");
+        const hp = m[3] || "";
+        const lastColon = hp.lastIndexOf(":");
+        if (lastColon > 0 && /^\d+$/.test(hp.slice(lastColon + 1))) {
+          host = hp.slice(0, lastColon);
+          port = hp.slice(lastColon + 1);
+        } else {
+          host = hp;
+        }
+        db = safeDecode(m[4] || "postgres");
+        const qs = m[5] || "";
+        for (const pair of qs.split("&")) {
+          const eq = pair.indexOf("=");
+          if (eq <= 0) continue;
+          const k = safeDecode(pair.slice(0, eq));
+          const v = safeDecode(pair.slice(eq + 1));
+          if (k === "sslmode") ssl = v;
+          if (k === "host") sockHost = v;
+        }
+        parsed = Boolean(host || sockHost);
+      }
+    }
+
+    if (!parsed) process.exit(2);
+    const effectiveHost = sockHost || host || "127.0.0.1";
+    const lines = [
+      `${esc(effectiveHost)}:${port}:${esc(db)}:${esc(user)}:${esc(pass)}`,
+      `*:${port}:${esc(db)}:${esc(user)}:${esc(pass)}`,
+    ];
+    console.log(JSON.stringify({
+      host: effectiveHost,
+      port,
+      db,
+      user,
+      ssl,
+      pgpass: lines.join("\n"),
+    }));
+  ' "$1" 2>/dev/null || true
+}
+
 run_pg_tool_safe() {
   local tool="$1"
   local pg_url="$2"
   shift 2
   local meta
-  meta="$(node -e '
-    const u = new URL(process.argv[1]);
-    const host = u.hostname || "127.0.0.1";
-    const port = u.port || "5432";
-    const db = (u.pathname || "/postgres").replace(/^\/+/, "") || "postgres";
-    const user = decodeURIComponent(u.username || "postgres");
-    const pass = decodeURIComponent(u.password || "");
-    const ssl = u.searchParams.get("sslmode") || "";
-    const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/:/g, "\\:");
-    console.log(JSON.stringify({ host, port, db, user, ssl, pgpass: `${esc(host)}:${port}:${esc(db)}:${esc(user)}:${esc(pass)}` }));
-  ' "$pg_url" 2>/dev/null || true)"
-  [ -n "$meta" ] || return 1
-  local pg_host pg_port pg_db pg_user pg_ssl tmp_pgpass rc
-  pg_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
-  pg_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
-  pg_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
-  pg_user="$(node -e 'console.log(JSON.parse(process.argv[1]).user)' "$meta")"
-  pg_ssl="$(node -e 'console.log(JSON.parse(process.argv[1]).ssl)' "$meta")"
-  tmp_pgpass="$(mktemp)"
-  chmod 600 "$tmp_pgpass"
-  node -e 'process.stdout.write(JSON.parse(process.argv[1]).pgpass + "\n")' "$meta" > "$tmp_pgpass"
-  if [ -n "$pg_ssl" ]; then
-    PGPASSFILE="$tmp_pgpass" PGSSLMODE="$pg_ssl" "$tool" -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" "$@"
-    rc=$?
-  else
-    PGPASSFILE="$tmp_pgpass" "$tool" -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" "$@"
-    rc=$?
+  meta="$(parse_pg_uri_json "$pg_url")"
+  if [ -n "$meta" ]; then
+    local pg_host pg_port pg_db pg_user pg_ssl tmp_pgpass rc
+    pg_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
+    pg_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
+    pg_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
+    pg_user="$(node -e 'console.log(JSON.parse(process.argv[1]).user)' "$meta")"
+    pg_ssl="$(node -e 'console.log(JSON.parse(process.argv[1]).ssl)' "$meta")"
+    tmp_pgpass="$(mktemp)"
+    chmod 600 "$tmp_pgpass"
+    node -e 'process.stdout.write(JSON.parse(process.argv[1]).pgpass + "\n")' "$meta" > "$tmp_pgpass"
+    rc=0
+    if [ -n "$pg_ssl" ]; then
+      PGPASSFILE="$tmp_pgpass" PGSSLMODE="$pg_ssl" "$tool" -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" "$@" || rc=$?
+    else
+      PGPASSFILE="$tmp_pgpass" "$tool" -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" "$@" || rc=$?
+    fi
+    rm -f "$tmp_pgpass"
+    if [ "$rc" -eq 0 ]; then
+      return 0
+    fi
   fi
-  rm -f "$tmp_pgpass"
-  return "$rc"
+  PGDATABASE="$pg_url" "$tool" "$@"
 }
 
 echo "=========================================================="
@@ -135,12 +202,13 @@ if [ -z "$REDIS_URL_VAL" ]; then
 fi
 if command -v redis-cli >/dev/null 2>&1; then
   REDIS_META="$(node -e '
+    const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
     const u = new URL(process.argv[1]);
     const host = u.hostname || "127.0.0.1";
     const port = u.port || "6379";
     const dbMatch = (u.pathname || "/1").match(/(\d+)/);
     const db = dbMatch ? dbMatch[1] : "1";
-    const pass = decodeURIComponent(u.password || "");
+    const pass = safeDecode(u.password || "");
     console.log(JSON.stringify({ host, port, db, pass }));
   ' "$REDIS_URL_VAL" 2>/dev/null || true)"
   if [ -n "$REDIS_META" ]; then
