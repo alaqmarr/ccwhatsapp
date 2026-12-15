@@ -56,7 +56,7 @@ export async function GET(
 
   await ensureDatabasesBootstrapped();
   const { id } = await context.params;
-  return handleGetConversationDetail(req, id);
+  return handleGetConversationDetail(req, id, user.id);
 }
 
 export async function POST(

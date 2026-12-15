@@ -367,6 +367,7 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "conversations": []convListItemDTO{}})
 		return
 	}
+	ensureStaffConvStateSchemaPG(ctx, a)
 
 	q := r.URL.Query()
 	statusFilter := firstNonEmptyStr(q.Get("status"), "ALL")
@@ -428,6 +429,7 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	if len(whereParts) > 0 {
 		whereSQL = "WHERE " + strings.Join(whereParts, " AND ")
 	}
+	userPh := addArg(user.ID)
 	sqlLimit := limit
 	if mineOnly || staffFilter != "ALL" || audienceTabFilter != "" {
 		sqlLimit = limit * 4
@@ -445,19 +447,22 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		       c.assigned_team_id, c.assigned_team_name,
 		       COALESCE(c.escalation_level, 'P0'), c.waiting_since,
 		       c.last_response_seconds, c.escalated_at,
-		       COALESCE(c.unread_count, 0),
+		       COALESCE(scs.unread_count, c.unread_count, 0),
 		       COALESCE(c.last_message_preview, ''), COALESCE(c.last_message_at, ''),
 		       c.last_message_direction, c.last_message_status,
 		       c.window_expires_at, c.resolution_summary, c.resolved_by_name,
-		       c.tags_json, c.pinned_at, c.collaborators_json
+		       c.tags_json, scs.pinned_at, c.collaborators_json
 		FROM conversations.conversations c
+		LEFT JOIN conversations.staff_conversation_states scs
+		  ON scs.conversation_id = c.id AND scs.user_id = %s
 		%s
 		ORDER BY
-		  CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
-		  c.pinned_at DESC NULLS LAST,
+		  CASE WHEN scs.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+		  scs.pinned_at DESC NULLS LAST,
+		  CASE WHEN COALESCE(scs.unread_count, c.unread_count, 0) > 0 THEN 0 ELSE 1 END,
 		  c.last_message_at DESC
 		LIMIT %s
-	`, whereSQL, limitPh)
+	`, userPh, whereSQL, limitPh)
 
 	rows, err := a.Pool.Query(ctx, querySQL, args...)
 	if err != nil {
@@ -999,6 +1004,7 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 			    window_expires_at = $10
 			WHERE id = $11
 		`, resetInt, resetInt, resetInt, resetInt, resetInt, humanInt, nowISO, preview, nowISO, windowExp, convID)
+		incrementStaffConvUnreadPG(ctx, a, convID, nowISO)
 	} else {
 		_, _ = a.Pool.Exec(ctx, `
 			UPDATE conversations.conversations

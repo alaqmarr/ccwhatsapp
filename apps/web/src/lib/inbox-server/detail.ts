@@ -7,6 +7,7 @@ import {
   parseConversationCollaborators,
 } from "@cc/database";
 import { listCustomAdminLinks, rememberWhatsAppCache } from "@cc/storage";
+import { upsertStaffConvRead } from "@/lib/api/conversation-detail/staff-conv-state";
 import { extractQuotedMediaFromMessageRow } from "@/lib/api/conversation-detail/shared";
 import type {
   AcrioCopilot,
@@ -19,19 +20,40 @@ import type {
 
 export async function getConversationDetailServer(
   conversationId: string,
-  markRead = true
+  markRead = true,
+  viewerUserId?: string
 ): Promise<ConversationDetailBundle | null> {
   const conv = getRawLibSqlClient("conversations");
   const crm = getRawLibSqlClient("crm_orders");
 
-  const convRes = await conv.execute({
-    sql: `SELECT * FROM conversations WHERE id = ? LIMIT 1`,
-    args: [conversationId],
-  });
+  const convRes = await conv.execute(
+    viewerUserId
+      ? {
+          sql: `SELECT c.*,
+                       COALESCE(scs.unread_count, c.unread_count, 0) AS eff_unread_count,
+                       scs.pinned_at AS eff_pinned_at
+                FROM conversations c
+                LEFT JOIN staff_conversation_states scs
+                  ON scs.conversation_id = c.id AND scs.user_id = ?
+                WHERE c.id = ?
+                LIMIT 1`,
+          args: [viewerUserId, conversationId],
+        }
+      : {
+          sql: `SELECT c.*,
+                       COALESCE(c.unread_count, 0) AS eff_unread_count,
+                       NULL AS eff_pinned_at
+                FROM conversations c
+                WHERE c.id = ?
+                LIMIT 1`,
+          args: [conversationId],
+        }
+  );
   if (!convRes.rows[0]) return null;
 
   const cRow = convRes.rows[0] as Record<string, unknown>;
   const customerPhone = String(cRow.customer_phone);
+  const effectiveUnread = Number(cRow.eff_unread_count ?? cRow.unread_count ?? 0);
 
   const [
     msgRes,
@@ -77,11 +99,13 @@ export async function getConversationDetailServer(
       300,
       () => fetchWebsiteEnquiriesForCustomer(customerPhone)
     ),
-    markRead && Number(cRow.unread_count ?? 0) > 0
-      ? conv.execute({
-          sql: `UPDATE conversations SET unread_count = 0 WHERE id = ?`,
-          args: [conversationId],
-        })
+    markRead && effectiveUnread > 0 && viewerUserId
+      ? upsertStaffConvRead(
+          conv,
+          viewerUserId,
+          conversationId,
+          new Date().toISOString()
+        )
       : Promise.resolve(null),
   ]);
 
@@ -297,7 +321,7 @@ export async function getConversationDetailServer(
       resolutionSummary: cRow.resolution_summary ? String(cRow.resolution_summary) : null,
       resolvedByName: cRow.resolved_by_name ? String(cRow.resolved_by_name) : null,
       windowExpiresAt: cRow.window_expires_at ? String(cRow.window_expires_at) : null,
-      pinnedAt: cRow.pinned_at ? String(cRow.pinned_at) : null,
+      pinnedAt: cRow.eff_pinned_at ? String(cRow.eff_pinned_at) : null,
       collaborators: parseConversationCollaborators(cRow.collaborators_json),
     },
     messages,

@@ -170,10 +170,15 @@ function toTimestampMs(iso: string | null | undefined): number {
 }
 
 /**
- * Sorts chats cleanly by Pinned first, then strictly newest-first by message date and time.
+ * Sorts chats in 3 clear tiers:
+ * 1) Pinned chats (newest pinnedAt first)
+ * 2) Unread chats (newest lastMessageAt first)
+ * 3) Read / answered chats (newest lastMessageAt first)
  */
 export function sortConversationsByPinnedAndDate<
-  T extends Pick<FilterableConversationSummary, "pinnedAt" | "lastMessageAt">,
+  T extends Pick<FilterableConversationSummary, "pinnedAt" | "lastMessageAt"> & {
+    unreadCount?: number;
+  },
 >(threads: ReadonlyArray<T>): T[] {
   return [...threads].sort((a, b) => {
     const aPinned = a.pinnedAt ? toTimestampMs(a.pinnedAt) : 0;
@@ -182,6 +187,11 @@ export function sortConversationsByPinnedAndDate<
       if (aPinned > 0 && bPinned === 0) return -1;
       if (bPinned > 0 && aPinned === 0) return 1;
       return bPinned - aPinned;
+    }
+    const aUnread = Number(a.unreadCount ?? 0) > 0;
+    const bUnread = Number(b.unreadCount ?? 0) > 0;
+    if (aUnread !== bUnread) {
+      return aUnread ? -1 : 1;
     }
     return toTimestampMs(b.lastMessageAt) - toTimestampMs(a.lastMessageAt);
   });

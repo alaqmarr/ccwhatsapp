@@ -23,7 +23,6 @@ type cachedBadgeCounts struct {
 }
 
 type globalBadgeCounts struct {
-	adminUnreadChats int64
 	newEnquiries     int64
 	newJustdialLeads int64
 	adminFailedMsgs  int64
@@ -62,11 +61,10 @@ func getGlobalBadgeCountsPG(ctx context.Context, a *runtime.App) globalBadgeCoun
 		var out globalBadgeCounts
 		_ = a.Pool.QueryRow(bgCtx, `
 			SELECT
-				(SELECT COUNT(*) FROM conversations.conversations WHERE status != 'RESOLVED' AND COALESCE(unread_count, 0) > 0),
 				(SELECT COUNT(*) FROM crm_orders.ecosystem_enquiries WHERE status = 'New'),
 				(SELECT COUNT(*) FROM crm_orders.justdial_leads WHERE status = 'New'),
 				(SELECT COUNT(*) FROM conversations.messages WHERE direction = 'OUTBOUND' AND delivery_status = 'FAILED' AND created_at >= $1)
-		`, failedCutoff).Scan(&out.adminUnreadChats, &out.newEnquiries, &out.newJustdialLeads, &out.adminFailedMsgs)
+		`, failedCutoff).Scan(&out.newEnquiries, &out.newJustdialLeads, &out.adminFailedMsgs)
 		globalBadgeCountsCache.Set(gKey, out, badgesCacheTTL)
 		return out, nil
 	})
@@ -130,30 +128,43 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 		failedCutoff := nowInner.UTC().Add(-30 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 		glob := getGlobalBadgeCountsPG(bgCtx, a)
 
+		ensureStaffConvStateSchemaPG(r.Context(), a)
 		var out cachedBadgeCounts
 		out.newEnquiries = glob.newEnquiries
 		out.newJustdialLeads = glob.newJustdialLeads
 
 		if isLeadOrAdmin {
-			out.unreadChats = glob.adminUnreadChats
 			out.failedMessages = glob.adminFailedMsgs
 			_ = a.Pool.QueryRow(bgCtx, `
 				SELECT
+					(SELECT COUNT(*)
+					 FROM conversations.conversations c
+					 LEFT JOIN conversations.staff_conversation_states scs
+					   ON scs.conversation_id = c.id AND scs.user_id = $1
+					 WHERE c.status != 'RESOLVED' AND COALESCE(scs.unread_count, c.unread_count, 0) > 0),
 					(SELECT COUNT(*) FROM conversations.staff_tasks WHERE assigned_staff_id = $1 AND status = 'PENDING' AND due_at IS NOT NULL AND due_at <= $2),
 					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = ''))
-			`, user.ID, endOfTodayISO).Scan(&out.dueTasks, &out.pendingCalls)
+			`, user.ID, endOfTodayISO).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls)
 		} else if canSeeAllChats {
 			out.failedMessages = glob.adminFailedMsgs
 			_ = a.Pool.QueryRow(bgCtx, `
 				SELECT
-					(SELECT COUNT(*) FROM conversations.conversations WHERE status != 'RESOLVED' AND COALESCE(unread_count, 0) > 0 AND (assigned_staff_id = $1 OR assigned_staff_id = 'ACRIO' OR assigned_staff_id IS NULL OR assigned_staff_id = '')),
+					(SELECT COUNT(*)
+					 FROM conversations.conversations c
+					 LEFT JOIN conversations.staff_conversation_states scs
+					   ON scs.conversation_id = c.id AND scs.user_id = $1
+					 WHERE c.status != 'RESOLVED' AND COALESCE(scs.unread_count, c.unread_count, 0) > 0 AND (c.assigned_staff_id = $1 OR c.assigned_staff_id = 'ACRIO' OR c.assigned_staff_id IS NULL OR c.assigned_staff_id = '')),
 					(SELECT COUNT(*) FROM conversations.staff_tasks WHERE assigned_staff_id = $1 AND status = 'PENDING' AND due_at IS NOT NULL AND due_at <= $2),
 					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = ''))
 			`, user.ID, endOfTodayISO).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls)
 		} else {
 			_ = a.Pool.QueryRow(bgCtx, `
 				SELECT
-					(SELECT COUNT(*) FROM conversations.conversations WHERE status != 'RESOLVED' AND COALESCE(unread_count, 0) > 0 AND (assigned_staff_id = $1 OR assigned_staff_id = 'ACRIO' OR assigned_staff_id IS NULL OR assigned_staff_id = '')),
+					(SELECT COUNT(*)
+					 FROM conversations.conversations c
+					 LEFT JOIN conversations.staff_conversation_states scs
+					   ON scs.conversation_id = c.id AND scs.user_id = $1
+					 WHERE c.status != 'RESOLVED' AND COALESCE(scs.unread_count, c.unread_count, 0) > 0 AND (c.assigned_staff_id = $1 OR c.assigned_staff_id = 'ACRIO' OR c.assigned_staff_id IS NULL OR c.assigned_staff_id = '')),
 					(SELECT COUNT(*) FROM conversations.staff_tasks WHERE assigned_staff_id = $1 AND status = 'PENDING' AND due_at IS NOT NULL AND due_at <= $2),
 					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = '')),
 					(SELECT COUNT(*) FROM conversations.messages m JOIN conversations.conversations c ON c.id = m.conversation_id WHERE m.direction = 'OUTBOUND' AND m.delivery_status = 'FAILED' AND m.created_at >= $3 AND (c.assigned_staff_id = $1 OR c.assigned_staff_id = 'ACRIO' OR c.assigned_staff_id IS NULL OR c.assigned_staff_id = ''))

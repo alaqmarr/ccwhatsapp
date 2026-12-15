@@ -70,7 +70,7 @@ export async function handleGetConversations(
   );
 
   const whereParts: string[] = [];
-  const args: (string | number)[] = [];
+  const args: (string | number)[] = [user.id];
   if (statusFilter !== "ALL") {
     whereParts.push(`c.status = ?`);
     args.push(statusFilter);
@@ -105,12 +105,17 @@ export async function handleGetConversations(
 
   const [res, internalTeamMap] = await Promise.all([
     conv.execute({
-      sql: `SELECT c.*
+      sql: `SELECT c.*,
+                   COALESCE(scs.unread_count, c.unread_count, 0) AS eff_unread_count,
+                   scs.pinned_at AS eff_pinned_at
             FROM conversations c
+            LEFT JOIN staff_conversation_states scs
+              ON scs.conversation_id = c.id AND scs.user_id = ?
             ${whereSql}
             ORDER BY
-              CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
-              c.pinned_at DESC,
+              CASE WHEN scs.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+              scs.pinned_at DESC,
+              CASE WHEN COALESCE(scs.unread_count, c.unread_count, 0) > 0 THEN 0 ELSE 1 END,
               datetime(c.last_message_at) DESC,
               c.last_message_at DESC
             LIMIT ?`,
@@ -172,7 +177,7 @@ export async function handleGetConversations(
           ? Number(r.last_response_seconds)
           : null,
       escalatedAt: r.escalated_at ? String(r.escalated_at) : null,
-      unreadCount: Number(r.unread_count ?? 0),
+      unreadCount: Number(r.eff_unread_count ?? r.unread_count ?? 0),
       lastMessagePreview: String(r.last_message_preview || ""),
       lastMessageAt: String(r.last_message_at),
       lastMessageDirection: resolvedDir,
@@ -181,7 +186,7 @@ export async function handleGetConversations(
       resolutionSummary: r.resolution_summary ? String(r.resolution_summary) : null,
       resolvedByName: r.resolved_by_name ? String(r.resolved_by_name) : null,
       tags: parsedTags,
-      pinnedAt: r.pinned_at ? String(r.pinned_at) : null,
+      pinnedAt: r.eff_pinned_at ? String(r.eff_pinned_at) : null,
       collaborators: parseConversationCollaborators(r.collaborators_json),
       isInternalTeamChat: audience.isInternalTeamChat,
       internalTeamRole: audience.internalTeamRole,

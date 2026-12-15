@@ -767,30 +767,25 @@ func handleConvTogglePinPG(ctx context.Context, a *runtime.App, w http.ResponseW
 		v := ac.NowISO
 		pinnedAt = &v
 	}
-	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET pinned_at = $1 WHERE id = $2`, pinnedAt, ac.ID)
+	upsertStaffConvPinPG(ctx, a, ac.User.ID, ac.ID, pinnedAt, ac.NowISO)
 	invalidateConversationDetailCachePG(a, ac.ID)
 	if a.Hub != nil {
 		a.Hub.Emit("conversation:updated", map[string]any{
 			"conversationId": ac.ID,
 			"pinnedAt":       pinnedAt,
+			"actorUserId":    ac.User.ID,
 		})
 	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "pinnedAt": pinnedAt})
 }
 
 func handleConvSetUnreadPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx, unread bool) {
-	nextUnread := int64(0)
-	if unread {
-		nextUnread = 1
-	}
-	_, _ = a.Pool.Exec(ctx, `
-		UPDATE conversations.conversations
-		SET unread_count = CASE WHEN $1 = 1 THEN CASE WHEN unread_count > 0 THEN unread_count ELSE 1 END ELSE 0 END
-		WHERE id = $2
-	`, nextUnread, ac.ID)
 	var updatedCount int64
-	if a.Pool.QueryRow(ctx, `SELECT COALESCE(unread_count, 0) FROM conversations.conversations WHERE id = $1 LIMIT 1`, ac.ID).Scan(&updatedCount) != nil {
-		updatedCount = nextUnread
+	if unread {
+		updatedCount = upsertStaffConvUnreadPG(ctx, a, ac.User.ID, ac.ID, ac.NowISO)
+	} else {
+		upsertStaffConvReadPG(ctx, a, ac.User.ID, ac.ID, ac.NowISO)
+		updatedCount = 0
 	}
 	invalidateConversationDetailCachePG(a, ac.ID)
 	invalidateDashboardCachePG(a)
@@ -799,6 +794,7 @@ func handleConvSetUnreadPG(ctx context.Context, a *runtime.App, w http.ResponseW
 		a.Hub.Emit("conversation:updated", map[string]any{
 			"conversationId": ac.ID,
 			"unreadCount":    updatedCount,
+			"actorUserId":    ac.User.ID,
 		})
 	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "unreadCount": updatedCount})
@@ -1261,6 +1257,7 @@ func handleConvSendNoteInChatPG(ctx context.Context, a *runtime.App, w http.Resp
 	if len(previewNoteChat) > 140 {
 		previewNoteChat = previewNoteChat[:140]
 	}
+	preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE conversations.conversations
 		SET status = 'ASSIGNED',
@@ -1561,6 +1558,7 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 	if len(previewConfirmed) > 140 {
 		previewConfirmed = previewConfirmed[:140]
 	}
+	preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE conversations.conversations
 		SET status = 'ASSIGNED',

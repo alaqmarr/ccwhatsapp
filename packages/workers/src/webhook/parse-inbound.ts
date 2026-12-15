@@ -398,7 +398,7 @@ export function parseInboundMessageContent(msg: any): {
       .filter(Boolean)
       .join("\n");
   } else if (rawType === "reaction" || Boolean(msg?.reaction)) {
-    textBody = reactionEmoji ? `[Reaction] ${reactionEmoji}` : "[Reaction removed]";
+    textBody = reactionEmoji ? `Reacted ${reactionEmoji} to your message` : "Removed a reaction";
   } else if (rawType === "order" && msg?.order) {
     const items: any[] = Array.isArray(msg.order.product_items)
       ? msg.order.product_items

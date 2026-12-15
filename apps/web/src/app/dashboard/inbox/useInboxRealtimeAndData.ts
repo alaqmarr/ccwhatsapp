@@ -741,6 +741,7 @@ export function useInboxRealtimeAndData({
   useEffect(() => {
     const detach = attachInboxRealtimeQuerySync({
       queryClient,
+      currentUserId: initialData.currentUserId,
       getSelectedId: () => selectedIdRef.current,
       recentLocalMsgIds: recentLocalMsgIdsRef.current,
     });
@@ -750,7 +751,7 @@ export function useInboxRealtimeAndData({
         clearTimeout(threadRefreshTimerRef.current);
       }
     };
-  }, [queryClient]);
+  }, [initialData.currentUserId, queryClient]);
 
   const customerThreads = useMemo(
     () => threads.filter((t) => !t.isInternalTeamChat),

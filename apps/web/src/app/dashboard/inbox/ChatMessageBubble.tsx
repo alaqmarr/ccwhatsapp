@@ -40,11 +40,13 @@ import {
   detectClientNonEnglishHint,
   extractCtaButton,
   extractLocationPin,
+  extractMessageReaction,
   extractQuotedReply,
   isStandaloneMediaPlaceholder,
   isValidEnglishTranslation,
   resolveStaffPhotoForSender,
   type MessageAiTranslationData,
+  type MessageReactionPill,
   type VoiceTranscriptMetadata,
 } from "./inbox-helpers";
 import { VoiceNoteInsightCard } from "./VoiceNoteInsightCard";
@@ -55,6 +57,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: m,
   allMessages,
   messagesById,
+  reactions,
   staffList,
   teamPhotos,
   isHighlighted,
@@ -78,6 +81,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   message: ChatMessage;
   allMessages?: ChatMessage[];
   messagesById?: ReadonlyMap<string, ChatMessage>;
+  reactions?: MessageReactionPill[];
   staffList?: StaffOption[];
   teamPhotos?: TeamMemberPhotoEntry[];
   isHighlighted: boolean;
@@ -106,6 +110,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   const ctaButton = extractCtaButton(m);
   const locationPin = extractLocationPin(m);
   const msgMedia = extractMessageMedia(m);
+  const parsedReaction = extractMessageReaction(m);
+  const hasReactions = Boolean(reactions && reactions.length > 0);
   const savedTranslation =
     aiTranslation ||
     ((m.metadata?.aiTranslation as MessageAiTranslationData | undefined) ?? null);
@@ -162,7 +168,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   return (
     <div
       id={`chat-msg-${m.id}`}
-      className={`group flex ${isOutbound ? "justify-end items-end gap-2" : "justify-start"}`}
+      className={`group flex ${isOutbound ? "justify-end items-end gap-2" : "justify-start"} ${
+        hasReactions ? "mb-3.5" : ""
+      }`}
     >
       <div
         onDoubleClick={() => onStartReplyToMessage(m)}
@@ -687,6 +695,19 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
               </div>
             )}
           </div>
+        ) : parsedReaction ? (
+          <div className="inline-flex items-center gap-1.5 text-[13px] text-[#3b4a54]">
+            {parsedReaction.emoji && (
+              <span className="text-[16px] leading-none">{parsedReaction.emoji}</span>
+            )}
+            <span>
+              {parsedReaction.isRemoval
+                ? "Removed a reaction"
+                : `Reacted ${parsedReaction.emoji} to ${
+                    quotedReply ? "your message" : "an earlier message"
+                  }`}
+            </span>
+          </div>
         ) : (
           <WhatsAppFormattedText
             text={isOutbound ? sanitizeLeakedAiJsonText(m.body) : m.body}
@@ -957,6 +978,34 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       </button>
                     )}
                   </div>
+                )}
+              </div>
+            );
+          })()}
+        {reactions &&
+          reactions.length > 0 &&
+          (() => {
+            const totalReactions = reactions.reduce((sum, r) => sum + r.count, 0);
+            const tooltipText = reactions
+              .map((r) => `${r.senders.join(", ")} reacted ${r.emoji}`)
+              .join(" | ");
+            return (
+              <div
+                title={tooltipText}
+                aria-label={tooltipText}
+                className={`absolute -bottom-3 ${
+                  isOutbound ? "right-2.5" : "left-2.5"
+                } z-10 inline-flex items-center gap-1 rounded-full bg-white border border-black/10 px-2 py-0.5 shadow-sm text-[13px] leading-none text-[#111b21] select-none`}
+              >
+                {reactions.map((r) => (
+                  <span key={r.emoji} className="inline-flex items-center">
+                    {r.emoji}
+                  </span>
+                ))}
+                {totalReactions > 1 && (
+                  <span className="text-[11px] font-medium text-[#54656f] tabular-nums pl-0.5">
+                    {totalReactions}
+                  </span>
                 )}
               </div>
             );

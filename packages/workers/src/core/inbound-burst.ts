@@ -194,7 +194,9 @@ export async function loadPendingInboundBurst(
     const isBarePlaceholder =
       /^\[(?:image|photo|picture|sticker|document|pdf|file|video|audio|voice\s*note|message|media|attachment|unsupported(?:\s+attachment)?|view-once[^[\]]*|edited\s+message[^[\]]*|whatsapp\s+poll|disappearing\s+message|empty\s+whatsapp\s+message|reaction\s+removed)\b[^\]]*\]$/i.test(
         t
-      );
+      ) ||
+      /^Reacted\s+.+\s+to\s+your\s+message$/i.test(t) ||
+      /^Removed\s+a\s+reaction$/i.test(t);
     if (!isBarePlaceholder && textLines[textLines.length - 1] !== t) {
       textLines.push(t);
     }

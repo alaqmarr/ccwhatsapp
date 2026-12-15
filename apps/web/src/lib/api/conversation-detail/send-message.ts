@@ -32,6 +32,7 @@ import {
   resolveOutboundTemplateComponents,
 } from "./outbound-payload";
 import { autoTranscribeMessageInBackground } from "./media-intelligence";
+import { preserveAssignedStaffUnreadBeforeAnswer } from "./staff-conv-state";
 import { resolveQuotedReply, type ConversationActionContext } from "./shared";
 
 export async function handleSendMessage(ctx: ConversationActionContext) {
@@ -410,6 +411,14 @@ export async function handleSendMessage(ctx: ConversationActionContext) {
     }
   }
 
+  await preserveAssignedStaffUnreadBeforeAnswer(
+    conv,
+    id,
+    user.id,
+    cRow.assigned_staff_id ? String(cRow.assigned_staff_id) : null,
+    Number(cRow.unread_count ?? 0),
+    nowIso
+  );
   await conv.batch(
     [
       upgradedWebhookRow

@@ -657,13 +657,15 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 
 func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.Request, id string) {
 	ctx := r.Context()
-	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Conversation not found."})
 		return
 	}
+	ensureStaffConvStateSchemaPG(ctx, a)
 
 	q := r.URL.Query()
 	modeParam := q.Get("mode")
@@ -726,16 +728,18 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 		unreadCount                                                    int64
 	)
 	err := a.Pool.QueryRow(ctx, `
-		SELECT id, customer_phone, customer_name, COALESCE(status, 'OPEN'), COALESCE(priority, 'NORMAL'),
-		       COALESCE(smart_category, 'General Enquiry'),
-		       assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
-		       COALESCE(escalation_level, 'P0'), waiting_since, last_response_seconds, escalated_at,
-		       resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
-		       COALESCE(unread_count, 0), pinned_at
-		FROM conversations.conversations
-		WHERE id = $1
+		SELECT c.id, c.customer_phone, c.customer_name, COALESCE(c.status, 'OPEN'), COALESCE(c.priority, 'NORMAL'),
+		       COALESCE(c.smart_category, 'General Enquiry'),
+		       c.assigned_staff_id, c.assigned_staff_name, c.assigned_team_id, c.assigned_team_name,
+		       COALESCE(c.escalation_level, 'P0'), c.waiting_since, c.last_response_seconds, c.escalated_at,
+		       c.resolution_summary, c.resolved_by_name, c.window_expires_at, c.collaborators_json,
+		       COALESCE(scs.unread_count, c.unread_count, 0), scs.pinned_at
+		FROM conversations.conversations c
+		LEFT JOIN conversations.staff_conversation_states scs
+		  ON scs.conversation_id = c.id AND scs.user_id = $2
+		WHERE c.id = $1
 		LIMIT 1
-	`, id).Scan(
+	`, id, user.ID).Scan(
 		&cID, &custPhone, &custName, &status, &priority, &smartCat,
 		&asgStaffID, &asgStaffName, &asgTeamID, &asgTeamName,
 		&escLevel, &waitingSince, &lastRespSecs, &escalatedAt,
@@ -774,6 +778,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 			escLevel, waitingSince, lastRespSecs, escalatedAt,
 			resSummary, resByName, winExpiresAt, collabsJSON,
 			pinnedAt,
+			user.ID,
 			includeDrawer, true,
 		)
 		if errCode != 0 {
@@ -784,7 +789,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 		return
 	}
 
-	cKey := fmt.Sprintf("convdetail:%s%s|d=%v", poolCacheKeyPrefix(a), id, includeDrawer)
+	cKey := fmt.Sprintf("convdetail:%s%s|u=%s|d=%v", poolCacheKeyPrefix(a), id, user.ID, includeDrawer)
 	var (
 		failCode int
 		failMsg  string
@@ -797,6 +802,7 @@ func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.
 			escLevel, waitingSince, lastRespSecs, escalatedAt,
 			resSummary, resByName, winExpiresAt, collabsJSON,
 			pinnedAt,
+			user.ID,
 			includeDrawer, false,
 		)
 		if errCode != 0 {
@@ -820,12 +826,14 @@ func loadConversationDetailBundlePG(
 	a *runtime.App,
 	r *http.Request,
 	id string,
+	viewerUserID string,
 	includeDrawer bool,
 	shouldClearUnread bool,
 ) (map[string]any, int, string) {
 	if a == nil || a.Pool == nil {
 		return nil, http.StatusNotFound, "Conversation not found."
 	}
+	ensureStaffConvStateSchemaPG(ctx, a)
 	var (
 		cID, custPhone, custName, status, priority, smartCat, escLevel string
 		asgStaffID, asgStaffName, asgTeamID, asgTeamName               *string
@@ -835,16 +843,18 @@ func loadConversationDetailBundlePG(
 		unreadCount                                                    int64
 	)
 	err := a.Pool.QueryRow(ctx, `
-		SELECT id, customer_phone, customer_name, COALESCE(status, 'OPEN'), COALESCE(priority, 'NORMAL'),
-		       COALESCE(smart_category, 'General Enquiry'),
-		       assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
-		       COALESCE(escalation_level, 'P0'), waiting_since, last_response_seconds, escalated_at,
-		       resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
-		       COALESCE(unread_count, 0), pinned_at
-		FROM conversations.conversations
-		WHERE id = $1
+		SELECT c.id, c.customer_phone, c.customer_name, COALESCE(c.status, 'OPEN'), COALESCE(c.priority, 'NORMAL'),
+		       COALESCE(c.smart_category, 'General Enquiry'),
+		       c.assigned_staff_id, c.assigned_staff_name, c.assigned_team_id, c.assigned_team_name,
+		       COALESCE(c.escalation_level, 'P0'), c.waiting_since, c.last_response_seconds, c.escalated_at,
+		       c.resolution_summary, c.resolved_by_name, c.window_expires_at, c.collaborators_json,
+		       COALESCE(scs.unread_count, c.unread_count, 0), scs.pinned_at
+		FROM conversations.conversations c
+		LEFT JOIN conversations.staff_conversation_states scs
+		  ON scs.conversation_id = c.id AND scs.user_id = $2
+		WHERE c.id = $1
 		LIMIT 1
-	`, id).Scan(
+	`, id, viewerUserID).Scan(
 		&cID, &custPhone, &custName, &status, &priority, &smartCat,
 		&asgStaffID, &asgStaffName, &asgTeamID, &asgTeamName,
 		&escLevel, &waitingSince, &lastRespSecs, &escalatedAt,
@@ -861,6 +871,7 @@ func loadConversationDetailBundlePG(
 		escLevel, waitingSince, lastRespSecs, escalatedAt,
 		resSummary, resByName, winExpiresAt, collabsJSON,
 		pinnedAt,
+		viewerUserID,
 		includeDrawer, shouldClearUnread && unreadCount > 0,
 	)
 }
@@ -875,6 +886,7 @@ func loadConversationDetailBundleByRowPG(
 	waitingSince *string,
 	lastRespSecs *int64,
 	escalatedAt, resSummary, resByName, winExpiresAt, collabsJSON, pinnedAt *string,
+	viewerUserID string,
 	includeDrawer bool,
 	shouldClearUnread bool,
 ) (map[string]any, int, string) {
@@ -979,9 +991,17 @@ func loadConversationDetailBundleByRowPG(
 		return nil
 	})
 
-	if shouldClearUnread {
+	if shouldClearUnread && strings.TrimSpace(viewerUserID) != "" {
 		g.Go(func() error {
-			_, _ = a.Pool.Exec(gCtx, `UPDATE conversations.conversations SET unread_count = 0 WHERE id = $1`, id)
+			nowReadISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+			upsertStaffConvReadPG(gCtx, a, viewerUserID, id, nowReadISO)
+			if a.Hub != nil {
+				a.Hub.Emit("conversation:updated", map[string]any{
+					"conversationId": id,
+					"unreadCount":    0,
+					"actorUserId":    viewerUserID,
+				})
+			}
 			return nil
 		})
 	}

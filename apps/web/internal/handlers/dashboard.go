@@ -429,6 +429,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 	var (
 		teamSnap         dashboardTeamSnapshot
+		userUnreadByConv map[string]int64
 		notifications    []StaffNotificationDTO
 		unreadNotifCount int64
 		myTasks          []map[string]any
@@ -440,6 +441,14 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 	g.Go(func() error {
 		teamSnap = loadDashboardTeamSnapshotPG(gCtx, a, todayStartISO, cutoff7, cutoff30)
+		return nil
+	})
+
+	g.Go(func() error {
+		m := loadUserConvUnreadMapPG(gCtx, a, user.ID)
+		dataMu.Lock()
+		userUnreadByConv = m
+		dataMu.Unlock()
 		return nil
 	})
 
@@ -726,7 +735,11 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		} else if waitSecs != nil {
 			waitingForHuman++
 		}
-		unreadTotal += r.unreadCount
+		effUnread := r.unreadCount
+		if uVal, hasUserState := userUnreadByConv[r.id]; hasUserState {
+			effUnread = uVal
+		}
+		unreadTotal += effUnread
 
 		preview := r.lastMsgPreview
 		if len([]rune(preview)) > 140 {
@@ -739,7 +752,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			owner:          owner,
 			category:       firstNonEmptyStr(r.smartCategory, "General Enquiry"),
 			isAcrio:        isAcrio,
-			unread:         r.unreadCount,
+			unread:         effUnread,
 			payload: map[string]any{
 				"id":             r.id,
 				"customerName":   firstNonEmptyStr(r.customerName, r.customerPhone),
@@ -752,7 +765,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 				"isAcrio":        isAcrio,
 				"waitingSince":   r.waitingSince,
 				"waitingSeconds": waitSecs,
-				"unread":         r.unreadCount,
+				"unread":         effUnread,
 				"lastMessage":    preview,
 				"lastMessageAt":  r.lastMsgAt,
 				"hasCallback":    hasCb,
@@ -873,6 +886,10 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 		ownerID := r.assignedStaffID
 		isAcrio := ownerID == "" || ownerID == "ACRIO"
+		effUnread := r.unreadCount
+		if uVal, hasUserState := userUnreadByConv[r.id]; hasUserState {
+			effUnread = uVal
+		}
 		recentChatsOut = append(recentChatsOut, map[string]any{
 			"id":             r.id,
 			"customerName":   firstNonEmptyStr(r.customerName, r.customerPhone),
@@ -884,7 +901,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			"isMine":         ownerID == user.ID,
 			"isAcrio":        isAcrio,
 			"waitingSeconds": waitSecs,
-			"unread":         r.unreadCount,
+			"unread":         effUnread,
 			"lastMessage":    preview,
 			"lastMessageAt":  r.lastMsgAt,
 			"hasCallback":    callbackConvIDs[r.id],

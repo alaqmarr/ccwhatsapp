@@ -220,7 +220,9 @@ export function stripBurstMediaPlaceholders(rawText: string): {
     } else if (
       /^\[(?:message|media|attachment|unsupported|view-once|edited\s+message|whatsapp\s+poll|disappearing\s+message|empty\s+whatsapp\s+message|reaction\s+removed)\b[^\]]*\]$/i.test(
         line
-      )
+      ) ||
+      /^Reacted\s+.+\s+to\s+your\s+message$/i.test(line) ||
+      /^Removed\s+a\s+reaction$/i.test(line)
     ) {
       unreadable++;
     } else {

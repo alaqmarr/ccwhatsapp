@@ -372,6 +372,7 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
+	ensureStaffConvStateSchemaPG(ctx, a)
 
 	q := r.URL.Query()
 	requestedChatID := strings.TrimSpace(q.Get("chat"))
@@ -402,11 +403,11 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		c.assigned_team_id, c.assigned_team_name,
 		COALESCE(c.escalation_level, 'P0'), c.waiting_since,
 		c.last_response_seconds, c.escalated_at,
-		COALESCE(c.unread_count, 0),
+		COALESCE(scs.unread_count, c.unread_count, 0),
 		COALESCE(c.last_message_preview, ''), COALESCE(c.last_message_at, ''),
 		c.last_message_direction, c.last_message_status,
 		c.window_expires_at, c.resolution_summary, c.resolved_by_name,
-		c.tags_json, c.pinned_at, c.collaborators_json
+		c.tags_json, scs.pinned_at, c.collaborators_json
 	`
 
 	scanConvRow := func(scan func(dest ...any) error) (rawBootstrapConv, bool) {
@@ -436,12 +437,15 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT `+convSelectCols+`
 			FROM conversations.conversations c
+			LEFT JOIN conversations.staff_conversation_states scs
+			  ON scs.conversation_id = c.id AND scs.user_id = $1
 			ORDER BY
-			  CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
-			  c.pinned_at DESC NULLS LAST,
+			  CASE WHEN scs.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+			  scs.pinned_at DESC NULLS LAST,
+			  CASE WHEN COALESCE(scs.unread_count, c.unread_count, 0) > 0 THEN 0 ELSE 1 END,
 			  c.last_message_at DESC
 			LIMIT 80
-		`)
+		`, user.ID)
 		if err != nil {
 			threadsQueryErr = err
 			return err
@@ -457,7 +461,14 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 			}
 		}
 		if !hasRequested && requestedChatID != "" {
-			rRow := a.Pool.QueryRow(gCtx, `SELECT `+convSelectCols+` FROM conversations.conversations c WHERE c.id = $1 LIMIT 1`, requestedChatID)
+			rRow := a.Pool.QueryRow(gCtx, `
+				SELECT `+convSelectCols+`
+				FROM conversations.conversations c
+				LEFT JOIN conversations.staff_conversation_states scs
+				  ON scs.conversation_id = c.id AND scs.user_id = $2
+				WHERE c.id = $1
+				LIMIT 1
+			`, requestedChatID, user.ID)
 			if entry, ok := scanConvRow(rRow.Scan); ok {
 				rawThreads = append(rawThreads, entry)
 			}
@@ -731,7 +742,7 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 
 	var initialDetail any
 	if preferredID != nil && *preferredID != "" && *preferredID != "__MY_LEADS__" {
-		bundle, errCode, _ := loadConversationDetailBundlePG(ctx, a, r, *preferredID, true, explicitlyRequested)
+		bundle, errCode, _ := loadConversationDetailBundlePG(ctx, a, r, *preferredID, user.ID, true, explicitlyRequested)
 		if errCode == 0 && bundle != nil {
 			initialDetail = bundle
 		}

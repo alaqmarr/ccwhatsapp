@@ -309,6 +309,7 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 				    waiting_since = COALESCE(waiting_since, $5)
 				WHERE id = $6
 			`, custName, aiEval.Priority, aiEval.SmartCategory, preview, nowISO, exConvID)
+			incrementStaffConvUnreadPG(ctx, a, exConvID, nowISO)
 		} else {
 			newCID := randomHexID("conv_", 4)
 			convID = &newCID

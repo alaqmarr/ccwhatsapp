@@ -225,6 +225,13 @@ export async function handleCreateOrSendConversation(
         convId,
       ],
     });
+    await conv.execute({
+      sql: `UPDATE staff_conversation_states
+            SET unread_count = unread_count + 1,
+                updated_at = ?
+            WHERE conversation_id = ?`,
+      args: [nowIso, convId],
+    });
   } else {
     await conv.execute({
       sql: `UPDATE conversations

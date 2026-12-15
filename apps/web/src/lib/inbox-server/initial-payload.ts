@@ -85,16 +85,22 @@ export async function getInitialInboxPayload(params: {
     internalTeamMap,
     brandTeamInfo,
   ] = await Promise.all([
-      conv.execute(
-        `SELECT c.*
-         FROM conversations c
-         ORDER BY
-           CASE WHEN c.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
-           c.pinned_at DESC,
-           datetime(c.last_message_at) DESC,
-           c.last_message_at DESC
-         LIMIT 80`
-      ),
+      conv.execute({
+        sql: `SELECT c.*,
+                     COALESCE(scs.unread_count, c.unread_count, 0) AS eff_unread_count,
+                     scs.pinned_at AS eff_pinned_at
+              FROM conversations c
+              LEFT JOIN staff_conversation_states scs
+                ON scs.conversation_id = c.id AND scs.user_id = ?
+              ORDER BY
+                CASE WHEN scs.pinned_at IS NOT NULL THEN 0 ELSE 1 END,
+                scs.pinned_at DESC,
+                CASE WHEN COALESCE(scs.unread_count, c.unread_count, 0) > 0 THEN 0 ELSE 1 END,
+                datetime(c.last_message_at) DESC,
+                c.last_message_at DESC
+              LIMIT 80`,
+        args: [params.userId],
+      }),
       conv.execute(`SELECT * FROM teams ORDER BY priority_rank ASC, name ASC`),
       auth.execute(
         `SELECT id, name, email, whatsapp_number, role, department, COALESCE(assignments_enabled, 1) AS assignments_enabled, chat_filter_enabled
@@ -138,8 +144,15 @@ export async function getInitialInboxPayload(params: {
   ) {
     const requestedRes = await conv
       .execute({
-        sql: `SELECT c.* FROM conversations c WHERE c.id = ? LIMIT 1`,
-        args: [params.selectedConversationId],
+        sql: `SELECT c.*,
+                     COALESCE(scs.unread_count, c.unread_count, 0) AS eff_unread_count,
+                     scs.pinned_at AS eff_pinned_at
+              FROM conversations c
+              LEFT JOIN staff_conversation_states scs
+                ON scs.conversation_id = c.id AND scs.user_id = ?
+              WHERE c.id = ?
+              LIMIT 1`,
+        args: [params.userId, params.selectedConversationId],
       })
       .catch(() => null);
     if (requestedRes?.rows[0]) {
@@ -205,7 +218,7 @@ export async function getInitialInboxPayload(params: {
           ? Number(r.last_response_seconds)
           : null,
       escalatedAt: r.escalated_at ? String(r.escalated_at) : null,
-      unreadCount: Number(r.unread_count ?? 0),
+      unreadCount: Number(r.eff_unread_count ?? r.unread_count ?? 0),
       lastMessagePreview: String(r.last_message_preview || ""),
       lastMessageAt: String(r.last_message_at),
       lastMessageDirection: resolvedDir,
@@ -214,7 +227,7 @@ export async function getInitialInboxPayload(params: {
       resolutionSummary: r.resolution_summary ? String(r.resolution_summary) : null,
       resolvedByName: r.resolved_by_name ? String(r.resolved_by_name) : null,
       tags: parsedTags,
-      pinnedAt: r.pinned_at ? String(r.pinned_at) : null,
+      pinnedAt: r.eff_pinned_at ? String(r.eff_pinned_at) : null,
       collaborators: parseConversationCollaborators(r.collaborators_json),
       isInternalTeamChat: audience.isInternalTeamChat,
       internalTeamRole: audience.internalTeamRole,
@@ -338,7 +351,11 @@ export async function getInitialInboxPayload(params: {
   const explicitlyRequestedChat = Boolean(preferredId);
   const initialDetail =
     preferredId && preferredId !== "__MY_LEADS__"
-      ? await getConversationDetailServer(preferredId, explicitlyRequestedChat)
+      ? await getConversationDetailServer(
+          preferredId,
+          explicitlyRequestedChat,
+          params.userId
+        )
       : null;
 
   if (preferredId && preferredId !== "__MY_LEADS__" && explicitlyRequestedChat) {

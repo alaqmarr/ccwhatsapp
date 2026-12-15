@@ -30,7 +30,10 @@ import { ChatMessageBubble } from "./ChatMessageBubble";
 import { ChatPresenceBubble } from "./ChatPresenceBubble";
 import { EmptyChatStarterTemplates } from "./EmptyChatStarterTemplates";
 import type { HeaderPresenceViewer } from "./InboxChatHeader";
-import type { MessageAiTranslationData } from "./inbox-helpers";
+import {
+  groupReactionsForMessages,
+  type MessageAiTranslationData,
+} from "./inbox-helpers";
 import { InternalNoteBubble } from "./InternalNoteBubble";
 
 type TimelineRow =
@@ -189,6 +192,11 @@ export const MessageTimeline = React.memo(function MessageTimeline({
     return map;
   }, [messages]);
 
+  const { reactionsByMessageId, absorbedReactionIds } = useMemo(
+    () => groupReactionsForMessages(messages),
+    [messages]
+  );
+
   const rows = useMemo<TimelineRow[]>(() => {
     const out: TimelineRow[] = [{ key: "top_notice", kind: "top_notice" }];
     if (!hasWhatsAppMessages && !hasOlderMessages) {
@@ -200,7 +208,13 @@ export const MessageTimeline = React.memo(function MessageTimeline({
     let firstUnreadMsgId: string | null = null;
     if (unreadCountOnOpen > 0) {
       const inboundIds = messages
-        .filter((m) => m.direction === "INBOUND" && m.messageType !== "INTERNAL_NOTE" && m.messageType !== "ASSIGNMENT_EVENT")
+        .filter(
+          (m) =>
+            !absorbedReactionIds.has(m.id) &&
+            m.direction === "INBOUND" &&
+            m.messageType !== "INTERNAL_NOTE" &&
+            m.messageType !== "ASSIGNMENT_EVENT"
+        )
         .map((m) => m.id);
       if (inboundIds.length > 0) {
         const startIdx = Math.max(0, inboundIds.length - unreadCountOnOpen);
@@ -210,6 +224,7 @@ export const MessageTimeline = React.memo(function MessageTimeline({
 
     let lastDayKey = "";
     for (const m of messages) {
+      if (absorbedReactionIds.has(m.id)) continue;
       const dayKey = getIstDateKey(m.createdAt);
       if (dayKey && dayKey !== lastDayKey) {
         lastDayKey = dayKey;
@@ -248,6 +263,7 @@ export const MessageTimeline = React.memo(function MessageTimeline({
     }
     return out;
   }, [
+    absorbedReactionIds,
     conversationStatus,
     hasOlderMessages,
     hasWhatsAppMessages,
@@ -272,7 +288,7 @@ export const MessageTimeline = React.memo(function MessageTimeline({
       if (row.kind === "resolved_footer") return 80;
       if (row.kind === "live_presence_bubble") return 76;
       if (row.message.messageType === "ASSIGNMENT_EVENT") return 110;
-      return 96;
+      return reactionsByMessageId.has(row.message.id) ? 114 : 96;
     },
     overscan: 8,
     getItemKey: (idx) => rows[idx]?.key ?? idx,
@@ -593,6 +609,7 @@ export const MessageTimeline = React.memo(function MessageTimeline({
                     message={row.message}
                     allMessages={messages}
                     messagesById={messagesById}
+                    reactions={reactionsByMessageId.get(row.message.id)}
                     staffList={staffList}
                     teamPhotos={teamPhotos}
                     isHighlighted={highlightedMsgId === row.message.id}

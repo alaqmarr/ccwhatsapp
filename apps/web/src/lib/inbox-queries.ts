@@ -363,10 +363,11 @@ export function patchOptimisticMessageInCache(
 
 export function attachInboxRealtimeQuerySync(params: {
   queryClient: QueryClient;
+  currentUserId: string;
   getSelectedId: () => string | null;
   recentLocalMsgIds: Map<string, number>;
 }): () => void {
-  const { queryClient, getSelectedId, recentLocalMsgIds } = params;
+  const { queryClient, currentUserId, getSelectedId, recentLocalMsgIds } = params;
   let threadsTimer: ReturnType<typeof setTimeout> | null = null;
   const detailTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let hasConnectedOnce = false;
@@ -457,6 +458,10 @@ export function attachInboxRealtimeQuerySync(params: {
       !incomingMsgId &&
       !hasUpdatedNotes
     ) {
+      const actorId = payload.actorUserId ? String(payload.actorUserId) : "";
+      if (actorId && currentUserId && actorId !== currentUserId) {
+        return;
+      }
       const nextUnread = Math.max(0, Number(payload.unreadCount));
       queryClient.setQueryData<ConversationSummary[]>(
         inboxKeys.threads,
@@ -476,6 +481,10 @@ export function attachInboxRealtimeQuerySync(params: {
       !incomingMsgId &&
       !hasUpdatedNotes
     ) {
+      const actorId = payload.actorUserId ? String(payload.actorUserId) : "";
+      if (actorId && currentUserId && actorId !== currentUserId) {
+        return;
+      }
       const nextPinnedAt = payload.pinnedAt ? String(payload.pinnedAt) : null;
       queryClient.setQueryData<ConversationSummary[]>(
         inboxKeys.threads,

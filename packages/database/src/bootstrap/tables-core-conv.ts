@@ -153,6 +153,15 @@ export async function createConversationsAndContactsTables(): Promise<void> {
         pinned_at TEXT,
         created_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS staff_conversation_states (
+        user_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        unread_count INTEGER NOT NULL DEFAULT 0,
+        last_read_at TEXT,
+        pinned_at TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, conversation_id)
+      )`,
       `CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY,
         conversation_id TEXT NOT NULL,

@@ -1295,7 +1295,176 @@ export function formatMediaPreviewLabel(
   if (/^\[Attachment\]$/i.test(clean)) {
     return "Sent an attachment";
   }
+  const reactionMatch = clean.match(/^\[Reaction\]\s*(.+)$/i);
+  if (reactionMatch?.[1]) {
+    return `Reacted ${reactionMatch[1].trim()} to your message`;
+  }
+  if (/^\[Reaction removed\]$/i.test(clean)) {
+    return "Removed a reaction";
+  }
+  if (/^Reacted\s+.+\s+to\s+your\s+message$/i.test(clean) || /^Removed\s+a\s+reaction$/i.test(clean)) {
+    return clean;
+  }
   return clean;
+}
+
+export interface MessageReactionPill {
+  emoji: string;
+  count: number;
+  senders: string[];
+}
+
+export interface ParsedMessageReaction {
+  emoji: string;
+  targetMessageId: string | null;
+  targetWaMessageId: string | null;
+  isRemoval: boolean;
+}
+
+export function extractMessageReaction(
+  m: Pick<ChatMessage, "body" | "metadata">
+): ParsedMessageReaction | null {
+  const rawMeta =
+    m.metadata?.reaction && typeof m.metadata.reaction === "object"
+      ? (m.metadata.reaction as Record<string, unknown>)
+      : null;
+  const rawReply =
+    m.metadata?.replyTo && typeof m.metadata.replyTo === "object"
+      ? (m.metadata.replyTo as Record<string, unknown>)
+      : null;
+
+  const targetMessageId = rawReply?.messageId
+    ? String(rawReply.messageId).trim() || null
+    : null;
+  const targetWaMessageId =
+    (rawMeta?.messageId ? String(rawMeta.messageId).trim() : "") ||
+    (rawReply?.waMessageId ? String(rawReply.waMessageId).trim() : "") ||
+    null;
+
+  if (rawMeta) {
+    const emoji = String(rawMeta.emoji || "").trim();
+    return {
+      emoji,
+      targetMessageId,
+      targetWaMessageId,
+      isRemoval: emoji.length === 0,
+    };
+  }
+
+  const trimmed = String(m.body || "").trim();
+  const legacyMatch = trimmed.match(/^\[Reaction\]\s*(.+)$/i);
+  if (legacyMatch?.[1]) {
+    return {
+      emoji: legacyMatch[1].trim(),
+      targetMessageId,
+      targetWaMessageId,
+      isRemoval: false,
+    };
+  }
+  const friendlyMatch = trimmed.match(/^Reacted\s+(.+?)\s+to\s+your\s+message$/i);
+  if (friendlyMatch?.[1]) {
+    return {
+      emoji: friendlyMatch[1].trim(),
+      targetMessageId,
+      targetWaMessageId,
+      isRemoval: false,
+    };
+  }
+  if (/^\[Reaction removed\]$/i.test(trimmed) || /^Removed\s+a\s+reaction$/i.test(trimmed)) {
+    return {
+      emoji: "",
+      targetMessageId,
+      targetWaMessageId,
+      isRemoval: true,
+    };
+  }
+  return null;
+}
+
+/**
+ * Maps WhatsApp emoji reaction rows onto their target messages (like native WhatsApp),
+ * absorbing reaction events that target a message present in the loaded timeline.
+ */
+export function groupReactionsForMessages(
+  messages: ReadonlyArray<ChatMessage>
+): {
+  reactionsByMessageId: Map<string, MessageReactionPill[]>;
+  absorbedReactionIds: Set<string>;
+} {
+  const reactionsByMessageId = new Map<string, MessageReactionPill[]>();
+  const absorbedReactionIds = new Set<string>();
+  if (!messages || messages.length === 0) {
+    return { reactionsByMessageId, absorbedReactionIds };
+  }
+
+  const targetByAnyId = new Map<string, string>();
+  const parsedByMsgId = new Map<string, ParsedMessageReaction>();
+
+  for (const m of messages) {
+    const parsed = extractMessageReaction(m);
+    if (parsed) {
+      parsedByMsgId.set(m.id, parsed);
+      continue;
+    }
+    targetByAnyId.set(m.id, m.id);
+    if (m.waMessageId) {
+      targetByAnyId.set(m.waMessageId, m.id);
+    }
+  }
+
+  const perTargetSender = new Map<string, Map<string, { emoji: string; senderName: string }>>();
+
+  for (const m of messages) {
+    const parsed = parsedByMsgId.get(m.id);
+    if (!parsed) continue;
+
+    const resolvedTargetId =
+      (parsed.targetMessageId && targetByAnyId.get(parsed.targetMessageId)) ||
+      (parsed.targetWaMessageId && targetByAnyId.get(parsed.targetWaMessageId)) ||
+      null;
+
+    if (!resolvedTargetId) {
+      if (parsed.isRemoval) {
+        absorbedReactionIds.add(m.id);
+      }
+      continue;
+    }
+
+    absorbedReactionIds.add(m.id);
+    const senderName = String(m.senderName || "Customer").trim() || "Customer";
+    const senderKey = `${String(m.direction || "INBOUND")}:${senderName.toLowerCase()}`;
+    let senderMap = perTargetSender.get(resolvedTargetId);
+    if (!senderMap) {
+      senderMap = new Map();
+      perTargetSender.set(resolvedTargetId, senderMap);
+    }
+
+    if (parsed.isRemoval) {
+      senderMap.delete(senderKey);
+    } else {
+      senderMap.set(senderKey, { emoji: parsed.emoji, senderName });
+    }
+  }
+
+  for (const [targetId, senderMap] of perTargetSender.entries()) {
+    if (senderMap.size === 0) continue;
+    const byEmoji = new Map<string, string[]>();
+    for (const entry of senderMap.values()) {
+      const list = byEmoji.get(entry.emoji) || [];
+      list.push(entry.senderName);
+      byEmoji.set(entry.emoji, list);
+    }
+    const pills: MessageReactionPill[] = Array.from(byEmoji.entries()).map(
+      ([emoji, senders]) => ({
+        emoji,
+        count: senders.length,
+        senders,
+      })
+    );
+    reactionsByMessageId.set(targetId, pills);
+  }
+
+  return { reactionsByMessageId, absorbedReactionIds };
 }
 
 export type VoiceParticipantRoleMeta = "CLASSIC_CONCEPTS" | "CUSTOMER" | "OTHER";

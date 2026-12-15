@@ -84,6 +84,11 @@ function formatInboundPreviewText(parsed: ReturnType<typeof parseInboundMessageC
       ? `Shared location: ${parsed.locationPin.name}`.slice(0, 140)
       : "Shared a location";
   }
+  if (parsed.rawType === "reaction" || parsed.reactionEmoji !== undefined) {
+    return parsed.reactionEmoji
+      ? `Reacted ${parsed.reactionEmoji} to your message`
+      : "Removed a reaction";
+  }
   return String(parsed.textBody || "").slice(0, 140);
 }
 
@@ -350,6 +355,13 @@ export async function handleInboundMessage(
           msgWindowExp,
           convId,
         ],
+      });
+      await tx.execute({
+        sql: `UPDATE staff_conversation_states
+              SET unread_count = unread_count + 1,
+                  updated_at = ?
+              WHERE conversation_id = ?`,
+        args: [nowIso, convId],
       });
     }
 

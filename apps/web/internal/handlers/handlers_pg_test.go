@@ -1613,15 +1613,52 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			if pRec.Code != http.StatusOK || !strings.Contains(pRec.Body.String(), `"ok":true`) {
 				t.Fatalf("detail POST %s failed: %d %s", payload, pRec.Code, pRec.Body.String())
 			}
+			if payload == `{"action":"pin_chat"}` {
+				devListRec := httptest.NewRecorder()
+				HandleConversationsGET(app, devListRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations?audience=customers", nil), devTok))
+				var devListParsed struct {
+					Conversations []struct {
+						ID       string  `json:"id"`
+						PinnedAt *string `json:"pinnedAt"`
+					} `json:"conversations"`
+				}
+				_ = json.Unmarshal(devListRec.Body.Bytes(), &devListParsed)
+				for _, item := range devListParsed.Conversations {
+					if item.ID == convID && item.PinnedAt != nil {
+						t.Fatalf("expected staff pin_chat not to pin chat for dev user, got %v", *item.PinnedAt)
+					}
+				}
+			}
 			if payload == `{"action":"mark_unread"}` {
 				presRec := httptest.NewRecorder()
 				HandleConversationDetailGET(app, presRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations/"+convID+"?preserveUnread=1", nil), staffTok), convID)
 				if presRec.Code != http.StatusOK {
 					t.Fatalf("expected 200 preserveUnread=1, got %d", presRec.Code)
 				}
-				var uc int64
-				if err := pool.QueryRow(ctx, `SELECT COALESCE(unread_count, 0) FROM conversations.conversations WHERE id = $1`, convID).Scan(&uc); err != nil || uc < 1 {
-					t.Fatalf("expected unread_count >= 1 after mark_unread + preserveUnread=1, got %d (err=%v)", uc, err)
+				// Verify dev opening this chat does NOT clear unread for staff user
+				devOpenRec := httptest.NewRecorder()
+				HandleConversationDetailGET(app, devOpenRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations/"+convID, nil), devTok), convID)
+				if devOpenRec.Code != http.StatusOK {
+					t.Fatalf("expected 200 GET detail for devTok, got %d", devOpenRec.Code)
+				}
+				staffListRec := httptest.NewRecorder()
+				HandleConversationsGET(app, staffListRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/conversations?audience=customers", nil), staffTok))
+				var staffListParsed struct {
+					Conversations []struct {
+						ID          string `json:"id"`
+						UnreadCount int64  `json:"unreadCount"`
+					} `json:"conversations"`
+				}
+				_ = json.Unmarshal(staffListRec.Body.Bytes(), &staffListParsed)
+				var staffUnread int64
+				for _, item := range staffListParsed.Conversations {
+					if item.ID == convID {
+						staffUnread = item.UnreadCount
+						break
+					}
+				}
+				if staffUnread < 1 {
+					t.Fatalf("expected staff unreadCount >= 1 after dev opened chat, got %d", staffUnread)
 				}
 			}
 		}

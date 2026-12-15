@@ -1546,7 +1546,7 @@ func TestSWRCacheAndConversationInvalidation(t *testing.T) {
 	}
 
 	// Shell badges cache invalidation on unread changes
-	globalBadgeCountsCache.Set(prefix+"global-badges", globalBadgeCounts{adminUnreadChats: 5}, 10*time.Second)
+	globalBadgeCountsCache.Set(prefix+"global-badges", globalBadgeCounts{newEnquiries: 5}, 10*time.Second)
 	invalidateBadgesCachePG(app)
 	if _, ok := globalBadgeCountsCache.Get(prefix + "global-badges"); ok {
 		t.Fatal("expected invalidateBadgesCachePG to clear globalBadgeCountsCache")

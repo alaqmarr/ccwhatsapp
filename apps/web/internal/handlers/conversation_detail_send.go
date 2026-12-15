@@ -1069,6 +1069,7 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	if shouldAutoAssign {
 		autoAsgInt = 1
 	}
+	preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE conversations.conversations
 		SET status = 'ASSIGNED',
@@ -1671,6 +1672,7 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 	if len(preview) > 140 {
 		preview = preview[:140]
 	}
+	preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, ac.ID, ac.User.ID, ac.NowISO)
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE conversations.conversations
 		SET status = 'ASSIGNED',

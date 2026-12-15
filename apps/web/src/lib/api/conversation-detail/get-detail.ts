@@ -8,6 +8,7 @@ import {
   parseConversationCollaborators,
 } from "@cc/database";
 import { listCustomAdminLinks, rememberWhatsAppCache } from "@cc/storage";
+import { upsertStaffConvRead } from "./staff-conv-state";
 
 function mapMessageRows(rows: Record<string, unknown>[]) {
   return rows.map((m) => {
@@ -158,11 +159,16 @@ async function loadConversationDrawerData(
   };
 }
 
-export async function handleGetConversationDetail(req: Request, id: string) {
+export async function handleGetConversationDetail(
+  req: Request,
+  id: string,
+  viewerUserId?: string
+) {
   const url = new URL(req.url);
   const modeParam = url.searchParams.get("mode");
   const beforeCursor = url.searchParams.get("before")?.trim() || "";
   const isPrefetch = url.searchParams.get("prefetch") === "1";
+  const preserveUnread = url.searchParams.get("preserveUnread") === "1";
   const includeDrawer = url.searchParams.get("includeDrawer") !== "0";
 
   const conv = getRawLibSqlClient("conversations");
@@ -191,15 +197,32 @@ export async function handleGetConversationDetail(req: Request, id: string) {
     });
   }
 
-  const convRes = await conv.execute({
-    sql: `SELECT id, customer_phone, customer_name, status, priority, smart_category,
-                 assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
-                 escalation_level, waiting_since, last_response_seconds, escalated_at,
-                 resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
-                 unread_count, pinned_at
-          FROM conversations WHERE id = ? LIMIT 1`,
-    args: [id],
-  });
+  const convRes = await conv.execute(
+    viewerUserId
+      ? {
+          sql: `SELECT c.id, c.customer_phone, c.customer_name, c.status, c.priority, c.smart_category,
+                       c.assigned_staff_id, c.assigned_staff_name, c.assigned_team_id, c.assigned_team_name,
+                       c.escalation_level, c.waiting_since, c.last_response_seconds, c.escalated_at,
+                       c.resolution_summary, c.resolved_by_name, c.window_expires_at, c.collaborators_json,
+                       COALESCE(scs.unread_count, c.unread_count, 0) AS eff_unread_count,
+                       scs.pinned_at AS eff_pinned_at
+                FROM conversations c
+                LEFT JOIN staff_conversation_states scs
+                  ON scs.conversation_id = c.id AND scs.user_id = ?
+                WHERE c.id = ?
+                LIMIT 1`,
+          args: [viewerUserId, id],
+        }
+      : {
+          sql: `SELECT id, customer_phone, customer_name, status, priority, smart_category,
+                       assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
+                       escalation_level, waiting_since, last_response_seconds, escalated_at,
+                       resolution_summary, resolved_by_name, window_expires_at, collaborators_json,
+                       unread_count AS eff_unread_count, NULL AS eff_pinned_at
+                FROM conversations WHERE id = ? LIMIT 1`,
+          args: [id],
+        }
+  );
   if (!convRes.rows[0]) {
     return NextResponse.json(
       { ok: false, error: "Conversation not found." },
@@ -218,7 +241,11 @@ export async function handleGetConversationDetail(req: Request, id: string) {
     });
   }
 
-  const shouldClearUnread = !isPrefetch && Number(cRow.unread_count ?? 0) > 0;
+  const shouldClearUnread =
+    !isPrefetch &&
+    !preserveUnread &&
+    Number(cRow.eff_unread_count ?? 0) > 0 &&
+    Boolean(viewerUserId);
 
   const [msgRes, assignRes, teamsRes, drawerData, fastSharedMediaVault] = await Promise.all([
     conv.execute({
@@ -247,11 +274,8 @@ export async function handleGetConversationDetail(req: Request, id: string) {
     includeDrawer
       ? Promise.resolve(null)
       : listCustomerSharedMediaForCustomer({ customerPhone, conversationId: id }).catch(() => []),
-    shouldClearUnread
-      ? conv.execute({
-          sql: `UPDATE conversations SET unread_count = 0 WHERE id = ?`,
-          args: [id],
-        })
+    shouldClearUnread && viewerUserId
+      ? upsertStaffConvRead(conv, viewerUserId, id, new Date().toISOString())
       : Promise.resolve(null),
   ]);
 
@@ -324,7 +348,7 @@ export async function handleGetConversationDetail(req: Request, id: string) {
       resolutionSummary: cRow.resolution_summary ? String(cRow.resolution_summary) : null,
       resolvedByName: cRow.resolved_by_name ? String(cRow.resolved_by_name) : null,
       windowExpiresAt: cRow.window_expires_at ? String(cRow.window_expires_at) : null,
-      pinnedAt: cRow.pinned_at ? String(cRow.pinned_at) : null,
+      pinnedAt: cRow.eff_pinned_at ? String(cRow.eff_pinned_at) : null,
       collaborators: parseConversationCollaborators(cRow.collaborators_json),
     },
     messages,
