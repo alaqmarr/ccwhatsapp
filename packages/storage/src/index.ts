@@ -83,10 +83,18 @@ export async function createCustomAdminLink(params: {
   await ensureDatabasesBootstrapped();
   const conv = getRawLibSqlClient("conversations");
 
-  if (
-    !params.targetUrl.trim().startsWith("http") &&
-    !params.targetUrl.trim().startsWith("/")
-  ) {
+  const trimmedUrl = params.targetUrl.trim();
+  const isSafeRelative = trimmedUrl.startsWith("/") && !trimmedUrl.startsWith("//");
+  let isSafeHttp = false;
+  if (!isSafeRelative) {
+    try {
+      const parsed = new URL(trimmedUrl);
+      isSafeHttp = parsed.protocol === "https:" || parsed.protocol === "http:";
+    } catch {
+      isSafeHttp = false;
+    }
+  }
+  if (!isSafeRelative && !isSafeHttp) {
     return {
       ok: false,
       error: "Target URL must start with https://, http://, or /.",

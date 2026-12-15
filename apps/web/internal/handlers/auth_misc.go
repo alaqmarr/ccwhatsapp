@@ -141,7 +141,8 @@ func HandleMobilePushTokenPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 }
 
 func HandleMobilePushTokenDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireAuthUser(a, w, r); !ok {
+	user, ok := requireActiveInternalUser(a, w, r)
+	if !ok {
 		return
 	}
 	raw, _ := runtime.ReadLimitedBody(r, 32*1024)
@@ -151,7 +152,7 @@ func HandleMobilePushTokenDELETE(a *runtime.App, w http.ResponseWriter, r *http.
 	_ = json.Unmarshal(raw, &body)
 	tok := strings.TrimSpace(body.Token)
 	if tok != "" && a.Pool != nil {
-		_, _ = a.Pool.Exec(r.Context(), `DELETE FROM core_auth.staff_push_tokens WHERE token = $1`, tok)
+		_, _ = a.Pool.Exec(r.Context(), `DELETE FROM core_auth.staff_push_tokens WHERE token = $1 AND staff_id = $2`, tok, user.ID)
 	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

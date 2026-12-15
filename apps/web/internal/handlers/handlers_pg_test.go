@@ -514,11 +514,26 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected 200 on password change, got %d %s", chgPwRec.Code, chgPwRec.Body.String())
 		}
 
+		// Prior sessions for the same user (old staffTok) must be revoked on password change
+		revokedCheckRec := httptest.NewRecorder()
+		HandleSettingsGET(app, revokedCheckRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/settings", nil), staffTok))
+		if revokedCheckRec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected prior staffTok to return 401 after password change, got %d", revokedCheckRec.Code)
+		}
+
 		reLoginRec := httptest.NewRecorder()
-		HandleAuthLoginPOST(app, reLoginRec, httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"`+staffEmail+`","password":"NewPass123!"}`)))
+		HandleAuthLoginPOST(app, reLoginRec, httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"`+staffEmail+`","password":"NewPass123!","includeToken":true}`)))
 		if reLoginRec.Code != http.StatusOK {
 			t.Fatalf("expected 200 login with updated password, got %d %s", reLoginRec.Code, reLoginRec.Body.String())
 		}
+		var reLoginJson struct {
+			SessionToken string `json:"sessionToken"`
+		}
+		_ = json.Unmarshal(reLoginRec.Body.Bytes(), &reLoginJson)
+		if reLoginJson.SessionToken == "" {
+			t.Fatalf("expected new sessionToken after password change login")
+		}
+		staffTok = reLoginJson.SessionToken
 	}
 
 	// 13. /api/auth/app-handoff (one-time code exchange + replay block)

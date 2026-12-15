@@ -337,6 +337,8 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	defer func() {
 		invalidateOrdersCachePG(a)
 		invalidateAnalyticsCachePG(a)
+		invalidateContactsCachePG(a)
+		invalidateDashboardCachePG(a)
 	}()
 
 	ctx := r.Context()
@@ -559,6 +561,8 @@ func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	defer func() {
 		invalidateOrdersCachePG(a)
 		invalidateAnalyticsCachePG(a)
+		invalidateContactsCachePG(a)
+		invalidateDashboardCachePG(a)
 	}()
 
 	ctx := r.Context()

@@ -59,7 +59,7 @@ export async function registerStaffAccount(params: {
   const now = new Date();
   const isoNow = now.toISOString();
   const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
 
   if (existing.rows.length > 0) {
     const existingStatus = String(existing.rows[0].status);
@@ -166,13 +166,19 @@ export async function verifyStaffEmailOtp(params: {
     args: [cleanEmail],
   });
 
-  const nowIso = new Date().toISOString();
-  const match = res.rows.find(
-    (r) =>
-      String(r.otp_code) === cleanOtp &&
-      !r.verified_at &&
-      String(r.expires_at) >= nowIso
-  );
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const cleanOtpBuf = Buffer.from(cleanOtp, "utf8");
+  const match = res.rows.find((r) => {
+    if (r.verified_at) return false;
+    const expMs = Date.parse(String(r.expires_at || ""));
+    if (!Number.isFinite(expMs) || expMs < nowMs) return false;
+    const rowOtpBuf = Buffer.from(String(r.otp_code || ""), "utf8");
+    return (
+      rowOtpBuf.length === cleanOtpBuf.length &&
+      crypto.timingSafeEqual(rowOtpBuf, cleanOtpBuf)
+    );
+  });
 
   if (!match) {
     return {

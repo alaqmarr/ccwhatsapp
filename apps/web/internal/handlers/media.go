@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -21,6 +22,33 @@ import (
 const maxDiskCacheBytes = 64 * 1024 * 1024
 
 var reSafeFilenameChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+
+func isActiveContentMimeOrName(contentType, fileName string) bool {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	fn := strings.ToLower(strings.TrimSpace(fileName))
+	if strings.Contains(ct, "image/svg") || strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml") {
+		return true
+	}
+	return strings.HasSuffix(fn, ".svg") || strings.HasSuffix(fn, ".svgz") || strings.HasSuffix(fn, ".html") || strings.HasSuffix(fn, ".htm")
+}
+
+func isAllowedMetaCdnURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return false
+	}
+	for _, suf := range []string{".fbsbx.com", ".fbcdn.net", ".facebook.com", ".whatsapp.net", ".cdninstagram.com"} {
+		bare := strings.TrimPrefix(suf, ".")
+		if host == bare || strings.HasSuffix(host, suf) {
+			return true
+		}
+	}
+	return false
+}
 
 type localMediaMeta struct {
 	FileName       string `json:"fileName"`
@@ -240,11 +268,16 @@ func serveLocalMediaFile(
 	fileName := firstNonEmptyStr(requestedFilename, meta.FileName, mediaID)
 	fileName = strings.ReplaceAll(fileName, `"`, "")
 	dispVerb := "inline"
-	if forceDownload {
+	isActive := isActiveContentMimeOrName(contentType, fileName)
+	if forceDownload || isActive {
 		dispVerb = "attachment"
 	}
 
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if isActive {
+		w.Header().Set("Content-Security-Policy", "sandbox")
+	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("ETag", etag)
@@ -360,8 +393,10 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 	}
 
 	if strings.HasPrefix(mediaID, "sim_") || strings.HasPrefix(mediaID, "mock_") {
-		svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="#f0f2f5"/><text x="150" y="100" font-family="sans-serif" font-size="14" fill="#54656f" text-anchor="middle">Sandbox Media: ` + mediaID + `</text></svg>`)
+		svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="#f0f2f5"/><text x="150" y="100" font-family="sans-serif" font-size="14" fill="#54656f" text-anchor="middle">Sandbox Media: ` + html.EscapeString(mediaID) + `</text></svg>`)
 		etag := computeBufferEtag(svg)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "sandbox")
 		serveBytesWithRangeAndEtag(w, r, svg, "image/svg+xml", "public, max-age=3600", etag, "inline")
 		return
 	}
@@ -426,6 +461,14 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		return
 	}
 
+	if !isAllowedMetaCdnURL(metaInfo.URL) {
+		runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
+			"ok":    false,
+			"error": "Untrusted Meta CDN media URL",
+		})
+		return
+	}
+
 	cdnClient := sharedHTTPClient(30 * time.Second)
 	cdnReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, metaInfo.URL, nil)
 	if err != nil {
@@ -457,8 +500,13 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 	ext := resolveExtensionFromContentType(contentType)
 	finalFilename := strings.ReplaceAll(firstNonEmptyStr(requestedFilename, mediaID+"."+ext), `"`, "")
 	dispVerb := "inline"
-	if forceDownload {
+	isActive := isActiveContentMimeOrName(contentType, finalFilename)
+	if forceDownload || isActive {
 		dispVerb = "attachment"
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if isActive {
+		w.Header().Set("Content-Security-Policy", "sandbox")
 	}
 	disposition := fmt.Sprintf(`%s; filename="%s"`, dispVerb, finalFilename)
 	cacheControl := "private, max-age=86400, stale-while-revalidate=3600"

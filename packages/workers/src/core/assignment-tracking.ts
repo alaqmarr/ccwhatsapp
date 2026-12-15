@@ -22,18 +22,30 @@ export type AssignmentSourceType =
 
 async function patchAssignmentEventMessageMeta(
   assignmentId: string,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  conversationId?: string
 ): Promise<void> {
   const conv = getRawLibSqlClient("conversations");
-  const msgRes = await conv.execute({
-    sql: `SELECT id, metadata_json
-          FROM messages
-          WHERE message_type = 'ASSIGNMENT_EVENT'
-            AND metadata_json LIKE ?
-          ORDER BY created_at DESC
-          LIMIT 1`,
-    args: [`%${assignmentId}%`],
-  });
+  const msgRes = conversationId
+    ? await conv.execute({
+        sql: `SELECT id, metadata_json
+              FROM messages
+              WHERE conversation_id = ?
+                AND message_type = 'ASSIGNMENT_EVENT'
+                AND metadata_json LIKE ?
+              ORDER BY created_at DESC
+              LIMIT 1`,
+        args: [conversationId, `%${assignmentId}%`],
+      })
+    : await conv.execute({
+        sql: `SELECT id, metadata_json
+              FROM messages
+              WHERE message_type = 'ASSIGNMENT_EVENT'
+                AND metadata_json LIKE ?
+              ORDER BY created_at DESC
+              LIMIT 1`,
+        args: [`%${assignmentId}%`],
+      });
   const row = msgRes.rows[0];
   if (!row) return;
   let meta: Record<string, unknown> = {};
@@ -128,10 +140,14 @@ export async function logConversationAssignment(params: {
             WHERE id = ?`,
       args: [assignedAt, prevOutcome, prevId],
     });
-    await patchAssignmentEventMessageMeta(prevId, {
-      endedAt: assignedAt,
-      outcome: prevOutcome,
-    });
+    await patchAssignmentEventMessageMeta(
+      prevId,
+      {
+        endedAt: assignedAt,
+        outcome: prevOutcome,
+      },
+      params.conversationId
+    );
   }
 
   const assignmentId = `asg_${crypto.randomUUID().slice(0, 10)}`;
@@ -296,12 +312,16 @@ export async function recordAssignedFirstResponse(params: {
             WHERE id = ?`,
       args: [respondedAt, secs, params.messageId, newAsgId],
     });
-    await patchAssignmentEventMessageMeta(newAsgId, {
-      firstResponseAt: respondedAt,
-      firstResponseSeconds: secs,
-      firstResponderName: params.responderName,
-      outcome: "RESPONDED",
-    });
+    await patchAssignmentEventMessageMeta(
+      newAsgId,
+      {
+        firstResponseAt: respondedAt,
+        firstResponseSeconds: secs,
+        firstResponderName: params.responderName,
+        outcome: "RESPONDED",
+      },
+      params.conversationId
+    );
     return { assignmentId: newAsgId, firstResponseSeconds: secs };
   }
 
@@ -365,15 +385,19 @@ export async function recordAssignedFirstResponse(params: {
     });
   }
 
-  await patchAssignmentEventMessageMeta(assignmentId, {
-    ...(isHumanReply && !currentAssigneeId
-      ? { toStaffId: params.responderId, toStaffName: params.responderName }
-      : {}),
-    firstResponseAt: respondedAt,
-    firstResponseSeconds: computedSecs,
-    firstResponderName: params.responderName,
-    outcome: "RESPONDED",
-  });
+  await patchAssignmentEventMessageMeta(
+    assignmentId,
+    {
+      ...(isHumanReply && !currentAssigneeId
+        ? { toStaffId: params.responderId, toStaffName: params.responderName }
+        : {}),
+      firstResponseAt: respondedAt,
+      firstResponseSeconds: computedSecs,
+      firstResponderName: params.responderName,
+      outcome: "RESPONDED",
+    },
+    params.conversationId
+  );
 
   return { assignmentId, firstResponseSeconds: computedSecs };
 }
@@ -402,9 +426,13 @@ export async function closeActiveAssignmentOnResolve(
             WHERE id = ?`,
       args: [endIso, outcome, asgId],
     });
-    await patchAssignmentEventMessageMeta(asgId, {
-      endedAt: endIso,
-      outcome,
-    });
+    await patchAssignmentEventMessageMeta(
+      asgId,
+      {
+        endedAt: endIso,
+        outcome,
+      },
+      conversationId
+    );
   }
 }

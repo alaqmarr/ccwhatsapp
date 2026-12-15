@@ -330,6 +330,10 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
+	defer func() {
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+	}()
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 1<<20)
 	var body map[string]any
@@ -704,6 +708,11 @@ func HandleTrackingDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
+	defer func() {
+		invalidateTrackingMissCache()
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+	}()
 
 	tag, err := a.Pool.Exec(r.Context(), `DELETE FROM crm_orders.order_trackings WHERE id = $1`, id)
 	if err != nil {

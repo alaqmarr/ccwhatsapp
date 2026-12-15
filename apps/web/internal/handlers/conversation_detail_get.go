@@ -130,7 +130,7 @@ func hydrateTemplatePreviewsForMessagesPG(ctx context.Context, a *runtime.App, c
 			if a.Pool.QueryRow(ctx, `
 				SELECT id FROM core_auth.users
 				WHERE status = 'ACTIVE'
-				  AND regexp_replace(COALESCE(whatsapp_number, ''), '[^0-9]', '', 'g') LIKE '%' || $1
+				  AND RIGHT(REGEXP_REPLACE(COALESCE(whatsapp_number, ''), '[^0-9]', '', 'g'), 10) = $1
 				LIMIT 1
 			`, custSuffix).Scan(&staffID) == nil && staffID != "" {
 				fallbackStaffIsStaff = true
@@ -146,7 +146,7 @@ func hydrateTemplatePreviewsForMessagesPG(ctx context.Context, a *runtime.App, c
 				SELECT COALESCE(orderstatus, 'pending')
 				FROM crm_orders.customer_orders
 				WHERE customer_phone = $1
-				   OR regexp_replace(COALESCE(customer_phone, ''), '[^0-9]', '', 'g') LIKE '%' || $2
+				   OR RIGHT(REGEXP_REPLACE(COALESCE(customer_phone, ''), '[^0-9]', '', 'g'), 10) = $2
 				ORDER BY updated_at DESC NULLS LAST, ordered_at DESC NULLS LAST
 				LIMIT 1
 			`, custPhone, custSuffix).Scan(&oStatus) == nil {

@@ -328,6 +328,9 @@ export async function invalidateWhatsAppCacheTags(
   const state = getCacheState();
   for (const tag of tags) {
     state.tagVersions[tag] = (state.tagVersions[tag] || 1) + 1;
+    if (state.redisReady && state.redisClient) {
+      void state.redisClient.incr(`ccwa:tagver:${tag}`).catch(() => {});
+    }
   }
 
   for (const [k, entry] of state.memoryStore.entries()) {

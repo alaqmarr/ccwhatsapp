@@ -651,9 +651,9 @@ function getPgHolder(): PgCompatHolder {
 function getPoolMaxForDomain(domain: DatabaseDomain): number {
   const multRaw = Number(process.env.PG_POOL_MAX_MULTIPLIER || "1");
   const mult = Number.isFinite(multRaw) && multRaw >= 1 && multRaw <= 4 ? multRaw : 1;
-  if (domain === "conversations") return Math.round(5 * mult);
-  if (domain === "crm_orders") return Math.round(3 * mult);
-  return Math.round(2 * mult);
+  if (domain === "conversations") return Math.round(6 * mult);
+  if (domain === "crm_orders") return Math.round(4 * mult);
+  return Math.round(4 * mult);
 }
 
 function isPgliteUrl(databaseUrl: string): boolean {
@@ -768,10 +768,11 @@ function getPoolForDomain(domain: DatabaseDomain, databaseUrl: string): Pool {
     max: getPoolMaxForDomain(domain),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+    statement_timeout: 30_000,
     options: `-c search_path=${domain},public`,
   });
-  pool.on("error", () => {
-    // Pool handles reconnects cleanly on next checkout
+  pool.on("error", (err) => {
+    console.error(`[postgres-compat] Pool error on domain ${domain}:`, err?.message || err);
   });
   holder.pools.set(key, pool);
   return pool;
@@ -1053,7 +1054,12 @@ export function createPostgresCompatClient(
         );
         return nextOp;
       };
-      await conn.query("BEGIN");
+      try {
+        await conn.query("BEGIN");
+      } catch (beginErr) {
+        conn.release();
+        throw beginErr;
+      }
 
       return {
         async execute(stmt: InStatement): Promise<ResultSet> {

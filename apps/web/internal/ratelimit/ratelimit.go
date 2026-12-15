@@ -27,23 +27,44 @@ func NewLimiter() *Limiter {
 	}
 }
 
-func ExtractClientIP(r *http.Request) string {
-	if cf := strings.TrimSpace(r.Header.Get("cf-connecting-ip")); cf != "" {
-		return cf
+func parseRemoteIP(r *http.Request) net.IP {
+	raw := strings.TrimSpace(r.RemoteAddr)
+	if raw == "" {
+		return nil
 	}
-	if xff := strings.TrimSpace(r.Header.Get("x-forwarded-for")); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 {
-			if first := strings.TrimSpace(parts[0]); first != "" {
-				return first
+	if host, _, err := net.SplitHostPort(raw); err == nil && host != "" {
+		raw = host
+	}
+	return net.ParseIP(strings.TrimSpace(raw))
+}
+
+func ExtractClientIP(r *http.Request) string {
+	remoteIP := parseRemoteIP(r)
+	trustProxyHeaders := remoteIP == nil || remoteIP.IsLoopback() || remoteIP.IsPrivate()
+	if trustProxyHeaders {
+		if cf := strings.TrimSpace(r.Header.Get("cf-connecting-ip")); cf != "" {
+			if parsed := net.ParseIP(cf); parsed != nil {
+				return parsed.String()
+			}
+		}
+		if xff := strings.TrimSpace(r.Header.Get("x-forwarded-for")); xff != "" {
+			parts := strings.Split(xff, ",")
+			if len(parts) > 0 {
+				if first := strings.TrimSpace(parts[0]); first != "" {
+					if parsed := net.ParseIP(first); parsed != nil {
+						return parsed.String()
+					}
+				}
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("x-real-ip")); xri != "" {
+			if parsed := net.ParseIP(xri); parsed != nil {
+				return parsed.String()
 			}
 		}
 	}
-	if xri := strings.TrimSpace(r.Header.Get("x-real-ip")); xri != "" {
-		return xri
-	}
-	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
-		return host
+	if remoteIP != nil {
+		return remoteIP.String()
 	}
 	return "127.0.0.1"
 }

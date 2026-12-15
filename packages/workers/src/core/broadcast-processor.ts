@@ -141,10 +141,13 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
       const phone = String(rec.customer_phone);
       const renderedBody = String(rec.rendered_body || tpl.body_text || "");
 
-      await mkt.execute({
-        sql: `UPDATE broadcast_recipients SET status = 'SENDING', attempts = attempts + 1 WHERE id = ?`,
+      const claimUpd = await mkt.execute({
+        sql: `UPDATE broadcast_recipients SET status = 'SENDING', attempts = attempts + 1 WHERE id = ? AND status = 'QUEUED'`,
         args: [recId],
       });
+      if ((claimUpd.rowsAffected ?? 0) === 0) {
+        continue;
+      }
 
       const out = await sendWhatsAppCloudMessage({
         toPhone: phone,

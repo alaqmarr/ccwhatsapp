@@ -663,7 +663,21 @@ export async function downloadAndPersistMetaMediaToDisk(params: {
     const meta: any = await metaRes.json().catch(() => ({}));
     if (!metaRes.ok || !meta?.url) return { ok: false, cachedLocally: false };
 
-    const cdn = await fetch(String(meta.url), {
+    let parsedCdn: URL;
+    try {
+      parsedCdn = new URL(String(meta.url));
+    } catch {
+      return { ok: false, cachedLocally: false };
+    }
+    const cdnHost = parsedCdn.hostname.toLowerCase();
+    const isAllowedMetaHost =
+      parsedCdn.protocol === "https:" &&
+      [".fbsbx.com", ".fbcdn.net", ".facebook.com", ".whatsapp.net", ".cdninstagram.com"].some(
+        (suf) => cdnHost === suf.slice(1) || cdnHost.endsWith(suf)
+      );
+    if (!isAllowedMetaHost) return { ok: false, cachedLocally: false };
+
+    const cdn = await fetch(parsedCdn.toString(), {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "User-Agent": "ccwhatsapp/1.0",
@@ -671,6 +685,10 @@ export async function downloadAndPersistMetaMediaToDisk(params: {
       signal: AbortSignal.timeout(30000),
     });
     if (!cdn.ok) return { ok: false, cachedLocally: false };
+    const contentLen = Number(cdn.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLen) && contentLen > VAULT_MAX_PERSIST_BYTES) {
+      return { ok: false, cachedLocally: false };
+    }
     const buffer = new Uint8Array(await cdn.arrayBuffer());
     if (buffer.byteLength === 0 || buffer.byteLength > VAULT_MAX_PERSIST_BYTES) {
       return { ok: false, cachedLocally: false };

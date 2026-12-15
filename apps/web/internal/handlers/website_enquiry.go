@@ -70,9 +70,11 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid bridge key"})
 		return
 	}
-	defer invalidateEnquiriesCachePG(a)
-	invalidateOrdersCachePG(a)
-	invalidateAnalyticsCachePG(a)
+	defer func() {
+		invalidateEnquiriesCachePG(a)
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+	}()
 
 	ctx := r.Context()
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)

@@ -51,7 +51,8 @@ func isAuthorizedCacheSyncBridgeGo(a *runtime.App, r *http.Request) bool {
 
 func HandleCacheSyncGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 
@@ -74,6 +75,14 @@ func HandleCacheSyncGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	canViewKeyDetails := auth.IsSuperAdminCapable(user.Role) || auth.IsDevRole(user.Role)
+	maskedKey := ""
+	safeKeySrc := ""
+	if canViewKeyDetails {
+		maskedKey = maskAiKeyShortGo(aiKey)
+		safeKeySrc = aiSrc
+	}
+
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":                          true,
 		"classicConceptsCount":        len(catalog.ClassicConceptsProducts),
@@ -82,8 +91,8 @@ func HandleCacheSyncGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		"autoShortLinksCount":         shortCnt,
 		"lastSyncedAt":                catalog.LastSyncedAt,
 		"aiConnected":                 aiKey != "",
-		"aiKeySource":                 aiSrc,
-		"aiMaskedKey":                 maskAiKeyShortGo(aiKey),
+		"aiKeySource":                 safeKeySrc,
+		"aiMaskedKey":                 maskedKey,
 	})
 }
 

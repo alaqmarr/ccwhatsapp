@@ -817,7 +817,7 @@ func resolveMessageMediaBytesGo(ctx context.Context, a *runtime.App, meta map[st
 					}
 					_ = json.NewDecoder(io.LimitReader(infoResp.Body, 256*1024)).Decode(&info)
 					_ = infoResp.Body.Close()
-					if info.URL != "" {
+					if info.URL != "" && isAllowedMetaCdnURL(info.URL) {
 						dlReq, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, info.URL, nil)
 						if dlReq != nil {
 							dlReq.Header.Set("Authorization", "Bearer "+token)

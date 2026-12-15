@@ -190,9 +190,9 @@ func findConversationByPhoneFlexiblePG(ctx context.Context, a *runtime.App, norm
 		err = a.Pool.QueryRow(ctx, `
 			SELECT id, COALESCE(customer_name, ''), customer_id
 			FROM conversations.conversations
-			WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE $1
+			WHERE RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = $1
 			LIMIT 1
-		`, "%"+sfx).Scan(&id, &customerName, &customerID)
+		`, sfx).Scan(&id, &customerName, &customerID)
 		if err == nil && id != "" {
 			return id, customerName, customerID, true
 		}
@@ -212,9 +212,9 @@ func findOrCreateCustomerForPhonePG(ctx context.Context, a *runtime.App, normali
 			err = a.Pool.QueryRow(ctx, `
 				SELECT id, COALESCE(name, '')
 				FROM crm_orders.customers
-				WHERE REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE $1
+				WHERE RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $1
 				LIMIT 1
-			`, "%"+sfx).Scan(&existingID, &existingName)
+			`, sfx).Scan(&existingID, &existingName)
 		}
 	}
 

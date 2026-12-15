@@ -48,7 +48,7 @@ func resolveTeamEnrollmentForDeptAndRole(deptRaw, role string) (teamID, tier str
 
 func HandleStaffGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user, ok := requireAuthUser(a, w, r)
+	user, ok := requireActiveInternalUser(a, w, r)
 	if !ok {
 		return
 	}
@@ -313,20 +313,47 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.sessions WHERE user_id = $1`, target.ID)
-		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.email_verifications WHERE user_id = $1`, target.ID)
-		a.InvalidateUserSessions(target.ID)
-		a.InvalidateTeamMapCache()
-		_, _ = a.Pool.Exec(ctx, `DELETE FROM core_auth.users WHERE id = $1`, target.ID)
-		_, _ = a.Pool.Exec(ctx, `DELETE FROM conversations.team_members WHERE staff_id = $1`, target.ID)
-		_, _ = a.Pool.Exec(ctx, `
+		tx, txErr := a.Pool.Begin(ctx)
+		if txErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to delete staff account."})
+			return
+		}
+		defer func() {
+			_ = tx.Rollback(ctx)
+		}()
+		if _, err := tx.Exec(ctx, `DELETE FROM core_auth.sessions WHERE user_id = $1`, target.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to clear staff sessions."})
+			return
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM core_auth.email_verifications WHERE user_id = $1`, target.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to clear staff verifications."})
+			return
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM core_auth.users WHERE id = $1`, target.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to delete staff account."})
+			return
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM conversations.team_members WHERE staff_id = $1`, target.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to remove team memberships."})
+			return
+		}
+		if _, err := tx.Exec(ctx, `
 			UPDATE conversations.conversations
 			SET assigned_staff_id = 'ACRIO',
 			    assigned_staff_name = 'ACRIO',
 			    assigned_team_id = NULL,
 			    assigned_team_name = 'System (ACRIO)'
 			WHERE assigned_staff_id = $1 AND status != 'RESOLVED'
-		`, target.ID)
+		`, target.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to reassign active conversations."})
+			return
+		}
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to commit staff deletion."})
+			return
+		}
+		a.InvalidateUserSessions(target.ID)
+		a.InvalidateTeamMapCache()
 
 		invalidateActiveStaffCachePG(a)
 		invalidateStaffCachePG(a)

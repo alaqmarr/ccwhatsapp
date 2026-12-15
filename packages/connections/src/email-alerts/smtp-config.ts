@@ -81,25 +81,33 @@ export async function resolveDirectSmtpCredentials(): Promise<SmtpResolvedConfig
         ? `file:${normalized}`
         : `file:///${normalized}`;
       const ccClient = createClient({ url });
-      const sRes = await ccClient.execute(
-        `SELECT smtpHost, smtpPort, smtpUser, smtpPass, email FROM SiteSetting LIMIT 1`
-      );
-      const r = sRes.rows[0];
-      if (r?.smtpUser && r?.smtpPass) {
-        const resolvedHost = String(r.smtpHost || "smtp.gmail.com").trim() || "smtp.gmail.com";
-        const rawPass = String(r.smtpPass).trim();
-        const cleanPass = resolvedHost.toLowerCase().includes("gmail")
-          ? rawPass.replace(/\s+/g, "")
-          : rawPass;
-        return {
-          configured: true,
-          source: "classicconcepts_db",
-          host: resolvedHost,
-          port: Number(r.smtpPort || 587),
-          user: String(r.smtpUser).trim(),
-          pass: cleanPass,
-          from: `"Classic Concepts" <${String(r.smtpUser).trim()}>`,
-        };
+      try {
+        const sRes = await ccClient.execute(
+          `SELECT smtpHost, smtpPort, smtpUser, smtpPass, email FROM SiteSetting LIMIT 1`
+        );
+        const r = sRes.rows[0];
+        if (r?.smtpUser && r?.smtpPass) {
+          const resolvedHost = String(r.smtpHost || "smtp.gmail.com").trim() || "smtp.gmail.com";
+          const rawPass = String(r.smtpPass).trim();
+          const cleanPass = resolvedHost.toLowerCase().includes("gmail")
+            ? rawPass.replace(/\s+/g, "")
+            : rawPass;
+          return {
+            configured: true,
+            source: "classicconcepts_db",
+            host: resolvedHost,
+            port: Number(r.smtpPort || 587),
+            user: String(r.smtpUser).trim(),
+            pass: cleanPass,
+            from: `"Classic Concepts" <${String(r.smtpUser).trim()}>`,
+          };
+        }
+      } finally {
+        try {
+          ccClient.close();
+        } catch {
+          // Non-blocking cleanup
+        }
       }
     }
   } catch {

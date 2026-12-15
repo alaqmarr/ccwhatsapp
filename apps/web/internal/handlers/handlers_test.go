@@ -21,6 +21,7 @@ import (
 
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/config"
+	"ccwhatsapp-web/internal/ratelimit"
 	"ccwhatsapp-web/internal/runtime"
 	"ccwhatsapp-web/internal/sse"
 )
@@ -63,6 +64,12 @@ func newStubApp(t *testing.T) *runtime.App {
 				Status:             "ACTIVE",
 				Department:         "Sales",
 				AssignmentsEnabled: true,
+			},
+			"dev-tok": {
+				ID:     "usr_dev_1",
+				Name:   "Platform Dev",
+				Role:   "DEV",
+				Status: "ACTIVE",
 			},
 			"pending-tok": {
 				ID:     "usr_pending",
@@ -1369,7 +1376,7 @@ func TestRound5CtwaAdsUploadSniffingAndDashboardContractRegressions(t *testing.T
 	if !simOut.Ok || simOut.Result.NeedsHumanHandoff == nil || simOut.Result.SmartCategory == "" || simOut.Result.NextState == nil {
 		t.Fatalf("unexpected simulate result contract: %s", simRec.Body.String())
 	}
-	upsertNilReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_example","title":"T","customerQuestion":"Q","idealAnswer":"A"}`)), "staff-tok")
+	upsertNilReq := withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_example","title":"T","customerQuestion":"Q","idealAnswer":"A"}`)), "dev-tok")
 	upsertNilRec := httptest.NewRecorder()
 	HandleAiTrainingPOST(app, upsertNilRec, upsertNilReq)
 	if upsertNilRec.Code != http.StatusServiceUnavailable {
@@ -1677,5 +1684,78 @@ func TestWave1AuthOTPPreviewCacheSyncAndExternalOrderKeyHelpers(t *testing.T) {
 	nilPoolApp := runtime.NewForTest(&config.Config{}, nil, nil, nil, nil)
 	if got := resolveExternalOrdersAPIKeyPG(context.Background(), nilPoolApp); got != "cc_orders_live_8f42a9c1e7b04d65" {
 		t.Fatalf("expected preserved fallback key cc_orders_live_8f42a9c1e7b04d65, got %q", got)
+	}
+}
+
+func TestWave2ASecurityRBACAndMediaAllowlists(t *testing.T) {
+	// 1. ExtractClientIP ignores spoofed proxy headers from non-private RemoteAddr
+	publicReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	publicReq.RemoteAddr = "203.0.113.9:54321"
+	publicReq.Header.Set("X-Forwarded-For", "198.51.100.77")
+	publicReq.Header.Set("CF-Connecting-IP", "198.51.100.88")
+	if got := ratelimit.ExtractClientIP(publicReq); got != "203.0.113.9" {
+		t.Fatalf("expected public RemoteAddr 203.0.113.9 to ignore spoofed proxy headers, got %q", got)
+	}
+
+	loopbackReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	loopbackReq.RemoteAddr = "127.0.0.1:41234"
+	loopbackReq.Header.Set("CF-Connecting-IP", "198.51.100.88")
+	if got := ratelimit.ExtractClientIP(loopbackReq); got != "198.51.100.88" {
+		t.Fatalf("expected loopback proxy to honor valid CF-Connecting-IP, got %q", got)
+	}
+
+	// 2. isAllowedMetaCdnURL strictly permits Meta/FB CDN HTTPS hosts
+	if !isAllowedMetaCdnURL("https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=123") {
+		t.Fatal("expected lookaside.fbsbx.com HTTPS URL to be allowed")
+	}
+	if !isAllowedMetaCdnURL("https://scontent.whatsapp.net/v/t62.1/file.jpg") {
+		t.Fatal("expected whatsapp.net HTTPS URL to be allowed")
+	}
+	for _, bad := range []string{
+		"http://lookaside.fbsbx.com/a",
+		"https://127.0.0.1/secret",
+		"https://evil.com/fbsbx.com",
+		"https://169.254.169.254/latest/meta-data",
+	} {
+		if isAllowedMetaCdnURL(bad) {
+			t.Fatalf("expected untrusted URL %q to be blocked", bad)
+		}
+	}
+
+	// 3. RBAC enforcement on push token delete, ai-training, and marketing segment preview
+	store := &stubSessionStore{
+		users: map[string]*auth.AuthenticatedUser{
+			"client-tok": {
+				ID:     "usr_client_w2",
+				Name:   "Client User",
+				Role:   "CLIENT",
+				Status: "ACTIVE",
+			},
+			"staff-tok": {
+				ID:     "usr_staff_w2",
+				Name:   "Staff User",
+				Role:   "STAFF",
+				Status: "ACTIVE",
+			},
+		},
+	}
+	app := runtime.NewForTest(&config.Config{RepoRoot: "."}, nil, nil, store, sse.NewHub(nil))
+
+	delPushRec := httptest.NewRecorder()
+	HandleMobilePushTokenDELETE(app, delPushRec, withCookie(httptest.NewRequest(http.MethodDelete, "/api/mobile/push-token", bytes.NewBufferString(`{"token":"tok_1"}`)), "client-tok"))
+	if delPushRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for CLIENT on DELETE /api/mobile/push-token, got %d", delPushRec.Code)
+	}
+
+	aiTrainRec := httptest.NewRecorder()
+	HandleAiTrainingPOST(app, aiTrainRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"upsert_example"}`)), "staff-tok"))
+	if aiTrainRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on POST /api/ai-training without acrio:manage_training, got %d (%s)", aiTrainRec.Code, aiTrainRec.Body.String())
+	}
+
+	mktClientRec := httptest.NewRecorder()
+	HandleMarketingPOST(app, mktClientRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/marketing", bytes.NewBufferString(`{"action":"acrio_preview_segment","prompt":"all"}`)), "client-tok"))
+	if mktClientRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for CLIENT on POST /api/marketing, got %d", mktClientRec.Code)
 	}
 }

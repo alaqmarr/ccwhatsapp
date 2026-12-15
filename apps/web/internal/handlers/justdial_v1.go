@@ -395,6 +395,7 @@ func ingestJustdialLeadPG(a *runtime.App, w http.ResponseWriter, r *http.Request
 		status = "New"
 	}
 
+	invalidateJustdialCachePG(a)
 	if a.Hub != nil {
 		a.Hub.Emit("justdial:updated", map[string]any{
 			"action": action,

@@ -516,8 +516,7 @@ func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 	}
 
 	canManage := auth.HasPermission(user.Role, "acrio:manage_training", user.Status) ||
-		auth.HasPermission(user.Role, "automations:manage", user.Status) ||
-		strings.ToUpper(user.Role) == "STAFF"
+		auth.HasPermission(user.Role, "automations:manage", user.Status)
 	if !canManage {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied."})
 		return

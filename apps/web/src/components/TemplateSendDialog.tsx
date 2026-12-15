@@ -31,9 +31,9 @@ export interface TemplateSendPayload {
 type Step = "PICK" | "FILL" | "REVIEW";
 
 const DEFAULT_COST: Record<string, string> = {
-  MARKETING: "about ₹0.95",
-  UTILITY: "about ₹0.30",
-  AUTHENTICATION: "about ₹0.30",
+  MARKETING: "about ₹1.25",
+  UTILITY: "about ₹0.45",
+  AUTHENTICATION: "about ₹0.45",
 };
 
 const fillText = fillTemplateText;

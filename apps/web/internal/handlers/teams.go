@@ -241,19 +241,23 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		aiKey, aiSource := resolveSharedAnthropicAPIKeyPG(gCtx, a, "CLIENT")
 		maskedKey := ""
-		if len(aiKey) > 14 {
-			maskedKey = aiKey[:10] + "..." + aiKey[len(aiKey)-4:]
-		} else if aiKey != "" {
-			maskedKey = "***"
+		safeAiSource := ""
+		if canManageSmtp {
+			safeAiSource = aiSource
+			if len(aiKey) > 14 {
+				maskedKey = aiKey[:10] + "..." + aiKey[len(aiKey)-4:]
+			} else if aiKey != "" {
+				maskedKey = "***"
+			}
 		}
 		syncInfo = map[string]any{
-			"classicConceptsCount":       len(snap.ClassicConceptsProducts),
-			"classicEdgeMachinesCount":   machinesCnt,
+			"classicConceptsCount":        len(snap.ClassicConceptsProducts),
+			"classicEdgeMachinesCount":    machinesCnt,
 			"classicEdgeConsumablesCount": consumablesCnt,
-			"lastSyncedAt":               snap.LastSyncedAt,
-			"aiConnected":                aiKey != "",
-			"aiKeySource":                aiSource,
-			"aiMaskedKey":                maskedKey,
+			"lastSyncedAt":                snap.LastSyncedAt,
+			"aiConnected":                 aiKey != "",
+			"aiKeySource":                 safeAiSource,
+			"aiMaskedKey":                 maskedKey,
 		}
 		return nil
 	})

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -222,8 +223,10 @@ func HandleAuthAppHandoffPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		WHERE code = $1
 		LIMIT 1
 	`, code).Scan(&userID, &expiresAt, &consumedAt)
-	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-	if err != nil || (consumedAt != nil && *consumedAt != "") || expiresAt < nowISO {
+	now := time.Now().UTC()
+	nowISO := now.Format(time.RFC3339Nano)
+	expTime, expErr := parseISOAny(expiresAt)
+	if err != nil || (consumedAt != nil && *consumedAt != "") || expErr != nil || now.After(expTime) {
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
 			"ok":    false,
 			"error": "This sign-in link has expired. Please sign in again.",
@@ -309,6 +312,16 @@ func HandleAuthVerifyEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if allowed, retryAfter := a.Limiter.Allow("auth-verify-email-acct", cleanEmail, 5, 15*time.Minute); !allowed {
+		runtime.WriteJSONWithHeaders(w, http.StatusTooManyRequests, map[string]string{
+			"Retry-After": strconv.Itoa(retryAfter),
+		}, map[string]any{
+			"ok":    false,
+			"error": fmt.Sprintf("Too many wrong code attempts for this email. Please wait %d seconds or request a new code.", retryAfter),
+		})
+		return
+	}
+
 	rows, err := a.Pool.Query(r.Context(), `
 		SELECT id, user_id, otp_code, expires_at, verified_at
 		FROM core_auth.email_verifications
@@ -325,7 +338,8 @@ func HandleAuthVerifyEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 	}
 	defer rows.Close()
 
-	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC()
+	nowISO := now.Format(time.RFC3339Nano)
 	var matchedID, matchedUserID string
 	for rows.Next() {
 		var (
@@ -335,7 +349,9 @@ func HandleAuthVerifyEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		if rows.Scan(&id, &userID, &otpCode, &expiresAt, &verifiedAt) != nil {
 			continue
 		}
-		if otpCode == cleanOtp && (verifiedAt == nil || *verifiedAt == "") && expiresAt >= nowISO {
+		otpMatch := len(otpCode) == len(cleanOtp) && subtle.ConstantTimeCompare([]byte(otpCode), []byte(cleanOtp)) == 1
+		expTime, expErr := parseISOAny(expiresAt)
+		if otpMatch && (verifiedAt == nil || *verifiedAt == "") && expErr == nil && !now.After(expTime) {
 			matchedID = id
 			matchedUserID = userID
 			break
@@ -435,6 +451,13 @@ func HandleProfilePasswordPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		})
 		return
 	}
+	if len([]byte(body.NewPassword)) > 72 {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "Password must be 72 characters or fewer.",
+		})
+		return
+	}
 	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"ok":    false,
@@ -481,6 +504,12 @@ func HandleProfilePasswordPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 			"error": "Could not update password.",
 		})
 		return
+	}
+	curTok := auth.ExtractSessionToken(r, false)
+	if curTok != "" {
+		_, _ = a.Pool.Exec(r.Context(), `DELETE FROM core_auth.sessions WHERE user_id = $1 AND token != $2`, user.ID, curTok)
+	} else {
+		_, _ = a.Pool.Exec(r.Context(), `DELETE FROM core_auth.sessions WHERE user_id = $1`, user.ID)
 	}
 	a.InvalidateUserSessions(user.ID)
 

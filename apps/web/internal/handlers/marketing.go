@@ -916,7 +916,7 @@ func enqueueBroadcastSafePG(ctx context.Context, a *runtime.App, name, listID, t
 
 func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user, ok := requireAuthUser(a, w, r)
+	user, ok := requireActiveInternalUser(a, w, r)
 	if !ok {
 		return
 	}
@@ -936,6 +936,10 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 
 	switch action {
 	case "acrio_preview_segment":
+		if !auth.HasPermission(user.Role, "marketing:manage_lists", user.Status) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Manager or Admin permission required."})
+			return
+		}
 		preview := buildAcrioSmartMarketingSegmentPG(ctx, a, jdCleanStr(body["prompt"], 1000))
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "preview": preview})
 

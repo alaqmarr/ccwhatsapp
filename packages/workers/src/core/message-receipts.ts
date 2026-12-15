@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
+  isPostgresDatabaseActive,
   normalizeWhatsAppPhone,
   upsertSyncedContact,
 } from "@cc/database";
@@ -118,15 +119,21 @@ async function findOrCreateConversationAndCustomerForExternalPhone(params: {
     sql: `SELECT id, customer_id, last_message_at FROM conversations WHERE customer_phone = ? LIMIT 1`,
     args: [normalizedPhone],
   });
+  const usePg = isPostgresDatabaseActive();
   let foundConv = exactConvRes.rows[0] as Record<string, unknown> | undefined;
   if (!foundConv && suffix) {
     const suffixConvRes = await conv
       .execute({
-        sql: `SELECT id, customer_id, last_message_at
-              FROM conversations
-              WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
-              LIMIT 1`,
-        args: [`%${suffix}`],
+        sql: usePg
+          ? `SELECT id, customer_id, last_message_at
+             FROM conversations
+             WHERE RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = ?
+             LIMIT 1`
+          : `SELECT id, customer_id, last_message_at
+             FROM conversations
+             WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+             LIMIT 1`,
+        args: [usePg ? suffix : `%${suffix}`],
       })
       .catch(() => null);
     foundConv = suffixConvRes?.rows[0] as Record<string, unknown> | undefined;
@@ -151,11 +158,16 @@ async function findOrCreateConversationAndCustomerForExternalPhone(params: {
   if (!foundCust && suffix) {
     const suffixCustRes = await crm
       .execute({
-        sql: `SELECT id, name
-              FROM customers
-              WHERE REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
-              LIMIT 1`,
-        args: [`%${suffix}`],
+        sql: usePg
+          ? `SELECT id, name
+             FROM customers
+             WHERE RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = ?
+             LIMIT 1`
+          : `SELECT id, name
+             FROM customers
+             WHERE REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+             LIMIT 1`,
+        args: [usePg ? suffix : `%${suffix}`],
       })
       .catch(() => null);
     foundCust = suffixCustRes?.rows[0] as Record<string, unknown> | undefined;
@@ -558,12 +570,18 @@ export async function applyWhatsAppMessageReceipt(params: {
           if (billingCategory === "UTILITY" && suffix) {
             try {
               const authDb = getRawLibSqlClient("core_auth");
+              const usePg = isPostgresDatabaseActive();
               const staffMatch = await authDb.execute({
-                sql: `SELECT id FROM users
-                      WHERE status = 'ACTIVE'
-                        AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(whatsapp_number, ''), '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
-                      LIMIT 1`,
-                args: [`%${suffix}`],
+                sql: usePg
+                  ? `SELECT id FROM users
+                     WHERE status = 'ACTIVE'
+                       AND RIGHT(REGEXP_REPLACE(COALESCE(whatsapp_number, ''), '[^0-9]', '', 'g'), 10) = ?
+                     LIMIT 1`
+                  : `SELECT id FROM users
+                     WHERE status = 'ACTIVE'
+                       AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(whatsapp_number, ''), '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+                     LIMIT 1`,
+                args: [usePg ? suffix : `%${suffix}`],
               });
               if (staffMatch.rows[0]?.id) {
                 senderName = "Staff Alert";

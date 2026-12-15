@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   ensureDatabasesBootstrapped,
   getRawLibSqlClient,
+  isPostgresDatabaseActive,
 } from "@cc/database";
 
 export type QueueName =
@@ -54,8 +55,10 @@ export async function requeueStaleProcessingJobs(
 ): Promise<number> {
   await ensureDatabasesBootstrapped();
   const db = getRawLibSqlClient("queue_jobs");
-  const nowIso = new Date().toISOString();
-  const cutoffIso = new Date(Date.now() - Math.max(5_000, staleAfterMs)).toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const defaultCutoffIso = new Date(nowMs - Math.max(5_000, staleAfterMs)).toISOString();
+  const backupCutoffIso = new Date(nowMs - Math.max(240_000, staleAfterMs)).toISOString();
 
   const requeued = await db.execute({
     sql: `UPDATE jobs
@@ -64,9 +67,12 @@ export async function requeueStaleProcessingJobs(
               processed_at = NULL,
               error_text = COALESCE(error_text, 'Recovered from stalled worker run')
           WHERE status = 'PROCESSING'
-            AND COALESCE(processed_at, created_at) <= ?
+            AND COALESCE(processed_at, created_at) <= CASE
+              WHEN queue_name = 'backup:midnight_gdrive' THEN ?
+              ELSE ?
+            END
             AND attempts < max_attempts`,
-    args: [nowIso, cutoffIso],
+    args: [nowIso, backupCutoffIso, defaultCutoffIso],
   });
 
   await db.execute({
@@ -75,12 +81,36 @@ export async function requeueStaleProcessingJobs(
               processed_at = ?,
               error_text = COALESCE(error_text, 'Exceeded max attempts after worker stall')
           WHERE status = 'PROCESSING'
-            AND COALESCE(processed_at, created_at) <= ?
+            AND COALESCE(processed_at, created_at) <= CASE
+              WHEN queue_name = 'backup:midnight_gdrive' THEN ?
+              ELSE ?
+            END
             AND attempts >= max_attempts`,
-    args: [nowIso, cutoffIso],
+    args: [nowIso, backupCutoffIso, defaultCutoffIso],
   });
 
   return Number(requeued.rowsAffected ?? 0);
+}
+
+function mapQueueRow(row: Record<string, unknown>, processedAtOverride?: string): QueuedJob {
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(String(row.payload_json || "{}"));
+  } catch {
+    payload = {};
+  }
+  return {
+    id: String(row.id),
+    queueName: String(row.queue_name) as QueueName,
+    payload,
+    status: "PROCESSING",
+    attempts: Number(row.attempts ?? 0),
+    maxAttempts: Number(row.max_attempts ?? 3),
+    runAfter: String(row.run_after),
+    errorText: row.error_text ? String(row.error_text) : null,
+    processedAt: processedAtOverride ?? (row.processed_at ? String(row.processed_at) : null),
+    createdAt: String(row.created_at),
+  };
 }
 
 export async function claimPendingJobs(
@@ -90,6 +120,41 @@ export async function claimPendingJobs(
   await ensureDatabasesBootstrapped();
   const db = getRawLibSqlClient("queue_jobs");
   const nowIso = new Date().toISOString();
+
+  if (isPostgresDatabaseActive()) {
+    const res = queueName
+      ? await db.execute({
+          sql: `UPDATE jobs
+                SET status = 'PROCESSING', attempts = attempts + 1, processed_at = ?
+                WHERE id IN (
+                  SELECT id FROM jobs
+                  WHERE status = 'PENDING' AND queue_name = ? AND run_after <= ?
+                  ORDER BY created_at ASC
+                  LIMIT ?
+                  FOR UPDATE SKIP LOCKED
+                )
+                RETURNING *`,
+          args: [nowIso, queueName, nowIso, limit],
+        })
+      : await db.execute({
+          sql: `UPDATE jobs
+                SET status = 'PROCESSING', attempts = attempts + 1, processed_at = ?
+                WHERE id IN (
+                  SELECT id FROM jobs
+                  WHERE status = 'PENDING' AND run_after <= ?
+                  ORDER BY CASE
+                    WHEN queue_name IN ('webhook:events', 'acrio:inbound_turn', 'acrio:staff_note_answer', 'webhook:status_receipts') THEN 0
+                    ELSE 1
+                  END ASC,
+                  created_at ASC
+                  LIMIT ?
+                  FOR UPDATE SKIP LOCKED
+                )
+                RETURNING *`,
+          args: [nowIso, nowIso, limit],
+        });
+    return res.rows.map((row) => mapQueueRow(row, nowIso));
+  }
 
   const res = queueName
     ? await db.execute({
@@ -121,24 +186,12 @@ export async function claimPendingJobs(
       args: [nowIso, id],
     });
     if ((upd.rowsAffected ?? 0) > 0) {
-      let payload: Record<string, unknown> = {};
-      try {
-        payload = JSON.parse(String(row.payload_json || "{}"));
-      } catch {
-        payload = {};
-      }
-      claimed.push({
-        id,
-        queueName: String(row.queue_name) as QueueName,
-        payload,
-        status: "PROCESSING",
-        attempts: Number(row.attempts ?? 0) + 1,
-        maxAttempts: Number(row.max_attempts ?? 3),
-        runAfter: String(row.run_after),
-        errorText: row.error_text ? String(row.error_text) : null,
-        processedAt: null,
-        createdAt: String(row.created_at),
-      });
+      claimed.push(
+        mapQueueRow(
+          { ...row, attempts: Number(row.attempts ?? 0) + 1 },
+          nowIso
+        )
+      );
     }
   }
 
@@ -148,7 +201,7 @@ export async function claimPendingJobs(
 export async function completeJob(jobId: string): Promise<void> {
   const db = getRawLibSqlClient("queue_jobs");
   await db.execute({
-    sql: `UPDATE jobs SET status = 'COMPLETED', processed_at = ?, error_text = NULL WHERE id = ?`,
+    sql: `UPDATE jobs SET status = 'COMPLETED', processed_at = ?, error_text = NULL WHERE id = ? AND status = 'PROCESSING'`,
     args: [new Date().toISOString(), jobId],
   });
 }
@@ -161,7 +214,7 @@ export async function failJob(job: QueuedJob, errorMessage: string): Promise<voi
   await db.execute({
     sql: `UPDATE jobs
           SET status = ?, run_after = ?, error_text = ?, processed_at = ?
-          WHERE id = ?`,
+          WHERE id = ? AND status = 'PROCESSING'`,
     args: [
       shouldRetry ? "PENDING" : "FAILED",
       shouldRetry ? retryAt : job.runAfter,

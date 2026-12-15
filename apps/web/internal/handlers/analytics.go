@@ -115,6 +115,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	normRange, cutoffISO, daysSpan := resolveAnalyticsCutoffGo(q.Get("range"), now)
 
 	canViewBilling := canViewCostBreakdownGo(user.Role)
+	isClientRole := strings.ToUpper(strings.TrimSpace(user.Role)) == "CLIENT"
 	isDevPricing := auth.IsDevRole(user.Role) && scope == "dev"
 	pricingMode := "hidden"
 	if isDevPricing {
@@ -127,7 +128,11 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	if chartDays > 30 {
 		chartDays = 30
 	}
-	cacheKey := "analytics:" + poolCacheKeyPrefix(a) + normRange + "|" + teamFilter + "|" + pricingMode
+	clientScopeTag := ""
+	if isClientRole {
+		clientScopeTag = "|client"
+	}
+	cacheKey := "analytics:" + poolCacheKeyPrefix(a) + normRange + "|" + teamFilter + "|" + pricingMode + clientScopeTag
 	if q.Get("refresh") == "1" {
 		cacheKey = ""
 	}
@@ -1879,13 +1884,13 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	if leadSources == nil {
 		leadSources = []map[string]any{}
 	}
-	if expiringChats == nil {
+	if expiringChats == nil || isClientRole {
 		expiringChats = []map[string]any{}
 	}
-	if staleHotLeads == nil {
+	if staleHotLeads == nil || isClientRole {
 		staleHotLeads = []map[string]any{}
 	}
-	if assignmentLogs == nil {
+	if assignmentLogs == nil || isClientRole {
 		assignmentLogs = []map[string]any{}
 	}
 

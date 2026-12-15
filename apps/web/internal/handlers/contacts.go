@@ -545,9 +545,9 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	cKey := ""
 	if whereSQL == "" {
-		roleScope := "staff"
-		if user.Role == "DEV" {
-			roleScope = "dev"
+		roleScope := strings.ToLower(strings.TrimSpace(user.Role))
+		if roleScope == "" {
+			roleScope = "staff"
 		}
 		cKey = fmt.Sprintf("contacts:%s%s|%s|%d", poolCacheKeyPrefix(a), roleScope, sortBy, limit)
 	}

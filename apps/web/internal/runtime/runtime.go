@@ -78,11 +78,12 @@ type App struct {
 	FacebookCfgCached  FacebookConfig
 	FacebookCfgExpires time.Time
 
-	SessionCacheMu sync.RWMutex
-	SessionCache   map[string]cachedSessionEntry
-	sessionSF      singleflight.Group
+	SessionCacheMu    sync.RWMutex
+	SessionCache      map[string]cachedSessionEntry
+	sessionCacheEpoch uint64
+	sessionSF         singleflight.Group
 
-	PoolMu sync.Mutex
+	PoolMu sync.RWMutex
 }
 
 var (
@@ -250,6 +251,7 @@ func (a *App) InvalidateSessionToken(token string) {
 	}
 	key := hashSessionTokenKey(strings.TrimSpace(token))
 	a.SessionCacheMu.Lock()
+	a.sessionCacheEpoch++
 	delete(a.SessionCache, key)
 	a.SessionCacheMu.Unlock()
 }
@@ -259,6 +261,7 @@ func (a *App) InvalidateUserSessions(userID string) {
 		return
 	}
 	a.SessionCacheMu.Lock()
+	a.sessionCacheEpoch++
 	for k, entry := range a.SessionCache {
 		if entry.user.ID == userID {
 			delete(a.SessionCache, k)
@@ -282,8 +285,11 @@ func (a *App) EnsurePool(ctx context.Context) *pgxpool.Pool {
 	if a == nil {
 		return nil
 	}
-	if a.Pool != nil {
-		return a.Pool
+	a.PoolMu.RLock()
+	existingPool := a.Pool
+	a.PoolMu.RUnlock()
+	if existingPool != nil {
+		return existingPool
 	}
 	if a.Cfg == nil || strings.TrimSpace(a.Cfg.DatabaseURL) == "" {
 		return nil
@@ -338,7 +344,7 @@ func parseSessionExpiryTime(raw string) time.Time {
 	return time.Time{}
 }
 
-func (a *App) maybeRenewSession(ctx context.Context, tok string, cacheKey string, sessExp time.Time, lastRenewed time.Time) string {
+func (a *App) maybeRenewSession(ctx context.Context, sessStore auth.SessionStore, tok string, cacheKey string, sessExp time.Time) string {
 	if a == nil || tok == "" || sessExp.IsZero() {
 		return ""
 	}
@@ -346,29 +352,47 @@ func (a *App) maybeRenewSession(ctx context.Context, tok string, cacheKey string
 	if time.Until(sessExp) >= auth.SessionRenewThreshold {
 		return ""
 	}
-	if !lastRenewed.IsZero() && now.Sub(lastRenewed) < sessionRenewCooldown {
-		return ""
-	}
-	extStore, ok := a.Sessions.(auth.SessionExpiryStore)
+	extStore, ok := sessStore.(auth.SessionExpiryStore)
 	if !ok {
 		return ""
 	}
-	nextExp := now.Add(auth.SessionTTL)
-	nextExpISO := nextExp.Format("2006-01-02T15:04:05.000Z")
 
+	var prevRenewedAt time.Time
+	claimed := false
 	a.SessionCacheMu.Lock()
 	if entry, exists := a.SessionCache[cacheKey]; exists {
-		entry.lastRenewedAt = now
+		if entry.lastRenewedAt.IsZero() || now.Sub(entry.lastRenewedAt) >= sessionRenewCooldown {
+			prevRenewedAt = entry.lastRenewedAt
+			entry.lastRenewedAt = now
+			a.SessionCache[cacheKey] = entry
+			claimed = true
+		}
+	}
+	a.SessionCacheMu.Unlock()
+	if !claimed {
+		return ""
+	}
+
+	nextExp := now.Add(auth.SessionTTL)
+	nextExpISO := nextExp.Format("2006-01-02T15:04:05.000Z")
+	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 1500*time.Millisecond)
+	defer cancel()
+	if err := extStore.ExtendSessionExpiry(bgCtx, tok, nextExpISO); err != nil {
+		a.SessionCacheMu.Lock()
+		if entry, exists := a.SessionCache[cacheKey]; exists && entry.lastRenewedAt.Equal(now) {
+			entry.lastRenewedAt = prevRenewedAt
+			a.SessionCache[cacheKey] = entry
+		}
+		a.SessionCacheMu.Unlock()
+		return ""
+	}
+
+	a.SessionCacheMu.Lock()
+	if entry, exists := a.SessionCache[cacheKey]; exists && entry.lastRenewedAt.Equal(now) {
 		entry.sessionExpiresAt = nextExp
 		a.SessionCache[cacheKey] = entry
 	}
 	a.SessionCacheMu.Unlock()
-
-	go func() {
-		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		_ = extStore.ExtendSessionExpiry(bgCtx, tok, nextExpISO)
-	}()
 	return tok
 }
 
@@ -376,8 +400,17 @@ func (a *App) CurrentUserWithStatus(ctx context.Context, r *http.Request, allowQ
 	if a == nil {
 		return nil, nil, ""
 	}
-	if a.Sessions == nil {
-		if a.EnsurePool(ctx) == nil || a.Sessions == nil {
+	a.PoolMu.RLock()
+	sessStore := a.Sessions
+	a.PoolMu.RUnlock()
+	if sessStore == nil {
+		if a.EnsurePool(ctx) == nil {
+			return nil, nil, ""
+		}
+		a.PoolMu.RLock()
+		sessStore = a.Sessions
+		a.PoolMu.RUnlock()
+		if sessStore == nil {
 			return nil, nil, ""
 		}
 	}
@@ -391,9 +424,8 @@ func (a *App) CurrentUserWithStatus(ctx context.Context, r *http.Request, allowQ
 	if entry, ok := a.SessionCache[cacheKey]; ok && now.Before(entry.expiresAt) {
 		copyUser := entry.user
 		sessExp := entry.sessionExpiresAt
-		lastRenewed := entry.lastRenewedAt
 		a.SessionCacheMu.RUnlock()
-		renewedTok := a.maybeRenewSession(ctx, tok, cacheKey, sessExp, lastRenewed)
+		renewedTok := a.maybeRenewSession(ctx, sessStore, tok, cacheKey, sessExp)
 		return &copyUser, nil, renewedTok
 	}
 	a.SessionCacheMu.RUnlock()
@@ -406,15 +438,15 @@ func (a *App) CurrentUserWithStatus(ctx context.Context, r *http.Request, allowQ
 	v, err, _ := a.sessionSF.Do(cacheKey, func() (any, error) {
 		nowInner := time.Now().UTC()
 		a.SessionCacheMu.RLock()
+		epochBefore := a.sessionCacheEpoch
 		if entry, ok := a.SessionCache[cacheKey]; ok && nowInner.Before(entry.expiresAt) {
 			copyUser := entry.user
 			sessExp := entry.sessionExpiresAt
-			lastRenewed := entry.lastRenewedAt
 			a.SessionCacheMu.RUnlock()
 			return sfSessionResult{
 				user:       &copyUser,
 				sessExp:    sessExp,
-				renewedTok: a.maybeRenewSession(ctx, tok, cacheKey, sessExp, lastRenewed),
+				renewedTok: a.maybeRenewSession(ctx, sessStore, tok, cacheKey, sessExp),
 			}, nil
 		}
 		a.SessionCacheMu.RUnlock()
@@ -426,10 +458,10 @@ func (a *App) CurrentUserWithStatus(ctx context.Context, r *http.Request, allowQ
 		)
 		for attempt := 0; attempt < 2; attempt++ {
 			bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			if extStore, ok := a.Sessions.(auth.SessionExpiryStore); ok {
+			if extStore, ok := sessStore.(auth.SessionExpiryStore); ok {
 				userOut, expRaw, err = extStore.GetSessionUserWithExpiryByToken(bgCtx, tok)
 			} else {
-				userOut, err = a.Sessions.GetSessionUserByToken(bgCtx, tok)
+				userOut, err = sessStore.GetSessionUserByToken(bgCtx, tok)
 			}
 			cancel()
 			if err == nil {
@@ -446,27 +478,29 @@ func (a *App) CurrentUserWithStatus(ctx context.Context, r *http.Request, allowQ
 		sessExp := parseSessionExpiryTime(expRaw)
 		if userOut != nil {
 			a.SessionCacheMu.Lock()
-			if a.SessionCache == nil {
-				a.SessionCache = make(map[string]cachedSessionEntry)
-			}
-			if len(a.SessionCache) >= maxSessionCacheEntries {
-				for k, v := range a.SessionCache {
-					if !nowInner.Before(v.expiresAt) {
-						delete(a.SessionCache, k)
-					}
+			if a.sessionCacheEpoch == epochBefore {
+				if a.SessionCache == nil {
+					a.SessionCache = make(map[string]cachedSessionEntry)
 				}
 				if len(a.SessionCache) >= maxSessionCacheEntries {
-					clear(a.SessionCache)
+					for k, v := range a.SessionCache {
+						if !nowInner.Before(v.expiresAt) {
+							delete(a.SessionCache, k)
+						}
+					}
+					if len(a.SessionCache) >= maxSessionCacheEntries {
+						clear(a.SessionCache)
+					}
 				}
-			}
-			a.SessionCache[cacheKey] = cachedSessionEntry{
-				user:             *userOut,
-				expiresAt:        nowInner.Add(sessionCacheTTL),
-				sessionExpiresAt: sessExp,
+				a.SessionCache[cacheKey] = cachedSessionEntry{
+					user:             *userOut,
+					expiresAt:        nowInner.Add(sessionCacheTTL),
+					sessionExpiresAt: sessExp,
+				}
 			}
 			a.SessionCacheMu.Unlock()
 		}
-		renewedTok := a.maybeRenewSession(ctx, tok, cacheKey, sessExp, time.Time{})
+		renewedTok := a.maybeRenewSession(ctx, sessStore, tok, cacheKey, sessExp)
 		return sfSessionResult{
 			user:       userOut,
 			sessExp:    sessExp,

@@ -429,15 +429,17 @@ export async function dispatchMappedOrderUpdateTemplate(params: {
     .toUpperCase()}:${templateName}`;
 
   if (!params.forceResend) {
+    const dupWindowIso = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
     const dupCheck = await conv
       .execute({
         sql: `SELECT id, wa_message_id FROM messages
               WHERE direction = 'OUTBOUND'
                 AND message_type = 'TEMPLATE'
                 AND template_name = ?
+                AND created_at >= ?
                 AND metadata_json LIKE ?
               LIMIT 1`,
-        args: [templateName, `%"orderUpdateKey":"${orderUpdateKey}"%`],
+        args: [templateName, dupWindowIso, `%"orderUpdateKey":"${orderUpdateKey}"%`],
       })
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
     if (dupCheck.rows[0]) {

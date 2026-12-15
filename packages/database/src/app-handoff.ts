@@ -77,10 +77,13 @@ export async function consumeAppHandoffCode(
   if (row.consumed_at) return null;
   if (String(row.expires_at || "") < nowIso) return null;
 
-  await db.execute({
-    sql: `UPDATE app_handoff_codes SET consumed_at = ? WHERE code = ?`,
+  const upd = await db.execute({
+    sql: `UPDATE app_handoff_codes SET consumed_at = ? WHERE code = ? AND (consumed_at IS NULL OR consumed_at = '')`,
     args: [nowIso, trimmed],
   });
+  if ((upd.rowsAffected ?? 0) === 0) {
+    return null;
+  }
 
   return {
     userId: String(row.user_id),

@@ -507,7 +507,11 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
-	defer invalidateOrdersCachePG(a)
+	defer func() {
+		invalidateOrdersCachePG(a)
+		invalidateContactsCachePG(a)
+		invalidateDashboardCachePG(a)
+	}()
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any
