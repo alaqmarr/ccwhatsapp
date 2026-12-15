@@ -451,7 +451,7 @@ func resolvePreferredOrPastStaffForCallPG(ctx context.Context, a *runtime.App, c
 		_ = a.Pool.QueryRow(ctx, `
 			SELECT COALESCE(preferred_staff_id, ''), COALESCE(preferred_staff_name, '')
 			FROM crm_orders.customers
-			WHERE phone = $1 OR RIGHT(REGEXP_REPLACE(phone, '\D', '', 'g'), 10) = $2
+			WHERE phone = $1 OR RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $2
 			ORDER BY CASE WHEN phone = $1 THEN 0 ELSE 1 END
 			LIMIT 1
 		`, normPhone, tail10).Scan(&crmPrefID, &crmPrefName)
@@ -461,7 +461,7 @@ func resolvePreferredOrPastStaffForCallPG(ctx context.Context, a *runtime.App, c
 			SELECT COALESCE(preferred_staff_id, ''), COALESCE(preferred_staff_name, ''),
 			       COALESCE(assigned_owner_id, ''), COALESCE(assigned_owner_name, '')
 			FROM contacts.contacts
-			WHERE phone = $1 OR RIGHT(REGEXP_REPLACE(phone, '\D', '', 'g'), 10) = $2
+			WHERE phone = $1 OR RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $2
 			ORDER BY CASE WHEN phone = $1 THEN 0 ELSE 1 END, updated_at DESC
 			LIMIT 1
 		`, normPhone, tail10).Scan(&cntPrefID, &cntPrefName, &cntOwnerID, &cntOwnerName)
@@ -486,7 +486,7 @@ func resolvePreferredOrPastStaffForCallPG(ctx context.Context, a *runtime.App, c
 		err := a.Pool.QueryRow(ctx, `
 			SELECT COALESCE(assigned_staff_id, ''), COALESCE(resolved_by_id, '')
 			FROM conversations.conversations
-			WHERE (customer_phone = $1 OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2)
+			WHERE (customer_phone = $1 OR RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = $2)
 			  AND ((resolved_by_id IS NOT NULL AND resolved_by_id != '' AND resolved_by_id != 'ACRIO')
 			    OR (assigned_staff_id IS NOT NULL AND assigned_staff_id != '' AND assigned_staff_id != 'ACRIO'))
 			ORDER BY last_message_at DESC
@@ -935,7 +935,7 @@ func handleCallQueueMutationWithBody(a *runtime.App, w http.ResponseWriter, r *h
 			       latitude, longitude, COALESCE(location_address, ''), COALESCE(maps_url, ''), COALESCE(created_at, '')
 			FROM conversations.customer_shared_media
 			WHERE source_type = 'OWNER_FORWARD'
-			  AND (conversation_id = $1 OR customer_phone = $2 OR ($3 != '' AND RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $3))
+			  AND (conversation_id = $1 OR customer_phone = $2 OR ($3 != '' AND RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = $3))
 			ORDER BY created_at DESC
 			LIMIT 25
 		`, convID, phone, tail10)
@@ -1100,6 +1100,10 @@ func handleCallQueueMutationWithBody(a *runtime.App, w http.ResponseWriter, r *h
 		}
 		if target == nil {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Select a valid teammate."})
+			return
+		}
+		if strings.EqualFold(target.Role, "DEV") && target.ID != user.ID && !auth.CanAssignToDev(user.Role) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only a DEV account can assign items to a DEV account."})
 			return
 		}
 		res, err := a.Pool.Exec(r.Context(), `

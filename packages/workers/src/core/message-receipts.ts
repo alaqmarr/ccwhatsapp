@@ -258,7 +258,8 @@ export async function applyWhatsAppMessageReceipt(params: {
   recipientId?: string | null;
   pricingCategory?: string | null;
   conversationOriginType?: string | null;
-}): Promise<{ updated: boolean; conversationId: string | null }> {
+  deferBroadcastRollup?: boolean;
+}): Promise<{ updated: boolean; conversationId: string | null; broadcastId?: string | null }> {
   await ensureDatabasesBootstrapped();
   const conv = getRawLibSqlClient("conversations");
   const crm = getRawLibSqlClient("crm_orders");
@@ -271,6 +272,7 @@ export async function applyWhatsAppMessageReceipt(params: {
   let conversationId: string | null = null;
   let resolvedMsgId: string | null = msgId || null;
   let resolvedWaId: string | null = waId || null;
+  let affectedBroadcastId: string | null = null;
 
   if (waId || msgId) {
     let existingRes = await conv.execute(
@@ -311,8 +313,8 @@ export async function applyWhatsAppMessageReceipt(params: {
       process.env.NODE_ENV !== "test" &&
       process.env.CCWA_TEST_SANDBOX !== "1"
     ) {
-      // Allow in-flight outbound DB inserts (such as location pin + text or large uploads) to commit before creating an external placeholder.
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      // Briefly yield to allow in-flight outbound DB inserts to commit before creating an external placeholder.
+      await new Promise((resolve) => setTimeout(resolve, 200));
       existingRes = await conv.execute({
         sql: `SELECT id, conversation_id, direction, message_type, sender_name, delivery_status, wa_message_id, metadata_json
               FROM messages
@@ -777,23 +779,26 @@ export async function applyWhatsAppMessageReceipt(params: {
                 WHERE id = ?`,
           args: [nextStatus, errorReason, String(rec.id)],
         });
-        await mkt.execute({
-          sql: `UPDATE broadcasts
-                SET delivered_count = (
-                      SELECT COUNT(*) FROM broadcast_recipients
-                      WHERE broadcast_id = ? AND status IN ('DELIVERED', 'READ')
-                    ),
-                    read_count = (
-                      SELECT COUNT(*) FROM broadcast_recipients
-                      WHERE broadcast_id = ? AND status = 'READ'
-                    ),
-                    failed_count = (
-                      SELECT COUNT(*) FROM broadcast_recipients
-                      WHERE broadcast_id = ? AND status = 'FAILED'
-                    )
-                WHERE id = ?`,
-          args: [broadcastId, broadcastId, broadcastId, broadcastId],
-        });
+        affectedBroadcastId = broadcastId;
+        if (!params.deferBroadcastRollup) {
+          await mkt.execute({
+            sql: `UPDATE broadcasts
+                  SET delivered_count = (
+                        SELECT COUNT(*) FROM broadcast_recipients
+                        WHERE broadcast_id = ? AND status IN ('DELIVERED', 'READ')
+                      ),
+                      read_count = (
+                        SELECT COUNT(*) FROM broadcast_recipients
+                        WHERE broadcast_id = ? AND status = 'READ'
+                      ),
+                      failed_count = (
+                        SELECT COUNT(*) FROM broadcast_recipients
+                        WHERE broadcast_id = ? AND status = 'FAILED'
+                      )
+                  WHERE id = ?`,
+            args: [broadcastId, broadcastId, broadcastId, broadcastId],
+          });
+        }
         socketHub.emit("broadcast:progress", {
           broadcastId,
           waMessageId: resolvedWaId,
@@ -817,7 +822,7 @@ export async function applyWhatsAppMessageReceipt(params: {
     });
   }
 
-  return { updated, conversationId };
+  return { updated, conversationId, broadcastId: affectedBroadcastId };
 }
 
 /**
@@ -1036,9 +1041,10 @@ export async function processWhatsAppStatusReceiptsBatch(
     return Boolean(waId && VALID_RECEIPT_STATUSES.has(rawStatus));
   });
 
+  const updatedBroadcastIds = new Set<string>();
   for (let i = 0; i < validItems.length; i += RECEIPT_BATCH_SIZE) {
     const batch = validItems.slice(i, i + RECEIPT_BATCH_SIZE);
-    await Promise.all(
+    const results = await Promise.all(
       batch.map((st) => {
         const waId = String(st.id || "");
         const rawStatus = String(st.status || "").toUpperCase() as
@@ -1081,9 +1087,38 @@ export async function processWhatsAppStatusReceiptsBatch(
           recipientId,
           pricingCategory,
           conversationOriginType,
+          deferBroadcastRollup: true,
         });
       })
     );
+    for (const res of results) {
+      if (res.broadcastId) updatedBroadcastIds.add(res.broadcastId);
+    }
+  }
+
+  if (updatedBroadcastIds.size > 0) {
+    const mkt = getRawLibSqlClient("marketing");
+    for (const bcId of updatedBroadcastIds) {
+      await mkt
+        .execute({
+          sql: `UPDATE broadcasts
+                SET delivered_count = (
+                      SELECT COUNT(*) FROM broadcast_recipients
+                      WHERE broadcast_id = ? AND status IN ('DELIVERED', 'READ')
+                    ),
+                    read_count = (
+                      SELECT COUNT(*) FROM broadcast_recipients
+                      WHERE broadcast_id = ? AND status = 'READ'
+                    ),
+                    failed_count = (
+                      SELECT COUNT(*) FROM broadcast_recipients
+                      WHERE broadcast_id = ? AND status = 'FAILED'
+                    )
+                WHERE id = ?`,
+          args: [bcId, bcId, bcId, bcId],
+        })
+        .catch(() => {});
+    }
   }
 
   return validItems.length;

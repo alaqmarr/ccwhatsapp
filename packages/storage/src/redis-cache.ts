@@ -40,6 +40,7 @@ interface WhatsAppCacheEngineState {
   misses: number;
   writes: number;
   lastSyncedAt: string | null;
+  lastTagSyncMs: number;
 }
 
 const globalCacheRef = globalThis as unknown as {
@@ -73,6 +74,7 @@ function getCacheState(): WhatsAppCacheEngineState {
       misses: 0,
       writes: 0,
       lastSyncedAt: null,
+      lastTagSyncMs: 0,
     };
   }
   return globalCacheRef.__ccWhatsAppRedisCache;
@@ -144,6 +146,32 @@ function initRedisIfNeeded(state: WhatsAppCacheEngineState): void {
     });
   } catch {
     state.redisReady = false;
+  }
+}
+
+async function syncTagVersionsFromRedis(state: WhatsAppCacheEngineState): Promise<void> {
+  if (!state.redisReady || !state.redisClient) return;
+  const now = Date.now();
+  if (now - state.lastTagSyncMs < 2000) return;
+  state.lastTagSyncMs = now;
+  try {
+    const keys = WHATSAPP_CACHE_TAGS.map((t) => `ccwa:tagver:${t}`);
+    const vals = await state.redisClient.mget(...keys);
+    for (let i = 0; i < WHATSAPP_CACHE_TAGS.length; i++) {
+      const tag = WHATSAPP_CACHE_TAGS[i];
+      const remoteVer = Number(vals[i] || 0);
+      if (Number.isFinite(remoteVer) && remoteVer > (state.tagVersions[tag] || 1)) {
+        state.tagVersions[tag] = remoteVer;
+        for (const [k, entry] of state.memoryStore.entries()) {
+          if (entry.tags.includes(tag)) {
+            state.memoryUsedBytes -= entry.bytes;
+            state.memoryStore.delete(k);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore transient Redis sync failure
   }
 }
 
@@ -241,6 +269,7 @@ export async function rememberWhatsAppCacheWithMeta<T>(
 ): Promise<{ value: T; cacheStatus: WhatsAppCacheHitTier }> {
   const state = getCacheState();
   initRedisIfNeeded(state);
+  await syncTagVersionsFromRedis(state);
 
   const skipClone = Boolean(options?.skipClone);
   const fullKey = buildVersionedKey(key, tags, state);
@@ -349,6 +378,7 @@ export function getWhatsAppCacheSummary(): {
   hits: number;
   misses: number;
   lastSyncedAt: string | null;
+  lastTagSyncMs: number;
 } {
   const state = getCacheState();
   initRedisIfNeeded(state);
@@ -360,5 +390,6 @@ export function getWhatsAppCacheSummary(): {
     hits: state.hits,
     misses: state.misses,
     lastSyncedAt: state.lastSyncedAt,
+    lastTagSyncMs: state.lastTagSyncMs,
   };
 }

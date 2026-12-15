@@ -375,7 +375,12 @@ export async function enqueueBroadcastIntoSafeQueue(params: {
   ensureBackgroundWorkersRunning();
   if (!isScheduledFuture && queuedCount > 0) {
     triggerBroadcastQueueTick();
-    void processMarketingBroadcastQueue().catch(() => {});
+    if (
+      process.env.DISABLE_IN_PROCESS_WORKERS !== "1" &&
+      String(process.env.WORKER_ROLE || "").trim().toLowerCase() !== "web"
+    ) {
+      void processMarketingBroadcastQueue().catch(() => {});
+    }
   }
 
   socketHub.emit("broadcast:progress", {
@@ -439,7 +444,12 @@ export async function resumeMarketingBroadcast(
   ensureBackgroundWorkersRunning();
   if (remaining > 0) {
     triggerBroadcastQueueTick();
-    void processMarketingBroadcastQueue().catch(() => {});
+    if (
+      process.env.DISABLE_IN_PROCESS_WORKERS !== "1" &&
+      String(process.env.WORKER_ROLE || "").trim().toLowerCase() !== "web"
+    ) {
+      void processMarketingBroadcastQueue().catch(() => {});
+    }
   }
   socketHub.emit("broadcast:progress", { broadcastId, status: "SENDING" });
 }
@@ -481,7 +491,12 @@ export async function retryFailedBroadcastRecipients(
   ensureBackgroundWorkersRunning();
   if (remaining > 0) {
     triggerBroadcastQueueTick();
-    void processMarketingBroadcastQueue().catch(() => {});
+    if (
+      process.env.DISABLE_IN_PROCESS_WORKERS !== "1" &&
+      String(process.env.WORKER_ROLE || "").trim().toLowerCase() !== "web"
+    ) {
+      void processMarketingBroadcastQueue().catch(() => {});
+    }
   }
   socketHub.emit("broadcast:progress", {
     broadcastId,

@@ -95,7 +95,7 @@ export async function dispatchSystemEmail(params: {
           `emlog_${crypto.randomUUID().slice(0, 10)}`,
           params.dispatchType,
           cleanTo || "unknown",
-          params.recipientName || null,
+          String(params.recipientName || cleanTo || "Team Member").trim(),
           `${params.subject} [${via}]`.slice(0, 200),
           params.conversationId || null,
           status,

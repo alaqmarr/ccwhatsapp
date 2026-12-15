@@ -190,10 +190,12 @@ export async function reviewStaffAccount(params: {
     // Auto-enroll approved non-DEV staff into their department's routing team (defaulting to Sales Team)
     if (finalRole !== "DEV") {
       const dept = (target.department || "").toLowerCase();
-      const targetTeamId = /fab|custom|workshop|machine/.test(dept)
-        ? "team_fabrication"
+      const targetTeamId = /ce53|classic edge|machine|polisher/.test(dept)
+        ? "team_ce53_machines"
+        : /fab|custom|workshop/.test(dept)
+        ? "team_custom_fab"
         : /dispatch|billing|account|order/.test(dept)
-        ? "team_dispatch"
+        ? "team_support"
         : "team_sales";
       const tier =
         finalRole === "SUPERADMIN"
@@ -204,18 +206,18 @@ export async function reviewStaffAccount(params: {
       await conv
         .execute({
           sql: `INSERT INTO team_members (
-                  id, team_id, staff_id, staff_name, staff_role, tier, is_available, max_active_chats, email_alerts_enabled, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 1, 15, 1, ?)
+                  id, team_id, staff_id, staff_name, staff_email, tier, max_active_chats, is_available, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 15, 1, ?)
                 ON CONFLICT(team_id, staff_id) DO UPDATE SET
                   staff_name = excluded.staff_name,
-                  staff_role = excluded.staff_role,
+                  staff_email = excluded.staff_email,
                   is_available = 1`,
           args: [
-            `tm_${target.id.replace(/[^a-zA-Z0-9]/g, "").slice(-10)}`,
+            `tm_${targetTeamId.replace(/^team_/, "")}_${target.id.replace(/[^a-zA-Z0-9]/g, "").slice(-10)}`,
             targetTeamId,
             target.id,
             target.name,
-            finalRole,
+            target.email || "",
             tier,
             nowIso,
           ],

@@ -609,9 +609,17 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Template not found."})
 			return
 		}
+		curUpper := strings.ToUpper(strings.TrimSpace(curStatus))
+		if curUpper != "APPROVED" && curUpper != "PAUSED" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "Only APPROVED or PAUSED templates can be paused or resumed.",
+			})
+			return
+		}
 		next := "PAUSED"
 		msg := "Template paused. Staff and broadcasts will not use it until resumed."
-		if curStatus == "PAUSED" {
+		if curUpper == "PAUSED" {
 			next = "APPROVED"
 			msg = "Template resumed and active again."
 		}

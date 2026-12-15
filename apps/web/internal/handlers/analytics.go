@@ -274,6 +274,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	staleCutoffISO := now.Add(-3 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 
 	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(6)
 
 	g.Go(func() error {
 		qStr := `

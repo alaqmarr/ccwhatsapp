@@ -10,15 +10,15 @@ const DEFAULT_OWNER_NUMBERS = [
 
 export function getOwnerWhatsAppNumbers(): string[] {
   const raw = String(process.env.OWNER_WHATSAPP_NUMBERS || "").trim();
-  const fromEnv = raw
+  const configured = raw
     ? raw.split(/[,\s;]+/).map((s) => s.trim()).filter(Boolean)
     : [];
-  const merged = [...DEFAULT_OWNER_NUMBERS, ...fromEnv];
+  const sourceList = configured.length > 0 ? configured : DEFAULT_OWNER_NUMBERS;
   const seen = new Set<string>();
   const unique: string[] = [];
-  for (const n of merged) {
-    const s = suffix10(n);
-    const key = s || n;
+  for (const n of sourceList) {
+    const norm = normalizeWhatsAppPhone(n) || n.replace(/\D/g, "");
+    const key = norm || suffix10(n) || n;
     if (!seen.has(key)) {
       seen.add(key);
       unique.push(n);
@@ -28,9 +28,21 @@ export function getOwnerWhatsAppNumbers(): string[] {
 }
 
 export function isOwnerWhatsAppPhone(rawPhone: string): boolean {
+  const cleanDigits = String(rawPhone || "").replace(/\D/g, "");
+  if (cleanDigits.length < 10) return false;
+  const normInput = normalizeWhatsAppPhone(rawPhone);
   const s = suffix10(rawPhone);
-  if (s.length < 10) return false;
-  return getOwnerWhatsAppNumbers().some((n) => suffix10(n) === s);
+  return getOwnerWhatsAppNumbers().some((n) => {
+    const normOwner = normalizeWhatsAppPhone(n);
+    if (normInput && normOwner) {
+      return normInput === normOwner;
+    }
+    const ownerDigits = n.replace(/\D/g, "");
+    if (ownerDigits.length === 10 || cleanDigits.length === 10) {
+      return suffix10(n) === s;
+    }
+    return ownerDigits === cleanDigits;
+  });
 }
 
 /** Profile used when the owner's number is not linked to a hub login. */

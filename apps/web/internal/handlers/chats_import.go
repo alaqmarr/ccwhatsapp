@@ -416,30 +416,59 @@ func importWhatsAppChatTranscriptPG(
 	const insertBatchSize = 200
 	if len(toInsert) > 0 {
 		tx, txErr := a.Pool.Begin(ctx)
-		if txErr == nil {
-			for start := 0; start < len(toInsert); start += insertBatchSize {
-				end := start + insertBatchSize
-				if end > len(toInsert) {
-					end = len(toInsert)
-				}
-				batch := &pgx.Batch{}
-				for _, row := range toInsert[start:end] {
-					batch.Queue(`
-						INSERT INTO conversations.messages (
-							id, conversation_id, direction, sender_type, sender_name, message_type,
-							billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
-						) VALUES ($1, $2, $3, $4, $5, 'TEXT', 'FREE_CHAT', $6, $7, $8, $9, $10)
-					`, row.id, convID, row.direction, row.senderType, row.senderName, row.body, row.metaJSON, row.dedupKey, row.delStatus, row.timestampISO)
-				}
-				br := tx.SendBatch(ctx, batch)
-				for range toInsert[start:end] {
-					if _, e := br.Exec(); e == nil {
-						importedCount++
-					}
-				}
-				_ = br.Close()
+		if txErr != nil {
+			return http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": "Could not start chat import transaction.",
 			}
-			_ = tx.Commit(ctx)
+		}
+		var batchErr error
+		for start := 0; start < len(toInsert); start += insertBatchSize {
+			end := start + insertBatchSize
+			if end > len(toInsert) {
+				end = len(toInsert)
+			}
+			batch := &pgx.Batch{}
+			for _, row := range toInsert[start:end] {
+				batch.Queue(`
+					INSERT INTO conversations.messages (
+						id, conversation_id, direction, sender_type, sender_name, message_type,
+						billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
+					) VALUES ($1, $2, $3, $4, $5, 'TEXT', 'FREE_CHAT', $6, $7, $8, $9, $10)
+					ON CONFLICT DO NOTHING
+				`, row.id, convID, row.direction, row.senderType, row.senderName, row.body, row.metaJSON, row.dedupKey, row.delStatus, row.timestampISO)
+			}
+			br := tx.SendBatch(ctx, batch)
+			for range toInsert[start:end] {
+				tag, e := br.Exec()
+				if e != nil {
+					if batchErr == nil {
+						batchErr = e
+					}
+					continue
+				}
+				if tag.RowsAffected() > 0 {
+					importedCount++
+				}
+			}
+			_ = br.Close()
+			if batchErr != nil {
+				break
+			}
+		}
+		if batchErr != nil {
+			_ = tx.Rollback(ctx)
+			return http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": "Failed to import chat messages.",
+			}
+		}
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			importedCount = 0
+			return http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": "Failed to commit imported chat messages.",
+			}
 		}
 	}
 
@@ -492,10 +521,17 @@ func HandleChatsImportPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	rawText := ""
 
 	if strings.Contains(ct, "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, maxChatImportBytes+(2<<20))
 		if err := r.ParseMultipartForm(maxChatImportBytes + (1 << 20)); err != nil {
-			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			status := http.StatusBadRequest
+			msg := "Could not parse uploaded form data."
+			if strings.Contains(strings.ToLower(err.Error()), "request body too large") {
+				status = http.StatusRequestEntityTooLarge
+				msg = "Uploaded file exceeds size limit."
+			}
+			runtime.WriteJSON(w, status, map[string]any{
 				"ok":    false,
-				"error": "Could not parse uploaded form data.",
+				"error": msg,
 			})
 			return
 		}

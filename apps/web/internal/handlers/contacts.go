@@ -110,29 +110,28 @@ func computeContactsMetaPG(ctx context.Context, a *runtime.App, poolKey string) 
 			FROM contacts.contacts
 		`).Scan(&computed.totalContacts, &computed.optedInCount, &computed.optedOutCount, &computed.customersCount, &computed.repeatAndVipCount, &computed.totalLifetimeValueInr)
 
+		_ = a.Pool.QueryRow(bgCtx, `
+			SELECT COUNT(*)
+			FROM contacts.contacts c
+			WHERE EXISTS (
+				SELECT 1 FROM conversations.conversations v
+				WHERE v.customer_phone = c.phone
+			)
+		`).Scan(&computed.withActiveChatCount)
+
 		groupMemberCounts := make(map[string]int64)
 		tagCounts := make(map[string]int64)
-		convPhoneSet := make(map[string]bool)
-		cpRows, errCP := a.Pool.Query(bgCtx, `SELECT DISTINCT customer_phone FROM conversations.conversations WHERE customer_phone IS NOT NULL AND customer_phone != ''`)
-		if errCP == nil {
-			for cpRows.Next() {
-				var p string
-				if cpRows.Scan(&p) == nil && p != "" {
-					convPhoneSet[p] = true
-				}
-			}
-			cpRows.Close()
-		}
-
-		metaRows, errMeta := a.Pool.Query(bgCtx, `SELECT phone, COALESCE(groups_json, '[]'), COALESCE(tags_json, '[]') FROM contacts.contacts`)
+		metaRows, errMeta := a.Pool.Query(bgCtx, `
+			SELECT COALESCE(groups_json, '[]'), COALESCE(tags_json, '[]')
+			FROM contacts.contacts
+			WHERE (groups_json IS NOT NULL AND groups_json != '' AND groups_json != '[]')
+			   OR (tags_json IS NOT NULL AND tags_json != '' AND tags_json != '[]')
+		`)
 		if errMeta == nil {
 			for metaRows.Next() {
-				var ph, gj, tj string
-				if metaRows.Scan(&ph, &gj, &tj) != nil {
+				var gj, tj string
+				if metaRows.Scan(&gj, &tj) != nil {
 					continue
-				}
-				if convPhoneSet[ph] {
-					computed.withActiveChatCount++
 				}
 				for _, gid := range parseJSONStringArrayGo(gj) {
 					groupMemberCounts[gid]++
@@ -392,7 +391,7 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 				       COALESCE(message, ''), COALESCE(product_name, ''), COALESCE(brand_label, ''),
 				       COALESCE(source, 'Website Form'), COALESCE(status, 'New'), COALESCE(created_at, '')
 				FROM crm_orders.ecosystem_enquiries
-				WHERE ($1 != '' AND RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $1) OR ($2 != '' AND LOWER(customer_email) = LOWER($2))
+				WHERE ($1 != '' AND RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = $1) OR ($2 != '' AND LOWER(customer_email) = LOWER($2))
 				ORDER BY created_at DESC
 				LIMIT 8
 			`, sfx, email)
@@ -523,8 +522,8 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		clauses = append(clauses, `tags_json LIKE `+addArg(`%"`+tagFilter+`"%`))
 	}
 	if qLower != "" {
-		pat := addArg("%" + qLower + "%")
-		clauses = append(clauses, `(LOWER(COALESCE(name, '')) LIKE `+pat+` OR LOWER(COALESCE(whatsapp_name, '')) LIKE `+pat+` OR LOWER(phone) LIKE `+pat+` OR LOWER(COALESCE(email, '')) LIKE `+pat+` OR LOWER(COALESCE(company_name, '')) LIKE `+pat+` OR LOWER(COALESCE(designation, '')) LIKE `+pat+` OR LOWER(COALESCE(organization_type, '')) LIKE `+pat+` OR LOWER(COALESCE(city, '')) LIKE `+pat+` OR LOWER(COALESCE(state, '')) LIKE `+pat+` OR LOWER(COALESCE(gst_number, '')) LIKE `+pat+` OR LOWER(COALESCE(acrio_segment, '')) LIKE `+pat+` OR LOWER(COALESCE(notes, '')) LIKE `+pat+` OR LOWER(COALESCE(tags_json, '')) LIKE `+pat+`)`)
+		pat := addArg("%" + strings.TrimSpace(qParams.Get("q")) + "%")
+		clauses = append(clauses, `(COALESCE(name, '') ILIKE `+pat+` OR COALESCE(whatsapp_name, '') ILIKE `+pat+` OR phone ILIKE `+pat+` OR COALESCE(email, '') ILIKE `+pat+` OR COALESCE(company_name, '') ILIKE `+pat+` OR COALESCE(designation, '') ILIKE `+pat+` OR COALESCE(organization_type, '') ILIKE `+pat+` OR COALESCE(city, '') ILIKE `+pat+` OR COALESCE(state, '') ILIKE `+pat+` OR COALESCE(gst_number, '') ILIKE `+pat+` OR COALESCE(acrio_segment, '') ILIKE `+pat+` OR COALESCE(notes, '') ILIKE `+pat+` OR COALESCE(tags_json, '') ILIKE `+pat+`)`)
 	}
 
 	whereSQL := ""

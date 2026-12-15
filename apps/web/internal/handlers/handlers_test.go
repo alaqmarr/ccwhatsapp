@@ -2004,3 +2004,87 @@ func TestWave4ASecurityAndRegressionGuards(t *testing.T) {
 		t.Fatalf("expected valid external URL to pass, got %v", err)
 	}
 }
+
+func TestWave4BSecurityAndValidationGuards(t *testing.T) {
+	// 1. SMTP MIME header sanitization strips CR/LF injection attempts
+	rawMime := string(buildMimeMessage(
+		"Sender <a@example.com>\r\nBcc: evil@attacker.tld",
+		"victim@example.com\nCc: leak@attacker.tld",
+		"reply@example.com\r\nX-Injected: yes",
+		"Hello\r\nBcc: subj@attacker.tld",
+		"Body",
+		"<p>Body</p>",
+	))
+	headerPart := strings.SplitN(rawMime, "\r\n\r\n", 2)[0]
+	for _, line := range strings.Split(headerPart, "\r\n") {
+		low := strings.ToLower(line)
+		if strings.HasPrefix(low, "bcc:") || strings.HasPrefix(low, "cc:") || strings.HasPrefix(low, "x-injected:") {
+			t.Fatalf("injected MIME header found in output: %q", line)
+		}
+	}
+
+	// 2. Active-content detector catches SVG, XML, XHTML, JS, HTML
+	for _, tc := range []struct {
+		ct   string
+		name string
+		want bool
+	}{
+		{"image/svg+xml", "icon.svg", true},
+		{"text/xml", "feed.xml", true},
+		{"application/javascript", "script.js", true},
+		{"application/octet-stream", "payload.mjs", true},
+		{"image/png", "photo.png", false},
+		{"application/pdf", "quote.pdf", false},
+	} {
+		if got := isActiveContentMimeOrName(tc.ct, tc.name); got != tc.want {
+			t.Fatalf("isActiveContentMimeOrName(%q, %q) = %v, want %v", tc.ct, tc.name, got, tc.want)
+		}
+	}
+
+	// 3. Trusted proxy IP extraction ignores spoofed headers from untrusted peers
+	t.Setenv("TRUSTED_PROXY_IPS", "10.10.0.0/16")
+	untrustedReq := httptest.NewRequest(http.MethodGet, "/api/version", nil)
+	untrustedReq.RemoteAddr = "198.51.100.77:54321"
+	untrustedReq.Header.Set("CF-Connecting-IP", "1.2.3.4")
+	untrustedReq.Header.Set("X-Forwarded-For", "5.6.7.8")
+	if got := ratelimit.ExtractClientIP(untrustedReq); got != "198.51.100.77" {
+		t.Fatalf("expected untrusted peer RemoteAddr 198.51.100.77, got %q", got)
+	}
+
+	trustedProxyReq := httptest.NewRequest(http.MethodGet, "/api/version", nil)
+	trustedProxyReq.RemoteAddr = "10.10.1.5:443"
+	trustedProxyReq.Header.Set("X-Forwarded-For", "203.0.113.9, 10.10.2.8")
+	if got := ratelimit.ExtractClientIP(trustedProxyReq); got != "203.0.113.9" {
+		t.Fatalf("expected right-to-left non-proxy IP 203.0.113.9, got %q", got)
+	}
+
+	// 4. Team enrollment resolves real canonical team IDs
+	for dept, wantTeam := range map[string]string{
+		"Machines & CE53":    "team_ce53_machines",
+		"Custom Fabrication": "team_custom_fab",
+		"Dispatch & Orders":  "team_support",
+		"Sales":              "team_sales",
+	} {
+		teamID, _ := resolveTeamEnrollmentForDeptAndRole(dept, "STAFF")
+		if teamID != wantTeam {
+			t.Fatalf("resolveTeamEnrollmentForDeptAndRole(%q) = %q, want %q", dept, teamID, wantTeam)
+		}
+	}
+
+	// 5. Staff approval fails closed cleanly (503) when database pool is nil
+	store := &stubSessionStore{
+		users: map[string]*auth.AuthenticatedUser{
+			"dev-tok": {ID: "usr_dev", Name: "Dev", Email: "dev@cc.in", Role: "DEV", Status: "ACTIVE"},
+		},
+		full: map[string]*auth.FullUser{
+			"usr_dev": {ID: "usr_dev", Name: "Dev", Email: "dev@cc.in", Role: "DEV", Status: "ACTIVE"},
+		},
+	}
+	app := runtime.NewForTest(&config.Config{RepoRoot: "."}, nil, nil, store, nil)
+
+	nilPoolStaffRec := httptest.NewRecorder()
+	HandleStaffPOST(app, nilPoolStaffRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"targetUserId":"usr_dev","decision":"NOPE"}`)), "dev-tok"))
+	if nilPoolStaffRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when Pool is nil for HandleStaffPOST, got %d", nilPoolStaffRec.Code)
+	}
+}

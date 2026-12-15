@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -737,6 +738,14 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 	targetStaffID := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["staffId"])), user.ID)
 	targetStaffName := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["staffName"])), user.Name)
 	targetEmail := ""
+	hasAssignAll := auth.HasPermission(user.Role, "inbox:assign_chats", user.Status)
+	if !hasAssignAll && targetStaffID != user.ID && targetStaffID != "ACRIO" {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "You do not have permission to assign chats to other teammates.",
+		})
+		return
+	}
 
 	if targetStaffID != "ACRIO" {
 		var uName, uEmail, uRole string
@@ -763,6 +772,10 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 			       COALESCE(last_message_preview, '')
 			FROM conversations.conversations WHERE id = $1 LIMIT 1
 		`, cid).Scan(&curStaff, &curStatus, &custPhone, &custName, &smartCat, &priority, &preview) != nil {
+			skippedCount++
+			continue
+		}
+		if !hasAssignAll && curStaff != "" && curStaff != "ACRIO" && curStaff != user.ID {
 			skippedCount++
 			continue
 		}
@@ -810,7 +823,7 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 							RecipientName:  nm,
 							Subject:        s,
 							Text:           tb,
-							HTML:           "<p>" + strings.ReplaceAll(tb, "\n", "<br/>") + "</p>",
+							HTML:           "<p>" + strings.ReplaceAll(html.EscapeString(tb), "\n", "<br/>") + "</p>",
 							DispatchType:   "STAFF_ASSIGNMENT",
 							ConversationID: convID,
 						})
@@ -854,10 +867,18 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	if anyToStr(body["direction"]) == "OUTBOUND" {
 		direction = "OUTBOUND"
 	}
+	allowDevSandbox := auth.IsDevRole(user.Role) || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox)
+	if direction == "INBOUND" && !allowDevSandbox {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Synthetic inbound simulation is restricted to Dev/Sandbox mode.",
+		})
+		return
+	}
 	templateName := strings.TrimSpace(anyToStr(body["templateName"]))
 	isTemplate := direction == "OUTBOUND" && (templateName != "" || anyToStr(body["messageType"]) == "TEMPLATE")
 
-	var tplLang, tplHdrType, tplHdrMedia, tplButtonsJSON string
+	var tplLang, tplHdrType, tplHdrMedia, tplButtonsJSON, tplCategory string
 	hasTplRecord := false
 	if isTemplate && templateName != "" {
 		var appStatus, bodyTxt string
@@ -865,11 +886,12 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		if a.Pool.QueryRow(ctx, `
 			SELECT COALESCE(approval_status, 'APPROVED'), COALESCE(language, 'en'),
 			       COALESCE(header_type, 'NONE'), COALESCE(header_media_url, ''),
-			       COALESCE(buttons_json, '[]'), COALESCE(body_text, ''), header_text
+			       COALESCE(buttons_json, '[]'), COALESCE(body_text, ''), header_text,
+			       COALESCE(category, 'UTILITY')
 			FROM marketing.templates
 			WHERE name = $1
 			LIMIT 1
-		`, templateName).Scan(&appStatus, &tplLang, &tplHdrType, &tplHdrMedia, &tplButtonsJSON, &bodyTxt, &hdrTxt) == nil {
+		`, templateName).Scan(&appStatus, &tplLang, &tplHdrType, &tplHdrMedia, &tplButtonsJSON, &bodyTxt, &hdrTxt, &tplCategory) == nil {
 			hasTplRecord = true
 			if appStatus != "APPROVED" {
 				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
@@ -1050,7 +1072,8 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	var sendErrText string
 	var sendErrDetails string
 	var sendMetaCode int
-	forceSandbox, _ := body["forceSandbox"].(bool)
+	rawSandboxFlag, _ := body["forceSandbox"].(bool)
+	forceSandbox := rawSandboxFlag && (auth.IsDevRole(user.Role) || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox))
 	var savedTplComponents []map[string]any
 
 	if direction == "OUTBOUND" {
@@ -1226,7 +1249,7 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	}
 
 	templateCategory := "UTILITY"
-	switch anyToStr(body["billingCategory"]) {
+	switch strings.ToUpper(strings.TrimSpace(tplCategory)) {
 	case "MARKETING":
 		templateCategory = "MARKETING"
 	case "AUTHENTICATION":

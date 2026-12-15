@@ -4,6 +4,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -38,9 +39,36 @@ func parseRemoteIP(r *http.Request) net.IP {
 	return net.ParseIP(strings.TrimSpace(raw))
 }
 
+func isTrustedProxyIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_IPS"))
+	if raw == "" {
+		return false
+	}
+	for _, entry := range strings.Split(raw, ",") {
+		c := strings.TrimSpace(entry)
+		if c == "" {
+			continue
+		}
+		if strings.Contains(c, "/") {
+			if _, cidr, err := net.ParseCIDR(c); err == nil && cidr != nil && cidr.Contains(ip) {
+				return true
+			}
+		} else if parsed := net.ParseIP(c); parsed != nil && parsed.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func ExtractClientIP(r *http.Request) string {
 	remoteIP := parseRemoteIP(r)
-	trustProxyHeaders := remoteIP == nil || remoteIP.IsLoopback() || remoteIP.IsPrivate()
+	trustProxyHeaders := remoteIP == nil || isTrustedProxyIP(remoteIP)
 	if trustProxyHeaders {
 		if cf := strings.TrimSpace(r.Header.Get("cf-connecting-ip")); cf != "" {
 			if parsed := net.ParseIP(cf); parsed != nil {
@@ -49,11 +77,20 @@ func ExtractClientIP(r *http.Request) string {
 		}
 		if xff := strings.TrimSpace(r.Header.Get("x-forwarded-for")); xff != "" {
 			parts := strings.Split(xff, ",")
-			if len(parts) > 0 {
-				if first := strings.TrimSpace(parts[0]); first != "" {
-					if parsed := net.ParseIP(first); parsed != nil {
-						return parsed.String()
-					}
+			// Walk right-to-left so spoofed leftmost hops cannot override the IP seen by our trusted proxy
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.TrimSpace(parts[i])
+				if cand == "" {
+					continue
+				}
+				if parsed := net.ParseIP(cand); parsed != nil && !isTrustedProxyIP(parsed) {
+					return parsed.String()
+				}
+			}
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.TrimSpace(parts[i])
+				if parsed := net.ParseIP(cand); parsed != nil {
+					return parsed.String()
 				}
 			}
 		}

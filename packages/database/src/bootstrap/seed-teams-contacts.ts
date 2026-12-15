@@ -204,7 +204,7 @@ export async function seedTeamsAssignmentsAndBackfillContacts(
       for (const ms of memberSeeds) {
         if (!ms.user) continue;
         await conv.execute({
-          sql: `INSERT INTO team_members (
+          sql: `INSERT OR IGNORE INTO team_members (
             id, team_id, staff_id, staff_name, staff_email, tier, max_active_chats, is_available, created_at
           ) VALUES (?, ?, ?, ?, ?, ?, 15, 1, ?)`,
           args: [

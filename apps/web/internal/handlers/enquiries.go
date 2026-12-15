@@ -421,9 +421,9 @@ func syncAndListEcosystemEnquiriesPG(ctx context.Context, a *runtime.App, brand,
 		clauses = append(clauses, "status = "+addArg(status))
 	}
 	if s := strings.TrimSpace(search); s != "" {
-		pat := "%" + strings.ToLower(s) + "%"
+		pat := "%" + s + "%"
 		ph := addArg(pat)
-		clauses = append(clauses, fmt.Sprintf("(LOWER(customer_name) LIKE %s OR LOWER(customer_email) LIKE %s OR customer_phone LIKE %s OR LOWER(message) LIKE %s OR LOWER(product_name) LIKE %s)", ph, ph, ph, ph, ph))
+		clauses = append(clauses, fmt.Sprintf("(customer_name ILIKE %s OR customer_email ILIKE %s OR customer_phone ILIKE %s OR message ILIKE %s OR product_name ILIKE %s)", ph, ph, ph, ph, ph))
 	}
 	whereSQL := ""
 	if len(clauses) > 0 {

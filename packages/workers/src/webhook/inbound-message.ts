@@ -23,6 +23,24 @@ import { parseInboundMessageContent } from "./parse-inbound";
 import { extractQuotedMediaFromMessageRow } from "./quoted-media";
 import { loadVoiceConversationContext } from "./voice-context";
 
+const gInboundAutomationState = globalThis as unknown as {
+  __ccInFlightAutomations?: Set<Promise<void>>;
+};
+const inFlightInboundAutomations = (gInboundAutomationState.__ccInFlightAutomations ??= new Set<Promise<void>>());
+
+export async function awaitPendingInboundAutomations(timeoutMs = 3500): Promise<void> {
+  if (inFlightInboundAutomations.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  await Promise.race([
+    Promise.allSettled(Array.from(inFlightInboundAutomations)),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, Math.max(100, timeoutMs));
+      timer.unref?.();
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+}
+
 async function ensureInboundCustomerAndContact(params: {
   e164: string;
   contactName: string;
@@ -666,7 +684,7 @@ export async function handleInboundMessage(
     }
   }
 
-  void processInboundAutomations({
+  const automationTask = processInboundAutomations({
     conversationId: convId,
     customerPhone: e164,
     inboundText: effectiveInboundText,
@@ -694,7 +712,12 @@ export async function handleInboundMessage(
           mimeType: parsed.rawType ? `whatsapp/${parsed.rawType}` : "application/octet-stream",
         }
       : null,
-  }).catch((err) => {
-    console.error("[whatsapp webhook] processInboundAutomations failed:", err);
-  });
+  })
+    .catch((err) => {
+      console.error("[whatsapp webhook] processInboundAutomations failed:", err);
+    })
+    .finally(() => {
+      inFlightInboundAutomations.delete(automationTask);
+    });
+  inFlightInboundAutomations.add(automationTask);
 }

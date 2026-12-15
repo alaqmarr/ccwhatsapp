@@ -300,7 +300,7 @@ func loadSharedMediaVaultPG(ctx context.Context, a *runtime.App, customerPhone, 
 			       COALESCE(received_via_name, ''), assigned_staff_id, assigned_staff_name,
 			       COALESCE(lead_context, ''), created_at
 			FROM conversations.customer_shared_media
-			WHERE customer_phone = $1 OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2 OR conversation_id = $3
+			WHERE customer_phone = $1 OR RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = $2 OR conversation_id = $3
 			ORDER BY created_at DESC
 			LIMIT 200
 		`, customerPhone, sfx, conversationID)
@@ -482,7 +482,7 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 			enqArgs := make([]any, 0, 3)
 			enqArgs = append(enqArgs, customerPhone)
 			if len(lookupSFX) >= 10 {
-				enqQuery += ` OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = $2`
+				enqQuery += ` OR RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = $2`
 				enqArgs = append(enqArgs, lookupSFX)
 			}
 			if customerEmail != "" {

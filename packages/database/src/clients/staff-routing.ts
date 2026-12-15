@@ -1,5 +1,6 @@
 import { getVerifiedLiveBrandAndTeamInfo } from "./brand-team-info";
 import { normalizeWhatsAppPhone } from "./contacts-sync";
+import { isPostgresDatabaseActive } from "./env-config";
 import { getRawLibSqlClient } from "./handles";
 
 export interface ConversationCollaborator {
@@ -41,9 +42,6 @@ export async function addConversationCollaborators(params: {
   addedBy?: string;
 }): Promise<ConversationCollaborator[]> {
   const conv = getRawLibSqlClient("conversations");
-  await conv
-    .execute(`ALTER TABLE conversations ADD COLUMN collaborators_json TEXT NOT NULL DEFAULT '[]'`)
-    .catch(() => {});
   const res = await conv.execute({
     sql: `SELECT assigned_staff_id, collaborators_json FROM conversations WHERE id = ? LIMIT 1`,
     args: [params.conversationId],
@@ -446,9 +444,12 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
   const crm = getRawLibSqlClient("crm_orders");
   const conv = getRawLibSqlClient("conversations");
 
+  const usePgSuffixExpr = isPostgresDatabaseActive();
   const phoneFilter =
     tail10.length >= 10
-      ? `(phone = ? OR phone = ? OR REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', '') LIKE '%' || ?)`
+      ? usePgSuffixExpr
+        ? `(phone = ? OR phone = ? OR RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = ?)`
+        : `(phone = ? OR phone = ? OR REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', '') LIKE '%' || ?)`
       : `(phone = ? OR phone = ?)`;
   const phoneArgs =
     tail10.length >= 10
@@ -471,7 +472,7 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
         sql: `SELECT preferred_staff_id, preferred_staff_name
               FROM customers
               WHERE ${phoneFilter}
-              ORDER BY CASE WHEN phone = ? THEN 0 ELSE 1 END, updated_at DESC
+              ORDER BY CASE WHEN phone = ? THEN 0 ELSE 1 END, last_interaction_at DESC
               LIMIT 1`,
         args: [...phoneArgs, normalizedPhone],
       })
@@ -511,7 +512,9 @@ export async function resolveRequestedOrPreferredStaffForInbound(params: {
 
   const custPhoneFilter =
     tail10.length >= 10
-      ? `(customer_phone = ? OR customer_phone = ? OR REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', '') LIKE '%' || ?)`
+      ? usePgSuffixExpr
+        ? `(customer_phone = ? OR customer_phone = ? OR RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = ?)`
+        : `(customer_phone = ? OR customer_phone = ? OR REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', '') LIKE '%' || ?)`
       : `(customer_phone = ? OR customer_phone = ?)`;
 
   const [pastConvRes, pastAssignRes, pastRelRes] = await Promise.all([

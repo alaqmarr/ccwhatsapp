@@ -109,7 +109,40 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		eg, egCtx := errgroup.WithContext(ctx)
 
 		eg.Go(func() error {
-			oRows, err := a.Pool.Query(egCtx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders ORDER BY ordered_at DESC LIMIT $1`, limit)
+			orderWhere := make([]string, 0, 2)
+			orderArgs := make([]any, 0, 4)
+			addOrdArg := func(v any) string {
+				orderArgs = append(orderArgs, v)
+				return "$" + strconv.Itoa(len(orderArgs))
+			}
+			normCol := `LOWER(REPLACE(REPLACE(BTRIM(COALESCE(orderstatus, 'pending')), '_', ' '), '-', ' '))`
+			switch statusFilter {
+			case "", "all":
+			case "pending":
+				orderWhere = append(orderWhere, `(`+normCol+` = '' OR `+normCol+` = 'pending' OR `+normCol+` LIKE '%await%')`)
+			case "new":
+				orderWhere = append(orderWhere, `(`+normCol+` IN ('new', 'confirmed', 'order confirmed'))`)
+			case "under cutting":
+				orderWhere = append(orderWhere, `(`+normCol+` LIKE '%cut%' OR `+normCol+` LIKE '%production%' OR `+normCol+` LIKE '%making%')`)
+			case "ready to ship":
+				orderWhere = append(orderWhere, `(`+normCol+` LIKE '%ready%')`)
+			case "shipped":
+				orderWhere = append(orderWhere, `(`+normCol+` LIKE '%shipped%' OR `+normCol+` LIKE '%dispatch%' OR `+normCol+` LIKE '%transit%')`)
+			case "delivered":
+				orderWhere = append(orderWhere, `(`+normCol+` LIKE '%deliver%')`)
+			default:
+				orderWhere = append(orderWhere, normCol+` = `+addOrdArg(statusFilter))
+			}
+			if qFilter != "" {
+				qRef := addOrdArg("%" + qFilter + "%")
+				orderWhere = append(orderWhere, `(orderno ILIKE `+qRef+` OR CAST(COALESCE(external_order_id, 0) AS TEXT) ILIKE `+qRef+` OR custname ILIKE `+qRef+` OR custmobile ILIKE `+qRef+` OR customer_phone ILIKE `+qRef+` OR itemname ILIKE `+qRef+` OR salesperson ILIKE `+qRef+` OR COALESCE(courier_name, '') ILIKE `+qRef+` OR COALESCE(awb_no, '') ILIKE `+qRef+`)`)
+			}
+			ordSQL := `SELECT ` + customerOrderSelectCols + ` FROM crm_orders.customer_orders`
+			if len(orderWhere) > 0 {
+				ordSQL += ` WHERE ` + strings.Join(orderWhere, " AND ")
+			}
+			ordSQL += ` ORDER BY ordered_at DESC LIMIT ` + addOrdArg(limit)
+			oRows, err := a.Pool.Query(egCtx, ordSQL, orderArgs...)
 			if err == nil {
 				defer oRows.Close()
 				for oRows.Next() {
@@ -149,6 +182,14 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 		})
 
 		eg.Go(func() error {
+			qArgs := make([]any, 0, 2)
+			qWhere := ""
+			if qFilter != "" {
+				qArgs = append(qArgs, "%"+qFilter+"%")
+				qWhere = ` WHERE (COALESCE(custname, '') ILIKE $1 OR COALESCE(custmobile, '') ILIKE $1 OR COALESCE(customer_phone, '') ILIKE $1 OR COALESCE(quotation_link, '') ILIKE $1 OR COALESCE(quotation_no, '') ILIKE $1 OR COALESCE(salesperson, '') ILIKE $1 OR COALESCE(notes, '') ILIKE $1)`
+			}
+			limPH := "$" + strconv.Itoa(len(qArgs)+1)
+			qArgs = append(qArgs, limit)
 			qRows, err := a.Pool.Query(egCtx, `
 				SELECT id, COALESCE(external_quotation_id, ''), COALESCE(quotation_no, ''),
 				       COALESCE(quotation_link, ''), COALESCE(custname, ''), COALESCE(custmobile, ''),
@@ -156,10 +197,9 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 				       COALESCE(amount, ''), COALESCE(salesperson, ''), COALESCE(notes, ''),
 				       COALESCE(msgstatus, 'pending'), last_sent_at, last_sent_by,
 				       COALESCE(source, 'EXTERNAL_API'), COALESCE(created_at, ''), COALESCE(updated_at, '')
-				FROM crm_orders.quotations
+				FROM crm_orders.quotations`+qWhere+`
 				ORDER BY created_at DESC
-				LIMIT $1
-			`, limit)
+				LIMIT `+limPH, qArgs...)
 			if err == nil {
 				defer qRows.Close()
 				for qRows.Next() {
@@ -280,7 +320,7 @@ func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Req
 				SELECT id, customer_phone
 				FROM conversations.conversations
 				WHERE customer_phone = ANY($1)
-				   OR RIGHT(REGEXP_REPLACE(customer_phone, '\D', '', 'g'), 10) = ANY($2)
+				   OR RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10) = ANY($2)
 			`, lookupPhones, lookupSuffixes)
 			if err == nil {
 				for cRows.Next() {

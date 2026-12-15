@@ -370,8 +370,7 @@ func HandleProfileEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-		if rowExpiresAt < nowISO {
+		if expTime, expErr := parseISOAny(rowExpiresAt); expErr != nil || time.Now().UTC().After(expTime) {
 			_, _ = a.Pool.Exec(r.Context(), `UPDATE core_auth.email_change_requests SET status = 'EXPIRED' WHERE id = $1`, reqID)
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The codes expired. Please start again."})
 			return
@@ -385,8 +384,17 @@ func HandleProfileEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		oldOk := safeEqualHexGo(hashOtpGo(strings.TrimSpace(body.OldOtp), rowSalt), rowOldHash)
 		newOk := safeEqualHexGo(hashOtpGo(strings.TrimSpace(body.NewOtp), rowSalt), rowNewHash)
 		if !oldOk || !newOk {
-			_, _ = a.Pool.Exec(r.Context(), `UPDATE core_auth.email_change_requests SET attempts = attempts + 1 WHERE id = $1`, reqID)
-			left := 4 - attempts
+			var newAttempts int64
+			if err := a.Pool.QueryRow(r.Context(), `
+				UPDATE core_auth.email_change_requests
+				SET attempts = attempts + 1,
+				    status = CASE WHEN attempts + 1 >= 5 THEN 'LOCKED' ELSE status END
+				WHERE id = $1 AND status = 'PENDING'
+				RETURNING attempts
+			`, reqID).Scan(&newAttempts); err != nil {
+				newAttempts = attempts + 1
+			}
+			left := 5 - newAttempts
 			if left < 0 {
 				left = 0
 			}
@@ -417,6 +425,7 @@ func HandleProfileEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		}
 
 		keepTok := auth.ExtractSessionToken(r, false)
+		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 		tx, txErr := a.Pool.Begin(r.Context())
 		if txErr != nil {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Verification failed."})

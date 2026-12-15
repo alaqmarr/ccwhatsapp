@@ -35,14 +35,31 @@ const PUBLIC_ECOSYSTEM_ORIGINS = new Set([
   "https://www.ccapl.cc",
 ]);
 
+function isTrustedAppHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h === "localhost" ||
+    h === "127.0.0.1" ||
+    h === "ccapl.cc" ||
+    h === "ccapl.in" ||
+    h === "classicconcepts.in" ||
+    h === "classicedge53.com" ||
+    h.endsWith(".ccapl.cc") ||
+    h.endsWith(".ccapl.in") ||
+    h.endsWith(".classicconcepts.in") ||
+    h.endsWith(".classicedge53.com")
+  );
+}
+
 export function proxy(request: NextRequest) {
   const origin = request.headers.get("origin") || "";
-  const isNativeOrLocalOrigin =
+  const isLocalOrigin =
     origin.startsWith("http://localhost:") ||
-    origin.startsWith("http://127.0.0.1:") ||
+    origin.startsWith("http://127.0.0.1:");
+  const isNativeOrigin =
     origin.startsWith("app://") ||
     origin.startsWith("capacitor://") ||
-    origin.startsWith("file://");
+    (process.env.NODE_ENV !== "production" && isLocalOrigin);
   const isUtmCollectEndpoint =
     request.nextUrl.pathname === "/api/utm-analytics/collect";
   const isAllowedWebsiteOrigin =
@@ -51,7 +68,7 @@ export function proxy(request: NextRequest) {
 
   if (
     request.nextUrl.pathname.startsWith("/api/") &&
-    (isNativeOrLocalOrigin || isAllowedWebsiteOrigin)
+    (isNativeOrigin || isAllowedWebsiteOrigin)
   ) {
     if (request.method === "OPTIONS") {
       return new NextResponse(null, {
@@ -62,28 +79,36 @@ export function proxy(request: NextRequest) {
             ? "POST,OPTIONS"
             : "GET,POST,PATCH,PUT,DELETE,OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Authorization",
+          Vary: "Origin",
           ...(isUtmCollectEndpoint
-            ? { Vary: "Origin" }
+            ? {}
             : { "Access-Control-Allow-Credentials": "true" }),
         },
       });
     }
     const nextRes = NextResponse.next();
     nextRes.headers.set("Access-Control-Allow-Origin", origin);
-    if (isUtmCollectEndpoint) {
-      nextRes.headers.set("Vary", "Origin");
-    } else {
+    nextRes.headers.set("Vary", "Origin");
+    if (!isUtmCollectEndpoint) {
       nextRes.headers.set("Access-Control-Allow-Credentials", "true");
     }
     return nextRes;
   }
 
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const rawHost = (forwardedHost || request.headers.get("host") || "")
+  const forwardedHostRaw = (request.headers.get("x-forwarded-host") || "")
     .split(",")[0]
     .trim()
     .toLowerCase()
     .replace(/:\d+$/, "");
+  const headerHost = (request.headers.get("host") || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, "");
+  const rawHost =
+    forwardedHostRaw && isTrustedAppHost(forwardedHostRaw)
+      ? forwardedHostRaw
+      : headerHost;
 
   const { pathname, search } = request.nextUrl;
 

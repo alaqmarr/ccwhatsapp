@@ -226,65 +226,87 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	}
 
 	var (
-		allEvents      []utmEventNormalized
-		shortLinks     []shortLinkMeta
-		savedCampaigns []SavedUtmCampaignDTO
-		mu             sync.Mutex
+		currentPeriodRows []utmEventNormalized
+		prevPeriodRows    []utmEventNormalized
+		shortLinks        []shortLinkMeta
+		savedCampaigns    []SavedUtmCampaignDTO
+		mu                sync.Mutex
 	)
+
+	const utmEventSelectSQL = `
+		SELECT id, COALESCE(occurred_at, ''), COALESCE(event_type, 'PAGE_VIEW'), COALESCE(brand, ''),
+		       short_code, short_link_title, COALESCE(full_url, ''), COALESCE(host, ''), COALESCE(pathname, '/'),
+		       product_slug, product_category, utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id,
+		       click_id_type, click_id_value, COALESCE(extra_params_json, '{}'),
+		       COALESCE(visitor_hash, ''), COALESCE(is_unique_visitor, 0), COALESCE(is_bot, 0), bot_name,
+		       referrer_domain, COALESCE(channel_group, 'Direct'), COALESCE(device_type, 'Desktop'),
+		       COALESCE(os_name, 'Unknown'), COALESCE(browser_name, 'Unknown'),
+		       city_name, region_name, country_code, event_label, page_title, conversion_value_inr::float8
+		FROM marketing.utm_events
+	`
+	scanUtmEventRows := func(rows interface {
+		Next() bool
+		Scan(...any) error
+		Close()
+	}) []utmEventNormalized {
+		defer rows.Close()
+		var list []utmEventNormalized
+		for rows.Next() {
+			var e utmEventNormalized
+			var rawBrandCol, extraJSON string
+			var uniqInt, botInt int64
+			if rows.Scan(&e.ID, &e.OccurredAt, &e.EventType, &rawBrandCol,
+				&e.ShortCode, &e.ShortLinkTitle, &e.FullUrl, &e.Host, &e.Pathname,
+				&e.ProductSlug, &e.ProductCategory, &e.UtmSource, &e.UtmMedium, &e.UtmCampaign, &e.UtmContent, &e.UtmTerm, &e.UtmId,
+				&e.ClickIdType, &e.ClickIdValue, &extraJSON,
+				&e.VisitorHash, &uniqInt, &botInt, &e.BotName,
+				&e.ReferrerDomain, &e.ChannelGroup, &e.DeviceType,
+				&e.OsName, &e.BrowserName,
+				&e.CityName, &e.RegionName, &e.CountryCode, &e.EventLabel, &e.PageTitle, &e.ConversionValueInr) == nil {
+				b := normalizeUtmBrand(rawBrandCol)
+				if b == "" {
+					b = detectBrandFromURL(e.FullUrl, "")
+				}
+				e.Brand = b
+				e.IsUniqueVisitor = uniqInt == 1
+				e.IsBot = botInt == 1
+				ep := make(map[string]string)
+				_ = json.Unmarshal([]byte(extraJSON), &ep)
+				e.ExtraParams = ep
+				list = append(list, e)
+			}
+		}
+		return list
+	}
 
 	if a.Pool != nil {
 		g, gCtx := errgroup.WithContext(ctx)
 
 		g.Go(func() error {
-			rows, err := a.Pool.Query(gCtx, `
-				SELECT id, COALESCE(occurred_at, ''), COALESCE(event_type, 'PAGE_VIEW'), COALESCE(brand, ''),
-				       short_code, short_link_title, COALESCE(full_url, ''), COALESCE(host, ''), COALESCE(pathname, '/'),
-				       product_slug, product_category, utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id,
-				       click_id_type, click_id_value, COALESCE(extra_params_json, '{}'),
-				       COALESCE(visitor_hash, ''), COALESCE(is_unique_visitor, 0), COALESCE(is_bot, 0), bot_name,
-				       referrer_domain, COALESCE(channel_group, 'Direct'), COALESCE(device_type, 'Desktop'),
-				       COALESCE(os_name, 'Unknown'), COALESCE(browser_name, 'Unknown'),
-				       city_name, region_name, country_code, event_label, page_title, conversion_value_inr::float8
-				FROM marketing.utm_events
-				WHERE occurred_at >= $1
-				ORDER BY occurred_at DESC
-				LIMIT 15000
-			`, fetchSinceISO)
+			rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1 ORDER BY occurred_at DESC LIMIT 15000`, cutoffISO)
 			if err != nil {
 				return nil
 			}
-			defer rows.Close()
-			var list []utmEventNormalized
-			for rows.Next() {
-				var e utmEventNormalized
-				var rawBrandCol, extraJSON string
-				var uniqInt, botInt int64
-				if rows.Scan(&e.ID, &e.OccurredAt, &e.EventType, &rawBrandCol,
-					&e.ShortCode, &e.ShortLinkTitle, &e.FullUrl, &e.Host, &e.Pathname,
-					&e.ProductSlug, &e.ProductCategory, &e.UtmSource, &e.UtmMedium, &e.UtmCampaign, &e.UtmContent, &e.UtmTerm, &e.UtmId,
-					&e.ClickIdType, &e.ClickIdValue, &extraJSON,
-					&e.VisitorHash, &uniqInt, &botInt, &e.BotName,
-					&e.ReferrerDomain, &e.ChannelGroup, &e.DeviceType,
-					&e.OsName, &e.BrowserName,
-					&e.CityName, &e.RegionName, &e.CountryCode, &e.EventLabel, &e.PageTitle, &e.ConversionValueInr) == nil {
-					b := normalizeUtmBrand(rawBrandCol)
-					if b == "" {
-						b = detectBrandFromURL(e.FullUrl, "")
-					}
-					e.Brand = b
-					e.IsUniqueVisitor = uniqInt == 1
-					e.IsBot = botInt == 1
-					ep := make(map[string]string)
-					_ = json.Unmarshal([]byte(extraJSON), &ep)
-					e.ExtraParams = ep
-					list = append(list, e)
-				}
-			}
+			list := scanUtmEventRows(rows)
 			mu.Lock()
-			allEvents = list
+			currentPeriodRows = list
 			mu.Unlock()
 			return nil
 		})
+
+		if prevCutoffISO != "" {
+			g.Go(func() error {
+				rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1 AND occurred_at < $2 ORDER BY occurred_at DESC LIMIT 15000`, prevCutoffISO, cutoffISO)
+				if err != nil {
+					return nil
+				}
+				list := scanUtmEventRows(rows)
+				mu.Lock()
+				prevPeriodRows = list
+				mu.Unlock()
+				return nil
+			})
+		}
 
 		g.Go(func() error {
 			rows, err := a.Pool.Query(gCtx, `
@@ -350,14 +372,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		_ = g.Wait()
 	}
 
-	var currentPeriodRows, prevPeriodRows []utmEventNormalized
-	for _, ev := range allEvents {
-		if ev.OccurredAt >= cutoffISO {
-			currentPeriodRows = append(currentPeriodRows, ev)
-		} else if prevCutoffISO != "" && ev.OccurredAt >= prevCutoffISO {
-			prevPeriodRows = append(prevPeriodRows, ev)
-		}
-	}
+	_ = fetchSinceISO
 
 	derefOr := func(p *string, def string) string {
 		if p == nil || *p == "" {

@@ -31,6 +31,10 @@ class BoundedIdSet {
     this.set.add(id);
   }
 
+  delete(id: string): void {
+    this.set.delete(id);
+  }
+
   clear(): void {
     this.set.clear();
   }
@@ -53,17 +57,22 @@ export async function claimInboundWaMessageId(
   // Claim synchronously before awaiting DB I/O so parallel webhooks in the same event tick cannot race past SELECT
   claimedInboundWaIds.add(cleanId);
 
-  await ensureDatabasesBootstrapped();
-  const conv = getRawLibSqlClient("conversations");
-  const existing = await conv.execute({
-    sql: `SELECT id FROM messages WHERE wa_message_id = ? LIMIT 1`,
-    args: [cleanId],
-  });
-  if (existing.rows.length > 0) {
-    return false;
-  }
+  try {
+    await ensureDatabasesBootstrapped();
+    const conv = getRawLibSqlClient("conversations");
+    const existing = await conv.execute({
+      sql: `SELECT id FROM messages WHERE wa_message_id = ? LIMIT 1`,
+      args: [cleanId],
+    });
+    if (existing.rows.length > 0) {
+      return false;
+    }
 
-  return true;
+    return true;
+  } catch (err) {
+    claimedInboundWaIds.delete(cleanId);
+    throw err;
+  }
 }
 
 export function claimAutomationWaMessageId(waMessageId?: string | null): boolean {

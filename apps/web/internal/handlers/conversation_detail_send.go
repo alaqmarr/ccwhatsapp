@@ -486,8 +486,8 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	}
 
 	var (
-		tplLang, tplHdrType, tplHdrMedia, tplHdrLocJSON, tplButtonsJSON string
-		hasTpl                                                          bool
+		tplLang, tplHdrType, tplHdrMedia, tplHdrLocJSON, tplButtonsJSON, tplCategory string
+		hasTpl                                                                       bool
 	)
 	if isTemplate && templateName != "" {
 		var appStatus, bodyTxt string
@@ -496,11 +496,12 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 			SELECT COALESCE(approval_status, 'APPROVED'), COALESCE(language, 'en'),
 			       COALESCE(header_type, 'NONE'), header_text,
 			       COALESCE(header_media_url, ''), COALESCE(header_location_json, ''),
-			       COALESCE(buttons_json, '[]'), COALESCE(body_text, '')
+			       COALESCE(buttons_json, '[]'), COALESCE(body_text, ''),
+			       COALESCE(category, 'UTILITY')
 			FROM marketing.templates
 			WHERE name = $1
 			LIMIT 1
-		`, templateName).Scan(&appStatus, &tplLang, &tplHdrType, &hdrTxt, &tplHdrMedia, &tplHdrLocJSON, &tplButtonsJSON, &bodyTxt) == nil {
+		`, templateName).Scan(&appStatus, &tplLang, &tplHdrType, &hdrTxt, &tplHdrMedia, &tplHdrLocJSON, &tplButtonsJSON, &bodyTxt, &tplCategory) == nil {
 			hasTpl = true
 			if appStatus != "APPROVED" {
 				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
@@ -522,7 +523,7 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	}
 
 	tplBillCat := "UTILITY"
-	switch anyToStr(body["billingCategory"]) {
+	switch strings.ToUpper(strings.TrimSpace(tplCategory)) {
 	case "MARKETING":
 		tplBillCat = "MARKETING"
 	case "AUTHENTICATION":
@@ -685,7 +686,8 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 		}
 	}
 
-	forceSandbox, _ := body["forceSandbox"].(bool)
+	rawSandboxFlag, _ := body["forceSandbox"].(bool)
+	forceSandbox := rawSandboxFlag && (auth.IsDevRole(ac.User.Role) || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox))
 	locationOnly := locationPin != nil && rawText == "" && attachment == nil && templateName == "" && ctaButtonMeta == nil
 	var pinSend *sendWhatsAppCloudMessageResult
 	var pinMsgID *string
@@ -1252,17 +1254,20 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 	}
 
 	var (
-		rowID, msgType, msgBody, dir string
-		tplName, metaRaw             *string
+		rowID, msgType, msgBody, dir, delStatus string
+		tplName, metaRaw                        *string
 	)
 	err := a.Pool.QueryRow(ctx, `
-		SELECT id, message_type, COALESCE(body, ''), template_name, metadata_json, direction
+		SELECT id, message_type, COALESCE(body, ''), template_name, metadata_json, direction, COALESCE(delivery_status, '')
 		FROM conversations.messages
 		WHERE id = $1 AND conversation_id = $2
 		LIMIT 1
-	`, msgID, conv.ID).Scan(&rowID, &msgType, &msgBody, &tplName, &metaRaw, &dir)
+	`, msgID, conv.ID).Scan(&rowID, &msgType, &msgBody, &tplName, &metaRaw, &dir, &delStatus)
 	if err != nil || rowID == "" || dir != "OUTBOUND" {
 		return retryOutboundResult{HTTPStatus: http.StatusNotFound, NotFound: true, Error: "Outbound message not found."}
+	}
+	if strings.ToUpper(strings.TrimSpace(delStatus)) != "FAILED" {
+		return retryOutboundResult{HTTPStatus: http.StatusConflict, Error: "Only failed messages can be retried."}
 	}
 
 	meta := map[string]any{}
@@ -1472,7 +1477,8 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
 	msgID := strings.TrimSpace(anyToStr(ac.Body["messageId"]))
 	asDoc, _ := ac.Body["asDocument"].(bool)
-	forceSandbox, _ := ac.Body["forceSandbox"].(bool)
+	rawSandboxFlag, _ := ac.Body["forceSandbox"].(bool)
+	forceSandbox := rawSandboxFlag && (auth.IsDevRole(ac.User.Role) || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox))
 	if msgID == "" {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "messageId is required."})
 		return
@@ -1506,6 +1512,13 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 }
 
 func handleConvSimulateCustomerReadPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	if !auth.IsDevRole(ac.User.Role) && (a == nil || a.Cfg == nil || !a.Cfg.WhatsAppForceSandbox) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Customer read simulation is restricted to Dev/Sandbox mode.",
+		})
+		return
+	}
 	tag, _ := a.Pool.Exec(ctx, `
 		UPDATE conversations.messages
 		SET delivery_status = 'READ'
@@ -1608,7 +1621,8 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 		metaObj["replyTo"] = replyMeta
 	}
 
-	forceSandbox, _ := body["forceSandbox"].(bool)
+	rawSandboxFlag, _ := body["forceSandbox"].(bool)
+	forceSandbox := rawSandboxFlag && (auth.IsDevRole(ac.User.Role) || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox))
 	sendRes := sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
 		ToPhone:        ac.Conv.CustomerPhone,
 		BodyText:       messageBody,

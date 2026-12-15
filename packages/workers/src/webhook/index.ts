@@ -14,5 +14,8 @@ export {
   handleSmbMessageEchoes,
   handleStatusReceipts,
 } from "./status-receipts";
-export { handleInboundMessage } from "./inbound-message";
+export {
+  awaitPendingInboundAutomations,
+  handleInboundMessage,
+} from "./inbound-message";
 export { processWhatsAppWebhookPayload } from "./process-webhook";

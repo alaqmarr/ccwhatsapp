@@ -368,18 +368,55 @@ export async function executeAcrioPendingNoteAction(params: {
     return { ok: false, error: "Nothing to send in this pending action." };
   }
 
-  const sendRes = await dispatchStaffCustomerReply({
-    conversationId: params.conversationId,
-    customerPhone,
-    actorStaffId: params.actorStaffId,
-    actorStaffName: params.actorStaffName,
-    messageText: text,
-    attachment: att,
-    replyTo: pending.replyTo || null,
-    actionTagId: pending.id,
-    usePlainStaffSenderName: Boolean(pending.sourceNoteId),
-    deferRealtimeEmit: true,
+  // Atomically claim the pending action row before dispatching to WhatsApp Cloud
+  const prevStatus = pending.status;
+  pending.status = "PROCESSING" as any;
+  meta.pendingAction = pending;
+  const claimRes = await conv.execute({
+    sql: `UPDATE messages
+          SET metadata_json = ?
+          WHERE id = ?
+            AND (metadata_json LIKE ? OR metadata_json LIKE ?)`,
+    args: [
+      JSON.stringify(meta),
+      params.noteMessageId,
+      `%"status":"${prevStatus}"%`,
+      `%"status": "${prevStatus}"%`,
+    ],
   });
+  if ((claimRes.rowsAffected ?? 0) === 0) {
+    return {
+      ok: false,
+      error: "This ACRIO action is already being processed or has completed.",
+    };
+  }
+
+  let sendRes: Awaited<ReturnType<typeof dispatchStaffCustomerReply>>;
+  try {
+    sendRes = await dispatchStaffCustomerReply({
+      conversationId: params.conversationId,
+      customerPhone,
+      actorStaffId: params.actorStaffId,
+      actorStaffName: params.actorStaffName,
+      messageText: text,
+      attachment: att,
+      replyTo: pending.replyTo || null,
+      actionTagId: pending.id,
+      usePlainStaffSenderName: Boolean(pending.sourceNoteId),
+      deferRealtimeEmit: true,
+    });
+  } catch (err: any) {
+    pending.status = "FAILED";
+    pending.error = err?.message || "Could not deliver WhatsApp message.";
+    meta.pendingAction = pending;
+    await conv
+      .execute({
+        sql: `UPDATE messages SET metadata_json = ? WHERE id = ?`,
+        args: [JSON.stringify(meta), params.noteMessageId],
+      })
+      .catch(() => {});
+    throw err;
+  }
 
   const updatedNotes: UpdatedNoteRealtimePatch[] = [];
 

@@ -809,9 +809,12 @@ func resolveMessageMediaBytesGo(ctx context.Context, a *runtime.App, meta map[st
 		return nil, fileName, mimeType, caption, false
 	}
 
+	if strings.Contains(mediaID, "..") || strings.ContainsAny(mediaID, `/\`) {
+		return nil, fileName, mimeType, caption, false
+	}
 	safeID := reSafeFilenameChars.ReplaceAllString(mediaID, "_")
-	if a.Cfg != nil && a.Cfg.UploadsDir != "" {
-		for _, candidate := range []string{mediaID, safeID} {
+	if a.Cfg != nil && a.Cfg.UploadsDir != "" && safeID != "" {
+		for _, candidate := range []string{safeID} {
 			metaPath := filepath.Join(a.Cfg.UploadsDir, candidate+".json")
 			if rawMeta, err := os.ReadFile(metaPath); err == nil {
 				var lm localMediaMeta

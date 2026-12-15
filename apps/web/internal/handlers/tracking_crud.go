@@ -256,8 +256,8 @@ func HandleTrackingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		where = append(where, "(t.customer_phone = "+pRef+" OR o.custmobile = "+pRef+" OR o.customer_phone = "+pRef+")")
 	}
 	if queryText != "" {
-		qRef := addArg("%" + strings.ToLower(queryText) + "%")
-		where = append(where, "(LOWER(t.order_id) LIKE "+qRef+" OR LOWER(COALESCE(o.orderno, '')) LIKE "+qRef+" OR LOWER(COALESCE(o.custname, t.customer_name, '')) LIKE "+qRef+" OR LOWER(COALESCE(o.custmobile, t.customer_phone, '')) LIKE "+qRef+" OR LOWER(COALESCE(NULLIF(o.awb_no, ''), t.awb_number, '')) LIKE "+qRef+" OR LOWER(COALESCE(NULLIF(o.courier_name, ''), t.provider_name, '')) LIKE "+qRef+" OR LOWER(COALESCE(NULLIF(o.itemname, ''), t.items_summary, '')) LIKE "+qRef+" OR LOWER(COALESCE(o.salesperson, t.salesperson, '')) LIKE "+qRef+")")
+		qRef := addArg("%" + queryText + "%")
+		where = append(where, "(t.order_id ILIKE "+qRef+" OR COALESCE(o.orderno, '') ILIKE "+qRef+" OR COALESCE(o.custname, t.customer_name, '') ILIKE "+qRef+" OR COALESCE(o.custmobile, t.customer_phone, '') ILIKE "+qRef+" OR COALESCE(NULLIF(o.awb_no, ''), t.awb_number, '') ILIKE "+qRef+" OR COALESCE(NULLIF(o.courier_name, ''), t.provider_name, '') ILIKE "+qRef+" OR COALESCE(NULLIF(o.itemname, ''), t.items_summary, '') ILIKE "+qRef+" OR COALESCE(o.salesperson, t.salesperson, '') ILIKE "+qRef+")")
 	}
 
 	limitVal := 300

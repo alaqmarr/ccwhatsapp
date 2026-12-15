@@ -584,7 +584,8 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
 
     for (const task of dueTasks) {
       try {
-        await markStaffTaskReminded(task.id, nowIso);
+        const claimed = await markStaffTaskReminded(task.id, nowIso);
+        if (!claimed) continue;
         processedCount++;
 
         const execRes = await executeScheduledStaffTask(task);

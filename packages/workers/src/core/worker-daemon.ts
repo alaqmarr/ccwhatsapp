@@ -20,7 +20,10 @@ import {
 } from "./broadcast-processor";
 import { processInboundAutomations } from "./inbound-ai-orchestrator";
 import { processWhatsAppStatusReceiptsBatch } from "./message-receipts";
-import { processWhatsAppWebhookPayload } from "@cc/workers/webhook/index";
+import {
+  awaitPendingInboundAutomations,
+  processWhatsAppWebhookPayload,
+} from "@cc/workers/webhook/index";
 import { checkAndEscalateWaitingChats } from "./wait-time-escalation";
 import { checkAndSendDueTaskReminders } from "./task-reminders";
 import { checkAndSendDailyShiftDigest } from "./shift-digest";
@@ -44,6 +47,7 @@ const globalWorkerRunner = globalThis as unknown as {
   __ccUnseenReminderRunning?: boolean;
   __ccBackupCronRunning?: boolean;
   __ccPruneRunning?: boolean;
+  __ccLastIdleHeartbeatAtMs?: number;
 };
 
 /**
@@ -99,6 +103,7 @@ export async function gracefulShutdownBackgroundWorkers(
     await new Promise((r) => setTimeout(r, 50));
   }
 
+  await awaitPendingInboundAutomations(Math.min(2500, timeoutMs)).catch(() => {});
   await closeAllPostgresPools().catch(() => {});
 }
 
@@ -292,9 +297,17 @@ export async function drainPendingWorkerJobs(): Promise<number> {
       }
 
       totalProcessed += processed;
-      await recordWorkerHeartbeat("cc-primary-worker", "ONLINE", totalProcessed, {
-        lastCheckedAt: new Date().toISOString(),
-      }).catch(() => {});
+      const nowBeatMs = Date.now();
+      const shouldWriteBeat =
+        processed > 0 ||
+        !globalWorkerRunner.__ccLastIdleHeartbeatAtMs ||
+        nowBeatMs - globalWorkerRunner.__ccLastIdleHeartbeatAtMs >= 30_000;
+      if (shouldWriteBeat) {
+        globalWorkerRunner.__ccLastIdleHeartbeatAtMs = nowBeatMs;
+        await recordWorkerHeartbeat("cc-primary-worker", "ONLINE", processed, {
+          lastCheckedAt: new Date(nowBeatMs).toISOString(),
+        }).catch(() => {});
+      }
 
       if (processed > 0) {
         socketHub.emit("queue:updated", { processed });

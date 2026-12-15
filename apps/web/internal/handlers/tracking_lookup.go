@@ -544,27 +544,24 @@ func lookupOrderTrackingPG(ctx context.Context, a *runtime.App, orderInput, pref
 		}
 
 		if !found && len(alnumKey) >= 4 {
-			rows, err := a.Pool.Query(bgCtx, `SELECT `+orderTrackingSelectCols+` FROM crm_orders.order_trackings ORDER BY updated_at DESC LIMIT 500`)
-			if err == nil {
-				defer rows.Close()
-				for rows.Next() {
-					rec, scanErr := scanTrackingRow(a, rows.Scan)
-					if scanErr != nil {
-						continue
-					}
-					rAlnum := stripOrderAlnum(rec.OrderID)
-					rAwb := stripOrderAlnum(rec.AwbNumber)
-					if rAlnum == alnumKey ||
-						"cc"+rAlnum == alnumKey ||
-						"ce53"+rAlnum == alnumKey ||
-						rAlnum == "cc"+alnumKey ||
-						rAlnum == "ce53"+alnumKey ||
-						(len(rAwb) >= 5 && rAwb == alnumKey) {
-						matched = rec
-						found = true
-						break
-					}
-				}
+			alnumVariants := []string{alnumKey, "cc" + alnumKey, "ce53" + alnumKey}
+			if strings.HasPrefix(alnumKey, "cc") && len(alnumKey) > 2 {
+				alnumVariants = append(alnumVariants, strings.TrimPrefix(alnumKey, "cc"))
+			}
+			if strings.HasPrefix(alnumKey, "ce53") && len(alnumKey) > 4 {
+				alnumVariants = append(alnumVariants, strings.TrimPrefix(alnumKey, "ce53"))
+			}
+			alnumRow := a.Pool.QueryRow(bgCtx, `
+				SELECT `+orderTrackingSelectCols+`
+				FROM crm_orders.order_trackings
+				WHERE REGEXP_REPLACE(LOWER(order_id), '[^a-z0-9]', '', 'g') = ANY($1)
+				   OR ($2 != '' AND LENGTH($2) >= 5 AND REGEXP_REPLACE(LOWER(COALESCE(awb_number, '')), '[^a-z0-9]', '', 'g') = $2)
+				ORDER BY updated_at DESC
+				LIMIT 1
+			`, alnumVariants, alnumKey)
+			if rec, scanErr := scanTrackingRow(a, alnumRow.Scan); scanErr == nil {
+				matched = rec
+				found = true
 			}
 		}
 
@@ -593,9 +590,12 @@ func lookupOrderTrackingPG(ctx context.Context, a *runtime.App, orderInput, pref
 			       COALESCE(o.invoice_url, '')
 			FROM crm_orders.customer_orders o
 			LEFT JOIN crm_orders.customers c ON c.id = o.customer_id
+			WHERE LOWER(o.id) = LOWER($1)
+			   OR LOWER(COALESCE(o.order_number, '')) = LOWER($1)
+			   OR ($2 != '' AND REGEXP_REPLACE(LOWER(COALESCE(o.order_number, '')), '[^a-z0-9]', '', 'g') = $2)
 			ORDER BY o.ordered_at DESC
-			LIMIT 300
-		`)
+			LIMIT 20
+		`, decoded, alnumKey)
 		if err == nil {
 			defer crmRows.Close()
 			for crmRows.Next() {

@@ -267,6 +267,7 @@ function transformSqlTextPass(
     namedArgs: Record<string, unknown> | null;
     positionalArgs: unknown[];
     orderedParams: unknown[];
+    hasTypeDependentNullCast: boolean;
   }
 ): string {
   let out = "";
@@ -345,6 +346,7 @@ function transformSqlTextPass(
       // Help PostgreSQL infer parameter type when used in `? IS NULL` / `? IS NOT NULL`
       const afterWs = rawSql.slice(i + 1).trimStart();
       if (/^IS\s+(?:NOT\s+)?NULL\b/i.test(afterWs)) {
+        state.hasTypeDependentNullCast = true;
         const castType = typeof norm === "number" ? "double precision" : "text";
         out += `CAST(${paramRef} AS ${castType})`;
       } else {
@@ -559,6 +561,18 @@ export function translateSqliteSqlToPostgres(
       ? (args as Record<string, unknown>)
       : null;
 
+  const holder = getPgHolder();
+  if (!namedArgs) {
+    const cached = holder.translatedSqlCache.get(trimmed);
+    if (cached) {
+      return {
+        sql: cached.sql,
+        params: positionalArgs.slice(0, cached.paramCount).map(normalizeSqlParam),
+        isNoop: cached.isNoop,
+      };
+    }
+  }
+
   const state = {
     insertIgnore: false,
     insertReplaceCols: null as string[] | null,
@@ -566,6 +580,7 @@ export function translateSqliteSqlToPostgres(
     namedArgs,
     positionalArgs,
     orderedParams: [] as unknown[],
+    hasTypeDependentNullCast: false,
   };
 
   let translated = transformSqlTextPass(trimmed, state).trim();
@@ -604,6 +619,18 @@ export function translateSqliteSqlToPostgres(
     }
   }
 
+  if (!namedArgs && !state.hasTypeDependentNullCast && trimmed.length <= 8192) {
+    if (holder.translatedSqlCache.size >= 2000) {
+      const oldestKey = holder.translatedSqlCache.keys().next().value;
+      if (oldestKey) holder.translatedSqlCache.delete(oldestKey);
+    }
+    holder.translatedSqlCache.set(trimmed, {
+      sql: translated,
+      paramCount: state.paramCounter,
+      isNoop: !translated,
+    });
+  }
+
   return {
     sql: translated,
     params: state.orderedParams,
@@ -617,6 +644,7 @@ interface PgCompatHolder {
   pgliteInstances: Map<string, Promise<PgliteHandle>>;
   pgliteChains: Map<string, Promise<unknown>>;
   domainClients: Map<string, Client>;
+  translatedSqlCache: Map<string, { sql: string; paramCount: number; isNoop: boolean }>;
 }
 
 interface PgliteQueryResult {
@@ -643,6 +671,7 @@ function getPgHolder(): PgCompatHolder {
       pgliteInstances: new Map(),
       pgliteChains: new Map(),
       domainClients: new Map(),
+      translatedSqlCache: new Map(),
     };
   }
   return globalPgHolder.__ccPostgresCompatHolder;
@@ -653,7 +682,8 @@ function getPoolMaxForDomain(domain: DatabaseDomain): number {
   const mult = Number.isFinite(multRaw) && multRaw >= 1 && multRaw <= 4 ? multRaw : 1;
   if (domain === "conversations") return Math.round(6 * mult);
   if (domain === "crm_orders") return Math.round(4 * mult);
-  return Math.round(4 * mult);
+  if (domain === "billing_ops") return Math.round(2 * mult);
+  return Math.round(3 * mult);
 }
 
 function isPgliteUrl(databaseUrl: string): boolean {

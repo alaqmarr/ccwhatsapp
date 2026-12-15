@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"math/rand"
 	"net/http"
 	"regexp"
@@ -40,6 +41,13 @@ func handleConvClaimOrTakeOverPG(ctx context.Context, a *runtime.App, w http.Res
 	}
 	expectedStaffID := strings.TrimSpace(anyToStr(ac.Body["expectedCurrentStaffId"]))
 	isFirstCome := action == "claim_assignment" || expectedStaffID == "ACRIO" || expectedStaffID == ""
+	if !isFirstCome && prevStaffID != "" && prevStaffID != "ACRIO" && prevStaffID != ac.User.ID && !auth.HasPermission(ac.User.Role, "inbox:assign_chats", ac.User.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Only Supervisors and Admins can reassign another teammate's active chat.",
+		})
+		return
+	}
 
 	curTeamID := "team_sales"
 	if cRow.AssignedTeamID != nil && strings.TrimSpace(*cRow.AssignedTeamID) != "" {
@@ -225,19 +233,31 @@ func saveConvCollaboratorsPG(ctx context.Context, a *runtime.App, convID string,
 }
 
 func handleConvAddCollaboratorPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	isOwner := ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == ac.User.ID
+	if !isOwner && !auth.HasPermission(ac.User.Role, "inbox:assign_chats", ac.User.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only the chat owner or supervisors can add collaborators."})
+		return
+	}
 	staffID := strings.TrimSpace(anyToStr(ac.Body["staffId"]))
 	staffName := strings.TrimSpace(anyToStr(ac.Body["staffName"]))
 	if staffID == "" || staffID == "ACRIO" {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Select a valid staff member."})
 		return
 	}
-	if staffName == "" {
-		var uName string
-		if a.Pool.QueryRow(ctx, `SELECT name FROM core_auth.users WHERE id = $1 LIMIT 1`, staffID).Scan(&uName) == nil && uName != "" {
-			staffName = strings.TrimSpace(uName)
-		} else {
-			staffName = staffID
+	var uName, uRole string
+	if a.Pool.QueryRow(ctx, `SELECT name, COALESCE(role, 'STAFF') FROM core_auth.users WHERE id = $1 LIMIT 1`, staffID).Scan(&uName, &uRole) == nil && uName != "" {
+		if strings.EqualFold(uRole, "DEV") && staffID != ac.User.ID && !auth.CanAssignToDev(ac.User.Role) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+				"ok":    false,
+				"error": "Only Managers and Superadmins can add Dev accounts.",
+			})
+			return
 		}
+		if staffName == "" {
+			staffName = strings.TrimSpace(uName)
+		}
+	} else if staffName == "" {
+		staffName = staffID
 	}
 	existing := parseConvCollaboratorsJSON(ac.Conv.CollaboratorsJSON)
 	if ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == staffID && ac.Conv.Status != "RESOLVED" {
@@ -274,6 +294,11 @@ func handleConvAddCollaboratorPG(ctx context.Context, a *runtime.App, w http.Res
 
 func handleConvRemoveCollaboratorPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
 	staffID := strings.TrimSpace(anyToStr(ac.Body["staffId"]))
+	isOwner := ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == ac.User.ID
+	if !isOwner && staffID != ac.User.ID && !auth.HasPermission(ac.User.Role, "inbox:assign_chats", ac.User.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You do not have permission to remove this collaborator."})
+		return
+	}
 	existing := parseConvCollaboratorsJSON(ac.Conv.CollaboratorsJSON)
 	filtered := make([]convCollaboratorDTO, 0, len(existing))
 	for _, cb := range existing {
@@ -293,6 +318,11 @@ func handleConvRemoveCollaboratorPG(ctx context.Context, a *runtime.App, w http.
 }
 
 func handleConvReturnToAcrioPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	isOwner := ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == ac.User.ID
+	if !isOwner && !auth.HasPermission(ac.User.Role, "inbox:assign_chats", ac.User.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only the chat owner or supervisors can return a chat to ACRIO."})
+		return
+	}
 	if ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == "ACRIO" && ac.Conv.Status == "OPEN" {
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":              true,
@@ -409,6 +439,11 @@ func handleConvReturnToAcrioPG(ctx context.Context, a *runtime.App, w http.Respo
 }
 
 func handleConvSmartAssignPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	isOwner := ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == ac.User.ID
+	if !isOwner && !auth.HasPermission(ac.User.Role, "inbox:assign_chats", ac.User.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You do not have permission to smart-assign this chat."})
+		return
+	}
 	teamID := firstNonEmptyStr(strings.TrimSpace(anyToStr(ac.Body["teamId"])), "team_sales")
 	tier := "P0"
 	if t := anyToStr(ac.Body["tier"]); t == "P1" || t == "P2" {
@@ -511,9 +546,18 @@ func handleConvSmartAssignPG(ctx context.Context, a *runtime.App, w http.Respons
 }
 
 func handleConvAssignStaffPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	isOwner := ac.Conv.AssignedStaffID != nil && *ac.Conv.AssignedStaffID == ac.User.ID
+	isUnowned := ac.Conv.AssignedStaffID == nil || *ac.Conv.AssignedStaffID == "" || *ac.Conv.AssignedStaffID == "ACRIO"
+	staffID := firstNonEmptyStr(strings.TrimSpace(anyToStr(ac.Body["staffId"])), ac.User.ID)
+	if !auth.HasPermission(ac.User.Role, "inbox:assign_chats", ac.User.Status) {
+		// Plain STAFF may only assign a chat they own, or claim an unowned/ACRIO chat for themselves
+		if !isOwner && !(isUnowned && staffID == ac.User.ID) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You do not have permission to assign this chat."})
+			return
+		}
+	}
 	body := ac.Body
 	cRow := ac.Conv
-	staffID := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["staffId"])), ac.User.ID)
 	staffName := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["staffName"])), ac.User.Name)
 	targetEmail := ""
 
@@ -637,7 +681,7 @@ func handleConvAssignStaffPG(ctx context.Context, a *runtime.App, w http.Respons
 				RecipientName:  nm,
 				Subject:        s,
 				Text:           txt,
-				HTML:           "<p>" + strings.ReplaceAll(txt, "\n", "<br/>") + "</p>",
+				HTML:           "<p>" + strings.ReplaceAll(html.EscapeString(txt), "\n", "<br/>") + "</p>",
 				DispatchType:   "STAFF_ASSIGNMENT",
 				ConversationID: ac.ID,
 			})
@@ -1431,7 +1475,8 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 		}
 	}
 
-	forceSandbox, _ := ac.Body["forceSandbox"].(bool)
+	rawSandboxFlag, _ := ac.Body["forceSandbox"].(bool)
+	forceSandbox := rawSandboxFlag && (auth.IsDevRole(ac.User.Role) || (a != nil && a.Cfg != nil && a.Cfg.WhatsAppForceSandbox))
 	if !isWhatsAppServiceWindowOpenGo(ac.Conv.WindowExpiresAt, time.UnixMilli(ac.NowMs).UTC()) {
 		errTxt := "24-hour customer service window is closed. Choose an approved WhatsApp template instead."
 		pending["status"] = "FAILED"

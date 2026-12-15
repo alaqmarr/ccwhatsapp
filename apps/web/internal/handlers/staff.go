@@ -28,17 +28,19 @@ func isAllowedStaffEmailFormat(email string) bool {
 func resolveTeamEnrollmentForDeptAndRole(deptRaw, role string) (teamID, tier string) {
 	dept := strings.ToLower(deptRaw)
 	switch {
-	case strings.Contains(dept, "fab") || strings.Contains(dept, "custom") || strings.Contains(dept, "workshop") || strings.Contains(dept, "machine"):
-		teamID = "team_fabrication"
-	case strings.Contains(dept, "dispatch") || strings.Contains(dept, "billing") || strings.Contains(dept, "account") || strings.Contains(dept, "order"):
-		teamID = "team_dispatch"
+	case strings.Contains(dept, "machine") || strings.Contains(dept, "ce53"):
+		teamID = "team_ce53_machines"
+	case strings.Contains(dept, "fab") || strings.Contains(dept, "custom") || strings.Contains(dept, "workshop"):
+		teamID = "team_custom_fab"
+	case strings.Contains(dept, "dispatch") || strings.Contains(dept, "billing") || strings.Contains(dept, "account") || strings.Contains(dept, "order") || strings.Contains(dept, "support"):
+		teamID = "team_support"
 	default:
 		teamID = "team_sales"
 	}
 	switch role {
 	case "SUPERADMIN":
 		tier = "P2"
-	case "MANAGER":
+	case "MANAGER", "ADMIN":
 		tier = "P1"
 	default:
 		tier = "P0"
@@ -376,20 +378,33 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	targetID := strings.TrimSpace(jdCleanStr(body["targetUserId"], 255))
 	decisionRaw := strings.ToUpper(strings.TrimSpace(jdCleanStr(body["decision"], 32)))
-	decision := "APPROVE"
-	if decisionRaw == "REJECT" || decisionRaw == "SUSPEND" {
-		decision = decisionRaw
+	switch decisionRaw {
+	case "APPROVE", "REJECT", "SUSPEND":
+	default:
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid decision. Must be APPROVE, REJECT, or SUSPEND."})
+		return
 	}
+	decision := decisionRaw
 	target, _ := a.Sessions.GetFullUserByID(ctx, targetID)
 	if target == nil {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Staff account not found."})
+		return
+	}
+	if target.ID == user.ID && (decision == "SUSPEND" || decision == "REJECT") {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "You cannot suspend or reject your own active account."})
 		return
 	}
 
 	assignedRole := strings.ToUpper(strings.TrimSpace(jdCleanStr(body["assignedRole"], 32)))
 	finalRole := target.Role
 	if assignedRole != "" {
-		finalRole = assignedRole
+		switch assignedRole {
+		case "STAFF", "ADMIN", "MANAGER", "SUPERADMIN", "DEV", "CLIENT":
+			finalRole = assignedRole
+		default:
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid assignedRole."})
+			return
+		}
 	}
 	if (target.Role == "DEV" || finalRole == "DEV") && user.Role != "DEV" {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{

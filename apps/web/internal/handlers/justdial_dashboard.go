@@ -131,8 +131,8 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 			where = append(where, "(dncmobile = 1 OR dncphone = 1)")
 		}
 		if search != "" {
-			pat := addArg("%" + strings.ToLower(search) + "%")
-			where = append(where, "(LOWER(leadid) LIKE "+pat+" OR LOWER(name) LIKE "+pat+" OR LOWER(mobile) LIKE "+pat+" OR LOWER(phone) LIKE "+pat+" OR LOWER(company) LIKE "+pat+" OR LOWER(category) LIKE "+pat+" OR LOWER(city) LIKE "+pat+" OR LOWER(area) LIKE "+pat+")")
+			pat := addArg("%" + search + "%")
+			where = append(where, "(leadid ILIKE "+pat+" OR name ILIKE "+pat+" OR mobile ILIKE "+pat+" OR phone ILIKE "+pat+" OR company ILIKE "+pat+" OR category ILIKE "+pat+" OR city ILIKE "+pat+" OR area ILIKE "+pat+")")
 		}
 
 		sqlQuery := `SELECT ` + justdialLeadSelectCols + ` FROM crm_orders.justdial_leads`

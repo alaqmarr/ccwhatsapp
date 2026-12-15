@@ -679,13 +679,16 @@ export async function listDueUnremindedStaffTasks(
 export async function markStaffTaskReminded(
   id: string,
   nowIso: string
-): Promise<void> {
+): Promise<boolean> {
   await ensureStaffTasksTable();
   const conv = getRawLibSqlClient("conversations");
-  await conv.execute({
-    sql: `UPDATE staff_tasks SET reminder_sent_at = ?, updated_at = ? WHERE id = ?`,
+  const res = await conv.execute({
+    sql: `UPDATE staff_tasks
+          SET reminder_sent_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'PENDING' AND (reminder_sent_at IS NULL OR reminder_sent_at = '')`,
     args: [nowIso, nowIso, id],
   });
+  return (res.rowsAffected ?? 0) > 0;
 }
 
 export async function markStaffTaskAutoSent(

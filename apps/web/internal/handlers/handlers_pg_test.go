@@ -1885,7 +1885,7 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("expected cleared email (NULL or ''), got %q", *clearedEmail)
 		}
 
-		// return_to_acrio on a human-assigned chat whose latest message is INBOUND enqueues acrio:inbound_turn
+		// return_to_acrio rejects non-owner STAFF (403), then succeeds for the assigned owner (200) and enqueues acrio:inbound_turn
 		_, _ = pool.Exec(ctx, `
 			UPDATE conversations.conversations
 			SET status = 'ASSIGNED', assigned_staff_id = 'usr_s48_staff', assigned_staff_name = 'Staff S48', assigned_team_name = 'Sales Team'
@@ -1897,6 +1897,20 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			) VALUES ('msg_s50_reopen_in', $1, 'INBOUND', 'CUSTOMER', 'S50 Customer', 'TEXT', 'FREE_CHAT', 'Need acrylic podium CCP058 quote', 'DELIVERED', $2)
 			ON CONFLICT (id) DO NOTHING
 		`, convID, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+		retForbiddenRec := httptest.NewRecorder()
+		HandleConversationDetailPOST(app, retForbiddenRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/conversations/"+convID, bytes.NewBufferString(`{"action":"return_to_acrio"}`)), staffTok), convID)
+		if retForbiddenRec.Code != http.StatusForbidden {
+			t.Fatalf("return_to_acrio for non-owner expected 403, got %d %s", retForbiddenRec.Code, retForbiddenRec.Body.String())
+		}
+		staffUser, _ := app.Sessions.GetSessionUserByToken(ctx, staffTok)
+		if staffUser == nil || staffUser.ID == "" {
+			t.Fatalf("expected valid staff session user for return_to_acrio test")
+		}
+		_, _ = pool.Exec(ctx, `
+			UPDATE conversations.conversations
+			SET assigned_staff_id = $1, assigned_staff_name = $2
+			WHERE id = $3
+		`, staffUser.ID, staffUser.Name, convID)
 		retRec := httptest.NewRecorder()
 		HandleConversationDetailPOST(app, retRec, withCookie(httptest.NewRequest(http.MethodPatch, "/api/conversations/"+convID, bytes.NewBufferString(`{"action":"return_to_acrio"}`)), staffTok), convID)
 		if retRec.Code != http.StatusOK {
@@ -2143,6 +2157,45 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		}
 		if resolvedExt != "cc_ord_rotated_test_key_56" {
 			t.Fatalf("expected rotated DB key to override env var, got %q", resolvedExt)
+		}
+	}
+
+	// 39. Wave 4B validation and workflow state guards against PostgreSQL
+	{
+		devUser, _ := app.Sessions.GetSessionUserByToken(ctx, devTok)
+		if devUser != nil {
+			badDecRec := httptest.NewRecorder()
+			HandleStaffPOST(app, badDecRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"targetUserId":"`+devUser.ID+`","decision":"NOPE"}`)), devTok))
+			if badDecRec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for invalid staff decision, got %d %s", badDecRec.Code, badDecRec.Body.String())
+			}
+
+			selfSuspRec := httptest.NewRecorder()
+			HandleStaffPOST(app, selfSuspRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"targetUserId":"`+devUser.ID+`","decision":"SUSPEND"}`)), devTok))
+			if selfSuspRec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for self-suspension, got %d %s", selfSuspRec.Code, selfSuspRec.Body.String())
+			}
+
+			badRoleRec := httptest.NewRecorder()
+			HandleStaffPOST(app, badRoleRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/staff", bytes.NewBufferString(`{"targetUserId":"`+devUser.ID+`","decision":"APPROVE","assignedRole":"GODMODE"}`)), devTok))
+			if badRoleRec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for invalid assignedRole, got %d %s", badRoleRec.Code, badRoleRec.Body.String())
+			}
+		}
+
+		draftTplID := "tpl_w4b_draft_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		nowW4B := time.Now().UTC().Format(time.RFC3339Nano)
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO marketing.templates (id, name, category, language, header_type, body_text, approval_status, created_at, updated_at)
+			VALUES ($1, $2, 'UTILITY', 'en', 'NONE', 'Hello {{1}}', 'DRAFT', $3, $3)
+		`, draftTplID, draftTplID, nowW4B)
+		defer func() {
+			_, _ = pool.Exec(ctx, `DELETE FROM marketing.templates WHERE id = $1`, draftTplID)
+		}()
+		tplRec := httptest.NewRecorder()
+		HandleTemplatesPOST(app, tplRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewBufferString(`{"action":"toggle_pause","templateId":"`+draftTplID+`"}`)), devTok))
+		if tplRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 toggling pause on DRAFT template, got %d %s", tplRec.Code, tplRec.Body.String())
 		}
 	}
 }

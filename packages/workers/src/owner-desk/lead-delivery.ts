@@ -515,6 +515,15 @@ export async function flushPendingLeadForwards(p: {
   const mine = res.rows.filter((r) => suffix10(String(r.staff_phone)) === suffix).slice(0, 10);
   let delivered = 0;
   for (const r of mine) {
+    const fwId = String(r.id);
+    const claimRes = await conv.execute({
+      sql: `UPDATE lead_forwards
+            SET delivery_status = 'DELIVERING'
+            WHERE id = ? AND delivery_status = 'PENDING_WINDOW'`,
+      args: [fwId],
+    });
+    if ((claimRes.rowsAffected ?? 0) === 0) continue;
+
     const staffFirst = String(r.staff_name || "").split(/\s+/)[0] || "there";
     const items = parseMediaJson(r.media_json);
     const out = await deliverLeadBundle({
@@ -527,8 +536,16 @@ export async function flushPendingLeadForwards(p: {
       customerName: String(r.customer_name || ""),
       customerPhone: String(r.customer_phone || ""),
       createdAt: String(r.created_at),
-    });
-    if (!out.ok) continue; // stays pending and retries on the next message from this staff member
+    }).catch(() => ({ ok: false, attachmentsSent: 0, attachmentsFailed: [] as string[] }));
+    if (!out.ok) {
+      await conv
+        .execute({
+          sql: `UPDATE lead_forwards SET delivery_status = 'PENDING_WINDOW' WHERE id = ? AND delivery_status = 'DELIVERING'`,
+          args: [fwId],
+        })
+        .catch(() => {});
+      continue; // stays pending and retries on the next message from this staff member
+    }
     await conv.execute({
       sql: `UPDATE lead_forwards
             SET delivery_status = 'DELIVERED', delivered_at = ?, delivery_note = ?
@@ -538,7 +555,7 @@ export async function flushPendingLeadForwards(p: {
         out.attachmentsFailed.length
           ? `Delivered when staff messaged the desk. Could not forward: ${out.attachmentsFailed.join(", ")}`
           : "Delivered when staff messaged the desk",
-        String(r.id),
+        fwId,
       ],
     });
     delivered += 1;

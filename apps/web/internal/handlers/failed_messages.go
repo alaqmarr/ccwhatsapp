@@ -468,6 +468,7 @@ func HandleFailedMessagesPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		results := make([]itemResult, 0, len(ids))
 		succeededCnt, failedCnt, skippedCnt := 0, 0, 0
 
+	bulkLoop:
 		for idx, msgID := range ids {
 			lr, found := loadMsgMeta(msgID)
 			if !found || lr.dir != "OUTBOUND" {
@@ -526,7 +527,7 @@ func HandleFailedMessagesPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 			if idx < len(ids)-1 && !body.ForceSandbox {
 				select {
 				case <-ctx.Done():
-					break
+					break bulkLoop
 				case <-time.After(120 * time.Millisecond):
 				}
 			}

@@ -249,13 +249,19 @@ func extractHeaderAddress(fromHdr string, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
+func sanitizeMIMEHeaderValue(s string) string {
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.TrimSpace(s)
+}
+
 func buildMimeMessage(fromHdr, toAddr, replyTo, subject, textBody, htmlBody string) []byte {
 	var buf bytes.Buffer
-	encodedSubj := mime.QEncoding.Encode("UTF-8", strings.ReplaceAll(strings.ReplaceAll(subject, "\r", ""), "\n", " "))
-	buf.WriteString("From: " + fromHdr + "\r\n")
-	buf.WriteString("To: " + toAddr + "\r\n")
-	if strings.TrimSpace(replyTo) != "" {
-		buf.WriteString("Reply-To: " + strings.TrimSpace(replyTo) + "\r\n")
+	encodedSubj := mime.QEncoding.Encode("UTF-8", sanitizeMIMEHeaderValue(subject))
+	buf.WriteString("From: " + sanitizeMIMEHeaderValue(fromHdr) + "\r\n")
+	buf.WriteString("To: " + sanitizeMIMEHeaderValue(toAddr) + "\r\n")
+	if cleanReply := sanitizeMIMEHeaderValue(replyTo); cleanReply != "" {
+		buf.WriteString("Reply-To: " + cleanReply + "\r\n")
 	}
 	buf.WriteString("Subject: " + encodedSubj + "\r\n")
 	buf.WriteString("MIME-Version: 1.0\r\n")

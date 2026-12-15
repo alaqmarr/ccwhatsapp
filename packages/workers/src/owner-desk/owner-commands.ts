@@ -202,7 +202,7 @@ export async function handleOwnerReadCommand(p: {
 
   if (/^(?:workload|load|staff load|chats per staff|distribution)$/.test(core)) {
     const res = await conv.execute(
-      `SELECT assigned_staff_name AS n, COUNT(*) AS c,
+      `SELECT MAX(assigned_staff_name) AS n, COUNT(*) AS c,
               SUM(CASE WHEN waiting_since IS NOT NULL THEN 1 ELSE 0 END) AS w
        FROM conversations
        WHERE status != 'RESOLVED' AND assigned_staff_id IS NOT NULL AND assigned_staff_id != 'ACRIO'

@@ -366,11 +366,16 @@ func ingestJustdialLeadPG(a *runtime.App, w http.ResponseWriter, r *http.Request
 		}
 		var optIn *bool
 		var optReason *string
+		jdAllowConfigured := a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.JustdialAllowedParentIDs) != ""
 		if payload.DncMobile == 1 {
-			f := false
-			reason := "Justdial DND flag (dncmobile=1)"
-			optIn = &f
-			optReason = &reason
+			var existingContactID string
+			contactExists := a.Pool.QueryRow(ctx, `SELECT id FROM contacts.contacts WHERE phone = $1 LIMIT 1`, normalizedPhone).Scan(&existingContactID) == nil && existingContactID != ""
+			if jdAllowConfigured || !contactExists {
+				f := false
+				reason := "Justdial DND flag (dncmobile=1)"
+				optIn = &f
+				optReason = &reason
+			}
 		}
 		upsertSyncedContactPG(ctx, a, syncedContactInput{
 			Phone:          normalizedPhone,
@@ -437,7 +442,12 @@ func HandleJustdialLeadsPOST(a *runtime.App, w http.ResponseWriter, r *http.Requ
 			}
 		}
 	} else if strings.Contains(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(4 << 20); err == nil && r.MultipartForm != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+		if err := r.ParseMultipartForm(4 << 20); err != nil {
+			writeJustdialPlainText(w, "PAYLOAD_TOO_LARGE", http.StatusRequestEntityTooLarge, nil)
+			return
+		}
+		if r.MultipartForm != nil {
 			for k, vals := range r.MultipartForm.Value {
 				if len(vals) > 0 {
 					raw[k] = vals[len(vals)-1]

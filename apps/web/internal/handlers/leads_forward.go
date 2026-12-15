@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -38,6 +39,34 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	targetStaffID := strings.TrimSpace(jdCleanStr(body["targetStaffId"], 120))
 	noteText := strings.TrimSpace(jdCleanStr(body["note"], 1200))
 	sourceConvID := strings.TrimSpace(jdCleanStr(body["conversationId"], 120))
+
+	hasAssignPerm := auth.HasPermission(user.Role, "inbox:assign_chats", user.Status)
+	if !hasAssignPerm {
+		allowedOwn := false
+		if strings.HasPrefix(leadID, "fw_") {
+			rawFwID := strings.TrimPrefix(leadID, "fw_")
+			var fwStaffID string
+			if a.Pool.QueryRow(ctx, `SELECT COALESCE(staff_id, '') FROM conversations.lead_forwards WHERE id = $1 LIMIT 1`, rawFwID).Scan(&fwStaffID) == nil && fwStaffID == user.ID {
+				allowedOwn = true
+			}
+		} else if sourceConvID != "" {
+			var convStaffID string
+			if a.Pool.QueryRow(ctx, `SELECT COALESCE(assigned_staff_id, '') FROM conversations.conversations WHERE id = $1 LIMIT 1`, sourceConvID).Scan(&convStaffID) == nil && (convStaffID == user.ID || convStaffID == "" || convStaffID == "ACRIO") {
+				allowedOwn = true
+			}
+		} else if leadID != "" {
+			var cqStaffID string
+			if a.Pool.QueryRow(ctx, `SELECT COALESCE(assigned_staff_id, '') FROM conversations.call_dispatch_queue WHERE id = $1 LIMIT 1`, leadID).Scan(&cqStaffID) == nil && (cqStaffID == user.ID || cqStaffID == "") {
+				allowedOwn = true
+			}
+		} else {
+			allowedOwn = true
+		}
+		if !allowedOwn {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You can only forward leads assigned to you."})
+			return
+		}
+	}
 
 	type fwdItem struct {
 		Kind      string `json:"kind"`
@@ -237,6 +266,13 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"ok":    false,
 			"error": "Could not find any active staff member with assignments turned on and a WhatsApp number saved.",
+		})
+		return
+	}
+	if strings.EqualFold(chosen.Role, "DEV") && chosen.ID != user.ID && !auth.CanAssignToDev(user.Role) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Only Managers and Superadmins can forward leads to Dev accounts.",
 		})
 		return
 	}

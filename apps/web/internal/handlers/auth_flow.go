@@ -103,6 +103,17 @@ func HandleAuthLoginPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	_ = json.Unmarshal(raw, &body)
 
 	cleanEmail := strings.ToLower(strings.TrimSpace(body.Email))
+	if cleanEmail != "" {
+		if allowed, retryAfter := a.Limiter.Allow("auth-login-acct", cleanEmail, 15, 15*time.Minute); !allowed {
+			runtime.WriteJSONWithHeaders(w, http.StatusTooManyRequests, map[string]string{
+				"Retry-After": strconv.Itoa(retryAfter),
+			}, map[string]any{
+				"ok":    false,
+				"error": fmt.Sprintf("Too many login attempts for this account. Please try again in %d seconds.", retryAfter),
+			})
+			return
+		}
+	}
 	if a.Pool == nil || cleanEmail == "" || body.Password == "" {
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
 			"ok":    false,
@@ -189,6 +200,16 @@ func HandleAuthLoginPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 }
 
 func HandleAuthAppHandoffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	ip := ratelimit.ExtractClientIP(r)
+	if allowed, retryAfter := a.Limiter.Allow("auth-app-handoff", ip, 20, time.Minute); !allowed {
+		runtime.WriteJSONWithHeaders(w, http.StatusTooManyRequests, map[string]string{
+			"Retry-After": strconv.Itoa(retryAfter),
+		}, map[string]any{
+			"ok":    false,
+			"error": fmt.Sprintf("Too many sign-in handoff attempts. Please try again in %d seconds.", retryAfter),
+		})
+		return
+	}
 	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
 	var body struct {
 		Code   string `json:"code"`
@@ -379,17 +400,32 @@ func HandleAuthVerifyEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		_ = tx.Rollback(r.Context())
 	}()
 
-	if _, err := tx.Exec(r.Context(), `UPDATE core_auth.email_verifications SET verified_at = $1 WHERE id = $2`, nowISO, matchedID); err != nil {
+	updVer, err := tx.Exec(r.Context(), `
+		UPDATE core_auth.email_verifications
+		SET verified_at = $1
+		WHERE id = $2 AND (verified_at IS NULL OR verified_at = '')
+	`, nowISO, matchedID)
+	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Verification failed."})
 		return
 	}
-	if _, err := tx.Exec(r.Context(), `
+	if updVer.RowsAffected() == 0 {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid or expired 6-digit verification code."})
+		return
+	}
+	var verifiedStatus string
+	if err := tx.QueryRow(r.Context(), `
 		UPDATE core_auth.users
 		SET email_verified_at = $1,
 		    status = CASE WHEN status = 'UNVERIFIED_EMAIL' THEN 'PENDING_APPROVAL' ELSE status END
 		WHERE id = $2
-	`, nowISO, matchedUserID); err != nil {
+		RETURNING status
+	`, nowISO, matchedUserID).Scan(&verifiedStatus); err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Verification failed."})
+		return
+	}
+	if verifiedStatus == "SUSPENDED" || verifiedStatus == "REJECTED" {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "This account has been suspended or rejected."})
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {

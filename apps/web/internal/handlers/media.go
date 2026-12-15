@@ -26,10 +26,23 @@ var reSafeFilenameChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 func isActiveContentMimeOrName(contentType, fileName string) bool {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	fn := strings.ToLower(strings.TrimSpace(fileName))
-	if strings.Contains(ct, "image/svg") || strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml") {
+	if strings.Contains(ct, "image/svg") ||
+		strings.Contains(ct, "text/html") ||
+		strings.Contains(ct, "application/xhtml") ||
+		strings.Contains(ct, "text/xml") ||
+		strings.Contains(ct, "application/xml") ||
+		strings.Contains(ct, "javascript") ||
+		strings.Contains(ct, "ecmascript") {
 		return true
 	}
-	return strings.HasSuffix(fn, ".svg") || strings.HasSuffix(fn, ".svgz") || strings.HasSuffix(fn, ".html") || strings.HasSuffix(fn, ".htm")
+	return strings.HasSuffix(fn, ".svg") ||
+		strings.HasSuffix(fn, ".svgz") ||
+		strings.HasSuffix(fn, ".html") ||
+		strings.HasSuffix(fn, ".htm") ||
+		strings.HasSuffix(fn, ".xhtml") ||
+		strings.HasSuffix(fn, ".xml") ||
+		strings.HasSuffix(fn, ".js") ||
+		strings.HasSuffix(fn, ".mjs")
 }
 
 func isAllowedMetaCdnURL(raw string) bool {
@@ -328,6 +341,37 @@ func serveLocalMediaFile(
 	return true
 }
 
+func writeFileAtomic(targetPath string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(targetPath)
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, targetPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 func persistMediaAsync(uploadsDir, mediaID, finalFilename, contentType string, data []byte) {
 	go func() {
 		if uploadsDir == "" {
@@ -340,7 +384,9 @@ func persistMediaAsync(uploadsDir, mediaID, finalFilename, contentType string, d
 		storedFileName := mediaID + "_" + safeSuffix
 		binPath := filepath.Join(uploadsDir, storedFileName)
 		metaPath := filepath.Join(uploadsDir, mediaID+".json")
-		_ = os.WriteFile(binPath, data, 0o644)
+		if writeFileAtomic(binPath, data, 0o644) != nil {
+			return
+		}
 		metaJSON, err := json.MarshalIndent(map[string]any{
 			"id":                 mediaID,
 			"fileName":           finalFilename,
@@ -351,7 +397,7 @@ func persistMediaAsync(uploadsDir, mediaID, finalFilename, contentType string, d
 			"createdAt":          time.Now().UTC().Format(time.RFC3339Nano),
 		}, "", "  ")
 		if err == nil {
-			_ = os.WriteFile(metaPath, metaJSON, 0o644)
+			_ = writeFileAtomic(metaPath, metaJSON, 0o644)
 		}
 	}()
 }
@@ -530,6 +576,7 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		return
 	}
 
+	canonicalFilename := mediaID + "." + ext
 	buf, err := io.ReadAll(io.LimitReader(cdnResp.Body, maxDiskCacheBytes+1))
 	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
@@ -539,8 +586,15 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		})
 		return
 	}
-	if int64(len(buf)) <= maxDiskCacheBytes && a.Cfg != nil {
-		persistMediaAsync(a.Cfg.UploadsDir, mediaID, finalFilename, contentType, buf)
+	if int64(len(buf)) > maxDiskCacheBytes {
+		runtime.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"ok":    false,
+			"error": "Media attachment exceeds 64 MB buffer limit without Content-Length.",
+		})
+		return
+	}
+	if a.Cfg != nil {
+		persistMediaAsync(a.Cfg.UploadsDir, mediaID, canonicalFilename, contentType, buf)
 	}
 	etag := computeBufferEtag(buf)
 	serveBytesWithRangeAndEtag(w, r, buf, contentType, cacheControl, etag, disposition)
