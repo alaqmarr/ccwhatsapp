@@ -446,8 +446,23 @@ export async function handleInboundMessage(
         : `Client (${contactName})`,
     })
       .then(async (dl): Promise<string | null> => {
+        const mediaMimeLow = String(
+          dl?.mimeType || mediaMeta.mimeType || ""
+        )
+          .toLowerCase()
+          .split(";")[0]
+          .trim();
+        const mediaFileLow = String(
+          dl?.fileName || mediaMeta.filename || ""
+        )
+          .toLowerCase()
+          .trim();
+        const isAudioDocument =
+          parsed.messageType === "DOCUMENT" &&
+          (mediaMimeLow.startsWith("audio/") ||
+            /\.(ogg|opus|mp3|m4a|wav|aac|webm)$/i.test(mediaFileLow));
         if (
-          parsed.messageType !== "AUDIO" ||
+          (parsed.messageType !== "AUDIO" && !isAudioDocument) ||
           !dl?.ok ||
           !(await hasConfiguredVoiceSttKeyAsync())
         ) {

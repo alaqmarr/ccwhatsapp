@@ -1423,7 +1423,7 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 	`, nextMsgType, sendRes.DeliveryStatus, waArg, string(metaBytes), msgID)
 
 	var latestMsgID string
-	if a.Pool.QueryRow(ctx, `SELECT id FROM conversations.messages WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 1`, conv.ID).Scan(&latestMsgID) == nil && latestMsgID == msgID {
+	if a.Pool.QueryRow(ctx, `SELECT id FROM conversations.messages WHERE conversation_id = $1 AND direction IN ('INBOUND', 'OUTBOUND') ORDER BY created_at DESC LIMIT 1`, conv.ID).Scan(&latestMsgID) == nil && latestMsgID == msgID {
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_message_status = $1 WHERE id = $2`, sendRes.DeliveryStatus, conv.ID)
 	}
 

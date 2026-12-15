@@ -1058,7 +1058,12 @@ func HandleDevClaudeUsagePOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 1<<20)
 	var body map[string]any
-	_ = json.Unmarshal(rawBytes, &body)
+	if strings.TrimSpace(string(rawBytes)) != "" {
+		if err := json.Unmarshal(rawBytes, &body); err != nil {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON body."})
+			return
+		}
+	}
 	if body == nil {
 		body = map[string]any{}
 	}
@@ -1100,11 +1105,17 @@ func HandleDevClaudeUsagePOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 
 	if a != nil && a.Pool != nil {
 		mergedBytes, _ := json.Marshal(existing)
-		_, _ = a.Pool.Exec(ctx, `
+		if _, err := a.Pool.Exec(ctx, `
 			INSERT INTO core_auth.setup_state (key, value_json, updated_at)
 			VALUES ('anthropic_billing_config', $1, $2)
 			ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
-		`, string(mergedBytes), time.Now().UTC().Format(time.RFC3339Nano))
+		`, string(mergedBytes), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": "Could not save Claude billing settings right now.",
+			})
+			return
+		}
 	}
 	anthUsageCacheMu.Lock()
 	anthOrgCache = make(map[string]*anthOrgReportEntry)

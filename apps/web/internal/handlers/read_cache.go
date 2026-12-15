@@ -370,10 +370,15 @@ func invalidateActiveStaffCachePG(a *runtime.App) {
 }
 
 func invalidateContactsCachePG(a *runtime.App) {
+	if a == nil {
+		return
+	}
 	p := poolCacheKeyPrefix(a)
-	contactsMetaMu.Lock()
-	delete(contactsMetaCache, fmt.Sprintf("%p", a.Pool))
-	contactsMetaMu.Unlock()
+	if a.Pool != nil {
+		contactsMetaMu.Lock()
+		delete(contactsMetaCache, fmt.Sprintf("%p", a.Pool))
+		contactsMetaMu.Unlock()
+	}
 	jsonRespCache.InvalidatePrefix("contacts:" + p)
 	swrRespCache.InvalidatePrefix("contacts:" + p)
 	invalidateConversationDrawerCachePG(a)

@@ -224,7 +224,7 @@ export function buildConciergeFallbackReply(ctx: {
   ) {
     fallbackReply = `${greetOnce}Got your custom size details! I have pinged our *Sales Team* on this chat with your dimensions so they can share exact sheet thickness, fabrication cost, and dispatch time.`;
     needsSalesTeamPing = true;
-    salesTeamPingNote = `ACRIO Consultative Ping: Customer shared 3D custom dimensions for quote ("${rawText.slice(0, 120)}").`;
+    salesTeamPingNote = `ACRIO Sales Ping: Customer shared 3D custom dimensions for quote ("${rawText.slice(0, 120)}").`;
     smartCategory = "Custom Fabrication";
     priority = "HIGH";
   } else if (visionAnalysis) {
@@ -273,7 +273,7 @@ export function buildConciergeFallbackReply(ctx: {
       fallbackReply = `${greetOnce}${refMediaLine}${customBuildLine}${closestReadyBlock}\n\nI have forwarded your ${burstImages > 1 ? "reference photos" : "reference details"} and requirement directly to our *Sales & Fabrication Team* so a specialist can share reference locker photos and an exact quote right away.`;
     } else {
       needsSalesTeamPing = true;
-      salesTeamPingNote = `ACRIO Consultative Ping: Customer enquired about custom fabrication ("${cleanReqLabel.slice(0, 120)}").`;
+      salesTeamPingNote = `ACRIO Sales Ping: Customer enquired about custom fabrication ("${cleanReqLabel.slice(0, 120)}").`;
       fallbackReply = `${greetOnce}${refMediaLine}${customBuildLine}${closestReadyBlock}\n\nHow many compartments/slots do you need, and what quantity are you looking for? I have also pinged our *Sales & Fabrication Team* to share reference locker photos and pricing with you here.`;
     }
     smartCategory = "Custom Fabrication";

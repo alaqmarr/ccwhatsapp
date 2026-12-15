@@ -214,7 +214,7 @@ TONE & PERSONALIZATION RULES:
       if (aiRes.ok && aiRes.text?.trim()) {
         return {
           replyText: formatWhatsAppOutboundText(aiRes.text.trim()),
-          model: "claude-haiku-5-5-staff-wa",
+          model: "claude-haiku-5-5",
         };
       }
     } catch {

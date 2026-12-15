@@ -21,6 +21,10 @@ var (
 	reNonAlnumLow   = regexp.MustCompile(`[^a-z0-9]`)
 )
 
+func isValidPositiveWholeFloatID(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0 && v <= 9007199254740991 && math.Floor(v) == v
+}
+
 func parseMoneyNumberGo(raw any) float64 {
 	if raw == nil {
 		return 0
@@ -348,7 +352,7 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	if rawID, exists := rawBody["id"]; exists && rawID != nil && strings.TrimSpace(jdCleanStr(rawID, 64)) != "" {
 		switch v := rawID.(type) {
 		case float64:
-			if v <= 0 || math.Floor(v) != v {
+			if !isValidPositiveWholeFloatID(v) {
 				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
 					"ok":    false,
 					"error": "Field 'id' must be a positive whole number (e.g. 1042).",
@@ -608,10 +612,17 @@ func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	nextCustName := pickField(prevOrder.Custname, "custname", "customerName", "customer_name")
 	nextRawMobile := pickField(firstNonEmptyStr(prevOrder.Custmobile, prevOrder.CustomerPhone), "custmobile", "customerPhone", "phone")
 	nextNormPhone := prevOrder.CustomerPhone
-	if hasField("custmobile", "customerPhone", "phone") && nextRawMobile != "" {
-		if norm := normalizeWhatsAppPhoneGo(nextRawMobile); norm != "" {
-			nextNormPhone = norm
+	if hasField("custmobile", "customerPhone", "phone") {
+		norm := normalizeWhatsAppPhoneGo(nextRawMobile)
+		if norm == "" || len(digitsOnlyGo(nextRawMobile)) < 7 {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "Field 'custmobile' must contain a valid customer phone number.",
+			})
+			return
 		}
+		nextNormPhone = norm
+		nextRawMobile = norm
 	}
 	nextItemName := pickField(firstNonEmptyStr(prevOrder.Itemname, prevOrder.ItemsSummary), "itemname", "itemName", "itemsSummary")
 	nextQty := pickField(firstNonEmptyStr(prevOrder.Qty, strconv.FormatInt(prevOrder.Quantity, 10), "1"), "qty")

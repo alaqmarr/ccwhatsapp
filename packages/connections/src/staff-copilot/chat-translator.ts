@@ -627,10 +627,7 @@ export async function translateInboundMessageToEnglish(params: {
   }
 
   const adminKey = await resolveSharedAnthropicApiKey("admin").catch(() => ({ apiKey: "" }));
-  const clientKey = !adminKey.apiKey
-    ? await resolveSharedAnthropicApiKey("client").catch(() => ({ apiKey: "" }))
-    : { apiKey: "" };
-  const apiKey = adminKey.apiKey || clientKey.apiKey;
+  const apiKey = adminKey.apiKey;
   if (!apiKey) return null;
 
   const parseTranslationAttempt = (
@@ -804,10 +801,7 @@ export async function translateStaffReplyToLanguage(params: {
   }
 
   const adminKey = await resolveSharedAnthropicApiKey("admin").catch(() => ({ apiKey: "" }));
-  const clientKey = !adminKey.apiKey
-    ? await resolveSharedAnthropicApiKey("client").catch(() => ({ apiKey: "" }))
-    : { apiKey: "" };
-  const apiKey = adminKey.apiKey || clientKey.apiKey;
+  const apiKey = adminKey.apiKey;
 
   if (!apiKey) {
     return {

@@ -266,6 +266,24 @@ func tryTranscodeAudioToOggGo(ctx context.Context, srcPath string) (string, bool
 	return outPath, true
 }
 
+func copyFileContents(srcPath, dstPath string) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyBuffer(dst, src, make([]byte, 256*1024)); err != nil {
+		_ = dst.Close()
+		_ = os.Remove(dstPath)
+		return err
+	}
+	return dst.Close()
+}
+
 func ensureUploadFilenameForMime(uploadName, extHint, normMime string) string {
 	name := strings.TrimSpace(uploadName)
 	targetExt := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(extHint)), ".")
@@ -629,6 +647,28 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		mimeType = normalizeWhatsAppMimeGo(detMime, rawName)
 	}
 	mediaType := classifyUploadMediaType(mimeType, rawName)
+
+	// Persist transcoded .ogg audio locally too when ffmpeg succeeds so in-app playback matches WhatsApp delivery.
+	if isTranscodableAudioMimeGo(mimeType, rawName) {
+		if oggPath, transOk := tryTranscodeAudioToOggGo(ctx, binPath); transOk {
+			oggName := ensureUploadFilenameForMime(rawName, "ogg", "audio/ogg")
+			oggStored := mediaID + "_" + strings.TrimSpace(reSafeUploadFileChars.ReplaceAllString(oggName, "_"))
+			oggDest := filepath.Join(uploadsDir, oggStored)
+			if copyErr := copyFileContents(oggPath, oggDest); copyErr == nil {
+				if st, stErr := os.Stat(oggDest); stErr == nil && st.Size() > 0 {
+					_ = os.Remove(binPath)
+					binPath = oggDest
+					storedFileName = oggStored
+					rawName = oggName
+					mimeType = "audio/ogg"
+					detExt = "ogg"
+					mediaType = "AUDIO"
+					writtenBytes = st.Size()
+				}
+			}
+			_ = os.Remove(oggPath)
+		}
+	}
 
 	waMediaID := uploadBinaryToMetaCloudFromFile(ctx, a, binPath, mimeType, rawName, detExt)
 

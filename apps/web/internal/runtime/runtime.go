@@ -195,8 +195,6 @@ func Shared() *App {
 		}
 
 		hub := sse.NewHub(rdb)
-		hub.Start(ctx)
-
 		sharedApp = &App{
 			Cfg:           cfg,
 			Pool:          pool,
@@ -209,6 +207,7 @@ func Shared() *App {
 			SessionCache:  make(map[string]cachedSessionEntry),
 		}
 		attachExternalEventInvalidator(sharedApp)
+		hub.Start(ctx)
 		go runStartupWarmers(sharedApp)
 	})
 	return sharedApp
@@ -557,12 +556,14 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 		cfg.WebhookVerifyToken = "cc_whatsapp_verify_2026"
 	}
 
+	dbReadOK := a.Pool == nil
 	if a.Pool != nil {
 		rows, err := a.Pool.Query(ctx, `
 			SELECT key, value_json FROM core_auth.setup_state
 			WHERE key IN ('facebook_whatsapp_config', 'facebook_config')
 		`)
 		if err == nil {
+			dbReadOK = true
 			byKey := make(map[string]string, 2)
 			for rows.Next() {
 				var k, v string
@@ -571,6 +572,9 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 				}
 			}
 			rows.Close()
+			if rows.Err() != nil {
+				dbReadOK = false
+			}
 			for _, k := range []string{"facebook_config", "facebook_whatsapp_config"} {
 				rawJSON, ok := byKey[k]
 				if !ok {
@@ -611,10 +615,12 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 		}
 	}
 
-	a.FacebookCfgMu.Lock()
-	a.FacebookCfgCached = cfg
-	a.FacebookCfgExpires = time.Now().Add(30 * time.Second)
-	a.FacebookCfgMu.Unlock()
+	if dbReadOK {
+		a.FacebookCfgMu.Lock()
+		a.FacebookCfgCached = cfg
+		a.FacebookCfgExpires = time.Now().Add(30 * time.Second)
+		a.FacebookCfgMu.Unlock()
+	}
 	return cfg
 }
 

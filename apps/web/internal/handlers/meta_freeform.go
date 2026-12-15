@@ -116,6 +116,7 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 		}
 
 		mt := strings.ToUpper(strings.TrimSpace(in.MediaType))
+		usedDocFallback := false
 		cleanMediaID := strings.TrimSpace(in.MediaID)
 		if strings.HasPrefix(cleanMediaID, "sim_") || strings.HasPrefix(cleanMediaID, "local_") {
 			cleanMediaID = ""
@@ -137,6 +138,7 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 		case mt != "" && (cleanMediaID != "" || hasPublicURL):
 			if mt == "AUDIO" && !resolveAudioContainerSupportsWhatsAppGo(in.MimeType, in.FileName) {
 				mt = "DOCUMENT"
+				usedDocFallback = true
 			}
 			mediaField := strings.ToLower(mt)
 			mediaObj := map[string]any{}
@@ -356,10 +358,11 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 		}
 
 		return sendWhatsAppCloudMessageResult{
-			Ok:             true,
-			WaMessageID:    waID,
-			Mode:           "LIVE_META_CLOUD",
-			DeliveryStatus: "SENT",
+			Ok:                   true,
+			WaMessageID:          waID,
+			Mode:                 "LIVE_META_CLOUD",
+			DeliveryStatus:       "SENT",
+			UsedDocumentFallback: usedDocFallback,
 		}
 	}
 

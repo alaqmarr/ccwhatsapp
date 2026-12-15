@@ -860,6 +860,12 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Task not found."})
 		return
 	}
+	canManageTask := auth.IsSuperAdminCapable(user.Role) || user.Role == "ADMIN" || user.Role == "MANAGER" ||
+		ptrStrVal(existing.AssignedStaffID) == user.ID || ptrStrVal(existing.CreatedByID) == user.ID
+	if !canManageTask {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You can only update your own tasks."})
+		return
+	}
 
 	action := strings.TrimSpace(jdCleanStr(body["action"], 60))
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
@@ -1030,6 +1036,12 @@ func HandleTasksDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	existing, err := getStaffTaskByIDPG(ctx, a, id)
 	if err != nil || existing == nil {
 		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Task not found."})
+		return
+	}
+	canManageTask := auth.IsSuperAdminCapable(user.Role) || user.Role == "ADMIN" || user.Role == "MANAGER" ||
+		ptrStrVal(existing.AssignedStaffID) == user.ID || ptrStrVal(existing.CreatedByID) == user.ID
+	if !canManageTask {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You can only update your own tasks."})
 		return
 	}
 	canDelete := auth.IsSuperAdminCapable(user.Role) || user.Role == "ADMIN" ||

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -1834,5 +1835,76 @@ func TestWave2BMessagingCSVAndClientPricing(t *testing.T) {
 	HandlePricingGET(app, staffRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing", nil), "staff-tok"))
 	if staffRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for STAFF on /api/pricing, got %d", staffRec.Code)
+	}
+}
+
+func TestWave3ABackendPerfAndSafety(t *testing.T) {
+	// 1. invalidateContactsCachePG(nil) must not panic
+	invalidateContactsCachePG(nil)
+
+	// 2. generateSixDigitOtpGo returns a valid 6-digit OTP without hardcoded fallback
+	otp, err := generateSixDigitOtpGo()
+	if err != nil {
+		t.Fatalf("generateSixDigitOtpGo failed: %v", err)
+	}
+	if len(otp) != 6 || otp < "100000" || otp > "999999" {
+		t.Fatalf("unexpected 6-digit OTP %q", otp)
+	}
+
+	// 3. isValidPositiveWholeFloatID rejects 0, negatives, fractions, NaN, Inf, and overflowing JS safe ints
+	for _, bad := range []float64{0, -1, 1.5, math.NaN(), math.Inf(1), math.Inf(-1), 9007199254740992} {
+		if isValidPositiveWholeFloatID(bad) {
+			t.Fatalf("expected isValidPositiveWholeFloatID(%v) == false", bad)
+		}
+	}
+	if !isValidPositiveWholeFloatID(1042) {
+		t.Fatalf("expected isValidPositiveWholeFloatID(1042) == true")
+	}
+
+	// 4. escapeLikePatternGo escapes wildcard metacharacters
+	if got := escapeLikePatternGo(`a\b%c_d`); got != `a\\b\%c\_d` {
+		t.Fatalf("escapeLikePatternGo mismatch: %q", got)
+	}
+
+	// 5. buildUtmAnalyticsCacheKey normalizes filters and drops bloated keys
+	k1 := buildUtmAnalyticsCacheKey(nil, "30d", "ALL", false, "ig", "cpc", "podiums", "", "", "", "")
+	k2 := buildUtmAnalyticsCacheKey(nil, "30d", "ALL", false, "ig", "cpc", "podiums", "", "", "", "")
+	if k1 == "" || k1 != k2 {
+		t.Fatalf("expected deterministic non-empty UTM cache key, got %q vs %q", k1, k2)
+	}
+	if bloated := buildUtmAnalyticsCacheKey(nil, "30d", "ALL", false, strings.Repeat("x", 65), "", "", "", "", "", ""); bloated != "" {
+		t.Fatalf("expected bloated UTM filter to skip cache key, got %q", bloated)
+	}
+
+	// 6. sortPresenceViewersGo orders TYPING ahead of VIEWING, then by UserName/UserID
+	viewers := []runtime.ChatPresenceViewer{
+		{UserID: "u3", UserName: "Zed", State: "VIEWING"},
+		{UserID: "u2", UserName: "Amy", State: "VIEWING"},
+		{UserID: "u1", UserName: "Bob", State: "TYPING"},
+	}
+	sortPresenceViewersGo(viewers)
+	if viewers[0].UserID != "u1" || viewers[1].UserID != "u2" || viewers[2].UserID != "u3" {
+		t.Fatalf("unexpected sorted presence order: %+v", viewers)
+	}
+
+	// 7. HandleNotificationsPOST rejects invalid JSON with 400 rather than defaulting to mark_read
+	store := &stubSessionStore{
+		users: map[string]*auth.AuthenticatedUser{
+			"staff-tok": {ID: "usr_staff_w3a", Name: "Staff One", Role: "STAFF", Status: "ACTIVE"},
+			"admin-tok": {ID: "usr_admin_w3a", Name: "Admin One", Role: "SUPERADMIN", Status: "ACTIVE"},
+		},
+	}
+	app := runtime.NewForTest(&config.Config{RepoRoot: "."}, nil, nil, store, sse.NewHub(nil))
+	badNotifRec := httptest.NewRecorder()
+	HandleNotificationsPOST(app, badNotifRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/notifications", bytes.NewBufferString("{bad-json")), "staff-tok"))
+	if badNotifRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on malformed notifications JSON, got %d (%s)", badNotifRec.Code, badNotifRec.Body.String())
+	}
+
+	// 8. HandleSettingsSave rejects malformed JSON with 400
+	badSettingsRec := httptest.NewRecorder()
+	HandleSettingsSave(app, badSettingsRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/settings", bytes.NewBufferString("{bad-json")), "admin-tok"))
+	if badSettingsRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on malformed settings JSON, got %d (%s)", badSettingsRec.Code, badSettingsRec.Body.String())
 	}
 }

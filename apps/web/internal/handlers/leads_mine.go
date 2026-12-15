@@ -356,7 +356,7 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	sort.SliceStable(leads, func(i, j int) bool {
-		return leads[i].CreatedAt < leads[j].CreatedAt
+		return leads[i].CreatedAt > leads[j].CreatedAt
 	})
 
 	pendingCount := 0

@@ -584,9 +584,17 @@ export async function sendWhatsAppCloudMessage(params: {
     try {
       await ensureDatabasesBootstrapped();
       const conv = getRawLibSqlClient("conversations");
+      const lookupPhone = normalizedPhone || params.toPhone;
+      const suffix10 = recipientDigits.slice(-10);
       const winRes = await conv.execute({
-        sql: `SELECT window_expires_at FROM conversations WHERE customer_phone = ? LIMIT 1`,
-        args: [normalizedPhone || params.toPhone],
+        sql: `SELECT window_expires_at
+              FROM conversations
+              WHERE customer_phone = ?
+                 OR (? != '' AND customer_phone LIKE '%' || ?)
+              ORDER BY CASE WHEN customer_phone = ? THEN 0 ELSE 1 END,
+                       window_expires_at DESC
+              LIMIT 1`,
+        args: [lookupPhone, suffix10, suffix10, lookupPhone],
       });
       windowExpiresAt = winRes.rows[0]?.window_expires_at ?? null;
     } catch {

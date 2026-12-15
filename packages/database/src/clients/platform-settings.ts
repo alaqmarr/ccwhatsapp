@@ -1,4 +1,5 @@
 import { ensureDatabasesBootstrapped } from "@cc/database/bootstrap";
+import { resolvePostgresDatabaseUrl } from "./env-config";
 import { getRawLibSqlClient } from "./handles";
 
 export const PLATFORM_SETTINGS_KEY = "platform_settings";
@@ -196,13 +197,53 @@ export async function resolveAndTrackRatingRedirect(options?: {
 
   if (options?.incrementCounter !== false) {
     const nowIso = new Date().toISOString();
+    const auth = getRawLibSqlClient("core_auth");
+    const isPg = Boolean(resolvePostgresDatabaseUrl());
+    if (isPg) {
+      try {
+        const res = await auth.execute({
+          sql: `UPDATE setup_state
+                SET value_json = (
+                  jsonb_set(
+                    jsonb_set(
+                      value_json::jsonb,
+                      '{ratingClickCount}',
+                      to_jsonb(COALESCE((value_json::jsonb->>'ratingClickCount')::bigint, 0) + 1),
+                      true
+                    ),
+                    '{lastRatingClickAt}',
+                    to_jsonb(?::text),
+                    true
+                  )
+                )::text
+                WHERE key = ?
+                RETURNING value_json`,
+          args: [nowIso, PLATFORM_SETTINGS_KEY],
+        });
+        const rowVal = res.rows[0]?.value_json;
+        if (typeof rowVal === "string" && rowVal.trim()) {
+          const parsed = JSON.parse(rowVal) as Partial<PlatformSettingsRecord>;
+          return {
+            configured: true,
+            targetUrl: validation.url,
+            settings: {
+              ...settings,
+              ratingRedirectUrl: validation.url,
+              ratingClickCount: Number(parsed.ratingClickCount ?? settings.ratingClickCount + 1),
+              lastRatingClickAt: parsed.lastRatingClickAt ?? nowIso,
+            },
+          };
+        }
+      } catch {
+        // fall through to standard upsert below
+      }
+    }
     const updated: PlatformSettingsRecord = {
       ...settings,
       ratingRedirectUrl: validation.url,
       ratingClickCount: settings.ratingClickCount + 1,
       lastRatingClickAt: nowIso,
     };
-    const auth = getRawLibSqlClient("core_auth");
     await auth.execute({
       sql: `INSERT INTO setup_state (key, value_json, updated_at)
           VALUES (?, ?, ?)

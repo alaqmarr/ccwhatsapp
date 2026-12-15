@@ -62,7 +62,9 @@ export async function checkAndEscalateWaitingChats(): Promise<number> {
                 WHERE ca.conversation_id = c.id AND ca.ended_at IS NULL),
                ''
              )
-         )`
+         )
+       ORDER BY c.waiting_since ASC
+       LIMIT 100`
     ),
     conv.execute(`SELECT id, name, p0_wait_minutes, p1_wait_minutes FROM teams`),
     conv.execute(`SELECT team_id, staff_id, staff_name, tier FROM team_members WHERE is_available = 1`),

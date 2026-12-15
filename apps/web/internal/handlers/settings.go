@@ -215,7 +215,15 @@ func HandleSettingsSave(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			ClearGroq    bool   `json:"clearGroqKey"`
 		} `json:"voiceStt"`
 	}
-	_ = json.Unmarshal(raw, &body)
+	if strings.TrimSpace(string(raw)) != "" {
+		if err := json.Unmarshal(raw, &body); err != nil {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "Invalid JSON settings payload.",
+			})
+			return
+		}
+	}
 
 	var voiceSttOut *voiceSttConfigStatus
 	if body.VoiceStt != nil {
@@ -241,13 +249,19 @@ func HandleSettingsSave(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			if nextRow.UpdatedAt != nil {
 				updatedAt = *nextRow.UpdatedAt
 			}
-			_, _ = a.Pool.Exec(r.Context(), `
+			if _, err := a.Pool.Exec(r.Context(), `
 				INSERT INTO core_auth.setup_state (key, value_json, updated_at)
 				VALUES ($1, $2, $3)
 				ON CONFLICT (key) DO UPDATE SET
 					value_json = EXCLUDED.value_json,
 					updated_at = EXCLUDED.updated_at
-			`, voiceSttConfigKey, string(encoded), updatedAt)
+			`, voiceSttConfigKey, string(encoded), updatedAt); err != nil {
+				runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+					"ok":    false,
+					"error": "Could not save voice settings right now.",
+				})
+				return
+			}
 		}
 		status := buildVoiceSttStatus(a, nextRow)
 		voiceSttOut = &status
@@ -288,13 +302,19 @@ func HandleSettingsSave(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		}
 		if a.Pool != nil {
 			encoded, _ := json.Marshal(settings)
-			_, _ = a.Pool.Exec(r.Context(), `
+			if _, err := a.Pool.Exec(r.Context(), `
 				INSERT INTO core_auth.setup_state (key, value_json, updated_at)
 				VALUES ($1, $2, $3)
 				ON CONFLICT (key) DO UPDATE SET
 					value_json = EXCLUDED.value_json,
 					updated_at = EXCLUDED.updated_at
-			`, platformSettingsKey, string(encoded), nowISO)
+			`, platformSettingsKey, string(encoded), nowISO); err != nil {
+				runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+					"ok":    false,
+					"error": "Could not save platform settings right now.",
+				})
+				return
+			}
 		}
 	}
 

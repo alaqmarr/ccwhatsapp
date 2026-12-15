@@ -170,21 +170,35 @@ func HandleRateGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	if targetURL, ok := validateRatingRedirectURL(settings.RatingRedirectURL); ok {
 		if !skipTrack && a.Pool != nil {
 			nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-			settings.RatingRedirectURL = targetURL
-			settings.RatingClickCount++
-			settings.LastRatingClickAt = &nowISO
-			updatedAt := nowISO
-			if settings.UpdatedAt != nil && strings.TrimSpace(*settings.UpdatedAt) != "" {
-				updatedAt = *settings.UpdatedAt
-			}
-			if encoded, err := json.Marshal(settings); err == nil {
-				_, _ = a.Pool.Exec(r.Context(), `
-					INSERT INTO core_auth.setup_state (key, value_json, updated_at)
-					VALUES ('platform_settings', $1, $2)
-					ON CONFLICT (key) DO UPDATE SET
-						value_json = EXCLUDED.value_json,
-						updated_at = EXCLUDED.updated_at
-				`, string(encoded), updatedAt)
+			tx, txErr := a.Pool.Begin(r.Context())
+			if txErr == nil {
+				var curJSON string
+				var curSettings platformSettingsRecord
+				if tx.QueryRow(r.Context(), `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' FOR UPDATE`).Scan(&curJSON) == nil && strings.TrimSpace(curJSON) != "" {
+					_ = json.Unmarshal([]byte(curJSON), &curSettings)
+				} else {
+					curSettings = settings
+				}
+				if curSettings.RatingClickCount < 0 {
+					curSettings.RatingClickCount = 0
+				}
+				curSettings.RatingRedirectURL = targetURL
+				curSettings.RatingClickCount++
+				curSettings.LastRatingClickAt = &nowISO
+				updatedAt := nowISO
+				if curSettings.UpdatedAt != nil && strings.TrimSpace(*curSettings.UpdatedAt) != "" {
+					updatedAt = *curSettings.UpdatedAt
+				}
+				if encoded, err := json.Marshal(curSettings); err == nil {
+					_, _ = tx.Exec(r.Context(), `
+						INSERT INTO core_auth.setup_state (key, value_json, updated_at)
+						VALUES ('platform_settings', $1, $2)
+						ON CONFLICT (key) DO UPDATE SET
+							value_json = EXCLUDED.value_json,
+							updated_at = EXCLUDED.updated_at
+					`, string(encoded), updatedAt)
+				}
+				_ = tx.Commit(r.Context())
 			}
 		}
 		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")

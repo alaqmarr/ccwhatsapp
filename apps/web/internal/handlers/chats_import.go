@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -365,6 +367,18 @@ func importWhatsAppChatTranscriptPG(
 	skippedDuplicates := 0
 	impBy := firstNonEmptyStr(importedByName, "Staff")
 
+	type importRow struct {
+		id           string
+		direction    string
+		senderType   string
+		senderName   string
+		body         string
+		metaJSON     string
+		dedupKey     string
+		delStatus    string
+		timestampISO string
+	}
+	toInsert := make([]importRow, 0, len(parsed.Messages))
 	for i, m := range parsed.Messages {
 		key := dedupKeys[i]
 		if existingKeys[key] {
@@ -372,7 +386,6 @@ func importWhatsAppChatTranscriptPG(
 			continue
 		}
 		existingKeys[key] = true
-		importedCount++
 
 		senderType := "CUSTOMER"
 		senderName := firstNonEmptyStr(m.SenderName, resolvedName)
@@ -387,12 +400,47 @@ func importWhatsAppChatTranscriptPG(
 			"importedBy":                 impBy,
 			"importedAt":                 nowISO,
 		})
-		_, _ = a.Pool.Exec(ctx, `
-			INSERT INTO conversations.messages (
-				id, conversation_id, direction, sender_type, sender_name, message_type,
-				billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
-			) VALUES ($1, $2, $3, $4, $5, 'TEXT', 'FREE_CHAT', $6, $7, $8, $9, $10)
-		`, randomHexID("msg_imp_", 5), convID, m.Direction, senderType, senderName, m.Body, string(metaBytes), key, delStatus, m.TimestampISO)
+		toInsert = append(toInsert, importRow{
+			id:           randomHexID("msg_imp_", 5),
+			direction:    m.Direction,
+			senderType:   senderType,
+			senderName:   senderName,
+			body:         m.Body,
+			metaJSON:     string(metaBytes),
+			dedupKey:     key,
+			delStatus:    delStatus,
+			timestampISO: m.TimestampISO,
+		})
+	}
+
+	const insertBatchSize = 200
+	if len(toInsert) > 0 {
+		tx, txErr := a.Pool.Begin(ctx)
+		if txErr == nil {
+			for start := 0; start < len(toInsert); start += insertBatchSize {
+				end := start + insertBatchSize
+				if end > len(toInsert) {
+					end = len(toInsert)
+				}
+				batch := &pgx.Batch{}
+				for _, row := range toInsert[start:end] {
+					batch.Queue(`
+						INSERT INTO conversations.messages (
+							id, conversation_id, direction, sender_type, sender_name, message_type,
+							billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
+						) VALUES ($1, $2, $3, $4, $5, 'TEXT', 'FREE_CHAT', $6, $7, $8, $9, $10)
+					`, row.id, convID, row.direction, row.senderType, row.senderName, row.body, row.metaJSON, row.dedupKey, row.delStatus, row.timestampISO)
+				}
+				br := tx.SendBatch(ctx, batch)
+				for range toInsert[start:end] {
+					if _, e := br.Exec(); e == nil {
+						importedCount++
+					}
+				}
+				_ = br.Close()
+			}
+			_ = tx.Commit(ctx)
+		}
 	}
 
 	if existingLastAt != "" {

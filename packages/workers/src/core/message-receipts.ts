@@ -291,8 +291,20 @@ export async function applyWhatsAppMessageReceipt(params: {
           }
     );
 
+    let isKnownBroadcastRecipient = false;
+    if (!existingRes.rows[0] && waId) {
+      const bCheck = await mkt
+        .execute({
+          sql: `SELECT id FROM broadcast_recipients WHERE wa_message_id = ? LIMIT 1`,
+          args: [waId],
+        })
+        .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      isKnownBroadcastRecipient = bCheck.rows.length > 0;
+    }
+
     if (
       !existingRes.rows[0] &&
+      !isKnownBroadcastRecipient &&
       waId &&
       params.recipientId &&
       (nextStatus === "SENT" || nextStatus === "DELIVERED") &&
@@ -474,15 +486,9 @@ export async function applyWhatsAppMessageReceipt(params: {
       }
     } else if (waId && params.recipientId) {
       // Capture external Meta Cloud outbound sends or webhook-before-insert races, ignoring broadcast messages
-      const bcMatch = await mkt
-        .execute({
-          sql: `SELECT id FROM broadcast_recipients WHERE wa_message_id = ? LIMIT 1`,
-          args: [waId],
-        })
-        .catch(() => ({ rows: [] as Record<string, unknown>[] }));
       const recipientPhone = normalizeWhatsAppPhone(params.recipientId);
 
-      if (!bcMatch.rows[0] && recipientPhone) {
+      if (!isKnownBroadcastRecipient && recipientPhone) {
         const msgCreatedAt = params.timestampIso || new Date().toISOString();
         const digits = recipientPhone.replace(/\D/g, "");
         const suffix = digits.length >= 10 ? digits.slice(-10) : "";

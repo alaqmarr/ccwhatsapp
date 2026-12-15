@@ -59,13 +59,15 @@ func getGlobalBadgeCountsPG(ctx context.Context, a *runtime.App) globalBadgeCoun
 		defer cancel()
 		failedCutoff := time.Now().UTC().Add(-30 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 		var out globalBadgeCounts
-		_ = a.Pool.QueryRow(bgCtx, `
+		qErr := a.Pool.QueryRow(bgCtx, `
 			SELECT
 				(SELECT COUNT(*) FROM crm_orders.ecosystem_enquiries WHERE status = 'New'),
 				(SELECT COUNT(*) FROM crm_orders.justdial_leads WHERE status = 'New'),
 				(SELECT COUNT(*) FROM conversations.messages WHERE direction = 'OUTBOUND' AND delivery_status = 'FAILED' AND created_at >= $1)
 		`, failedCutoff).Scan(&out.newEnquiries, &out.newJustdialLeads, &out.adminFailedMsgs)
-		globalBadgeCountsCache.Set(gKey, out, badgesCacheTTL)
+		if qErr == nil {
+			globalBadgeCountsCache.Set(gKey, out, badgesCacheTTL)
+		}
 		return out, nil
 	})
 	if res, ok := v.(globalBadgeCounts); ok {
@@ -133,9 +135,10 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 		out.newEnquiries = glob.newEnquiries
 		out.newJustdialLeads = glob.newJustdialLeads
 
+		var queryErr error
 		if isLeadOrAdmin {
 			out.failedMessages = glob.adminFailedMsgs
-			_ = a.Pool.QueryRow(bgCtx, `
+			queryErr = a.Pool.QueryRow(bgCtx, `
 				SELECT
 					(SELECT COUNT(*)
 					 FROM conversations.conversations c
@@ -147,7 +150,7 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 			`, user.ID, endOfTodayISO).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls)
 		} else if canSeeAllChats {
 			out.failedMessages = glob.adminFailedMsgs
-			_ = a.Pool.QueryRow(bgCtx, `
+			queryErr = a.Pool.QueryRow(bgCtx, `
 				SELECT
 					(SELECT COUNT(*)
 					 FROM conversations.conversations c
@@ -158,7 +161,7 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = ''))
 			`, user.ID, endOfTodayISO).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls)
 		} else {
-			_ = a.Pool.QueryRow(bgCtx, `
+			queryErr = a.Pool.QueryRow(bgCtx, `
 				SELECT
 					(SELECT COUNT(*)
 					 FROM conversations.conversations c
@@ -170,14 +173,16 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 					(SELECT COUNT(*) FROM conversations.messages m JOIN conversations.conversations c ON c.id = m.conversation_id WHERE m.direction = 'OUTBOUND' AND m.delivery_status = 'FAILED' AND m.created_at >= $3 AND (c.assigned_staff_id = $1 OR c.assigned_staff_id = 'ACRIO' OR c.assigned_staff_id IS NULL OR c.assigned_staff_id = ''))
 			`, user.ID, endOfTodayISO, failedCutoff).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls, &out.failedMessages)
 		}
-		out.expiresAt = time.Now().Add(badgesCacheTTL)
+		if queryErr == nil {
+			out.expiresAt = time.Now().Add(badgesCacheTTL)
 
-		badgesCacheMu.Lock()
-		if len(badgesCache) >= 512 {
-			clear(badgesCache)
+			badgesCacheMu.Lock()
+			if len(badgesCache) >= 512 {
+				clear(badgesCache)
+			}
+			badgesCache[cacheKey] = out
+			badgesCacheMu.Unlock()
 		}
-		badgesCache[cacheKey] = out
-		badgesCacheMu.Unlock()
 		return out, nil
 	})
 

@@ -8,6 +8,17 @@ export type BillingMessageCategory =
   | "ACRIO"
   | "SERVICE";
 
+const PRICING_CACHE_TTL_MS = 30_000;
+let pricingCacheEntry: {
+  key: string;
+  expiresAt: number;
+  cfg: Record<string, unknown>;
+} | null = null;
+
+export function invalidateBillingPricingCache(): void {
+  pricingCacheEntry = null;
+}
+
 /**
  * Dual-Ledger Billing Engine:
  * - Billed to client on ALL requests (including 24h staff replies & free requests):
@@ -31,11 +42,28 @@ export async function recordDualPricingLedgerEntry(params: {
 }> {
   await ensureDatabasesBootstrapped();
   const bill = getRawLibSqlClient("billing_ops");
-
-  const cfgRes = await bill.execute(
-    `SELECT * FROM pricing_config WHERE id = 'default' LIMIT 1`
-  );
-  const cfg = (cfgRes.rows[0] || {}) as Record<string, unknown>;
+  const cacheKey = `${process.env.DATABASE_URL || process.env.PG_DATABASE_URL || ""}|${process.env.CC_DB_DIR || ""}`;
+  const nowMs = Date.now();
+  let cfg: Record<string, unknown>;
+  if (
+    pricingCacheEntry &&
+    pricingCacheEntry.key === cacheKey &&
+    nowMs < pricingCacheEntry.expiresAt
+  ) {
+    cfg = pricingCacheEntry.cfg;
+  } else {
+    const cfgRes = await bill.execute(
+      `SELECT * FROM pricing_config WHERE id = 'default' LIMIT 1`
+    );
+    cfg = (cfgRes.rows[0] || {}) as Record<string, unknown>;
+    if (cfgRes.rows.length > 0) {
+      pricingCacheEntry = {
+        key: cacheKey,
+        expiresAt: nowMs + PRICING_CACHE_TTL_MS,
+        cfg,
+      };
+    }
+  }
 
   const clientMarketing = Number(cfg.client_marketing_rate_inr ?? 1.25);
   const clientOther = Number(cfg.client_other_rate_inr ?? 0.45);

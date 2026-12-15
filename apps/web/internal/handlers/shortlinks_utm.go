@@ -92,6 +92,11 @@ type customLinkRow struct {
 	ClicksCount   int64
 }
 
+func escapeLikePatternGo(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
+}
+
 func lookupCustomLink(a *runtime.App, ctx context.Context, decoded string) (*customLinkRow, error) {
 	const cols = `id, code, title, target_url, COALESCE(product_slug, ''), COALESCE(utm_campaign, ''), COALESCE(created_by_name, 'Admin'), COALESCE(clicks_count, 0)`
 	scan := func(row pgx.Row) (*customLinkRow, error) {
@@ -115,7 +120,7 @@ func lookupCustomLink(a *runtime.App, ctx context.Context, decoded string) (*cus
 	if r, err := scan(a.Pool.QueryRow(ctx, `SELECT `+cols+` FROM conversations.custom_links WHERE LOWER(product_slug) IN (LOWER($1), LOWER($2), LOWER($3)) LIMIT 1`, decoded, "cc:product:"+decoded, "ce53:machine:"+decoded)); err != nil || r != nil {
 		return r, err
 	}
-	if r, err := scan(a.Pool.QueryRow(ctx, `SELECT `+cols+` FROM conversations.custom_links WHERE LOWER(target_url) LIKE LOWER($1) LIMIT 1`, "%/"+decoded+"%")); err != nil || r != nil {
+	if r, err := scan(a.Pool.QueryRow(ctx, `SELECT `+cols+` FROM conversations.custom_links WHERE LOWER(target_url) LIKE LOWER($1) ESCAPE '\' LIMIT 1`, "%/"+escapeLikePatternGo(decoded)+"%")); err != nil || r != nil {
 		return r, err
 	}
 	return nil, nil

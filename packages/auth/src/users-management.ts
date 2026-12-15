@@ -134,10 +134,10 @@ export async function reviewStaffAccount(params: {
   assignedRole?: UserRole;
   reason?: string;
 }): Promise<{ ok: boolean; updated?: AuthenticatedUser; error?: string }> {
-  if (!isSuperAdminCapable(params.approver.role)) {
+  if (params.approver.status !== "ACTIVE" || !isSuperAdminCapable(params.approver.role)) {
     return {
       ok: false,
-      error: "Only SUPERADMIN or DEV accounts can approve or manage staff.",
+      error: "Only active SUPERADMIN or DEV accounts can approve or manage staff.",
     };
   }
 
@@ -356,10 +356,10 @@ export async function deleteStaffAccount(params: {
   actor: AuthenticatedUser;
   targetUserId: string;
 }): Promise<{ ok: boolean; deletedName?: string; error?: string }> {
-  if (!isSuperAdminCapable(params.actor.role)) {
+  if (params.actor.status !== "ACTIVE" || !isSuperAdminCapable(params.actor.role)) {
     return {
       ok: false,
-      error: "Only SUPERADMIN or DEV accounts can delete team accounts.",
+      error: "Only active SUPERADMIN or DEV accounts can delete team accounts.",
     };
   }
   if (params.actor.id === params.targetUserId) {

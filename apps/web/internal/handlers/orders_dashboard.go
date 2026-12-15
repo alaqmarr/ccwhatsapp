@@ -524,6 +524,28 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 	switch action {
 	case "create_order":
 		nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		var externalOrderID *int64
+		if rawID, exists := body["id"]; exists && rawID != nil && strings.TrimSpace(jdCleanStr(rawID, 64)) != "" {
+			switch v := rawID.(type) {
+			case float64:
+				if !isValidPositiveWholeFloatID(v) {
+					runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Billing Software Order ID must be a positive whole number."})
+					return
+				}
+				n := int64(v)
+				externalOrderID = &n
+			case string:
+				n, pErr := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+				if pErr != nil || n <= 0 {
+					runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Billing Software Order ID must be a positive whole number."})
+					return
+				}
+				externalOrderID = &n
+			default:
+				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Billing Software Order ID must be a positive whole number."})
+				return
+			}
+		}
 		orderno := strings.TrimSpace(jdCleanStr(jdMapGet(body, "orderno", "orderNo", "order_no"), 200))
 		custname := strings.TrimSpace(jdCleanStr(jdMapGet(body, "custname", "customerName", "customer_name"), 400))
 		rawMobile := strings.TrimSpace(jdCleanStr(jdMapGet(body, "custmobile", "customerPhone", "phone"), 100))
@@ -534,7 +556,7 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 			return
 		}
 		qty := firstNonEmptyStr(jdCleanStr(body["qty"], 80), "1")
-		ordamt := firstNonEmptyStr(jdCleanStr(body["ordamt"], 80), "0")
+		ordamt := firstNonEmptyStr(jdCleanStr(jdMapGet(body, "ordamt", "orderamt", "totalAmountInr"), 80), "0")
 		paidamt := firstNonEmptyStr(jdCleanStr(body["paidamt"], 80), "0")
 		dueamt := firstNonEmptyStr(jdCleanStr(body["dueamt"], 80), "0")
 		salesperson := strings.TrimSpace(jdCleanStr(body["salesperson"], 200))
@@ -546,18 +568,18 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		rowID := randomHexID("ord_", 4)
 		_, err := a.Pool.Exec(ctx, `
 			INSERT INTO crm_orders.customer_orders (
-				id, order_number, orderno, customer_id, customer_phone, custname, custmobile,
+				id, external_order_id, order_number, orderno, customer_id, customer_phone, custname, custmobile,
 				items_summary, itemname, quantity, qty, total_amount_inr, ordamt, paidamt, dueamt,
 				salesperson, dispatchdate, orderstatus, msgstatus, courier_name, awb_no,
 				payment_status, fulfillment_status, source, ordered_at, updated_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7,
-				$8, $9, $10, $11, $12, $13, $14, $15,
-				$16, $17, $18, $19, $20, $21,
-				$22, $23, 'MANUAL', $24, $25
+				$1, $2, $3, $4, $5, $6, $7, $8,
+				$9, $10, $11, $12, $13, $14, $15, $16,
+				$17, $18, $19, $20, $21, $22,
+				$23, $24, 'MANUAL', $25, $26
 			)
 		`,
-			rowID, orderno, orderno, "cust_"+phoneSuffix10(normPhone), normPhone, custname, rawMobile,
+			rowID, externalOrderID, orderno, orderno, "cust_"+phoneSuffix10(normPhone), normPhone, custname, normPhone,
 			itemname, itemname, parseQtyIntegerGo(qty), qty, parseMoneyNumberGo(ordamt), ordamt, paidamt, dueamt,
 			salesperson, dispatchdate, orderstatus, msgstatus, courierName, awbNo,
 			derivePaymentStatusGo(ordamt, paidamt, dueamt), mapOrderStatusToFulfillmentGo(orderstatus),

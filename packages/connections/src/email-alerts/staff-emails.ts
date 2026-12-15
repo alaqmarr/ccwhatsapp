@@ -10,6 +10,59 @@ import {
   sendStaffClientAssignmentTemplate,
 } from "./whatsapp-templates";
 
+export function buildStaffAssignmentEmailHtml(params: {
+  customerName: string;
+  customerPhone: string;
+  staffName: string;
+  reason?: string;
+  teamName?: string;
+  smartCategory?: string;
+  priority?: string;
+  escalationLevel?: string;
+  latestPreview: string;
+  openChatUrl: string;
+  isEscalation?: boolean;
+}): string {
+  const safeHref = /^https?:\/\//i.test(params.openChatUrl.trim())
+    ? escapeHtmlText(params.openChatUrl.trim())
+    : "#";
+  const headerSubtitle = params.isEscalation
+    ? `Wait-Time Escalation (${escapeHtmlText(params.escalationLevel || "P1")})`
+    : `WhatsApp Chat Assigned (${escapeHtmlText(params.teamName || "Sales Team")})`;
+  const safeReason = escapeHtmlText(
+    params.reason ||
+      "This customer conversation is now assigned to you and waiting for a response."
+  );
+
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      <div style="background: ${params.isEscalation ? "#b45309" : "#075e54"}; color: #ffffff; padding: 16px 20px;">
+        <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.9;">
+          ${headerSubtitle}
+        </div>
+        <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">
+          ${escapeHtmlText(params.customerName)} <span style="font-weight: 400; font-size: 14px;">(${escapeHtmlText(params.customerPhone)})</span>
+        </div>
+      </div>
+      <div style="padding: 20px; color: #1e293b; font-size: 14px; line-height: 1.55;">
+        <p style="margin: 0 0 12px;">Hello <strong>${escapeHtmlText(params.staffName)}</strong>,</p>
+        <p style="margin: 0 0 14px;">
+          ${safeReason}
+        </p>
+        <div style="background: #f8fafc; border-left: 4px solid #10b981; padding: 12px 14px; border-radius: 6px; margin-bottom: 16px;">
+          <div style="font-size: 11px; color: #64748b; font-weight: 600; margin-bottom: 4px;">
+            ${escapeHtmlText(params.smartCategory || "General Enquiry")} &bull; Priority: ${escapeHtmlText(params.priority || "NORMAL")}
+          </div>
+          <div style="white-space: pre-wrap; color: #0f172a;">${escapeHtmlText(params.latestPreview)}</div>
+        </div>
+        <a href="${safeHref}" style="display: inline-block; background: #10b981; color: #ffffff; font-weight: 600; text-decoration: none; padding: 11px 20px; border-radius: 8px;">
+          Open Chat in WhatsApp Inbox
+        </a>
+      </div>
+    </div>
+  `;
+}
+
 export async function sendStaffAssignmentEmailNotification(params: {
   staffId?: string | null;
   staffEmail?: string | null;
@@ -137,33 +190,19 @@ export async function sendStaffAssignmentEmailNotification(params: {
     .filter(Boolean)
     .join("\n");
 
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
-      <div style="background: ${params.isEscalation ? "#b45309" : "#075e54"}; color: #ffffff; padding: 16px 20px;">
-        <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.9;">
-          ${params.isEscalation ? `Wait-Time Escalation (${params.escalationLevel || "P1"})` : `WhatsApp Chat Assigned (${params.teamName || "Sales Team"})`}
-        </div>
-        <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">
-          ${params.customerName} <span style="font-weight: 400; font-size: 14px;">(${params.customerPhone})</span>
-        </div>
-      </div>
-      <div style="padding: 20px; color: #1e293b; font-size: 14px; line-height: 1.55;">
-        <p style="margin: 0 0 12px;">Hello <strong>${params.staffName}</strong>,</p>
-        <p style="margin: 0 0 14px;">
-          ${params.reason || "This customer conversation is now assigned to you and waiting for a response."}
-        </p>
-        <div style="background: #f8fafc; border-left: 4px solid #10b981; padding: 12px 14px; border-radius: 6px; margin-bottom: 16px;">
-          <div style="font-size: 11px; color: #64748b; font-weight: 600; margin-bottom: 4px;">
-            ${params.smartCategory || "General Enquiry"} • Priority: ${params.priority || "NORMAL"}
-          </div>
-          <div style="white-space: pre-wrap; color: #0f172a;">${latestPreview.replace(/</g, "&lt;")}</div>
-        </div>
-        <a href="${openChatUrl}" style="display: inline-block; background: #10b981; color: #ffffff; font-weight: 600; text-decoration: none; padding: 11px 20px; border-radius: 8px;">
-          Open Chat in WhatsApp Inbox
-        </a>
-      </div>
-    </div>
-  `;
+  const html = buildStaffAssignmentEmailHtml({
+    customerName: params.customerName,
+    customerPhone: params.customerPhone,
+    staffName: params.staffName,
+    reason: params.reason,
+    teamName: params.teamName,
+    smartCategory: params.smartCategory,
+    priority: params.priority,
+    escalationLevel: params.escalationLevel,
+    latestPreview,
+    openChatUrl,
+    isEscalation: params.isEscalation,
+  });
 
   const emailRes = await dispatchSystemEmail({
     to: targetEmail,

@@ -558,6 +558,7 @@ func HandlePricingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update pricing config."})
 			return
 		}
+		invalidatePricingConfigCacheGo()
 		invalidateAnalyticsCachePG(a)
 	}
 

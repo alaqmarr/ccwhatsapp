@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -259,11 +260,21 @@ func HandleTrackingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		where = append(where, "(LOWER(t.order_id) LIKE "+qRef+" OR LOWER(COALESCE(o.orderno, '')) LIKE "+qRef+" OR LOWER(COALESCE(o.custname, t.customer_name, '')) LIKE "+qRef+" OR LOWER(COALESCE(o.custmobile, t.customer_phone, '')) LIKE "+qRef+" OR LOWER(COALESCE(NULLIF(o.awb_no, ''), t.awb_number, '')) LIKE "+qRef+" OR LOWER(COALESCE(NULLIF(o.courier_name, ''), t.provider_name, '')) LIKE "+qRef+" OR LOWER(COALESCE(NULLIF(o.itemname, ''), t.items_summary, '')) LIKE "+qRef+" OR LOWER(COALESCE(o.salesperson, t.salesperson, '')) LIKE "+qRef+")")
 	}
 
+	limitVal := 300
+	if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
+		if n, pErr := strconv.Atoi(rawLim); pErr == nil && n > 0 {
+			if n > 500 {
+				n = 500
+			}
+			limitVal = n
+		}
+	}
+
 	sqlQuery := dashboardTrackingJoinSelect
 	if len(where) > 0 {
 		sqlQuery += " WHERE " + strings.Join(where, " AND ")
 	}
-	sqlQuery += " ORDER BY t.updated_at DESC LIMIT 300"
+	sqlQuery += " ORDER BY t.updated_at DESC LIMIT " + itoa(limitVal)
 
 	rows, err := a.Pool.Query(r.Context(), sqlQuery, args...)
 	if err != nil {

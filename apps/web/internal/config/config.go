@@ -83,9 +83,13 @@ func resolveRepoRoot() string {
 	return "."
 }
 
-// LoadDotEnvFiles mirrors ecosystem.config.cjs env file priority without overriding process env vars.
+// LoadDotEnvFiles mirrors runtime env file priority without overriding process env vars.
 func LoadDotEnvFiles(root string) {
-	files := []string{".env.production.local", ".env.production", ".env.local", ".env"}
+	nodeEnv := strings.ToLower(strings.TrimSpace(os.Getenv("NODE_ENV")))
+	files := []string{".env.local", ".env", ".env.production.local", ".env.production"}
+	if nodeEnv == "production" {
+		files = []string{".env.production.local", ".env.production", ".env.local", ".env"}
+	}
 	for _, name := range files {
 		raw, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {

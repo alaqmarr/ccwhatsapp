@@ -346,9 +346,9 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 					ConversationID:   clientConvID,
 					CustomerPhone:    custPhone,
 					CustomerName:     firstNonEmptyStr(custName, custPhone),
-					FromStaffID:      &exStaffID,
-					FromStaffName:    &exStaffName,
-					FromTeamName:     &exTeamName,
+					FromStaffID:      strPtrNonEmpty(exStaffID),
+					FromStaffName:    strPtrNonEmpty(exStaffName),
+					FromTeamName:     strPtrNonEmpty(exTeamName),
 					ToStaffID:        &chosen.ID,
 					ToStaffName:      chosen.Name,
 					ToTeamID:         strPtr("team_sales"),
@@ -392,18 +392,18 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 				ToPhone:  chosen.Phone,
 				BodyText: fmt.Sprintf("*Lead from %s*\n%s", user.Name, leadText),
 			})
-			for _, mi := range mediaItems {
-				if mi.MediaID != "" && (mi.Kind == "IMAGE" || mi.Kind == "VIDEO" || mi.Kind == "DOCUMENT" || mi.Kind == "AUDIO") {
-					_ = sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
-						ToPhone:   chosen.Phone,
-						MediaType: mi.Kind,
-						MediaID:   mi.MediaID,
-						FileName:  mi.FileName,
-						MimeType:  mi.MimeType,
-					})
-				}
-			}
 			if out.Ok {
+				for _, mi := range mediaItems {
+					if mi.MediaID != "" && (mi.Kind == "IMAGE" || mi.Kind == "VIDEO" || mi.Kind == "DOCUMENT" || mi.Kind == "AUDIO") {
+						_ = sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
+							ToPhone:   chosen.Phone,
+							MediaType: mi.Kind,
+							MediaID:   mi.MediaID,
+							FileName:  mi.FileName,
+							MimeType:  mi.MimeType,
+						})
+					}
+				}
 				delivStatus = "DELIVERED"
 				delivNote = "Sent as chat text (chat was unlocked)"
 			} else {

@@ -6,6 +6,7 @@ export {
 } from "./staff-notes";
 
 export {
+  invalidateBillingPricingCache,
   recordDualPricingLedgerEntry,
   type BillingMessageCategory,
 } from "./core/billing-ledger";

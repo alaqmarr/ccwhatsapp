@@ -23,15 +23,16 @@ import (
 )
 
 var (
-	emailChangeTableOnce sync.Once
+	emailChangeTableMu   sync.Mutex
+	emailChangeTableDone bool
 )
 
-func generateSixDigitOtpGo() string {
+func generateSixDigitOtpGo() (string, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(900000))
 	if err != nil {
-		return "123456"
+		return "", err
 	}
-	return strconv.Itoa(100000 + int(n.Int64()))
+	return strconv.Itoa(100000 + int(n.Int64())), nil
 }
 
 func hashOtpGo(code, salt string) string {
@@ -52,25 +53,33 @@ func ensureEmailChangeTablePG(ctx context.Context, a *runtime.App) {
 	if a == nil || a.Pool == nil {
 		return
 	}
-	emailChangeTableOnce.Do(func() {
-		_, _ = a.Pool.Exec(ctx, `
-			CREATE TABLE IF NOT EXISTS core_auth.email_change_requests (
-				id TEXT PRIMARY KEY,
-				user_id TEXT NOT NULL,
-				old_email TEXT NOT NULL,
-				new_email TEXT NOT NULL,
-				old_otp_hash TEXT NOT NULL,
-				new_otp_hash TEXT NOT NULL,
-				salt TEXT NOT NULL,
-				attempts BIGINT NOT NULL DEFAULT 0,
-				status TEXT NOT NULL DEFAULT 'PENDING',
-				expires_at TEXT NOT NULL,
-				created_at TEXT NOT NULL,
-				completed_at TEXT
-			)
-		`)
-		_, _ = a.Pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_email_change_user ON core_auth.email_change_requests (user_id, created_at)`)
-	})
+	emailChangeTableMu.Lock()
+	defer emailChangeTableMu.Unlock()
+	if emailChangeTableDone {
+		return
+	}
+	if _, err := a.Pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS core_auth.email_change_requests (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			old_email TEXT NOT NULL,
+			new_email TEXT NOT NULL,
+			old_otp_hash TEXT NOT NULL,
+			new_otp_hash TEXT NOT NULL,
+			salt TEXT NOT NULL,
+			attempts BIGINT NOT NULL DEFAULT 0,
+			status TEXT NOT NULL DEFAULT 'PENDING',
+			expires_at TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			completed_at TEXT
+		)
+	`); err != nil {
+		return
+	}
+	if _, err := a.Pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_email_change_user ON core_auth.email_change_requests (user_id, created_at)`); err != nil {
+		return
+	}
+	emailChangeTableDone = true
 }
 
 func allowDevOTPPreview(a *runtime.App) bool {
@@ -130,7 +139,11 @@ func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	now := time.Now().UTC()
 	isoNow := now.Format(time.RFC3339Nano)
 	expiresAt := now.Add(15 * time.Minute).Format(time.RFC3339Nano)
-	otpCode := generateSixDigitOtpGo()
+	otpCode, otpErr := generateSixDigitOtpGo()
+	if otpErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Registration failed."})
+		return
+	}
 
 	var existingID, existingStatus string
 	err := a.Pool.QueryRow(r.Context(), `
@@ -272,8 +285,12 @@ func HandleProfileEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 
 		now := time.Now().UTC()
 		expiresAt := now.Add(10 * time.Minute).Format(time.RFC3339Nano)
-		oldOtp := generateSixDigitOtpGo()
-		newOtp := generateSixDigitOtpGo()
+		oldOtp, oldErr := generateSixDigitOtpGo()
+		newOtp, newErr := generateSixDigitOtpGo()
+		if oldErr != nil || newErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not start the email change."})
+			return
+		}
 		saltBytes := make([]byte, 12)
 		_, _ = rand.Read(saltBytes)
 		salt := hex.EncodeToString(saltBytes)

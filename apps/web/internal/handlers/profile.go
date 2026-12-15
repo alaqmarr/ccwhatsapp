@@ -15,18 +15,29 @@ import (
 )
 
 var (
-	userAvailabilityColsOnce sync.Once
+	userAvailabilityColsMu   sync.Mutex
+	userAvailabilityColsDone bool
 )
 
 func ensureUserAvailabilityColumnsPG(ctx context.Context, pool *pgxpool.Pool) {
 	if pool == nil {
 		return
 	}
-	userAvailabilityColsOnce.Do(func() {
-		_, _ = pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_status TEXT NOT NULL DEFAULT 'ONLINE'`)
-		_, _ = pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_until TEXT`)
-		_, _ = pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_note TEXT DEFAULT ''`)
-	})
+	userAvailabilityColsMu.Lock()
+	defer userAvailabilityColsMu.Unlock()
+	if userAvailabilityColsDone {
+		return
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_status TEXT NOT NULL DEFAULT 'ONLINE'`); err != nil {
+		return
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_until TEXT`); err != nil {
+		return
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_note TEXT DEFAULT ''`); err != nil {
+		return
+	}
+	userAvailabilityColsDone = true
 }
 
 func resolveEffectiveAvailabilityStatus(rawStatus string, untilISO *string, now time.Time) string {
@@ -124,6 +135,7 @@ func HandleProfilePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		a.InvalidateUserSessions(user.ID)
 		a.InvalidateTeamMapCache()
 		invalidateActiveStaffCachePG(a)
+		invalidateTeamsCachePG(a)
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})

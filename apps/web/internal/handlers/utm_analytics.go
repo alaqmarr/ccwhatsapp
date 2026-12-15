@@ -39,6 +39,17 @@ func utmDeltaPctGo(curr int, prev *int) *int {
 	return &v
 }
 
+func buildUtmAnalyticsCacheKey(a *runtime.App, normRange, brandFilter string, includeBots bool, fSource, fMedium, fCampaign, fChannel, fDevice, fEventType, fSearch string) string {
+	for _, s := range []string{fSource, fMedium, fCampaign, fChannel, fDevice, fEventType, fSearch} {
+		if len(s) > 64 {
+			return ""
+		}
+	}
+	return fmt.Sprintf("utm:%s%s|%s|%t|%s|%s|%s|%s|%s|%s|%s",
+		poolCacheKeyPrefix(a), normRange, brandFilter, includeBots,
+		fSource, fMedium, fCampaign, fChannel, fDevice, fEventType, fSearch)
+}
+
 func resolveUtmRangeWindowGo(rawRange string, now time.Time) (normRange string, cutoffISO string, prevCutoffISO string, daysSpan int) {
 	lower := strings.ToLower(strings.TrimSpace(rawRange))
 	switch lower {
@@ -193,7 +204,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 
 	cacheKey := ""
 	if !isCsv {
-		cacheKey = "utm:" + poolCacheKeyPrefix(a) + r.URL.RawQuery
+		cacheKey = buildUtmAnalyticsCacheKey(a, normRange, brandFilter, includeBots, fSource, fMedium, fCampaign, fChannel, fDevice, fEventType, fSearch)
 	}
 
 	computeUtm := func(ctx context.Context) (any, string) {

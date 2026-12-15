@@ -156,7 +156,12 @@ func HandleNotificationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		Action string   `json:"action"`
 		Scope  string   `json:"scope"`
 	}
-	_ = json.Unmarshal(raw, &body)
+	if strings.TrimSpace(string(raw)) != "" {
+		if err := json.Unmarshal(raw, &body); err != nil {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON body."})
+			return
+		}
+	}
 	action := strings.ToLower(strings.TrimSpace(body.Action))
 	if action == "" {
 		action = "mark_read"
@@ -188,7 +193,12 @@ func HandleNotificationsPATCH(a *runtime.App, w http.ResponseWriter, r *http.Req
 		IDs    []string `json:"ids"`
 		Action string   `json:"action"`
 	}
-	_ = json.Unmarshal(raw, &body)
+	if strings.TrimSpace(string(raw)) != "" {
+		if err := json.Unmarshal(raw, &body); err != nil {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON body."})
+			return
+		}
+	}
 	action := strings.ToLower(strings.TrimSpace(body.Action))
 
 	switch action {

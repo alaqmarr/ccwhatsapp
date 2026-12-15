@@ -218,11 +218,7 @@ async function resolveVoiceAnthropicApiKey(): Promise<string> {
   const adminKey = await resolveSharedAnthropicApiKey("admin").catch(() => ({
     apiKey: "",
   }));
-  if (adminKey.apiKey) return adminKey.apiKey;
-  const clientKey = await resolveSharedAnthropicApiKey("client").catch(() => ({
-    apiKey: "",
-  }));
-  return clientKey.apiKey || "";
+  return adminKey.apiKey || "";
 }
 
 export function hasConfiguredVoiceSttKey(): boolean {

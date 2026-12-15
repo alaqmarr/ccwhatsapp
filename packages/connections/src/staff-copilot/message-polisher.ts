@@ -225,10 +225,7 @@ export async function polishStaffOutboundMessage(params: {
     apiKey: "",
     source: "none",
   }));
-  const apiKey =
-    keyInfo.apiKey ||
-    (await resolveSharedAnthropicApiKey("client").catch(() => ({ apiKey: "" })))
-      .apiKey;
+  const apiKey = keyInfo.apiKey;
 
   if (apiKey) {
     const aiRes = await callClaudeHaikuMessagesDetailed({

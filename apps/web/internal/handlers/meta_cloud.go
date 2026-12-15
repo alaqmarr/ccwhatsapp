@@ -15,11 +15,96 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"ccwhatsapp-web/internal/runtime"
 )
+
+type cachedPricingRatesGo struct {
+	clientMarketing   float64
+	clientOther       float64
+	clientFreeRequest float64
+	metaMarketing     float64
+	metaUtility       float64
+	metaAuth          float64
+	metaAcrio         float64
+	expiresAt         time.Time
+}
+
+var (
+	pricingRatesMu    sync.RWMutex
+	pricingRatesCache = make(map[string]cachedPricingRatesGo)
+)
+
+func invalidatePricingConfigCacheGo() {
+	pricingRatesMu.Lock()
+	clear(pricingRatesCache)
+	pricingRatesMu.Unlock()
+}
+
+func loadPricingRatesCachedPG(ctx context.Context, a *runtime.App) cachedPricingRatesGo {
+	rates := cachedPricingRatesGo{
+		clientMarketing:   1.25,
+		clientOther:       0.45,
+		clientFreeRequest: 0.25,
+		metaMarketing:     0.8631,
+		metaUtility:       0.115,
+		metaAuth:          0.115,
+		metaAcrio:         0.0,
+	}
+	if a == nil || a.Pool == nil {
+		return rates
+	}
+	key := fmt.Sprintf("%p", a.Pool)
+	now := time.Now()
+	pricingRatesMu.RLock()
+	if cached, ok := pricingRatesCache[key]; ok && now.Before(cached.expiresAt) {
+		pricingRatesMu.RUnlock()
+		return cached
+	}
+	pricingRatesMu.RUnlock()
+
+	var cMkt, cOth, cFree, mMkt, mUtil, mAuth, mSrv *float64
+	err := a.Pool.QueryRow(ctx, `
+		SELECT client_marketing_rate_inr, client_other_rate_inr, client_free_request_rate_inr,
+		       actual_meta_marketing_rate_inr, actual_meta_utility_rate_inr,
+		       actual_meta_auth_rate_inr, actual_meta_service_rate_inr
+		FROM billing_ops.pricing_config
+		WHERE id = 'default'
+		LIMIT 1
+	`).Scan(&cMkt, &cOth, &cFree, &mMkt, &mUtil, &mAuth, &mSrv)
+	if err != nil {
+		return rates
+	}
+	if cMkt != nil {
+		rates.clientMarketing = *cMkt
+	}
+	if cOth != nil {
+		rates.clientOther = *cOth
+	}
+	if cFree != nil {
+		rates.clientFreeRequest = *cFree
+	}
+	if mMkt != nil {
+		rates.metaMarketing = *mMkt
+	}
+	if mUtil != nil {
+		rates.metaUtility = *mUtil
+	}
+	if mAuth != nil {
+		rates.metaAuth = *mAuth
+	}
+	if mSrv != nil {
+		rates.metaAcrio = *mSrv
+	}
+	rates.expiresAt = now.Add(30 * time.Second)
+	pricingRatesMu.Lock()
+	pricingRatesCache[key] = rates
+	pricingRatesMu.Unlock()
+	return rates
+}
 
 type billingLedgerInput struct {
 	MessageID     string
@@ -42,47 +127,14 @@ func recordDualPricingLedgerEntryPG(ctx context.Context, a *runtime.App, in bill
 		return billingLedgerResult{}
 	}
 
-	clientMarketing := 1.25
-	clientOther := 0.45
-	clientFreeRequest := 0.25
-	metaMarketing := 0.8631
-	metaUtility := 0.115
-	metaAuth := 0.115
-	metaAcrio := 0.0
-
-	var (
-		cMkt, cOth, cFree, mMkt, mUtil, mAuth, mSrv *float64
-	)
-	_ = a.Pool.QueryRow(ctx, `
-		SELECT client_marketing_rate_inr, client_other_rate_inr, client_free_request_rate_inr,
-		       actual_meta_marketing_rate_inr, actual_meta_utility_rate_inr,
-		       actual_meta_auth_rate_inr, actual_meta_service_rate_inr
-		FROM billing_ops.pricing_config
-		WHERE id = 'default'
-		LIMIT 1
-	`).Scan(&cMkt, &cOth, &cFree, &mMkt, &mUtil, &mAuth, &mSrv)
-
-	if cMkt != nil {
-		clientMarketing = *cMkt
-	}
-	if cOth != nil {
-		clientOther = *cOth
-	}
-	if cFree != nil {
-		clientFreeRequest = *cFree
-	}
-	if mMkt != nil {
-		metaMarketing = *mMkt
-	}
-	if mUtil != nil {
-		metaUtility = *mUtil
-	}
-	if mAuth != nil {
-		metaAuth = *mAuth
-	}
-	if mSrv != nil {
-		metaAcrio = *mSrv
-	}
+	rates := loadPricingRatesCachedPG(ctx, a)
+	clientMarketing := rates.clientMarketing
+	clientOther := rates.clientOther
+	clientFreeRequest := rates.clientFreeRequest
+	metaMarketing := rates.metaMarketing
+	metaUtility := rates.metaUtility
+	metaAuth := rates.metaAuth
+	metaAcrio := rates.metaAcrio
 
 	cat := strings.ToUpper(strings.TrimSpace(in.Category))
 	clientRate := clientOther

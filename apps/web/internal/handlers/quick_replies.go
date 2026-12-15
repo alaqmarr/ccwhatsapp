@@ -139,7 +139,7 @@ func HandleQuickRepliesPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	if action == "increment_usage" {
 		id := strings.TrimSpace(body.ID)
 		if id != "" && a.Pool != nil {
-			_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.staff_quick_replies SET usage_count = usage_count + 1 WHERE id = $1`, id)
+			_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.staff_quick_replies SET usage_count = usage_count + 1 WHERE id = $1 AND (staff_id = $2 OR COALESCE(is_shared, 0) = 1)`, id, user.ID)
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return

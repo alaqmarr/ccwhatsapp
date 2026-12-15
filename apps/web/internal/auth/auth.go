@@ -171,9 +171,9 @@ func (s *PGSessionStore) ExtendSessionExpiry(ctx context.Context, token string, 
 	err := s.pool.QueryRow(ctx, `
 		UPDATE core_auth.sessions
 		SET expires_at = $1
-		WHERE token = $2
+		WHERE token = $2 AND expires_at > $3
 		RETURNING user_id
-	`, newExpiresISO, token).Scan(&userID)
+	`, newExpiresISO, token, nowISO).Scan(&userID)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil
@@ -226,7 +226,8 @@ func (s *PGSessionStore) GetFullUserByID(ctx context.Context, userID string) (*F
 		return nil, nil
 	}
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, name, email, COALESCE(whatsapp_number, ''), role, status,
+		SELECT id, COALESCE(name, ''), COALESCE(email, ''), COALESCE(whatsapp_number, ''),
+		       COALESCE(role, 'STAFF'), COALESCE(status, 'PENDING_APPROVAL'),
 		       COALESCE(department, 'Sales & Support'),
 		       email_verified_at, onboarding_completed_at, COALESCE(onboarding_progress_json, '[]'),
 		       approved_by_name, approved_at, rejection_reason,
@@ -250,7 +251,8 @@ func (s *PGSessionStore) ListAllStaffAccounts(ctx context.Context) ([]FullUser, 
 		return []FullUser{}, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, name, email, COALESCE(whatsapp_number, ''), role, status,
+		SELECT id, COALESCE(name, ''), COALESCE(email, ''), COALESCE(whatsapp_number, ''),
+		       COALESCE(role, 'STAFF'), COALESCE(status, 'PENDING_APPROVAL'),
 		       COALESCE(department, 'Sales & Support'),
 		       email_verified_at, onboarding_completed_at, COALESCE(onboarding_progress_json, '[]'),
 		       approved_by_name, approved_at, rejection_reason,

@@ -28,9 +28,10 @@ type brandTeamMemberPhotoDTO struct {
 }
 
 var (
-	inboxTeamPhotoMu      sync.RWMutex
-	inboxTeamPhotoCached  []brandTeamMemberPhotoDTO
-	inboxTeamPhotoExpires time.Time
+	inboxTeamPhotoMu         sync.RWMutex
+	inboxTeamPhotoCached     []brandTeamMemberPhotoDTO
+	inboxTeamPhotoExpires    time.Time
+	inboxTeamPhotoRefreshing bool
 
 	reInboxNonDigits    = regexp.MustCompile(`\D+`)
 	reInboxTemplateVar  = regexp.MustCompile(`\{\{(\d+)\}\}`)
@@ -58,36 +59,59 @@ func normalizeClassicConceptsPhotoURLGo(raw string) string {
 
 func getBrandTeamPhotosCachedGo(ctx context.Context, a *runtime.App) []brandTeamMemberPhotoDTO {
 	inboxTeamPhotoMu.RLock()
-	if inboxTeamPhotoCached != nil && time.Now().Before(inboxTeamPhotoExpires) {
-		out := append([]brandTeamMemberPhotoDTO(nil), inboxTeamPhotoCached...)
-		inboxTeamPhotoMu.RUnlock()
-		return out
-	}
+	cached := inboxTeamPhotoCached
+	fresh := cached != nil && time.Now().Before(inboxTeamPhotoExpires)
+	refreshing := inboxTeamPhotoRefreshing
 	inboxTeamPhotoMu.RUnlock()
+
+	if fresh {
+		return append([]brandTeamMemberPhotoDTO(nil), cached...)
+	}
 
 	if a != nil && a.Cfg != nil && a.Cfg.NodeEnv == "test" {
 		return []brandTeamMemberPhotoDTO{}
 	}
 
-	ccBase := "https://classicconcepts.in"
-	if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ClassicConceptsInternalURL) != "" {
-		ccBase = strings.TrimRight(strings.TrimSpace(a.Cfg.ClassicConceptsInternalURL), "/")
+	if !refreshing {
+		inboxTeamPhotoMu.Lock()
+		if !inboxTeamPhotoRefreshing {
+			inboxTeamPhotoRefreshing = true
+			ccBase := "https://classicconcepts.in"
+			if a != nil && a.Cfg != nil && strings.TrimSpace(a.Cfg.ClassicConceptsInternalURL) != "" {
+				ccBase = strings.TrimRight(strings.TrimSpace(a.Cfg.ClassicConceptsInternalURL), "/")
+			}
+			go refreshBrandTeamPhotosAsync(ccBase)
+		}
+		inboxTeamPhotoMu.Unlock()
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	if len(cached) > 0 {
+		return append([]brandTeamMemberPhotoDTO(nil), cached...)
+	}
+	return []brandTeamMemberPhotoDTO{}
+}
+
+func refreshBrandTeamPhotosAsync(ccBase string) {
+	defer func() {
+		inboxTeamPhotoMu.Lock()
+		inboxTeamPhotoRefreshing = false
+		inboxTeamPhotoMu.Unlock()
+	}()
+
+	reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, ccBase+"/api/brand-info", nil)
 	if err != nil {
-		return []brandTeamMemberPhotoDTO{}
+		return
 	}
-	resp, err := sharedHTTPClient(250 * time.Millisecond).Do(req)
+	resp, err := sharedHTTPClient(2 * time.Second).Do(req)
 	if err != nil {
-		return []brandTeamMemberPhotoDTO{}
+		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return []brandTeamMemberPhotoDTO{}
+		return
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var parsed struct {
@@ -104,7 +128,7 @@ func getBrandTeamPhotosCachedGo(ctx context.Context, a *runtime.App) []brandTeam
 		} `json:"team"`
 	}
 	if json.Unmarshal(raw, &parsed) != nil {
-		return []brandTeamMemberPhotoDTO{}
+		return
 	}
 
 	members := make([]brandTeamMemberPhotoDTO, 0, len(parsed.Team))
@@ -127,7 +151,6 @@ func getBrandTeamPhotosCachedGo(ctx context.Context, a *runtime.App) []brandTeam
 	inboxTeamPhotoCached = members
 	inboxTeamPhotoExpires = time.Now().Add(5 * time.Minute)
 	inboxTeamPhotoMu.Unlock()
-	return members
 }
 
 func matchStaffPhotoFromDirectoryGo(name, email, whatsapp string, members []brandTeamMemberPhotoDTO) *string {

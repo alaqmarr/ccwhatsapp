@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"ccwhatsapp-web/internal/runtime"
@@ -15,6 +17,49 @@ const (
 	presenceRedisTTL       = 35 * time.Second
 	presenceRedisKeyPrefix = "ccwa:presence:"
 )
+
+var (
+	presencePruneMu   sync.Mutex
+	presenceLastPrune time.Time
+)
+
+func sortPresenceViewersGo(viewers []runtime.ChatPresenceViewer) {
+	sort.Slice(viewers, func(i, j int) bool {
+		ti := viewers[i].State == "TYPING"
+		tj := viewers[j].State == "TYPING"
+		if ti != tj {
+			return ti
+		}
+		if viewers[i].UserName != viewers[j].UserName {
+			return viewers[i].UserName < viewers[j].UserName
+		}
+		return viewers[i].UserID < viewers[j].UserID
+	})
+}
+
+func pruneExpiredLocalPresence(a *runtime.App, nowMs, ttlMs int64) {
+	presencePruneMu.Lock()
+	due := time.Since(presenceLastPrune) >= 30*time.Second
+	if due {
+		presenceLastPrune = time.Now()
+	}
+	presencePruneMu.Unlock()
+	if !due {
+		return
+	}
+	a.PresenceMu.Lock()
+	for cid, convMap := range a.LocalPresence {
+		for uid, entry := range convMap {
+			if nowMs-entry.UpdatedAt > ttlMs {
+				delete(convMap, uid)
+			}
+		}
+		if len(convMap) == 0 {
+			delete(a.LocalPresence, cid)
+		}
+	}
+	a.PresenceMu.Unlock()
+}
 
 func HandleRealtimeStreamGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	user, ok := requireAuthUserWithOptions(a, w, r, true)
@@ -143,19 +188,23 @@ func HandlePresencePOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 	a.PresenceMu.Unlock()
 
+	redisSynced := false
 	if a.Redis != nil {
 		key := presenceRedisKeyPrefix + conversationID
 		rctx, cancel := context.WithTimeout(r.Context(), 800*time.Millisecond)
 		if state == "LEFT" {
-			_ = a.Redis.HDel(rctx, key, user.ID).Err()
+			redisSynced = a.Redis.HDel(rctx, key, user.ID).Err() == nil
 		} else if encoded, err := json.Marshal(entry); err == nil {
 			pipe := a.Redis.TxPipeline()
 			pipe.HSet(rctx, key, user.ID, string(encoded))
 			pipe.Expire(rctx, key, presenceRedisTTL)
-			_, _ = pipe.Exec(rctx)
+			_, execErr := pipe.Exec(rctx)
+			redisSynced = execErr == nil
 		}
 		cancel()
 	}
+	_ = redisSynced
+	pruneExpiredLocalPresence(a, nowMs, presenceTTL.Milliseconds())
 
 	viewers := getActiveViewers(a, r.Context(), conversationID, nowMs)
 	a.Hub.Emit("chat:presence", map[string]any{
@@ -197,6 +246,7 @@ func getActiveViewers(a *runtime.App, ctx context.Context, conversationID string
 					_ = a.Redis.HDel(dctx, k, fields...).Err()
 				}(key, expired)
 			}
+			sortPresenceViewersGo(active)
 			syncLocalPresence(a, conversationID, active)
 			return active
 		}
@@ -219,6 +269,7 @@ func getActiveViewers(a *runtime.App, ctx context.Context, conversationID string
 	if len(m) == 0 {
 		delete(a.LocalPresence, conversationID)
 	}
+	sortPresenceViewersGo(active)
 	return active
 }
 

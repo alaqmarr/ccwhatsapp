@@ -934,6 +934,9 @@ export async function uploadSampleMediaForTemplateHeader(params: {
   }
 
   if (!fileBuf || fileBuf.length === 0) {
+    if (/^https?:\/\//i.test(raw)) {
+      return raw;
+    }
     if (params.headerType === "IMAGE") {
       fileBuf = Buffer.from(SAMPLE_PNG_BASE64, "base64");
       fileType = "image/png";
