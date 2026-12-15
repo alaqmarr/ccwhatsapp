@@ -601,6 +601,110 @@ prune_old_files() {
   ls -1dt $glob_pattern 2>/dev/null | tail -n +"$((keep_count + 1))" | xargs -r rm -rf || true
 }
 
+run_pg_dump_safe() {
+  local pg_url="$1"
+  local dump_file="$2"
+  local meta
+  meta="$(node -e '
+    const u = new URL(process.argv[1]);
+    const host = u.hostname || "127.0.0.1";
+    const port = u.port || "5432";
+    const db = (u.pathname || "/postgres").replace(/^\/+/, "") || "postgres";
+    const user = decodeURIComponent(u.username || "postgres");
+    const pass = decodeURIComponent(u.password || "");
+    const ssl = u.searchParams.get("sslmode") || "";
+    const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/:/g, "\\:");
+    console.log(JSON.stringify({ host, port, db, user, ssl, pgpass: `${esc(host)}:${port}:${esc(db)}:${esc(user)}:${esc(pass)}` }));
+  ' "$pg_url" 2>/dev/null || true)"
+  if [ -z "$meta" ]; then
+    return 1
+  fi
+  local pg_host pg_port pg_db pg_user pg_ssl tmp_pgpass rc
+  pg_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
+  pg_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
+  pg_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
+  pg_user="$(node -e 'console.log(JSON.parse(process.argv[1]).user)' "$meta")"
+  pg_ssl="$(node -e 'console.log(JSON.parse(process.argv[1]).ssl)' "$meta")"
+  tmp_pgpass="$(mktemp)"
+  chmod 600 "$tmp_pgpass"
+  node -e 'process.stdout.write(JSON.parse(process.argv[1]).pgpass + "\n")' "$meta" > "$tmp_pgpass"
+  if [ -n "$pg_ssl" ]; then
+    PGPASSFILE="$tmp_pgpass" PGSSLMODE="$pg_ssl" pg_dump -Fc -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" -f "$dump_file"
+    rc=$?
+  else
+    PGPASSFILE="$tmp_pgpass" pg_dump -Fc -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" -f "$dump_file"
+    rc=$?
+  fi
+  rm -f "$tmp_pgpass"
+  return "$rc"
+}
+
+flush_redis_from_env() {
+  local base_dir="$1"
+  local redis_url=""
+  redis_url="$(node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const root = process.argv[1];
+    for (const f of [".env.production.local", ".env.production", ".env.local", ".env"]) {
+      const p = path.join(root, f);
+      if (!fs.existsSync(p)) continue;
+      for (const raw of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+        if (k !== "REDIS_URL") continue;
+        let v = line.slice(eq + 1).trim();
+        if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'\''") && v.endsWith("'\''"))) v = v.slice(1, -1);
+        if (v) { process.stdout.write(v); process.exit(0); }
+      }
+    }
+  ' "$base_dir" || true)"
+  if [ -z "$redis_url" ]; then
+    redis_url="redis://127.0.0.1:6379/1"
+  fi
+  if ! command -v redis-cli >/dev/null 2>&1; then
+    return 0
+  fi
+  local meta
+  meta="$(node -e '
+    const u = new URL(process.argv[1]);
+    const host = u.hostname || "127.0.0.1";
+    const port = u.port || "6379";
+    const dbMatch = (u.pathname || "/1").match(/(\d+)/);
+    const db = dbMatch ? dbMatch[1] : "1";
+    const pass = decodeURIComponent(u.password || "");
+    console.log(JSON.stringify({ host, port, db, pass }));
+  ' "$redis_url" 2>/dev/null || true)"
+  if [ -z "$meta" ]; then
+    return 0
+  fi
+  local r_host r_port r_db r_pass
+  r_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
+  r_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
+  r_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
+  r_pass="$(node -e 'console.log(JSON.parse(process.argv[1]).pass)' "$meta")"
+  if REDISCLI_AUTH="$r_pass" redis-cli -h "$r_host" -p "$r_port" --no-auth-warning ping >/dev/null 2>&1; then
+    REDISCLI_AUTH="$r_pass" redis-cli -h "$r_host" -p "$r_port" -n "$r_db" --no-auth-warning FLUSHDB ASYNC >/dev/null 2>&1 || true
+  fi
+}
+
+update_env_production_domain_safe() {
+  local env_path="$1"
+  [ -f "$env_path" ] || return 0
+  node -e '
+    const fs = require("fs");
+    const target = fs.realpathSync(process.argv[1]);
+    const raw = fs.readFileSync(target, "utf8");
+    const next = raw.replace(/https:\/\/whatsapp\.ccapl\.cc/g, "https://chat.ccapl.cc");
+    if (next !== raw) {
+      fs.writeFileSync(target, next, "utf8");
+    }
+  ' "$env_path" 2>/dev/null || true
+}
+
 read_pm2_port() {
   local config_file="$1"
   local default_port="$2"
@@ -1201,9 +1305,7 @@ update_ccwhatsapp() {
     record_summary "$app_name" "FAILED (STAGING)" "$default_port" "$prev_short -> $target_short" "0s"
     return 1
   fi
-  if [ -f "${staging_dir}/.env.production" ]; then
-    sed -i 's|https://whatsapp\.ccapl\.cc|https://chat.ccapl.cc|g' "${staging_dir}/.env.production" 2>/dev/null || true
-  fi
+  update_env_production_domain_safe "${staging_dir}/.env.production"
 
   log "[${app_name} 2/6] Preparing workspace dependencies in staging..."
   if ! stage_monorepo_deps "$repo_dir" "$staging_dir" "$prev_sha" "$target_ref"; then
@@ -1245,7 +1347,7 @@ update_ccwhatsapp() {
   esac
 
   if [ "$skip_sqlite_backup" -eq 0 ] && compgen -G "${repo_dir}/data/*.db" >/dev/null 2>&1; then
-    local snap_dir="${repo_dir}/backups/pre-update-${ts}"
+    local snap_dir="${repo_dir}/backups/pre-update-sqlite-${ts}"
     log "[${app_name} 3/6] Taking hot SQLite VACUUM INTO backup to ${snap_dir}..."
     mkdir -p "$snap_dir"
     if ! NODE_PATH="${staging_dir}/node_modules" node -e '
@@ -1283,7 +1385,7 @@ update_ccwhatsapp() {
       record_summary "$app_name" "FAILED (BACKUP)" "$default_port" "$prev_short -> $target_short" "0s"
       return 1
     fi
-    prune_old_files "${repo_dir}/backups/pre-update-*" 10
+    prune_old_files "${repo_dir}/backups/pre-update-sqlite-*" 10
   elif [ "$skip_sqlite_backup" -eq 0 ]; then
     log "[${app_name} 3/6] No existing data/*.db files yet; skipping hot backup."
   fi
@@ -1292,7 +1394,7 @@ update_ccwhatsapp() {
     postgres://*|postgresql://*)
       if [ -f "${repo_dir}/data/.pg-migration-completed.json" ] && command -v pg_dump >/dev/null 2>&1; then
         local pg_dump_file="${repo_dir}/backups/pre-update-pg-${ts}.dump"
-        if ! pg_dump -Fc -d "$pg_backup_url" -f "$pg_dump_file"; then
+        if ! run_pg_dump_safe "$pg_backup_url" "$pg_dump_file"; then
           log "ERROR [${app_name}]: Pre-update PostgreSQL pg_dump failed. Live site untouched."
           rm -rf "$staging_dir"
           record_summary "$app_name" "FAILED (PG BACKUP)" "$default_port" "$prev_short -> $target_short" "0s"
@@ -1387,9 +1489,7 @@ update_ccwhatsapp() {
   fi
 
   # Phase B: Brief atomic swap + Redis DB 1 flush + PM2 restart + health check
-  if [ -f "${repo_dir}/.env.production" ]; then
-    sed -i 's|https://whatsapp\.ccapl\.cc|https://chat.ccapl.cc|g' "${repo_dir}/.env.production" 2>/dev/null || true
-  fi
+  update_env_production_domain_safe "${repo_dir}/.env.production"
 
   local stash_created=0
   if [ -n "$(git -C "$repo_dir" status --porcelain --untracked-files=no)" ]; then
@@ -1470,8 +1570,8 @@ update_ccwhatsapp() {
     esac
   fi
 
-  if [ "$phase_b_ok" -eq 1 ] && command -v redis-cli >/dev/null 2>&1 && redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
-    redis-cli -h 127.0.0.1 -p 6379 -n 1 FLUSHDB ASYNC >/dev/null 2>&1 || true
+  if [ "$phase_b_ok" -eq 1 ]; then
+    flush_redis_from_env "$repo_dir"
   fi
 
   local app_port="$default_port"

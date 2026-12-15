@@ -42,13 +42,18 @@ for site in "${TARGET_SITES[@]}"; do
   MODIFIED_SITES+=("$site")
 done
 
+UPSTREAM_BAK=""
+LOCATIONS_BAK=""
+
 if [ -f "$UPSTREAM_DST" ]; then
-  sudo cp "$UPSTREAM_DST" "/etc/nginx/backups/ccwhatsapp-go-tier1-upstream.conf.${TS}.bak"
+  UPSTREAM_BAK="/etc/nginx/backups/ccwhatsapp-go-tier1-upstream.conf.${TS}.bak"
+  sudo cp "$UPSTREAM_DST" "$UPSTREAM_BAK"
   sudo rm -f "$UPSTREAM_DST"
 fi
 
 if [ -f "$LOCATIONS_DST" ]; then
-  sudo cp "$LOCATIONS_DST" "/etc/nginx/backups/ccwhatsapp-go-tier1-locations.conf.${TS}.bak"
+  LOCATIONS_BAK="/etc/nginx/backups/ccwhatsapp-go-tier1-locations.conf.${TS}.bak"
+  sudo cp "$LOCATIONS_DST" "$LOCATIONS_BAK"
   sudo rm -f "$LOCATIONS_DST"
 fi
 
@@ -57,6 +62,12 @@ if ! sudo nginx -t; then
   for site in "${!BACKUPS_BY_SITE[@]}"; do
     sudo cp "${BACKUPS_BY_SITE[$site]}" "$site"
   done
+  if [ -n "$UPSTREAM_BAK" ] && [ -f "$UPSTREAM_BAK" ]; then
+    sudo cp "$UPSTREAM_BAK" "$UPSTREAM_DST"
+  fi
+  if [ -n "$LOCATIONS_BAK" ] && [ -f "$LOCATIONS_BAK" ]; then
+    sudo cp "$LOCATIONS_BAK" "$LOCATIONS_DST"
+  fi
   sudo nginx -t || true
   exit 1
 fi

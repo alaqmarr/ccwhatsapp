@@ -1759,3 +1759,80 @@ func TestWave2ASecurityRBACAndMediaAllowlists(t *testing.T) {
 		t.Fatalf("expected 403 for CLIENT on POST /api/marketing, got %d", mktClientRec.Code)
 	}
 }
+
+func TestWave2BMessagingCSVAndClientPricing(t *testing.T) {
+	// 1. escapeCsvCellGo blocks formula injection prefixes
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"=CMD|'/C calc'!A0", "'=CMD|'/C calc'!A0"},
+		{"+SUM(A1:A2)", "'+SUM(A1:A2)"},
+		{"-1+1", "'-1+1"},
+		{"@SUM(1,1)", `"'@SUM(1,1)"`},
+		{"  =HYPERLINK(\"https://evil.com\")", `"  '=HYPERLINK"`},
+		{"google_cpc", "google_cpc"},
+	} {
+		got := escapeCsvCellGo(tc.in)
+		if tc.in == "  =HYPERLINK(\"https://evil.com\")" {
+			if !strings.HasPrefix(got, `"`) || !strings.Contains(got, "'  =HYPERLINK") {
+				t.Fatalf("expected formula-guarded quoted CSV cell for %q, got %q", tc.in, got)
+			}
+			continue
+		}
+		if tc.in == "@SUM(1,1)" {
+			if got != `"'@SUM(1,1)"` {
+				t.Fatalf("expected quoted formula-guarded CSV cell for %q, got %q", tc.in, got)
+			}
+			continue
+		}
+		if got != tc.want {
+			t.Fatalf("escapeCsvCellGo(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// 2. normalizeTranslationTextKeyGo matches client normalization
+	if got := normalizeTranslationTextKeyGo("  Hello   WORLD \n  Test "); got != "hello world test" {
+		t.Fatalf("unexpected normalized translation key: %q", got)
+	}
+
+	// 3. CLIENT can view client pricing rate card (200) and is blocked from dev scope (403); STAFF is denied (403)
+	if !canViewCostBreakdownGo("CLIENT") || canViewCostBreakdownGo("STAFF") {
+		t.Fatalf("unexpected canViewCostBreakdownGo matrix: CLIENT=%v STAFF=%v", canViewCostBreakdownGo("CLIENT"), canViewCostBreakdownGo("STAFF"))
+	}
+	store := &stubSessionStore{
+		users: map[string]*auth.AuthenticatedUser{
+			"client-tok": {
+				ID:     "usr_client_pricing",
+				Name:   "Client Billing",
+				Role:   "CLIENT",
+				Status: "ACTIVE",
+			},
+			"staff-tok": {
+				ID:     "usr_staff_pricing",
+				Name:   "Staff User",
+				Role:   "STAFF",
+				Status: "ACTIVE",
+			},
+		},
+	}
+	app := runtime.NewForTest(&config.Config{RepoRoot: "."}, nil, nil, store, sse.NewHub(nil))
+
+	clientOkRec := httptest.NewRecorder()
+	HandlePricingGET(app, clientOkRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing", nil), "client-tok"))
+	if clientOkRec.Code != http.StatusOK || strings.Contains(clientOkRec.Body.String(), "actualMetaCost") || strings.Contains(clientOkRec.Body.String(), "dev_actual_and_margin") {
+		t.Fatalf("expected CLIENT /api/pricing to return 200 client rate card without dev fields, got %d (%s)", clientOkRec.Code, clientOkRec.Body.String())
+	}
+
+	clientDevRec := httptest.NewRecorder()
+	HandlePricingGET(app, clientDevRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing?scope=dev", nil), "client-tok"))
+	if clientDevRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for CLIENT on /api/pricing?scope=dev, got %d", clientDevRec.Code)
+	}
+
+	staffRec := httptest.NewRecorder()
+	HandlePricingGET(app, staffRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/pricing", nil), "staff-tok"))
+	if staffRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for STAFF on /api/pricing, got %d", staffRec.Code)
+	}
+}

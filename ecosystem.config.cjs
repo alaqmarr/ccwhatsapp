@@ -52,10 +52,13 @@ const redisUrl =
   dotEnv.REDIS_URL || process.env.REDIS_URL || "redis://127.0.0.1:6379/1";
 const redisMaxBytes =
   dotEnv.REDIS_MAXMEMORY_BYTES || process.env.REDIS_MAXMEMORY_BYTES || "104857600";
-const webInstances = Math.max(
-  1,
-  Number(dotEnv.WEB_INSTANCES || process.env.WEB_INSTANCES) || 1
-);
+// Go routes currently maintain in-memory rate limits, read caches, and presence maps per process,
+// so keep WEB_INSTANCES locked to 1 unless ALLOW_UNSAFE_MULTI_INSTANCE=1 is explicitly set.
+const allowUnsafeMulti =
+  (dotEnv.ALLOW_UNSAFE_MULTI_INSTANCE || process.env.ALLOW_UNSAFE_MULTI_INSTANCE) === "1";
+const webInstances = allowUnsafeMulti
+  ? Math.max(1, Number(dotEnv.WEB_INSTANCES || process.env.WEB_INSTANCES) || 1)
+  : 1;
 
 const sharedAppUrl =
   !dotEnv.APP_URL || dotEnv.APP_URL === "https://whatsapp.ccapl.cc"

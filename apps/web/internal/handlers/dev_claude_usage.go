@@ -866,26 +866,160 @@ func buildClaudeUsageAndSpendComparisonPG(ctx context.Context, a *runtime.App, p
 		lastRefresh = &acroEntry.FetchedAtUtc
 	}
 
+	var sharedWsSpend any
+	var orgTotalSpendPtr *float64
+	var otherWsSpendPtr *float64
+	var orgUnattrTokens anthTokenMetricsDTO
+
+	aggregateCostBucketsGo := func(buckets []map[string]any, targetWsID string, allowOrgTotal bool) (totalUsd, totalCents float64, daily []anthDailySpendPointDTO) {
+		daily = []anthDailySpendPointDTO{}
+		dayCentsMap := make(map[string]float64)
+		dayDescMap := make(map[string]map[string]float64)
+		for _, bkt := range buckets {
+			dateUtc := reAnthDatePrefix.FindString(jdCleanStr(bkt["starting_at"], 40))
+			items := []map[string]any{bkt}
+			if arr, ok := bkt["results"].([]any); ok && len(arr) > 0 {
+				items = items[:0]
+				for _, r := range arr {
+					if m, ok := r.(map[string]any); ok {
+						items = append(items, m)
+					}
+				}
+			}
+			for _, it := range items {
+				iWs := jdCleanStr(it["workspace_id"], 100)
+				if !allowOrgTotal && targetWsID != "" && iWs != targetWsID {
+					continue
+				}
+				cents, err := strconv.ParseFloat(strings.TrimSpace(jdCleanStr(it["amount"], 40)), 64)
+				if err != nil {
+					continue
+				}
+				totalCents += cents
+				if dateUtc != "" {
+					dayCentsMap[dateUtc] += cents
+					if dayDescMap[dateUtc] == nil {
+						dayDescMap[dateUtc] = make(map[string]float64)
+					}
+					descKey := firstNonEmptyStr(jdCleanStr(it["description"], 120), "Anthropic Usage")
+					dayDescMap[dateUtc][descKey] += cents / 100.0
+				}
+			}
+		}
+		totalCents = roundToDigits(totalCents, 4)
+		totalUsd = roundToDigits(totalCents/100.0, 6)
+		for d, cVal := range dayCentsMap {
+			byDesc := make(map[string]float64)
+			for dk, dv := range dayDescMap[d] {
+				byDesc[dk] = roundToDigits(dv, 6)
+			}
+			daily = append(daily, anthDailySpendPointDTO{
+				DateUtc:       d,
+				AmountCents:   roundToDigits(cVal, 4),
+				SpendUsd:      roundToDigits(cVal/100.0, 6),
+				ByDescription: byDesc,
+			})
+		}
+		sort.Slice(daily, func(i, j int) bool { return daily[i].DateUtc < daily[j].DateUtc })
+		return totalUsd, totalCents, daily
+	}
+
+	var sharedUsdForOther float64
+	hasSharedUsd := false
+	if isSharedWs && acrioWsID != "" && acrioEntry != nil {
+		sUsd, sCents, sDaily := aggregateCostBucketsGo(acrioEntry.CostBuckets, acrioWsID, false)
+		unattrKeys := make([]string, 0)
+		for kid, km := range acrioEntry.APIKeysMap {
+			if kid != acrioKeyID && kid != acroKeyID && km.WorkspaceID == acrioWsID && km.Status != "archived" {
+				unattrKeys = append(unattrKeys, kid)
+			}
+		}
+		sort.Strings(unattrKeys)
+		servesOthers := acrioSum.Identity.SharedWithUnrelatedIntegrations || acroSum.Identity.SharedWithUnrelatedIntegrations || len(unattrKeys) > 0
+		wsNameVal := acrioEntry.WorkspacesMap[acrioWsID]
+		wsDisplay := firstNonEmptyStr(wsNameVal, acrioWsID)
+		spendLabel := "Shared Workspace Combined Spend (" + wsDisplay + ": Acrio + Acro)"
+		if servesOthers {
+			spendLabel = "Workspace Total (" + wsDisplay + ": Includes Acrio, Acro & Unrelated Integrations)"
+		}
+		var wsNamePtr *string
+		if wsNameVal != "" {
+			wsNamePtr = &wsNameVal
+		}
+		sharedWsSpend = map[string]any{
+			"workspaceId":                 acrioWsID,
+			"workspaceName":               wsNamePtr,
+			"sharedBetweenAcrioAndAcro":   true,
+			"servesUnrelatedIntegrations": servesOthers,
+			"spendLabel":                  spendLabel,
+			"totalSpendUsd":               sUsd,
+			"totalSpendCents":             sCents,
+			"dailySpend":                  sDaily,
+			"unattributedKeyIds":          unattrKeys,
+		}
+		sharedUsdForOther = sUsd
+		hasSharedUsd = true
+	}
+
+	primaryEntry := acrioEntry
+	if primaryEntry == nil {
+		primaryEntry = acroEntry
+	}
+	if primaryEntry != nil {
+		orgUsd, _, _ := aggregateCostBucketsGo(primaryEntry.CostBuckets, "", true)
+		orgTotalSpendPtr = &orgUsd
+
+		if hasSharedUsd {
+			rem := roundToDigits(maxFloat(0, orgUsd-sharedUsdForOther), 4)
+			otherWsSpendPtr = &rem
+		} else if acrioSum.TotalSpendUsd != nil {
+			tracked := *acrioSum.TotalSpendUsd
+			if sameOrg && acroSum.TotalSpendUsd != nil {
+				tracked += *acroSum.TotalSpendUsd
+			}
+			rem := roundToDigits(maxFloat(0, orgUsd-tracked), 4)
+			otherWsSpendPtr = &rem
+		}
+
+		for _, bkt := range primaryEntry.UsageBuckets {
+			items := []map[string]any{bkt}
+			if arr, ok := bkt["results"].([]any); ok && len(arr) > 0 {
+				items = items[:0]
+				for _, r := range arr {
+					if m, ok := r.(map[string]any); ok {
+						items = append(items, m)
+					}
+				}
+			}
+			for _, it := range items {
+				kid := jdCleanStr(it["api_key_id"], 100)
+				if kid != acrioKeyID && kid != acroKeyID {
+					orgUnattrTokens = addTokenMetricsGo(orgUnattrTokens, extractTokenMetricsGo(it))
+				}
+			}
+		}
+	}
+
 	return map[string]any{
-		"ok":                   true,
-		"reportingTimeZone":    "UTC",
-		"preset":               normPreset,
-		"startingAtUtc":        startUtc,
-		"endingAtUtc":          endUtc,
-		"generatedAtUtc":       time.Now().UTC().Format(time.RFC3339Nano),
-		"lastSuccessfulRefreshUtc": lastRefresh,
-		"cacheHit":             acrioCacheHit || acroCacheHit,
-		"isStale":              acrioStale || acroStale,
-		"sameOrganization":     sameOrg,
-		"spendAttributionMode": spendMode,
-		"overallStatus":        overallStatus,
-		"overallStatusMessage": overallMsg,
-		"acrio":                acrioSum,
-		"acro":                 acroSum,
-		"sharedWorkspaceSpend": nil,
-		"organizationTotalSpendUsd": nil,
-		"otherWorkspacesSpendUsd":   nil,
-		"organizationUnattributedTokens": anthTokenMetricsDTO{},
+		"ok":                             true,
+		"reportingTimeZone":              "UTC",
+		"preset":                         normPreset,
+		"startingAtUtc":                  startUtc,
+		"endingAtUtc":                    endUtc,
+		"generatedAtUtc":                 time.Now().UTC().Format(time.RFC3339Nano),
+		"lastSuccessfulRefreshUtc":       lastRefresh,
+		"cacheHit":                       acrioCacheHit || acroCacheHit,
+		"isStale":                        acrioStale || acroStale,
+		"sameOrganization":               sameOrg,
+		"spendAttributionMode":           spendMode,
+		"overallStatus":                  overallStatus,
+		"overallStatusMessage":           overallMsg,
+		"acrio":                          acrioSum,
+		"acro":                           acroSum,
+		"sharedWorkspaceSpend":           sharedWsSpend,
+		"organizationTotalSpendUsd":      orgTotalSpendPtr,
+		"otherWorkspacesSpendUsd":        otherWsSpendPtr,
+		"organizationUnattributedTokens": orgUnattrTokens,
 		"requiredEnvConfigGuide": map[string]any{
 			"missingVariables": missingVars,
 			"instructions": []string{

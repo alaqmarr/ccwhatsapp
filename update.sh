@@ -59,6 +59,91 @@ read_repo_env_value() {
   ' "$base_dir" "$target_key"
 }
 
+run_pg_dump_safe() {
+  local pg_url="$1"
+  local dump_file="$2"
+  local meta
+  meta="$(node -e '
+    const u = new URL(process.argv[1]);
+    const host = u.hostname || "127.0.0.1";
+    const port = u.port || "5432";
+    const db = (u.pathname || "/postgres").replace(/^\/+/, "") || "postgres";
+    const user = decodeURIComponent(u.username || "postgres");
+    const pass = decodeURIComponent(u.password || "");
+    const ssl = u.searchParams.get("sslmode") || "";
+    const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/:/g, "\\:");
+    console.log(JSON.stringify({ host, port, db, user, ssl, pgpass: `${esc(host)}:${port}:${esc(db)}:${esc(user)}:${esc(pass)}` }));
+  ' "$pg_url" 2>/dev/null || true)"
+  if [ -z "$meta" ]; then
+    return 1
+  fi
+  local pg_host pg_port pg_db pg_user pg_ssl tmp_pgpass rc
+  pg_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
+  pg_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
+  pg_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
+  pg_user="$(node -e 'console.log(JSON.parse(process.argv[1]).user)' "$meta")"
+  pg_ssl="$(node -e 'console.log(JSON.parse(process.argv[1]).ssl)' "$meta")"
+  tmp_pgpass="$(mktemp)"
+  chmod 600 "$tmp_pgpass"
+  node -e 'process.stdout.write(JSON.parse(process.argv[1]).pgpass + "\n")' "$meta" > "$tmp_pgpass"
+  if [ -n "$pg_ssl" ]; then
+    PGPASSFILE="$tmp_pgpass" PGSSLMODE="$pg_ssl" pg_dump -Fc -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" -f "$dump_file"
+    rc=$?
+  else
+    PGPASSFILE="$tmp_pgpass" pg_dump -Fc -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" -f "$dump_file"
+    rc=$?
+  fi
+  rm -f "$tmp_pgpass"
+  return "$rc"
+}
+
+flush_redis_from_env() {
+  local base_dir="$1"
+  local redis_url
+  redis_url="$(read_repo_env_value "$base_dir" "REDIS_URL" || true)"
+  if [ -z "$redis_url" ]; then
+    redis_url="redis://127.0.0.1:6379/1"
+  fi
+  if ! command -v redis-cli >/dev/null 2>&1; then
+    return 0
+  fi
+  local meta
+  meta="$(node -e '
+    const u = new URL(process.argv[1]);
+    const host = u.hostname || "127.0.0.1";
+    const port = u.port || "6379";
+    const dbMatch = (u.pathname || "/1").match(/(\d+)/);
+    const db = dbMatch ? dbMatch[1] : "1";
+    const pass = decodeURIComponent(u.password || "");
+    console.log(JSON.stringify({ host, port, db, pass }));
+  ' "$redis_url" 2>/dev/null || true)"
+  if [ -z "$meta" ]; then
+    return 0
+  fi
+  local r_host r_port r_db r_pass
+  r_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
+  r_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
+  r_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
+  r_pass="$(node -e 'console.log(JSON.parse(process.argv[1]).pass)' "$meta")"
+  if REDISCLI_AUTH="$r_pass" redis-cli -h "$r_host" -p "$r_port" --no-auth-warning ping >/dev/null 2>&1; then
+    REDISCLI_AUTH="$r_pass" redis-cli -h "$r_host" -p "$r_port" -n "$r_db" --no-auth-warning FLUSHDB ASYNC >/dev/null 2>&1 || true
+  fi
+}
+
+update_env_production_domain_safe() {
+  local env_path="$1"
+  [ -f "$env_path" ] || return 0
+  node -e '
+    const fs = require("fs");
+    const target = fs.realpathSync(process.argv[1]);
+    const raw = fs.readFileSync(target, "utf8");
+    const next = raw.replace(/https:\/\/whatsapp\.ccapl\.cc/g, "https://chat.ccapl.cc");
+    if (next !== raw) {
+      fs.writeFileSync(target, next, "utf8");
+    }
+  ' "$env_path" 2>/dev/null || true
+}
+
 acquire_lock() {
   if mkdir "$LOCK_DIR" 2>/dev/null; then
     echo "$$" > "${LOCK_DIR}/pid"
@@ -308,7 +393,7 @@ run_hot_sqlite_backup() {
     return 0
   fi
 
-  local snap_dir="backups/pre-update-$(date +%Y%m%d_%H%M%S)"
+  local snap_dir="backups/pre-update-sqlite-$(date +%Y%m%d_%H%M%S)"
   mkdir -p "$snap_dir"
 
   local node_modules_path="${STAGING_DIR}/node_modules"
@@ -345,7 +430,7 @@ run_hot_sqlite_backup() {
   ' "$snap_dir"
 
   log "[3/7] Online SQLite backup saved to ${snap_dir} (zero server pause)"
-  ls -1dt backups/pre-update-* 2>/dev/null | tail -n +6 | xargs -r rm -rf || true
+  ls -1dt backups/pre-update-sqlite-* 2>/dev/null | tail -n +6 | xargs -r rm -rf || true
 }
 
 run_hot_postgres_backup_if_active() {
@@ -363,7 +448,7 @@ run_hot_postgres_backup_if_active() {
   fi
   mkdir -p backups
   local dump_file="backups/pre-update-pg-$(date +%Y%m%d_%H%M%S).dump"
-  pg_dump -Fc -d "$pg_url" -f "$dump_file"
+  run_pg_dump_safe "$pg_url" "$dump_file"
   log "[3/7] Online PostgreSQL backup saved to ${dump_file}"
   ls -1dt backups/pre-update-pg-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 }
@@ -494,9 +579,7 @@ for env_file in .env .env.production .env.local .env.production.local; do
     cp "${SCRIPT_DIR}/${env_file}" "${STAGING_DIR}/${env_file}"
   fi
 done
-if [ -f "${STAGING_DIR}/.env.production" ]; then
-  sed -i 's|https://whatsapp\.ccapl\.cc|https://chat.ccapl.cc|g' "${STAGING_DIR}/.env.production" 2>/dev/null || true
-fi
+update_env_production_domain_safe "${STAGING_DIR}/.env.production"
 
 log "[2/7] Preparing dependencies inside staging (live node_modules untouched)..."
 if [ ! -d "${SCRIPT_DIR}/node_modules/next" ] || [ ! -f "${SCRIPT_DIR}/node_modules/next/package.json" ]; then
@@ -551,9 +634,7 @@ log "      -> Staging build verified! Ready for quick final swap on port 3007."
 trap - ERR
 SWAP_STARTED=1
 
-if [ -f ".env.production" ]; then
-  sed -i 's|https://whatsapp\.ccapl\.cc|https://chat.ccapl.cc|g' .env.production 2>/dev/null || true
-fi
+update_env_production_domain_safe "${SCRIPT_DIR}/.env.production"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   git stash push -m "pre-update-$(date +%Y%m%d_%H%M%S)" >/dev/null 2>&1 && STASH_CREATED=1 || true
@@ -621,9 +702,7 @@ case "${PG_MIGRATE_URL,,}" in
     ;;
 esac
 
-if command -v redis-cli >/dev/null 2>&1 && redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
-  redis-cli -h 127.0.0.1 -p 6379 -n 1 FLUSHDB ASYNC >/dev/null 2>&1 || true
-fi
+flush_redis_from_env "$SCRIPT_DIR"
 
 pm2 flush "${APP_NAME}" >/dev/null 2>&1 || true
 pm2 flush "${WORKER_APP_NAME}" >/dev/null 2>&1 || true

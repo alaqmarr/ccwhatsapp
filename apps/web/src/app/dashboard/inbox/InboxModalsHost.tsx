@@ -71,6 +71,7 @@ const ResolveChatModal = dynamic(
 export const InboxModalsHost = React.memo(function InboxModalsHost({
   detail,
   nowMs,
+  effectiveWindowExpiresAt,
   composerMode,
   templateDialogOpen,
   setTemplateDialogOpen,
@@ -119,6 +120,7 @@ export const InboxModalsHost = React.memo(function InboxModalsHost({
 }: {
   detail: ConversationDetailBundle | null;
   nowMs: number;
+  effectiveWindowExpiresAt?: string | null;
   composerMode: "REPLY" | "TEMPLATE" | "NOTE";
   templateDialogOpen: boolean;
   setTemplateDialogOpen: (v: boolean) => void;
@@ -189,10 +191,12 @@ export const InboxModalsHost = React.memo(function InboxModalsHost({
               (detail.orders?.length ?? 0) > 0 ||
               (detail.customer?.totalOrdersCount ?? 0) > 0
           )}
-          windowOpen={
-            Boolean(activeConv.windowExpiresAt) &&
-            new Date(String(activeConv.windowExpiresAt)).getTime() > nowMs
-          }
+          windowOpen={Boolean(
+            (effectiveWindowExpiresAt ?? activeConv.windowExpiresAt) &&
+              new Date(
+                String(effectiveWindowExpiresAt ?? activeConv.windowExpiresAt)
+              ).getTime() > nowMs
+          )}
           customer={{
             name:
               detail.customer?.name?.trim() ||

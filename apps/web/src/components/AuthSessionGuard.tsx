@@ -11,18 +11,28 @@ const AUTH_EXEMPT_API_PREFIXES = [
   "/api/utm-analytics/collect",
 ];
 
-const PUBLIC_OR_AUTH_PATHS = ["/login", "/register", "/setup", "/onboarding", "/track", "/rate"];
+const PUBLIC_OR_AUTH_PATHS = [
+  "/login",
+  "/app-login",
+  "/register",
+  "/setup",
+  "/onboarding",
+  "/track",
+  "/tracking",
+  "/rate",
+];
 
 let isRedirectingToLogin = false;
 
-export function redirectToLoginNow(): void {
-  if (typeof window === "undefined" || isRedirectingToLogin) return;
+export function redirectToLoginNow(): boolean {
+  if (typeof window === "undefined") return false;
   const pathname = window.location.pathname || "/";
   for (const prefix of PUBLIC_OR_AUTH_PATHS) {
     if (pathname === prefix || pathname.startsWith(prefix + "/")) {
-      return;
+      return false;
     }
   }
+  if (isRedirectingToLogin) return true;
   isRedirectingToLogin = true;
   const currentTarget = pathname + (window.location.search || "");
   const loginUrl =
@@ -30,6 +40,7 @@ export function redirectToLoginNow(): void {
       ? `/login?next=${encodeURIComponent(currentTarget)}`
       : "/login";
   window.location.replace(loginUrl);
+  return true;
 }
 
 function resolveRequestPathname(input: RequestInfo | URL): string | null {
@@ -83,9 +94,27 @@ export function AuthSessionGuard() {
       const apiPath = resolveRequestPathname(input);
       const res = await rawFetch(input, init);
       if (res.status === 401 && shouldWatchApiPath(apiPath)) {
-        redirectToLoginNow();
-        // Hold callers pending while hard browser navigation replaces the page
-        return await new Promise<Response>(() => {});
+        const willNavigate = redirectToLoginNow();
+        if (!willNavigate) {
+          return res;
+        }
+        // Hold callers briefly while hard browser navigation replaces the page,
+        // but settle cleanly on abort or fallback timeout so callers never leak/hang.
+        return await new Promise<Response>((resolve, reject) => {
+          if (init?.signal?.aborted) {
+            reject(new DOMException("Aborted", "AbortError"));
+            return;
+          }
+          const timer = window.setTimeout(() => resolve(res), 8000);
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              window.clearTimeout(timer);
+              reject(new DOMException("Aborted", "AbortError"));
+            },
+            { once: true }
+          );
+        });
       }
       return res;
     }) as typeof window.fetch;

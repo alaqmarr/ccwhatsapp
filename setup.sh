@@ -50,7 +50,73 @@ if [ "$NODE_MAJOR" -lt 20 ]; then
 fi
 echo "[1/7] Node.js $(node -v) & npm $(npm -v) verified."
 
-# 2. Ensure PM2 is installed globally
+# 2. Ensure Go toolchain (>= required in apps/web/go.mod) & PM2 are installed
+ensure_go_toolchain() {
+  local base_dir="$1"
+  export PATH="/usr/local/go/bin:${HOME}/.local/go/bin:${PATH}"
+
+  local req_ver="1.26.0"
+  if [ -f "${base_dir}/apps/web/go.mod" ]; then
+    local parsed_ver
+    parsed_ver="$(grep -E '^go[[:space:]]+[0-9]+\.[0-9]+' "${base_dir}/apps/web/go.mod" | head -n 1 | awk '{print $2}' || true)"
+    if [ -n "$parsed_ver" ]; then
+      req_ver="$parsed_ver"
+    fi
+  fi
+
+  local cur_ver=""
+  if command -v go >/dev/null 2>&1; then
+    cur_ver="$(go version 2>/dev/null | sed -n 's/.*go\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+    if [ -n "$cur_ver" ] && [ "$(printf '%s\n%s\n' "$req_ver" "$cur_ver" | sort -V | head -n 1)" = "$req_ver" ]; then
+      return 0
+    fi
+  fi
+
+  if [ "$(uname -s)" != "Linux" ]; then
+    echo "ERROR: Go >= ${req_ver} is required to compile Next.js Go routes."
+    return 1
+  fi
+
+  local go_arch=""
+  case "$(uname -m)" in
+    aarch64|arm64) go_arch="arm64" ;;
+    x86_64|amd64) go_arch="amd64" ;;
+    *)
+      echo "ERROR: Unsupported architecture for auto Go install: $(uname -m)"
+      return 1
+      ;;
+  esac
+
+  local go_tag=""
+  go_tag="$(curl -fsSL --max-time 10 "https://go.dev/VERSION?m=text" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)"
+  if [ -z "$go_tag" ] || [[ ! "$go_tag" =~ ^go[0-9]+\.[0-9]+ ]]; then
+    go_tag="go${req_ver}"
+  fi
+
+  local dl_url="https://go.dev/dl/${go_tag}.linux-${go_arch}.tar.gz"
+  local tmp_tgz="/tmp/${go_tag}.linux-${go_arch}.tar.gz"
+  echo "      -> Installing Go toolchain (${go_tag}, linux-${go_arch})..."
+  curl -fsSL "$dl_url" -o "$tmp_tgz"
+  if [ -w "/usr/local" ]; then
+    rm -rf /usr/local/go
+    tar -C /usr/local -xzf "$tmp_tgz"
+    export PATH="/usr/local/go/bin:${PATH}"
+  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo rm -rf /usr/local/go
+    sudo tar -C /usr/local -xzf "$tmp_tgz"
+    export PATH="/usr/local/go/bin:${PATH}"
+  else
+    mkdir -p "${HOME}/.local"
+    rm -rf "${HOME}/.local/go"
+    tar -C "${HOME}/.local" -xzf "$tmp_tgz"
+    export PATH="${HOME}/.local/go/bin:${PATH}"
+  fi
+  rm -f "$tmp_tgz"
+  echo "      -> Go ready: $(go version)"
+}
+
+ensure_go_toolchain "$SCRIPT_DIR"
+
 if ! command -v pm2 >/dev/null 2>&1; then
   echo "[2/7] Installing PM2 globally..."
   npm install -g pm2
@@ -86,7 +152,8 @@ echo "[6/7] Installing workspace dependencies & building Next.js app..."
 install_workspace_deps
 npm run typecheck
 rm -rf apps/web/.next
-NODE_OPTIONS="--max-old-space-size=1536" npm run build
+DATABASE_URL="" DATABASE_ENGINE="sqlite" DATABASE_DATA_DIR="${SCRIPT_DIR}/.build-db" NODE_OPTIONS="--max-old-space-size=1536" npm run build
+rm -rf "${SCRIPT_DIR}/.build-db"
 
 # 7. Start PM2 process "ccwhatsapp" on port 3007
 echo "[7/7] Starting PM2 process '${APP_NAME}'..."

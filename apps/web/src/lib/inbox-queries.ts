@@ -318,26 +318,58 @@ export function patchOptimisticMessageInCache(
     inboxKeys.detail(convId),
     (cur) => {
       if (!cur) return cur;
+      const alreadyHasReal = Boolean(
+        patch.id &&
+          patch.id !== tempId &&
+          cur.messages.some((m) => m.id === patch.id)
+      );
+      const updated = alreadyHasReal
+        ? cur.messages
+            .filter((m) => m.id !== tempId)
+            .map((m) =>
+              m.id === patch.id
+                ? {
+                    ...m,
+                    ...(patch.deliveryStatus
+                      ? { deliveryStatus: patch.deliveryStatus }
+                      : {}),
+                    ...(patch.waMessageId !== undefined
+                      ? { waMessageId: patch.waMessageId }
+                      : {}),
+                    ...(patch.metadata !== undefined
+                      ? { metadata: patch.metadata }
+                      : {}),
+                    ...(patch.body !== undefined ? { body: patch.body } : {}),
+                  }
+                : m
+            )
+        : cur.messages.map((m) =>
+            m.id === tempId
+              ? {
+                  ...m,
+                  ...(patch.id ? { id: patch.id } : {}),
+                  ...(patch.deliveryStatus
+                    ? { deliveryStatus: patch.deliveryStatus }
+                    : {}),
+                  ...(patch.waMessageId !== undefined
+                    ? { waMessageId: patch.waMessageId }
+                    : {}),
+                  ...(patch.metadata !== undefined
+                    ? { metadata: patch.metadata }
+                    : {}),
+                  ...(patch.body !== undefined ? { body: patch.body } : {}),
+                }
+              : m
+          );
+      const seenIds = new Set<string>();
+      const nextMessages = updated.filter((m) => {
+        if (seenIds.has(m.id)) return false;
+        seenIds.add(m.id);
+        return true;
+      });
       return {
         ...cur,
-        messages: cur.messages.map((m) =>
-          m.id === tempId
-            ? {
-                ...m,
-                ...(patch.id ? { id: patch.id } : {}),
-                ...(patch.deliveryStatus
-                  ? { deliveryStatus: patch.deliveryStatus }
-                  : {}),
-                ...(patch.waMessageId !== undefined
-                  ? { waMessageId: patch.waMessageId }
-                  : {}),
-                ...(patch.metadata !== undefined
-                  ? { metadata: patch.metadata }
-                  : {}),
-                ...(patch.body !== undefined ? { body: patch.body } : {}),
-              }
-            : m
-        ),
+        messages: nextMessages,
       };
     }
   );

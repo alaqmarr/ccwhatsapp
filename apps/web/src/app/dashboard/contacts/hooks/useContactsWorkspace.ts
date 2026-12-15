@@ -66,17 +66,10 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
     sortBy,
   ]);
 
-  const ssrTruncated = Boolean(
-    initialData &&
-      (initialData.kpis?.totalContacts ?? 0) >
-        (initialData.contacts?.length ?? 0)
-  );
   const contactsQuery = useQuery<ContactsPayload, Error>({
     queryKey: dashboardKeys.contacts(queryString),
     queryFn: () => fetchContactsData(queryString),
     initialData: queryString === "" ? initialData : undefined,
-    initialDataUpdatedAt:
-      queryString === "" && ssrTruncated ? 0 : undefined,
     placeholderData: keepPreviousData,
     staleTime: DASHBOARD_STALE_TIME_MS,
   });
@@ -696,6 +689,14 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
           ...prev,
           contacts: prev.contacts.map((c) => {
             if (!idSet.has(c.id)) return c;
+            if (sub === "set_opt_in") {
+              const nextOptIn = Boolean(payload.optInMarketing);
+              return {
+                ...c,
+                optInMarketing: nextOptIn,
+                optOutReason: nextOptIn ? "" : c.optOutReason,
+              };
+            }
             if (sub === "opt_in") return { ...c, optInMarketing: true, optOutReason: "" };
             if (sub === "opt_out") return { ...c, optInMarketing: false };
             if (sub === "set_stage" && typeof payload.stage === "string") {

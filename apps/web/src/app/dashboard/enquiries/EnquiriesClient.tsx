@@ -75,8 +75,9 @@ export function EnquiriesClient({
       : { ccOnline: true, ceOnline: true };
   }, [enquiriesQuery.data?.bridgeHealth]);
 
+  const [manualSyncing, setManualSyncing] = useState(false);
   const loading = enquiriesQuery.isPending && !enquiriesQuery.data;
-  const syncing = enquiriesQuery.isFetching;
+  const syncing = enquiriesQuery.isFetching || manualSyncing;
   const loadError = enquiriesQuery.error?.message ?? null;
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [brandFilter, setBrandFilter] = useState<
@@ -164,6 +165,7 @@ export function EnquiriesClient({
   const loadEnquiries = useCallback(
     async (forceSync = false) => {
       if (forceSync) {
+        setManualSyncing(true);
         try {
           const fresh = await fetchEnquiriesData(true);
           queryClient.setQueryData(dashboardKeys.enquiries, fresh);
@@ -174,6 +176,8 @@ export function EnquiriesClient({
             text: err instanceof Error ? err.message : "Could not sync enquiries.",
           });
           return;
+        } finally {
+          setManualSyncing(false);
         }
       }
       await refetchEnquiries();

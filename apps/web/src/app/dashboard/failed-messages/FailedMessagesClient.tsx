@@ -603,15 +603,26 @@ export function FailedMessagesClient({
                   : "Could not load failed messages.")}
             </span>
           </div>
-          {actionError && (
-            <button
-              type="button"
-              onClick={() => setActionError(null)}
-              className="text-xs font-medium text-red-700 hover:underline"
-            >
-              Dismiss
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {query.isError && (
+              <button
+                type="button"
+                onClick={() => void query.refetch()}
+                className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+            {actionError && (
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="text-xs font-medium text-red-700 hover:underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -675,6 +686,26 @@ export function FailedMessagesClient({
       {query.isLoading && !payload ? (
         <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500">
           Loading failed messages...
+        </div>
+      ) : query.isError && !payload ? (
+        <div className="rounded-2xl border border-red-200 bg-white p-10 text-center space-y-3">
+          <AlertCircle className="h-8 w-8 text-red-600 mx-auto" />
+          <p className="text-base font-medium text-neutral-900">
+            Could not load failed messages
+          </p>
+          <p className="text-sm text-neutral-500">
+            {query.error instanceof Error
+              ? query.error.message
+              : "Something went wrong while fetching failed WhatsApp messages."}
+          </p>
+          <button
+            type="button"
+            onClick={() => void query.refetch()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Try again
+          </button>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-neutral-200 bg-white p-10 text-center space-y-2">

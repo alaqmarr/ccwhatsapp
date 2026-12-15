@@ -3,6 +3,57 @@ import { sendWhatsAppCloudMessage } from "@cc/connections";
 import { socketHub } from "@cc/sockets";
 import { recordDualPricingLedgerEntry, type BillingMessageCategory } from "./billing-ledger";
 import { getBroadcastQueueSettings } from "./broadcast-settings";
+import { getCurrentIstDateAndTime } from "./time-ist";
+
+export function isIstNightQuietHours(timeStr24h?: string): boolean {
+  const hour =
+    timeStr24h !== undefined
+      ? Number(String(timeStr24h).split(":")[0])
+      : getCurrentIstDateAndTime().hour;
+  if (!Number.isFinite(hour)) return false;
+  // Night Quiet Hours (9 PM to 9 AM IST)
+  return hour >= 21 || hour < 9;
+}
+
+async function recoverStaleSendingBroadcastRecipients(
+  mkt: ReturnType<typeof getRawLibSqlClient>,
+  nowMs: number,
+  nowIso: string
+): Promise<void> {
+  const staleCutoffIso = new Date(nowMs - 180_000).toISOString();
+  const staleRes = await mkt.execute({
+    sql: `SELECT DISTINCT broadcast_id FROM broadcast_recipients
+          WHERE status = 'SENDING' AND scheduled_at <= ?`,
+    args: [staleCutoffIso],
+  });
+  if (staleRes.rows.length === 0) return;
+
+  await mkt.execute({
+    sql: `UPDATE broadcast_recipients
+          SET status = CASE WHEN attempts >= 3 THEN 'FAILED' ELSE 'QUEUED' END,
+              skip_or_error_reason = CASE
+                WHEN attempts >= 3 THEN 'Dispatch timed out before confirmation'
+                ELSE skip_or_error_reason
+              END,
+              scheduled_at = CASE WHEN attempts < 3 THEN ? ELSE scheduled_at END
+          WHERE status = 'SENDING' AND scheduled_at <= ?`,
+    args: [nowIso, staleCutoffIso],
+  });
+
+  for (const row of staleRes.rows) {
+    const bcId = String(row.broadcast_id || "");
+    if (!bcId) continue;
+    const remRes = await mkt.execute({
+      sql: `SELECT COUNT(*) as cnt FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'QUEUED'`,
+      args: [bcId],
+    });
+    const remainingQueued = Number(remRes.rows[0]?.cnt ?? 0);
+    await mkt.execute({
+      sql: `UPDATE broadcasts SET queued_count = ? WHERE id = ?`,
+      args: [remainingQueued, bcId],
+    });
+  }
+}
 
 const globalBroadcastLock = globalThis as unknown as {
   __ccMarketingQueueRunning?: boolean;
@@ -31,6 +82,13 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
     const settings = await getBroadcastQueueSettings();
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
+    const inQuietHours = settings.quietHoursEnabled && isIstNightQuietHours();
+    let marketingDailyRemaining =
+      settings.dailyMarketingCap > 0
+        ? Math.max(0, settings.dailyMarketingCap - settings.sentTodayMarketingCount)
+        : Number.MAX_SAFE_INTEGER;
+
+    await recoverStaleSendingBroadcastRecipients(mkt, nowMs, nowIso);
 
     // Activate any SCHEDULED broadcasts whose scheduled start time has arrived
     await mkt.execute({
@@ -60,6 +118,12 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
       const category = String(
         bRow.billing_category || "MARKETING"
       ) as BillingMessageCategory;
+
+      if (category === "MARKETING") {
+        if (inQuietHours || marketingDailyRemaining <= 0) {
+          continue;
+        }
+      }
 
       // Pick the single next queued recipient due for sending
       const nextRecRes = await mkt.execute({
@@ -142,11 +206,18 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
       const renderedBody = String(rec.rendered_body || tpl.body_text || "");
 
       const claimUpd = await mkt.execute({
-        sql: `UPDATE broadcast_recipients SET status = 'SENDING', attempts = attempts + 1 WHERE id = ? AND status = 'QUEUED'`,
-        args: [recId],
+        sql: `UPDATE broadcast_recipients
+              SET status = 'SENDING',
+                  attempts = attempts + 1,
+                  scheduled_at = ?
+              WHERE id = ? AND status = 'QUEUED'`,
+        args: [nowIso, recId],
       });
       if ((claimUpd.rowsAffected ?? 0) === 0) {
         continue;
+      }
+      if (category === "MARKETING") {
+        marketingDailyRemaining = Math.max(0, marketingDailyRemaining - 1);
       }
 
       const out = await sendWhatsAppCloudMessage({

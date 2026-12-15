@@ -111,6 +111,7 @@ const DEV_PERMISSIONS: Permission[] = [
 const CLIENT_PERMISSIONS: Permission[] = [
   "onboarding:view",
   "analytics:view",
+  "billing:view_client_pricing",
 ];
 
 export const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
@@ -174,11 +175,11 @@ export function canAssignToDev(role: UserRole | string | null | undefined): bool
 }
 
 /**
- * Cost Breakdown is visible only to SUPERADMIN and DEV (never regular staff/admin/manager).
+ * Cost Breakdown is visible to CLIENT (read-only client rate card), SUPERADMIN, and DEV.
  * Actual Meta wholesale cost & profit/margin remain strictly reserved for DEV.
  */
 export function canViewCostBreakdown(role: UserRole | string | null | undefined): boolean {
-  return role === "DEV" || role === "SUPERADMIN";
+  return role === "DEV" || role === "SUPERADMIN" || role === "CLIENT";
 }
 
 /**

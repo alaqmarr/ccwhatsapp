@@ -1200,17 +1200,6 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 		invalidateConversationDrawerCachePG(a)
 	}
 
-	if !locationOnly && a.Hub != nil {
-		a.Hub.Emit("message:new", map[string]any{
-			"conversationId": ac.ID,
-			"messageId":      msgID,
-			"waMessageId":    waIDArg,
-			"deliveryStatus": sendRes.DeliveryStatus,
-			"senderName":     ac.User.Name,
-			"text":           text,
-		})
-	}
-
 	var metaCodeVal any
 	if sendRes.MetaErrorCode > 0 {
 		metaCodeVal = sendRes.MetaErrorCode
@@ -1231,6 +1220,16 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 		"metaErrorCode":  metaCodeVal,
 		"error":          errOut,
 	})
+	if !locationOnly && a.Hub != nil {
+		a.Hub.Emit("message:new", map[string]any{
+			"conversationId": ac.ID,
+			"messageId":      msgID,
+			"waMessageId":    waIDArg,
+			"deliveryStatus": sendRes.DeliveryStatus,
+			"senderName":     ac.User.Name,
+			"text":           text,
+		})
+	}
 }
 
 type retryOutboundResult struct {

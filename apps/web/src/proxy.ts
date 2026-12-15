@@ -161,7 +161,8 @@ export function proxy(request: NextRequest) {
     if (
       pathname.startsWith("/_next") ||
       pathname.startsWith("/api/") ||
-      pathname.startsWith("/l/")
+      pathname.startsWith("/l/") ||
+      /\.[a-z0-9]{2,6}$/i.test(pathname)
     ) {
       return NextResponse.next();
     }
@@ -197,16 +198,20 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(dest);
   }
 
-  const res = NextResponse.next();
   if (pathname.startsWith("/dashboard")) {
+    const reqHeaders = new Headers(request.headers);
+    reqHeaders.set("x-cc-next-path", `${pathname}${search}`);
+    const res = NextResponse.next({ request: { headers: reqHeaders } });
     res.headers.set("X-Accel-Buffering", "no");
+    return res;
   }
-  return res;
+  return NextResponse.next();
 }
 
 export const config = {
   matcher: [
     "/((?!api/|v1/|l/|_next/static|_next/image|favicon.ico).*)",
+    "/api/utm-analytics/collect",
     {
       source: "/api/:path*",
       has: [

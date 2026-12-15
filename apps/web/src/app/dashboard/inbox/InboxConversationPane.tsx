@@ -76,6 +76,8 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   messages,
   nowMs,
   windowOpen,
+  effectiveWindowExpiresAt,
+  onMobileBackToList,
   templates,
   sendTemplateMessage,
   isAcrioHandling,
@@ -213,6 +215,8 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   messages: ChatMessage[];
   nowMs: number;
   windowOpen: boolean;
+  effectiveWindowExpiresAt?: string | null;
+  onMobileBackToList?: () => void;
   templates: ApprovedTemplateOption[];
   sendTemplateMessage: (
     payload: TemplateSendPayload
@@ -1470,6 +1474,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
         onOpenNewChatWithPhone={handleOpenNewChatWithPhone}
         onUpdateLeadStatus={onUpdateLeadStatus}
         onForwardLead={onForwardLead}
+        onMobileBack={onMobileBackToList}
       />
     );
   }
@@ -1646,6 +1651,8 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
             detail={detail}
             messages={messages}
             nowMs={nowMs}
+            effectiveWindowExpiresAt={effectiveWindowExpiresAt}
+            onMobileBack={onMobileBackToList}
             syncingThread={syncingThread}
             isAcrioHandling={isAcrioHandling}
             hasUnreadOutboundByCustomer={hasUnreadOutboundByCustomer}

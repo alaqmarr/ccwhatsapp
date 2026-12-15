@@ -67,7 +67,11 @@ export {
   type BroadcastQueueSafetySettings,
 } from "./core/broadcast-settings";
 
-export { processMarketingBroadcastQueue } from "./core/broadcast-processor";
+export {
+  isIstNightQuietHours,
+  processMarketingBroadcastQueue,
+} from "./core/broadcast-processor";
+export { handleDirectOrderLookupIfApplicable } from "./core/order-lookup-flow";
 
 export {
   cancelMarketingBroadcast,
@@ -95,6 +99,7 @@ export {
 export {
   drainPendingWorkerJobs,
   ensureBackgroundWorkersRunning,
+  gracefulShutdownBackgroundWorkers,
   stopBackgroundWorkersForTest,
   triggerBroadcastQueueTick,
   triggerWorkerQueueDrain,

@@ -231,11 +231,21 @@ export function DashboardClient({
     return (
       <div className="w-full px-4 sm:px-5 py-5 space-y-4">
         {error ? (
-          <Banner
-            status="error"
-            title="Could not load dashboard overview"
-            description={error}
-          />
+          <div className="space-y-3">
+            <Banner
+              status="error"
+              title="Could not load dashboard overview"
+              description={error}
+            />
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="cc-btn cc-btn-primary inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Try again
+            </button>
+          </div>
         ) : (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">

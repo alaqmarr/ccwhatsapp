@@ -333,45 +333,44 @@ export async function enqueueBroadcastIntoSafeQueue(params: {
       ? "SCHEDULED"
       : "SENDING";
 
-  await mkt.batch(
-    [
-      {
-        sql: `INSERT INTO broadcasts (
-          id, name, list_id, list_name, template_id, template_name, billing_category,
-          status, pacing_mode, delay_seconds, batch_size, batch_pause_seconds, skip_recent_hours,
-          total_recipients, queued_count, skipped_count, failed_count, sent_count, delivered_count, read_count,
-          client_billed_inr, actual_meta_cost_inr, scheduled_for, next_dispatch_at, started_at, completed_at,
-          created_by_name, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          bcId,
-          (params.name || "").trim() || `${String(listRow.name)} Campaign`,
-          params.listId,
-          String(listRow.name),
-          params.templateId,
-          String(tplRow.name),
-          category,
-          initialStatus,
-          mode,
-          pacing.delaySeconds,
-          pacing.batchSize,
-          pacing.batchPauseSeconds,
-          skipRecentHours,
-          uniquePhones.length,
-          queuedCount,
-          skippedCount,
-          isScheduledFuture ? new Date(startBaseMs).toISOString() : null,
-          queuedCount > 0 ? new Date(startBaseMs).toISOString() : null,
-          !isScheduledFuture && queuedCount > 0 ? nowIso : null,
-          queuedCount === 0 ? nowIso : null,
-          params.createdByName,
-          nowIso,
-        ],
-      },
-      ...recipientInserts,
+  await mkt.execute({
+    sql: `INSERT INTO broadcasts (
+      id, name, list_id, list_name, template_id, template_name, billing_category,
+      status, pacing_mode, delay_seconds, batch_size, batch_pause_seconds, skip_recent_hours,
+      total_recipients, queued_count, skipped_count, failed_count, sent_count, delivered_count, read_count,
+      client_billed_inr, actual_meta_cost_inr, scheduled_for, next_dispatch_at, started_at, completed_at,
+      created_by_name, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      bcId,
+      (params.name || "").trim() || `${String(listRow.name)} Campaign`,
+      params.listId,
+      String(listRow.name),
+      params.templateId,
+      String(tplRow.name),
+      category,
+      initialStatus,
+      mode,
+      pacing.delaySeconds,
+      pacing.batchSize,
+      pacing.batchPauseSeconds,
+      skipRecentHours,
+      uniquePhones.length,
+      queuedCount,
+      skippedCount,
+      isScheduledFuture ? new Date(startBaseMs).toISOString() : null,
+      queuedCount > 0 ? new Date(startBaseMs).toISOString() : null,
+      !isScheduledFuture && queuedCount > 0 ? nowIso : null,
+      queuedCount === 0 ? nowIso : null,
+      params.createdByName,
+      nowIso,
     ],
-    "write"
-  );
+  });
+
+  const BATCH_CHUNK_SIZE = 250;
+  for (let i = 0; i < recipientInserts.length; i += BATCH_CHUNK_SIZE) {
+    await mkt.batch(recipientInserts.slice(i, i + BATCH_CHUNK_SIZE), "write");
+  }
 
   ensureBackgroundWorkersRunning();
   if (!isScheduledFuture && queuedCount > 0) {

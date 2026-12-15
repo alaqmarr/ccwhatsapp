@@ -42,6 +42,8 @@ export const InboxChatHeader = React.memo(function InboxChatHeader({
   detail,
   messages,
   nowMs,
+  effectiveWindowExpiresAt,
+  onMobileBack,
   syncingThread,
   isAcrioHandling,
   hasUnreadOutboundByCustomer,
@@ -63,6 +65,8 @@ export const InboxChatHeader = React.memo(function InboxChatHeader({
   detail: ConversationDetailBundle;
   messages: ChatMessage[];
   nowMs: number;
+  effectiveWindowExpiresAt?: string | null;
+  onMobileBack?: () => void;
   syncingThread: boolean;
   isAcrioHandling: boolean;
   hasUnreadOutboundByCustomer: boolean;
@@ -138,7 +142,10 @@ export const InboxChatHeader = React.memo(function InboxChatHeader({
   }
 
   const activeConv = detail.conversation;
-  const windowStatus = formatWindowCountdown(activeConv.windowExpiresAt, nowMs);
+  const windowStatus = formatWindowCountdown(
+    effectiveWindowExpiresAt ?? activeConv.windowExpiresAt,
+    nowMs
+  );
   const showSeparatePhone =
     activeConv.customerName.trim() !== activeConv.customerPhone.trim();
 
@@ -158,7 +165,7 @@ export const InboxChatHeader = React.memo(function InboxChatHeader({
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         <button
           type="button"
-          onClick={() => setMobilePane("LIST")}
+          onClick={() => (onMobileBack ? onMobileBack() : setMobilePane("LIST"))}
           aria-label="Back to chats list"
           className="cc-press lg:hidden min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 -ml-1 rounded-full text-[#54656f] hover:bg-[#e9edef] inline-flex items-center justify-center cursor-pointer shrink-0"
         >

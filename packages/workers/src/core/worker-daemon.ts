@@ -1,4 +1,4 @@
-import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
+import { closeAllPostgresPools, ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import {
   dispatchExpoPushToStaff,
   executeMultiDatabaseBackup,
@@ -67,6 +67,39 @@ export function stopBackgroundWorkersForTest(): void {
   globalWorkerRunner.__ccUnseenReminderRunning = false;
   globalWorkerRunner.__ccBackupCronRunning = false;
   globalWorkerRunner.__ccPruneRunning = false;
+}
+
+/**
+ * Stops background worker timers, waits up to `timeoutMs` for active ticks to finish,
+ * and closes PostgreSQL pools cleanly before process exit.
+ */
+export async function gracefulShutdownBackgroundWorkers(
+  timeoutMs = 4000
+): Promise<void> {
+  if (globalWorkerRunner.__ccBroadcastLoopTimer) {
+    clearTimeout(globalWorkerRunner.__ccBroadcastLoopTimer);
+    globalWorkerRunner.__ccBroadcastLoopTimer = null;
+  }
+  for (const timer of globalWorkerRunner.__ccWorkerTimers || []) {
+    clearInterval(timer);
+  }
+  globalWorkerRunner.__ccWorkerTimers = [];
+  globalWorkerRunner.__ccBackgroundWorkersStarted = false;
+
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  while (Date.now() < deadline) {
+    const busy =
+      Boolean(globalWorkerRunner.__ccQueueDrainRunning) ||
+      Boolean(globalWorkerRunner.__ccBroadcastTickRunning) ||
+      Boolean(globalWorkerRunner.__ccEscalationRunning) ||
+      Boolean(globalWorkerRunner.__ccUnseenReminderRunning) ||
+      Boolean(globalWorkerRunner.__ccBackupCronRunning) ||
+      Boolean(globalWorkerRunner.__ccPruneRunning);
+    if (!busy) break;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  await closeAllPostgresPools().catch(() => {});
 }
 
 function areInProcessWorkersDisabled(): boolean {

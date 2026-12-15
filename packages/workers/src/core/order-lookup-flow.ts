@@ -4,11 +4,20 @@ import {
   getRawLibSqlClient,
   lookupCustomerOrdersAcrossEcosystem,
   resolvePublicTrackingOrigin,
+  searchEcosystemItems,
   type OrderTrackingRecord,
 } from "@cc/database";
-import { formatWhatsAppOutboundText, sendWhatsAppCloudMessage } from "@cc/connections";
+import {
+  formatWhatsAppOutboundText,
+  getCachedEcosystemCatalog,
+  sendWhatsAppCloudMessage,
+} from "@cc/connections";
 import { socketHub } from "@cc/sockets";
 import { scheduleSandboxDeliveryReceipt } from "./message-receipts";
+
+const STRICT_ORDER_KEYWORD_RE =
+  /\b(order\s*(?:id|no|number|#)|awb|tracking|docket|lr\s*no|consignment|waybill|invoice|shipment\s*(?:id|no|number|#))\b/i;
+const PRODUCT_SKU_PREFIX_RE = /^(?:CE53-|CCP\d|CC-(?:POD|ACA|ATR|CH|TB|DSP|BX))/i;
 
 export function humanizeShipmentStatus(status: string): string {
   switch (status) {
@@ -165,6 +174,32 @@ export async function handleDirectOrderLookupIfApplicable(params: {
     // Bare model/SKU/product ID (such as CCP054 or XYZ123) that matched no order under this customer's phone:
     // hand back to ACRIO / product catalog search instead of claiming an order does not exist.
     return false;
+  }
+
+  // If no order matched under this phone and the customer did not use strict order-tracking keywords
+  // (e.g. "delivery time for CE53-JW300?"), check whether the candidate matches a catalog SKU/product.
+  if (
+    !primaryOrder &&
+    orderDetection.explicitOrderId &&
+    !STRICT_ORDER_KEYWORD_RE.test(params.inboundText)
+  ) {
+    if (PRODUCT_SKU_PREFIX_RE.test(orderDetection.explicitOrderId)) {
+      return false;
+    }
+    try {
+      const cat = await getCachedEcosystemCatalog();
+      const candNorm = orderDetection.explicitOrderId.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const skuHits = searchEcosystemItems(cat.allItems || [], orderDetection.explicitOrderId, 3);
+      const exactCatalogMatch = skuHits.some((it) => {
+        const hay = `${it.sku || ""} ${it.slug || ""}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+        return Boolean(candNorm) && (hay.includes(candNorm) || candNorm.includes(hay));
+      });
+      if (exactCatalogMatch || skuHits.length > 0) {
+        return false;
+      }
+    } catch {
+      // Fall back to standard order lookup reply if catalog lookup fails transiently
+    }
   }
 
   let orderReply = "";

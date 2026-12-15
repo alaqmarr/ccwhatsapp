@@ -525,6 +525,10 @@ func handleConvPolishMessagePG(ctx context.Context, a *runtime.App, w http.Respo
 	})
 }
 
+func normalizeTranslationTextKeyGo(raw string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(raw))), " ")
+}
+
 func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
 	force, _ := ac.Body["force"].(bool)
 	reqIDs := anyToStrSlice(ac.Body["messageIds"])
@@ -538,7 +542,20 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 		Text            string
 	}
 	var noteCaps []noteCapItem
-	if rawCaps, ok := ac.Body["noteAttachmentCaptions"].([]any); ok {
+	switch rawCaps := ac.Body["noteAttachmentCaptions"].(type) {
+	case map[string]any:
+		for mid, arrVal := range rawCaps {
+			cleanMid := strings.TrimSpace(mid)
+			if cleanMid == "" {
+				continue
+			}
+			for idx, txt := range anyToStrSlice(arrVal) {
+				if txt != "" {
+					noteCaps = append(noteCaps, noteCapItem{MessageID: cleanMid, AttachmentIndex: idx, Text: txt})
+				}
+			}
+		}
+	case []any:
 		for _, item := range rawCaps {
 			if m, ok := item.(map[string]any); ok {
 				mid := strings.TrimSpace(anyToStr(m["messageId"]))
@@ -656,14 +673,21 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 		if attTrans == nil {
 			attTrans = map[string]any{}
 		}
+		normKey := normalizeTranslationTextKeyGo(capItem.Text)
 		idxKey := strconv.Itoa(capItem.AttachmentIndex)
-		if existing, ok := attTrans[idxKey].(map[string]any); ok && !force {
+		var existing map[string]any
+		if m, ok := attTrans[normKey].(map[string]any); ok {
+			existing = m
+		} else if m, ok := attTrans[idxKey].(map[string]any); ok {
+			existing = m
+		}
+		if existing != nil && !force {
 			en := anyToStr(existing["englishText"])
 			if isGenuineEnglishCandidateGo(capItem.Text, en) {
 				if attTransByMsgID[capItem.MessageID] == nil {
 					attTransByMsgID[capItem.MessageID] = map[string]any{}
 				}
-				attTransByMsgID[capItem.MessageID][idxKey] = existing
+				attTransByMsgID[capItem.MessageID][normKey] = existing
 				continue
 			}
 		}
@@ -675,14 +699,14 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 			continue
 		}
 		tr["direction"] = "INBOUND_TO_EN"
-		attTrans[idxKey] = tr
+		attTrans[normKey] = tr
 		meta["attachmentTranslations"] = attTrans
 		mb, _ := json.Marshal(meta)
 		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2 AND conversation_id = $3`, string(mb), capItem.MessageID, ac.ID)
 		if attTransByMsgID[capItem.MessageID] == nil {
 			attTransByMsgID[capItem.MessageID] = map[string]any{}
 		}
-		attTransByMsgID[capItem.MessageID][idxKey] = tr
+		attTransByMsgID[capItem.MessageID][normKey] = tr
 	}
 	if translatedCount > 0 {
 		invalidateConversationDetailCachePG(a, ac.ID)

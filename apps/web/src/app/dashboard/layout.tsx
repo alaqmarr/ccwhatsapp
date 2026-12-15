@@ -1,4 +1,5 @@
 import "./dashboard-astryx.css";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Theme } from "@astryxdesign/core/theme";
 import { countPendingStaffApprovals } from "@cc/auth";
@@ -27,6 +28,11 @@ export default async function DashboardLayout({
   }
 
   if (!user) {
+    const hdrs = await headers();
+    const nextPath = hdrs.get("x-cc-next-path") || "";
+    if (nextPath.startsWith("/dashboard") && !nextPath.startsWith("//")) {
+      redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+    }
     redirect("/login");
   }
 

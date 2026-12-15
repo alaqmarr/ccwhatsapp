@@ -239,7 +239,11 @@ export const InboxComposer = React.memo(function InboxComposer({
   const [dismissedQuickReplyFor, setDismissedQuickReplyFor] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingConvIdRef = useRef<string | null>(null);
+  const activeConvIdRef = useRef<string>(detail.conversation.id);
+  const isMountedRef = useRef(true);
+  const recordingGenRef = useRef(0);
   const recordChunksRef = useRef<Blob[]>([]);
+  activeConvIdRef.current = detail.conversation.id;
 
   useEffect(() => {
     setShowQuickQuote(false);
@@ -265,10 +269,24 @@ export const InboxComposer = React.memo(function InboxComposer({
   }, [showToolsMenu, showEmojiMenu, showQuickQuote, showLanguagePicker, showSchedulePopover]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
-      if (recorderRef.current && recorderRef.current.state !== "inactive") {
-        recorderRef.current.stop();
+      isMountedRef.current = false;
+      recordingGenRef.current += 1;
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.onstop = () => {
+          rec.stream.getTracks().forEach((tr) => tr.stop());
+        };
+        if (rec.state !== "inactive") {
+          rec.stop();
+        } else {
+          rec.stream.getTracks().forEach((tr) => tr.stop());
+        }
       }
+      recorderRef.current = null;
+      recordingConvIdRef.current = null;
+      recordChunksRef.current = [];
     };
   }, []);
 
@@ -300,6 +318,7 @@ export const InboxComposer = React.memo(function InboxComposer({
     dismissedQuickReplyFor === replyText ? [] : matchingQuickReplies;
 
   useEffect(() => {
+    recordingGenRef.current += 1;
     if (
       recording &&
       recordingConvIdRef.current &&
@@ -452,8 +471,18 @@ export const InboxComposer = React.memo(function InboxComposer({
       onShowToast("Voice recording is not supported in this browser.");
       return;
     }
+    const startConvId = activeConv.id;
+    const myGen = ++recordingGenRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (
+        !isMountedRef.current ||
+        activeConvIdRef.current !== startConvId ||
+        recordingGenRef.current !== myGen
+      ) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       const preferredMime = MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
         ? "audio/ogg;codecs=opus"
         : MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
@@ -468,10 +497,10 @@ export const InboxComposer = React.memo(function InboxComposer({
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
-        setRecordStream(null);
+        if (isMountedRef.current) setRecordStream(null);
       };
       recorderRef.current = recorder;
-      recordingConvIdRef.current = activeConv.id;
+      recordingConvIdRef.current = startConvId;
       recorder.start();
       setRecordStream(stream);
       setRecording(true);
@@ -481,6 +510,7 @@ export const InboxComposer = React.memo(function InboxComposer({
   };
 
   const cancelVoiceRecording = () => {
+    recordingGenRef.current += 1;
     const rec = recorderRef.current;
     if (rec && rec.state !== "inactive") {
       rec.onstop = () => {
@@ -497,6 +527,7 @@ export const InboxComposer = React.memo(function InboxComposer({
 
   const finishVoiceRecording = () => {
     const rec = recorderRef.current;
+    const targetConvId = recordingConvIdRef.current;
     if (!rec || rec.state === "inactive") {
       setRecordStream(null);
       setRecording(false);
@@ -508,13 +539,20 @@ export const InboxComposer = React.memo(function InboxComposer({
       const ext = mime.includes("ogg") ? "ogg" : "webm";
       const blob = new Blob(recordChunksRef.current, { type: mime });
       recordChunksRef.current = [];
+      if (
+        !isMountedRef.current ||
+        !targetConvId ||
+        activeConvIdRef.current !== targetConvId
+      ) {
+        return;
+      }
       if (blob.size > 0) {
         const file = new File([blob], `voice-note-${Date.now()}.${ext}`, {
           type: mime,
         });
         setUploadingVoice(true);
         void handleUploadAndStageFile(file).finally(() => {
-          setUploadingVoice(false);
+          if (isMountedRef.current) setUploadingVoice(false);
         });
       }
     };

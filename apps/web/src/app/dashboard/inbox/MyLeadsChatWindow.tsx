@@ -281,6 +281,7 @@ export function MyLeadsChatWindow({
   onOpenNewChatWithPhone,
   onUpdateLeadStatus,
   onForwardLead,
+  onMobileBack,
 }: {
   leads: MyLeadItem[];
   loading: boolean;
@@ -301,6 +302,7 @@ export function MyLeadsChatWindow({
     lead: MyLeadItem,
     targetStaffId: string
   ) => Promise<boolean | void>;
+  onMobileBack?: () => void;
 }) {
   const mobilePane = useInboxStore((s) => s.mobilePane);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
@@ -398,7 +400,7 @@ export function MyLeadsChatWindow({
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => setMobilePane("LIST")}
+            onClick={() => (onMobileBack ? onMobileBack() : setMobilePane("LIST"))}
             className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full hover:bg-[#e9edef] text-[#54656f] cursor-pointer"
             title="Back to chats"
             aria-label="Back to chats"

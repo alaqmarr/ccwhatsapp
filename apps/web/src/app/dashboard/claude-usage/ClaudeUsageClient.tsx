@@ -65,9 +65,11 @@ export function ClaudeUsageClient({
   const [loading, setLoading] = useState<boolean>(!initialData && !initialError);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>(initialError || "");
+  const [skippedInitialFetch, setSkippedInitialFetch] = useState<boolean>(false);
   const skippedInitialFetchRef = useRef<boolean>(
     Boolean(initialData || initialError)
   );
+  void skippedInitialFetch;
 
   const [showConfigDrawer, setShowConfigDrawer] = useState<boolean>(false);
   const cuUrlHydratedRef = useRef(false);
@@ -76,6 +78,7 @@ export function ClaudeUsageClient({
   useEffect(() => {
     const sp = getClientSearchParams();
     const p = sp.get("preset")?.trim();
+    let hasDeepLinkedPreset = false;
     if (
       p === "today" ||
       p === "7d" ||
@@ -85,11 +88,24 @@ export function ClaudeUsageClient({
       p === "custom"
     ) {
       setPreset(p as UsagePresetRange);
+      if (p !== "mtd") {
+        hasDeepLinkedPreset = true;
+      }
     }
     const st = sp.get("start")?.trim();
-    if (st) setCustomStart(st);
+    if (st) {
+      setCustomStart(st);
+      if (p === "custom") hasDeepLinkedPreset = true;
+    }
     const en = sp.get("end")?.trim();
-    if (en) setCustomEnd(en);
+    if (en) {
+      setCustomEnd(en);
+      if (p === "custom") hasDeepLinkedPreset = true;
+    }
+    if (hasDeepLinkedPreset) {
+      skippedInitialFetchRef.current = false;
+      setSkippedInitialFetch(true);
+    }
     cuUrlHydratedRef.current = true;
   }, []);
 

@@ -3,8 +3,71 @@
 set -e
 
 APP_NAME="ccwhatsapp"
+WORKER_APP_NAME="ccwhatsapp-worker"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
+
+read_repo_env_value() {
+  local target_key="$1"
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const root = process.argv[1];
+    const keyName = process.argv[2];
+    for (const f of [".env.production.local", ".env.production", ".env.local", ".env"]) {
+      const p = path.join(root, f);
+      if (!fs.existsSync(p)) continue;
+      for (const raw of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+        if (k !== keyName) continue;
+        let v = line.slice(eq + 1).trim();
+        if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'\''") && v.endsWith("'\''"))) v = v.slice(1, -1);
+        if (v) { process.stdout.write(v); process.exit(0); }
+      }
+    }
+  ' "$SCRIPT_DIR" "$target_key"
+}
+
+run_pg_tool_safe() {
+  local tool="$1"
+  local pg_url="$2"
+  shift 2
+  local meta
+  meta="$(node -e '
+    const u = new URL(process.argv[1]);
+    const host = u.hostname || "127.0.0.1";
+    const port = u.port || "5432";
+    const db = (u.pathname || "/postgres").replace(/^\/+/, "") || "postgres";
+    const user = decodeURIComponent(u.username || "postgres");
+    const pass = decodeURIComponent(u.password || "");
+    const ssl = u.searchParams.get("sslmode") || "";
+    const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/:/g, "\\:");
+    console.log(JSON.stringify({ host, port, db, user, ssl, pgpass: `${esc(host)}:${port}:${esc(db)}:${esc(user)}:${esc(pass)}` }));
+  ' "$pg_url" 2>/dev/null || true)"
+  [ -n "$meta" ] || return 1
+  local pg_host pg_port pg_db pg_user pg_ssl tmp_pgpass rc
+  pg_host="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$meta")"
+  pg_port="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$meta")"
+  pg_db="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$meta")"
+  pg_user="$(node -e 'console.log(JSON.parse(process.argv[1]).user)' "$meta")"
+  pg_ssl="$(node -e 'console.log(JSON.parse(process.argv[1]).ssl)' "$meta")"
+  tmp_pgpass="$(mktemp)"
+  chmod 600 "$tmp_pgpass"
+  node -e 'process.stdout.write(JSON.parse(process.argv[1]).pgpass + "\n")' "$meta" > "$tmp_pgpass"
+  if [ -n "$pg_ssl" ]; then
+    PGPASSFILE="$tmp_pgpass" PGSSLMODE="$pg_ssl" "$tool" -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" "$@"
+    rc=$?
+  else
+    PGPASSFILE="$tmp_pgpass" "$tool" -h "$pg_host" -p "$pg_port" -U "$pg_user" -d "$pg_db" "$@"
+    rc=$?
+  fi
+  rm -f "$tmp_pgpass"
+  return "$rc"
+}
 
 echo "=========================================================="
 echo "Classic Concepts WhatsApp Desk - Reset ALL 7 Databases"
@@ -13,16 +76,32 @@ echo "=========================================================="
 
 mkdir -p data backups logs
 
-# 1. Stop PM2 process so no open file handles remain on SQLite WAL files
-if command -v pm2 >/dev/null 2>&1 && pm2 describe "${APP_NAME}" >/dev/null 2>&1; then
-  echo "[1/6] Stopping PM2 process '${APP_NAME}'..."
-  pm2 stop "${APP_NAME}" || true
+# 1. Stop PM2 web & worker processes cleanly before resetting data
+if command -v pm2 >/dev/null 2>&1; then
+  if pm2 describe "${APP_NAME}" >/dev/null 2>&1; then
+    echo "[1/6] Stopping PM2 process '${APP_NAME}'..."
+    pm2 stop "${APP_NAME}" || true
+  fi
+  if pm2 describe "${WORKER_APP_NAME}" >/dev/null 2>&1; then
+    echo "[1/6] Stopping PM2 process '${WORKER_APP_NAME}'..."
+    pm2 stop "${WORKER_APP_NAME}" || true
+  fi
 else
-  echo "[1/6] PM2 process '${APP_NAME}' is not running; continuing..."
+  echo "[1/6] PM2 is not running; continuing..."
 fi
 
-# 2. Archive previous SQLite files to backups/pre-reset-* just in case
-if compgen -G "data/*.db" >/dev/null 2>&1; then
+DB_URL_VAL="$(read_repo_env_value "DATABASE_URL" || true)"
+IS_POSTGRES=0
+case "${DB_URL_VAL,,}" in
+  postgres://*|postgresql://*) IS_POSTGRES=1 ;;
+esac
+
+# 2. Archive previous database before reset
+if [ "$IS_POSTGRES" -eq 1 ] && command -v pg_dump >/dev/null 2>&1; then
+  PG_RESET_DUMP="backups/pre-reset-pg-$(date +%Y%m%d_%H%M%S).dump"
+  run_pg_tool_safe pg_dump "$DB_URL_VAL" -Fc -f "$PG_RESET_DUMP"
+  echo "[2/6] Archived PostgreSQL database to ${PG_RESET_DUMP}"
+elif compgen -G "data/*.db" >/dev/null 2>&1; then
   ARCHIVE_DIR="backups/pre-reset-$(date +%Y%m%d_%H%M%S)"
   mkdir -p "$ARCHIVE_DIR"
   cp -f data/*.db "$ARCHIVE_DIR/" 2>/dev/null || true
@@ -31,16 +110,53 @@ else
   echo "[2/6] No previous data/*.db files found to archive."
 fi
 
-# 3. Delete ALL 7 SQLite databases + WAL/SHM/journal files
-echo "[3/6] Deleting all SQLite databases in ./data (core_auth, conversations, contacts, crm_orders, marketing, billing_ops, queue_jobs)..."
+# 3. Reset PostgreSQL schemas (when PostgreSQL is active) and clean SQLite files
+if [ "$IS_POSTGRES" -eq 1 ] && command -v psql >/dev/null 2>&1; then
+  echo "[3/6] Resetting all 7 PostgreSQL schemas (core_auth, conversations, contacts, crm_orders, marketing, billing_ops, queue_jobs)..."
+  run_pg_tool_safe psql "$DB_URL_VAL" -v ON_ERROR_STOP=1 -c "
+    DROP SCHEMA IF EXISTS core_auth, conversations, contacts, crm_orders, marketing, billing_ops, queue_jobs CASCADE;
+    CREATE SCHEMA core_auth;
+    CREATE SCHEMA conversations;
+    CREATE SCHEMA contacts;
+    CREATE SCHEMA crm_orders;
+    CREATE SCHEMA marketing;
+    CREATE SCHEMA billing_ops;
+    CREATE SCHEMA queue_jobs;
+  "
+else
+  echo "[3/6] Deleting all SQLite databases in ./data (core_auth, conversations, contacts, crm_orders, marketing, billing_ops, queue_jobs)..."
+fi
 rm -f data/*.db data/*.db-wal data/*.db-shm data/*.db-journal
 
-# 4. Flush isolated Redis cache DB /1 (leaves DB /0 untouched)
-if command -v redis-cli >/dev/null 2>&1 && redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
-  echo "[4/6] Flushing Redis cache DB /1..."
-  redis-cli -h 127.0.0.1 -p 6379 -n 1 FLUSHDB >/dev/null 2>&1 || true
+# 4. Flush configured Redis cache DB (from REDIS_URL or default DB /1)
+REDIS_URL_VAL="$(read_repo_env_value "REDIS_URL" || true)"
+if [ -z "$REDIS_URL_VAL" ]; then
+  REDIS_URL_VAL="redis://127.0.0.1:6379/1"
+fi
+if command -v redis-cli >/dev/null 2>&1; then
+  REDIS_META="$(node -e '
+    const u = new URL(process.argv[1]);
+    const host = u.hostname || "127.0.0.1";
+    const port = u.port || "6379";
+    const dbMatch = (u.pathname || "/1").match(/(\d+)/);
+    const db = dbMatch ? dbMatch[1] : "1";
+    const pass = decodeURIComponent(u.password || "");
+    console.log(JSON.stringify({ host, port, db, pass }));
+  ' "$REDIS_URL_VAL" 2>/dev/null || true)"
+  if [ -n "$REDIS_META" ]; then
+    R_HOST="$(node -e 'console.log(JSON.parse(process.argv[1]).host)' "$REDIS_META")"
+    R_PORT="$(node -e 'console.log(JSON.parse(process.argv[1]).port)' "$REDIS_META")"
+    R_DB="$(node -e 'console.log(JSON.parse(process.argv[1]).db)' "$REDIS_META")"
+    R_PASS="$(node -e 'console.log(JSON.parse(process.argv[1]).pass)' "$REDIS_META")"
+    if REDISCLI_AUTH="$R_PASS" redis-cli -h "$R_HOST" -p "$R_PORT" --no-auth-warning ping >/dev/null 2>&1; then
+      echo "[4/6] Flushing Redis cache DB /${R_DB}..."
+      REDISCLI_AUTH="$R_PASS" redis-cli -h "$R_HOST" -p "$R_PORT" -n "$R_DB" --no-auth-warning FLUSHDB >/dev/null 2>&1 || true
+    else
+      echo "[4/6] Redis not reachable at ${R_HOST}:${R_PORT}; skipping flush."
+    fi
+  fi
 else
-  echo "[4/6] Redis CLI not active; skipping Redis DB /1 flush."
+  echo "[4/6] Redis CLI not active; skipping Redis flush."
 fi
 
 # 5. Re-initialize fresh production schemas with ZERO dummy data (SEED_DEMO_DATA=0)

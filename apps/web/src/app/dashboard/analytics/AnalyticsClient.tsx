@@ -89,7 +89,7 @@ export function AnalyticsClient({
   useEffect(() => {
     const sp = getClientSearchParams();
     const r = (sp.get("range") || "").toLowerCase();
-    if (r === "24h" || r === "7d" || r === "30d" || r === "all") {
+    if (r === "today" || r === "7d" || r === "30d" || r === "90d" || r === "all") {
       setRange(r as AnalyticsRange);
     }
     const tm = sp.get("team");
@@ -108,7 +108,7 @@ export function AnalyticsClient({
     analyticsFromPopstateRef.current = true;
     const r = (params.get("range") || "").toLowerCase();
     setRange(
-      r === "24h" || r === "7d" || r === "30d" || r === "all"
+      r === "today" || r === "7d" || r === "30d" || r === "90d" || r === "all"
         ? (r as AnalyticsRange)
         : "30d"
     );

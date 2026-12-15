@@ -227,6 +227,7 @@ export async function executeConciergeCatalogLookup(ctx: {
   quotedReplyContext: AcrioReplyToMessageContext | null;
   quotedBody: string;
   adReferral?: AcrioAdReferralContext | null;
+  isCurrentTurnAdClick?: boolean;
   addStep: (label: string, detail?: string, status?: AiTraceStep["status"]) => void;
 }): Promise<ConciergeCatalogLookupResult> {
   const {
@@ -246,8 +247,10 @@ export async function executeConciergeCatalogLookup(ctx: {
     quotedReplyContext,
     quotedBody,
     adReferral,
+    isCurrentTurnAdClick,
     addStep,
   } = ctx;
+  const allowAdMappingPriority = isCurrentTurnAdClick ?? Boolean(adReferral);
 
   const lower = rawText.toLowerCase();
 
@@ -449,7 +452,7 @@ export async function executeConciergeCatalogLookup(ctx: {
       contextMatches = [sharedLinkItem];
       convState.focusProductSlug = sharedLinkItem.slug;
       addStep("Matched shared catalog link directly", `urlSlug=${sharedLinkItem.slug}`);
-    } else if (adMappedItem && !projectPlan.isMultiItemOrTotalling) {
+    } else if (adMappedItem && allowAdMappingPriority && !projectPlan.isMultiItemOrTotalling) {
       pinnedFocusItem = adMappedItem;
       contextMatches = [adMappedItem];
       convState.focusProductSlug = adMappedItem.slug;
@@ -463,6 +466,19 @@ export async function executeConciergeCatalogLookup(ctx: {
       pinnedFocusItem = listPickItem;
       contextMatches = [listPickItem];
       addStep("Resolved list pick", `Customer picked "${listPickItem.name}" from the list we just sent`);
+    } else if (
+      adMappedItem &&
+      !projectPlan.isMultiItemOrTotalling &&
+      explicitCodesInTurn.length === 0 &&
+      extractCustomerCoreNouns(rawText).length === 0
+    ) {
+      pinnedFocusItem = adMappedItem;
+      contextMatches = [adMappedItem];
+      convState.focusProductSlug = adMappedItem.slug;
+      addStep(
+        "Resolved CTWA Ad-to-Product fallback",
+        `adSourceId=${adMapping?.adSourceId || "headline"} -> ${adMappedItem.slug}`
+      );
     } else if (
       focusItem &&
       !projectPlan.isMultiItemOrTotalling &&

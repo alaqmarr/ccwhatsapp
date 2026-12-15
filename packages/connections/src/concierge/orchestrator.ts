@@ -191,13 +191,14 @@ async function runAcrioAutonomousTurnCore(
   const latestAdReferralInHistory = [...history]
     .reverse()
     .find((m) => Boolean(m.adReferral))?.adReferral;
-  const activeAdReferral =
+  const isCurrentTurnAdClick = Boolean(params.adReferral);
+  const resolvedHistoryAdReferral =
     params.adReferral ||
     latestAdReferralInHistory ||
     storedState?.lastAdReferral ||
     null;
-  const adTextProbe = activeAdReferral
-    ? [activeAdReferral.headline, activeAdReferral.body]
+  const adTextProbe = resolvedHistoryAdReferral
+    ? [resolvedHistoryAdReferral.headline, resolvedHistoryAdReferral.body]
         .filter(Boolean)
         .join(" ")
         .replace(/\s+/g, " ")
@@ -207,18 +208,29 @@ async function runAcrioAutonomousTurnCore(
     /^(?:hi|hello|hey|namaste|good\s*(?:morning|afternoon|evening))?[!.?\s]*(?:can\s+i\s+(?:get|have)\s+more\s+info(?:rmation)?(?:\s+on|\s+about)?\s*(?:this|that|it|the\s+product)?|more\s+info(?:\s+please)?|info\s+please|details\s*please|price\s*please|interested|tell\s+me\s+more)\s*[!.?]*$/i.test(
       rawText
     );
+  const isShortGenericFollowUp =
+    rawText.trim().length <= 40 &&
+    /^(?:hi|hello|hey|namaste|details?|price|rate|cost|info|more|yes|ok|okay|send|share|interested|available|how\s+much|photos?|pics?|images?)\b/i.test(
+      rawText.trim()
+    );
   const hasTurnExplicitProductOrNoun =
     extractCustomerCoreNouns(rawText).length > 0 ||
     extractExplicitProductOrModelCodes(rawText).length > 0 ||
     /https?:\/\/(?:www\.)?(?:classicconcepts\.in|classicedge53\.com|classicedge\.in)\//i.test(
       rawText
     );
+  // Only carry historical CTWA ad context forward on explicit ad-click turns or short/generic ad follow-ups;
+  // do not let an older ad hijack new explicit product/category/budget queries.
+  const activeAdReferral =
+    isCurrentTurnAdClick || (resolvedHistoryAdReferral && !hasTurnExplicitProductOrNoun && (isGenericAdOpenerText || isShortGenericFollowUp))
+      ? resolvedHistoryAdReferral
+      : null;
   const shouldInjectAdLookup =
     Boolean(activeAdReferral) &&
     intentInfo.intent !== "TOPIC_RESET" &&
     !intentInfo.needsImmediateHandoff &&
     !intentInfo.requiresProductLookup &&
-    (Boolean(params.adReferral) ||
+    (isCurrentTurnAdClick ||
       isGenericAdOpenerText ||
       (!hasTurnExplicitProductOrNoun &&
         (intentInfo.intent === "GREETING" ||
@@ -228,7 +240,7 @@ async function runAcrioAutonomousTurnCore(
   if (shouldInjectAdLookup && adTextProbe) {
     intentInfo = {
       ...intentInfo,
-      intent: params.adReferral || isGenericAdOpenerText ? "PRODUCT_SEARCH" : "FOLLOW_UP_REFINEMENT",
+      intent: isCurrentTurnAdClick || isGenericAdOpenerText ? "PRODUCT_SEARCH" : "FOLLOW_UP_REFINEMENT",
       requiresProductLookup: true,
       allowRollingContextFallback: true,
       reason: `Customer entered from Click-to-WhatsApp ${activeAdReferral?.platformLabel || "Ad"}`,
@@ -486,6 +498,7 @@ async function runAcrioAutonomousTurnCore(
     quotedReplyContext,
     quotedBody,
     adReferral: activeAdReferral,
+    isCurrentTurnAdClick,
     addStep,
   });
 
@@ -637,7 +650,7 @@ async function runAcrioAutonomousTurnCore(
     !visionAnalysis &&
     !hasBurstReferenceMedia &&
     !quotedReplyContext &&
-    !activeAdReferral &&
+    !isCurrentTurnAdClick &&
     !mediaOutcome.asksForImages &&
     customerProfileInfo.languageMode === "ENGLISH" &&
     !hasMatchingCustomTraining;

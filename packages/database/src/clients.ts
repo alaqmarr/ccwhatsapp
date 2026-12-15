@@ -32,6 +32,8 @@ export {
   resolvePostgresDatabaseUrl,
 } from "./clients/env-config";
 
+export { closeAllPostgresPools } from "./postgres-compat";
+
 export {
   authDb,
   billingDb,

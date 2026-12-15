@@ -62,6 +62,7 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
   onOpenNewChatWithPhone,
   onOpenMediaPreview,
   onAttachMediaList,
+  onMobileBackToChat,
 }: {
   selectedId: string | null;
   detail: ConversationDetailBundle | null;
@@ -94,6 +95,7 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
   onOpenNewChatWithPhone: (phone: string, rawDisplay: string) => void;
   onOpenMediaPreview: (media: NormalizedMessageMedia) => void;
   onAttachMediaList?: (atts: StagedComposerAttachment[]) => void;
+  onMobileBackToChat?: () => void;
 }) {
   const mobilePane = useInboxStore((s) => s.mobilePane);
   const setMobilePane = useInboxStore((s) => s.setMobilePane);
@@ -173,7 +175,7 @@ export const InboxRightDrawer = React.memo(function InboxRightDrawer({
         <div className="lg:hidden h-[50px] px-3.5 bg-[#f0f2f5] border-b border-[#d1d7db] flex items-center justify-between shrink-0">
         <button
           type="button"
-          onClick={() => setMobilePane("CHAT")}
+          onClick={() => (onMobileBackToChat ? onMobileBackToChat() : setMobilePane("CHAT"))}
           className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2 -ml-2 text-xs font-semibold text-[#111b21] cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35"
         >
           <ArrowLeft className="w-4 h-4" />

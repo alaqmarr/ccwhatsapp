@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDatabasesBootstrapped } from "@cc/database";
-import { ensureBackgroundWorkersRunning } from "@cc/workers";
+import {
+  ensureBackgroundWorkersRunning,
+  gracefulShutdownBackgroundWorkers,
+} from "@cc/workers";
 
 function loadRootEnvFiles(): void {
   const rootDir = path.resolve(__dirname, "..");
@@ -57,14 +60,22 @@ async function main(): Promise<void> {
     // Heartbeat guard interval
   }, 60_000);
 
-  const shutdown = (signal: string) => {
-    console.log(`[ccwhatsapp-worker] Received ${signal}, shutting down cleanly...`);
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[ccwhatsapp-worker] Received ${signal}, draining active work...`);
     clearInterval(keepAlive);
+    try {
+      await gracefulShutdownBackgroundWorkers(4000);
+    } catch {
+      // Ignore shutdown drain error
+    }
     process.exit(0);
   };
 
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
 }
 
 main().catch((err) => {

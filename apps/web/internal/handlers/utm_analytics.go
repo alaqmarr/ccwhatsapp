@@ -68,6 +68,19 @@ func resolveUtmRangeWindowGo(rawRange string, now time.Time) (normRange string, 
 }
 
 func escapeCsvCellGo(val string) string {
+	// Defend Excel / Google Sheets against CSV formula injection on untrusted UTM parameters
+	if len(val) > 0 {
+		first := val[0]
+		trimmedLeft := strings.TrimLeft(val, " \t\r\n")
+		var trimFirst byte
+		if len(trimmedLeft) > 0 {
+			trimFirst = trimmedLeft[0]
+		}
+		if first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r' ||
+			trimFirst == '=' || trimFirst == '+' || trimFirst == '-' || trimFirst == '@' {
+			val = "'" + val
+		}
+	}
 	if strings.ContainsAny(val, "\",\n\r") {
 		return `"` + strings.ReplaceAll(val, `"`, `""`) + `"`
 	}
@@ -1070,7 +1083,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	}
 
 	if q.Get("format") == "csv" {
-		return nil, formatUtmEventsCsvGo(recentEvents)
+		return nil, formatUtmEventsCsvGo(rows)
 	}
 
 	return map[string]any{

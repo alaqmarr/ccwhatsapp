@@ -69,7 +69,7 @@ func toIstHourGo(iso string) (int, bool) {
 }
 
 func canViewCostBreakdownGo(role string) bool {
-	return role == "DEV" || role == "SUPERADMIN"
+	return role == "DEV" || role == "SUPERADMIN" || role == "CLIENT"
 }
 
 func formatContactSourceLabelGo(src string) string {

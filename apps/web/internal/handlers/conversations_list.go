@@ -1086,7 +1086,10 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 
 			headerType := strings.ToUpper(strings.TrimSpace(tplHdrType))
 			headerMediaURL := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["headerMediaUrl"])), strings.TrimSpace(tplHdrMedia))
-			if (headerType == "IMAGE" || headerType == "VIDEO" || headerType == "DOCUMENT") && headerMediaURL != "" {
+			lowHdr := strings.ToLower(headerMediaURL)
+			validHdrURL := (strings.HasPrefix(lowHdr, "http://") || strings.HasPrefix(lowHdr, "https://")) &&
+				!strings.Contains(lowHdr, "localhost") && !strings.Contains(lowHdr, "127.0.0.1")
+			if headerType == "IMAGE" || headerType == "VIDEO" || headerType == "DOCUMENT" {
 				hasHeader := false
 				for _, c := range templateComponents {
 					if strings.EqualFold(anyToStr(c["type"]), "header") {
@@ -1095,6 +1098,13 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 					}
 				}
 				if !hasHeader {
+					if !validHdrURL {
+						runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+							"ok":    false,
+							"error": "This template needs a public HTTPS header media link before it can be sent.",
+						})
+						return
+					}
 					mk := strings.ToLower(headerType)
 					templateComponents = append([]map[string]any{{
 						"type":       "header",

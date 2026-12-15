@@ -54,7 +54,7 @@ export function InboxClient({
   const hasHydratedSelectionRef = useRef(false);
   const selectedId = hasHydratedSelection
     ? storeSelectedId
-    : (storeSelectedId ?? initialData.initialSelectedId);
+    : initialData.initialSelectedId;
   const initSelectedId = useInboxStore((s) => s.initSelectedId);
   const setSelectedId = useInboxStore((s) => s.setSelectedId);
   const selectConversationInStore = useInboxStore((s) => s.selectConversation);
@@ -101,17 +101,17 @@ export function InboxClient({
   const moveReplyDraftToNote = useInboxStore((s) => s.moveReplyDraftToNote);
   const getReplyText = useCallback(() => {
     const st = useInboxStore.getState();
-    const targetId =
-      st.selectedId ??
-      (hasHydratedSelectionRef.current ? null : initialData.initialSelectedId);
+    const targetId = hasHydratedSelectionRef.current
+      ? st.selectedId
+      : initialData.initialSelectedId;
     return st.draftsByKey[getDraftKey(targetId, st.composerMode)] ?? "";
   }, [initialData.initialSelectedId]);
   const setReplyText = useCallback(
     (next: string | ((prev: string) => string)) => {
       const st = useInboxStore.getState();
-      const targetId =
-        st.selectedId ??
-        (hasHydratedSelectionRef.current ? null : initialData.initialSelectedId);
+      const targetId = hasHydratedSelectionRef.current
+        ? st.selectedId
+        : initialData.initialSelectedId;
       const targetMode = st.composerMode;
       setDraft(targetId, targetMode, next);
     },
@@ -157,6 +157,8 @@ export function InboxClient({
   const lastAppliedNavKeyRef = useRef<string | null>(null);
   const inboxUrlHydratedRef = useRef(false);
   const inboxFromPopstateRef = useRef(false);
+  const pushedMobileChatCountRef = useRef(0);
+  const pushedMobileInfoRef = useRef(false);
   const skipNextFilterClearRef = useRef(false);
   const prevFilterSigRef = useRef<string | null>(null);
   const timelineScrollRef = useRef<((msgId: string) => void) | null>(null);
@@ -379,8 +381,6 @@ export function InboxClient({
     if (!activeConv) return;
     if (!isWindowOpen && composerMode === "REPLY") {
       setComposerMode("TEMPLATE");
-    } else if (isWindowOpen && composerMode === "TEMPLATE") {
-      setComposerMode("REPLY");
     }
   }, [activeConv, isWindowOpen, composerMode, setComposerMode]);
   const hasUnreadOutboundByCustomer = useMemo(
@@ -394,6 +394,8 @@ export function InboxClient({
   );
 
   const handleSelectConversation = useCallback((convId: string) => {
+    const isMobileViewport =
+      typeof window !== "undefined" && window.innerWidth < 1024;
     setMobilePane("CHAT");
     if (convId === MY_LEADS_THREAD_ID) {
       if (useInboxStore.getState().audienceTab !== "CUSTOMERS") {
@@ -402,6 +404,15 @@ export function InboxClient({
       setAudienceTab("CUSTOMERS");
       selectConversationInStore(MY_LEADS_THREAD_ID);
       rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
+      if (!inboxFromPopstateRef.current) {
+        if (isMobileViewport) {
+          pushedMobileChatCountRef.current += 1;
+        }
+        syncUrlParams(
+          { chat: MY_LEADS_THREAD_ID, pane: isMobileViewport ? "chat" : null },
+          "push"
+        );
+      }
       rt.refreshMyLeads();
       return;
     }
@@ -420,8 +431,9 @@ export function InboxClient({
     selectConversationInStore(convId);
     rt.selectedIdRef.current = convId;
     if (!inboxFromPopstateRef.current) {
-      const isMobileViewport =
-        typeof window !== "undefined" && window.innerWidth < 1024;
+      if (isMobileViewport) {
+        pushedMobileChatCountRef.current += 1;
+      }
       syncUrlParams(
         { chat: convId, pane: isMobileViewport ? "chat" : null },
         "push"
@@ -438,6 +450,31 @@ export function InboxClient({
     }
     void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(convId) });
   }, [detail, queryClient, rt, selectConversationInStore, selectedId, setAudienceTab, setMobilePane, syncProfileFields]);
+
+  const handleMobileBackToList = useCallback(() => {
+    if (typeof window !== "undefined" && pushedMobileChatCountRef.current > 0) {
+      pushedMobileChatCountRef.current = Math.max(
+        0,
+        pushedMobileChatCountRef.current - 1
+      );
+      window.history.back();
+      return;
+    }
+    setSelectedId(null);
+    rt.selectedIdRef.current = null;
+    setMobilePane("LIST");
+    syncUrlParams({ chat: null, pane: null }, "replace");
+  }, [rt, setMobilePane, setSelectedId]);
+
+  const handleMobileBackToChat = useCallback(() => {
+    if (typeof window !== "undefined" && pushedMobileInfoRef.current) {
+      pushedMobileInfoRef.current = false;
+      window.history.back();
+      return;
+    }
+    setMobilePane("CHAT");
+    syncUrlParams({ pane: "chat" }, "replace");
+  }, [setMobilePane]);
 
   const handleSelectQuickFilter = useCallback(
     (nextFilter: InboxQuickFilter) => {
@@ -503,7 +540,12 @@ export function InboxClient({
     }
     const urlPane = (sp.get("pane") || "").toLowerCase();
     const urlChat = sp.get("chat");
-    if (urlChat && !initialData.initialSelectedId) {
+    if (urlChat === MY_LEADS_THREAD_ID) {
+      selectConversationInStore(MY_LEADS_THREAD_ID);
+      rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
+      setMobilePane(urlPane === "info" ? "INFO" : "CHAT");
+      rt.refreshMyLeads();
+    } else if (urlChat && !initialData.initialSelectedId) {
       syncUrlParams({ chat: null, pane: null }, "replace");
     } else if (urlChat || initialData.initialSelectedId) {
       if (urlPane === "info") {
@@ -582,10 +624,13 @@ export function InboxClient({
       return;
     }
     if (mobilePane === "INFO") {
+      pushedMobileInfoRef.current = true;
       syncUrlParams({ pane: "info" }, "push");
     } else if (mobilePane === "CHAT") {
+      pushedMobileInfoRef.current = false;
       syncUrlParams({ pane: "chat" }, "replace");
     } else {
+      pushedMobileInfoRef.current = false;
       syncUrlParams({ pane: null }, "replace");
     }
   }, [mobilePane]);
@@ -1102,6 +1147,8 @@ export function InboxClient({
         messages={messages}
         nowMs={rt.nowMs}
         windowOpen={isWindowOpen}
+        effectiveWindowExpiresAt={effectiveWindowExpiresAt}
+        onMobileBackToList={handleMobileBackToList}
         templates={templates}
         sendTemplateMessage={msgActions.sendTemplateMessage}
         isAcrioHandling={isAcrioHandling}
@@ -1238,6 +1285,7 @@ export function InboxClient({
         onOpenNewChatWithPhone={handleOpenNewChatWithPhone}
         onOpenMediaPreview={setPreviewMedia}
         onAttachMediaList={handleAttachMediaListCb}
+        onMobileBackToChat={handleMobileBackToChat}
       />
       )}
 
@@ -1256,6 +1304,7 @@ export function InboxClient({
       <InboxModalsHost
         detail={detail}
         nowMs={rt.nowMs}
+        effectiveWindowExpiresAt={effectiveWindowExpiresAt}
         composerMode={composerMode}
         templateDialogOpen={templateDialogOpen}
         setTemplateDialogOpen={setTemplateDialogOpen}
