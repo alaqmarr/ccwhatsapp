@@ -229,9 +229,35 @@ export interface BackupConfigData {
   googleServiceAccountEmail: string;
   hasPrivateKey: boolean;
   googleClientId: string;
+  hasClientSecret?: boolean;
   hasOauthRefreshToken: boolean;
   retentionDays: number;
   includeMainWebsiteDb: boolean;
+  intervalHours?: number;
+  uploadOnUpdate?: boolean;
+  lastRunAt?: string | null;
+  lastRunStatus?: string | null;
+}
+
+export interface LocalBackupItem {
+  relativePath: string;
+  fileName: string;
+  folderName: string;
+  sizeBytes: number;
+  createdAt: string;
+  triggerSource: string;
+  format: "PG_CUSTOM_DUMP" | "DIAGNOSTIC_JSON_GZ" | "SQL";
+  isRestorable: boolean;
+  googleDriveFileId: string | null;
+  googleDriveLink: string | null;
+}
+
+export interface DevBackupsPayload {
+  ok: boolean;
+  databases: DbDiag[];
+  backupLogs: BackupLog[];
+  localBackups?: LocalBackupItem[];
+  backupConfig?: BackupConfigData;
 }
 
 export interface DevClientInitialData {

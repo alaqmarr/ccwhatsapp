@@ -317,7 +317,6 @@ export function InboxClient({
     setTeamFilter,
     setStaffFilter,
     setSearchQuery,
-    rt,
   ]);
 
   useEffect(() => {
@@ -565,6 +564,7 @@ export function InboxClient({
     const sp = getClientSearchParams();
     const urlQ = sp.get("q");
     if (urlQ && urlQ.trim()) {
+      skipNextFilterClearRef.current = true;
       setSearchQuery(urlQ);
     }
     const urlPane = (sp.get("pane") || "").toLowerCase();
@@ -572,7 +572,10 @@ export function InboxClient({
     if (urlChat === MY_LEADS_THREAD_ID) {
       selectConversationInStore(MY_LEADS_THREAD_ID);
       rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
-      setMobilePane(urlPane === "info" ? "INFO" : "CHAT");
+      setMobilePane("CHAT");
+      if (urlPane === "info") {
+        syncUrlParams({ pane: "chat" }, "replace");
+      }
       rt.refreshMyLeads();
     } else if (urlChat && !initialData.initialSelectedId) {
       syncUrlParams({ chat: null, pane: null }, "replace");
@@ -601,7 +604,7 @@ export function InboxClient({
     const curStore = useInboxStore.getState();
     if (
       urlTab !== curStore.audienceTab ||
-      (canUseChatFilters && urlFilter !== curStore.quickFilter) ||
+      ((canUseChatFilters || urlTab === "STAFF_ADMIN") && urlFilter !== curStore.quickFilter) ||
       urlQ !== curStore.searchQuery
     ) {
       skipNextFilterClearRef.current = true;
@@ -682,8 +685,7 @@ export function InboxClient({
       return;
     }
     if (mobilePane === "INFO") {
-      pushedMobileInfoRef.current = true;
-      syncUrlParams({ pane: "info" }, "push");
+      pushedMobileInfoRef.current = syncUrlParams({ pane: "info" }, "push");
     } else if (mobilePane === "CHAT") {
       pushedMobileInfoRef.current = false;
       syncUrlParams({ pane: "chat" }, "replace");

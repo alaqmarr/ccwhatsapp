@@ -120,7 +120,6 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
     savedTranslation?.englishText
   );
   const canTranslateManual =
-    (!isOutbound || Boolean(detectClientNonEnglishHint(m.body))) &&
     !hasTranslation &&
     Boolean(onTranslateMessage) &&
     String(m.body || "").trim().length >= 3 &&
@@ -154,10 +153,35 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
     /^(?:WhatsApp (?:utility|marketing|authentication)?\s*template message sent(?: to customer)?\.?|WhatsApp message sent from business account\.?|Template message: .*)$/i.test(
       tplRawBody.trim()
     );
-  const displayTemplateBody =
+  const rawTemplateBody =
     isTemplateBubble && isGenericTemplatePlaceholder && tplPreview?.bodyText?.trim()
       ? tplPreview.bodyText.trim()
       : tplRawBody;
+  const displayTemplateBody = (() => {
+    if (!isTemplateBubble || !tplPreview) return rawTemplateBody;
+    let bodyLines = rawTemplateBody.replace(/\r\n/g, "\n").split("\n");
+    const hdr = String(tplPreview.headerText || "").trim();
+    if (hdr && bodyLines.length > 1) {
+      const firstNonEmpty = bodyLines.findIndex((l) => l.trim().length > 0);
+      if (firstNonEmpty >= 0 && bodyLines[firstNonEmpty].trim().toLowerCase() === hdr.toLowerCase()) {
+        bodyLines = bodyLines.slice(firstNonEmpty + 1);
+      }
+    }
+    const ftr = String(tplPreview.footerText || "").trim();
+    if (ftr && bodyLines.length > 1) {
+      let lastNonEmpty = -1;
+      for (let i = bodyLines.length - 1; i >= 0; i -= 1) {
+        if (bodyLines[i].trim().length > 0) {
+          lastNonEmpty = i;
+          break;
+        }
+      }
+      if (lastNonEmpty >= 0 && bodyLines[lastNonEmpty].trim().toLowerCase() === ftr.toLowerCase()) {
+        bodyLines = bodyLines.slice(0, lastNonEmpty);
+      }
+    }
+    return bodyLines.join("\n").trim();
+  })();
   const isAcrioSender =
     isAcrioBubble || /^acrio\b/i.test(String(m.senderName || "").trim());
   const replyAvatarPhotoUrl =
@@ -967,7 +991,10 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         </button>
                       )
                     )}
-                    {canResendAsDoc && onRetryFailedMessage && !useUtilityTemplateBtn && (
+                    {canResendAsDoc &&
+                      onRetryFailedMessage &&
+                      !useUtilityTemplateBtn &&
+                      !m.id.startsWith("optimistic_") && (
                       <button
                         type="button"
                         onClick={() =>

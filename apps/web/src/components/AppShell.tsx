@@ -33,6 +33,7 @@ import { useInboxStore } from "@/lib/inbox-store";
 import { prefetchDashboardRouteData } from "@/lib/dashboard-queries";
 import { useUrlParamState } from "@/lib/url-state";
 import { NotificationBell } from "@/components/NotificationBell";
+import { BulkRetryJobTray } from "@/components/BulkRetryJobTray";
 import { StaffAvailabilityControl } from "@/components/shell/StaffAvailabilityControl";
 import {
   buildNavSections,
@@ -1003,6 +1004,8 @@ export function AppShell({
         )}
         {children}
       </main>
+
+      <BulkRetryJobTray userStatus={user.status} userRole={user.role} />
     </div>
   );
 }

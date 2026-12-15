@@ -43,8 +43,8 @@ export function buildUpdatedUrl(
 export function syncUrlParams(
   patch: Record<string, string | null | undefined>,
   mode: UrlSyncMode = "replace"
-): void {
-  if (typeof window === "undefined") return;
+): boolean {
+  if (typeof window === "undefined") return false;
   const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const nextFull = buildUpdatedUrl(
     window.location.pathname,
@@ -52,7 +52,7 @@ export function syncUrlParams(
     window.location.hash,
     patch
   );
-  if (nextFull === currentFull) return;
+  if (nextFull === currentFull) return false;
 
   try {
     if (mode === "push") {
@@ -60,8 +60,9 @@ export function syncUrlParams(
     } else {
       window.history.replaceState(window.history.state, "", nextFull);
     }
+    return true;
   } catch {
-    // Ignore restricted history API contexts
+    return false;
   }
 }
 

@@ -448,25 +448,57 @@ export function ensureBackgroundWorkersRunning(): void {
       });
       await ensureDatabasesBootstrapped();
       const bill = getRawLibSqlClient("billing_ops");
-      const res = await bill.execute(
-        `SELECT * FROM backup_settings WHERE id = 'default' LIMIT 1`
-      );
+      const authClient = getRawLibSqlClient("core_auth");
+      const [res, extRes] = await Promise.all([
+        bill.execute(`SELECT * FROM backup_settings WHERE id = 'default' LIMIT 1`),
+        authClient
+          .execute(`SELECT value_json FROM setup_state WHERE key = 'backup_schedule_ext' LIMIT 1`)
+          .catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      ]);
       const cfg = res.rows[0];
       if (!cfg || Number(cfg.enabled ?? 1) !== 1) return;
+
+      let intervalHours = 24;
+      const extRaw = extRes.rows[0]?.value_json ? String(extRes.rows[0].value_json) : "";
+      if (extRaw) {
+        try {
+          const parsedExt = JSON.parse(extRaw) as { intervalHours?: unknown };
+          const iv = Number(parsedExt?.intervalHours);
+          if (iv === 0 || iv === 6 || iv === 12 || iv === 24 || iv === 168) {
+            intervalHours = iv;
+          }
+        } catch {
+          // ignore malformed schedule JSON
+        }
+      }
 
       const targetHour = Number(cfg.midnight_hour_ist ?? 0);
       const targetMinute = Number(cfg.midnight_minute_ist ?? 0);
       const { dateKey, hour, minute } = getCurrentIstDateAndTime();
+      const nowMs = Date.now();
+      const lastRunMs = cfg.last_run_at ? Date.parse(String(cfg.last_run_at)) : 0;
+      const elapsedMs = Number.isFinite(lastRunMs) && lastRunMs > 0 ? nowMs - lastRunMs : Number.MAX_SAFE_INTEGER;
+      const periodKey =
+        intervalHours > 0 && intervalHours !== 24
+          ? `${dateKey}:slot_${Math.floor(nowMs / (intervalHours * 3600 * 1000))}`
+          : dateKey;
 
-      if (
+      const isDailyMatch =
+        (intervalHours === 0 || intervalHours === 24) &&
         hour === targetHour &&
         minute === targetMinute &&
-        globalWorkerRunner.__ccLastMidnightBackupDate !== dateKey
-      ) {
-        globalWorkerRunner.__ccLastMidnightBackupDate = dateKey;
+        globalWorkerRunner.__ccLastMidnightBackupDate !== dateKey;
+      const isIntervalDue =
+        intervalHours > 0 &&
+        intervalHours !== 24 &&
+        elapsedMs >= intervalHours * 3600 * 1000 &&
+        globalWorkerRunner.__ccLastMidnightBackupDate !== periodKey;
+
+      if (isDailyMatch || isIntervalDue) {
+        globalWorkerRunner.__ccLastMidnightBackupDate = isIntervalDue ? periodKey : dateKey;
         await enqueueJob("backup:midnight_gdrive", {
-          triggerSource: "MIDNIGHT_CRON",
-          dateKey,
+          triggerSource: isIntervalDue ? `PERIODIC_${intervalHours}H` : "MIDNIGHT_CRON",
+          dateKey: periodKey,
         });
         await drainPendingWorkerJobs();
       }

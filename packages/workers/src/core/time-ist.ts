@@ -79,15 +79,12 @@ export function computeWorkingMinutesBetweenIst(startMs: number, endMs: number):
  */
 export function computeNextWorkingHoursSlotIst(
   fromMs: number = Date.now(),
-  offsetHours = 24
-): { dueAtIso: string; dueLabel: string } {
+  offsetHours = 24,
+  opts?: { windowExpiresAtMs?: number | null }
+): { dueAtIso: string; dueLabel: string; fitsIn24hWindow: boolean } {
   const safeHours = Math.max(1, Math.min(168, Number(offsetHours) || 24));
   const candidateMs = fromMs + safeHours * 3600 * 1000;
-  const istWall = new Date(candidateMs + IST_OFFSET_MS);
 
-  let snappedMs = candidateMs;
-  const day = istWall.getUTCDay();
-  const minutesIntoDay = istWall.getUTCHours() * 60 + istWall.getUTCMinutes();
   const startMinutes = WORKING_HOURS_START_HOUR_IST * 60;
   const lateCutoffMinutes = (WORKING_HOURS_END_HOUR_IST - 1) * 60 + 30; // 6:30 PM IST
 
@@ -100,21 +97,71 @@ export function computeNextWorkingHoursSlotIst(
     return utcDayStart - IST_OFFSET_MS + (hourIst * 60 + minuteIst) * 60000;
   };
 
-  if (day === 0) {
-    // Sunday -> Monday 11:00 AM IST
-    snappedMs = makeIstSlotMs(istWall, 1, 11, 0);
-  } else if (minutesIntoDay < startMinutes) {
-    // Before 10:00 AM on a working day -> 11:00 AM IST same day
-    snappedMs = makeIstSlotMs(istWall, 0, 11, 0);
-  } else if (minutesIntoDay >= lateCutoffMinutes) {
-    // Late evening -> next working day (skip Sunday if Saturday) at 11:00 AM IST
-    const addDays = day === 6 ? 2 : 1;
-    snappedMs = makeIstSlotMs(istWall, addDays, 11, 0);
+  const snapToWorkingHours = (rawMs: number): number => {
+    const istWall = new Date(rawMs + IST_OFFSET_MS);
+    const day = istWall.getUTCDay();
+    const minutesIntoDay = istWall.getUTCHours() * 60 + istWall.getUTCMinutes();
+    if (day === 0) {
+      return makeIstSlotMs(istWall, 1, 11, 0);
+    }
+    if (minutesIntoDay < startMinutes) {
+      return makeIstSlotMs(istWall, 0, 11, 0);
+    }
+    if (minutesIntoDay >= lateCutoffMinutes) {
+      const addDays = day === 6 ? 2 : 1;
+      return makeIstSlotMs(istWall, addDays, 11, 0);
+    }
+    return rawMs;
+  };
+
+  let snappedMs = snapToWorkingHours(candidateMs);
+  const rawWinExp = opts?.windowExpiresAtMs;
+  const hasValidWindow =
+    typeof rawWinExp === "number" && Number.isFinite(rawWinExp) && rawWinExp > fromMs;
+  let fitsIn24hWindow = true;
+
+  if (hasValidWindow) {
+    const safeDeadlineMs = rawWinExp - 90 * 60 * 1000; // 90m safety margin before 24h expiry
+    if (snappedMs > safeDeadlineMs) {
+      const minSendMs = fromMs + 90 * 60 * 1000;
+      const deadlineWall = new Date(safeDeadlineMs + IST_OFFSET_MS);
+      const fromWall = new Date(fromMs + IST_OFFSET_MS);
+      const candidates: number[] = [];
+      for (const baseWall of [fromWall, deadlineWall]) {
+        for (const addD of [0, 1]) {
+          for (const hr of [11, 12, 14, 15, 16, 17]) {
+            const c = makeIstSlotMs(baseWall, addD, hr, 0);
+            const cDay = new Date(c + IST_OFFSET_MS).getUTCDay();
+            if (cDay !== 0 && c >= minSendMs && c <= safeDeadlineMs) {
+              candidates.push(c);
+            }
+          }
+        }
+      }
+      if (
+        safeDeadlineMs >= minSendMs &&
+        isWithinWorkingHoursIst(safeDeadlineMs)
+      ) {
+        candidates.push(safeDeadlineMs);
+      }
+      if (candidates.length > 0) {
+        // Prefer 11:00 AM IST slot inside window, else earliest valid working-hours slot >= 2h from now
+        const pref11 = candidates.find(
+          (c) => new Date(c + IST_OFFSET_MS).getUTCHours() === 11 && c >= fromMs + 2 * 3600 * 1000
+        );
+        candidates.sort((a, b) => b - a);
+        snappedMs = pref11 ?? candidates[0];
+        fitsIn24hWindow = true;
+      } else {
+        fitsIn24hWindow = false;
+      }
+    }
   }
 
   const slotDate = new Date(snappedMs);
   return {
     dueAtIso: slotDate.toISOString(),
     dueLabel: formatInTimeZone(slotDate, APP_TIMEZONE, "dd MMM, hh:mm a 'IST'"),
+    fitsIn24hWindow,
   };
 }

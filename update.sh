@@ -170,7 +170,7 @@ flush_redis_from_env() {
   local redis_url
   redis_url="$(read_repo_env_value "$base_dir" "REDIS_URL" || true)"
   if [ -z "$redis_url" ]; then
-    redis_url="redis://127.0.0.1:6379/0"
+    redis_url="redis://127.0.0.1:6379/1"
   fi
   if ! command -v redis-cli >/dev/null 2>&1; then
     return 0
@@ -181,8 +181,8 @@ flush_redis_from_env() {
     const u = new URL(process.argv[1]);
     const host = u.hostname || "127.0.0.1";
     const port = u.port || "6379";
-    const dbMatch = (u.pathname || "/0").match(/(\d+)/);
-    const db = dbMatch ? dbMatch[1] : "0";
+    const dbMatch = (u.pathname || "/1").match(/(\d+)/);
+    const db = dbMatch ? dbMatch[1] : "1";
     const pass = safeDecode(u.password || "");
     console.log(JSON.stringify({ host, port, db, pass }));
   ' "$redis_url" 2>/dev/null || true)"
@@ -523,6 +523,9 @@ run_hot_postgres_backup_if_active() {
   local dump_file="backups/pre-update-pg-$(date +%Y%m%d_%H%M%S).dump"
   run_pg_dump_safe "$pg_url" "$dump_file"
   log "[3/7] Online PostgreSQL backup saved to ${dump_file}"
+  if command -v node >/dev/null 2>&1 && [ -f "${SCRIPT_DIR}/scripts/upload-backup-to-gdrive.mjs" ]; then
+    node "${SCRIPT_DIR}/scripts/upload-backup-to-gdrive.mjs" "${SCRIPT_DIR}/${dump_file}" "PRE_UPDATE_AUTO" || true
+  fi
   ls -1dt backups/pre-update-pg-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 }
 

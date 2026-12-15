@@ -345,15 +345,22 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.ok) {
-              p.patchOptimisticMessage(currentConvId, tempId, {
-                id: data.messageId || tempId,
-                deliveryStatus: "FAILED",
-                metadata: {
-                  ...(optimisticMetadata || {}),
-                  ...(data.metaErrorCode ? { errorCode: data.metaErrorCode } : {}),
-                  errorMessage: data.error || "Message failed to send.",
-                },
-              });
+              if (!data.messageId) {
+                p.removeOptimisticMessage?.(currentConvId, tempId);
+                if (rawDraftToRestore) {
+                  p.setDraft(currentConvId, effectiveMode, rawDraftToRestore);
+                }
+              } else {
+                p.patchOptimisticMessage(currentConvId, tempId, {
+                  id: data.messageId,
+                  deliveryStatus: "FAILED",
+                  metadata: {
+                    ...(optimisticMetadata || {}),
+                    ...(data.metaErrorCode ? { errorCode: data.metaErrorCode } : {}),
+                    errorMessage: data.error || "Message failed to send.",
+                  },
+                });
+              }
               const remainingAtts = iterations
                 .slice(idx)
                 .map((it) => it.att)
@@ -392,14 +399,11 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             p.showToast("Network error while saving internal note.");
             return false;
           }
-          p.patchOptimisticMessage(currentConvId, tempId, {
-            deliveryStatus: "FAILED",
-            metadata: {
-              ...(optimisticMetadata || {}),
-              errorMessage: "Network error while sending. Check connection and retry.",
-            },
-          });
-          p.showToast("Network error. Message marked Failed.");
+          p.removeOptimisticMessage?.(currentConvId, tempId);
+          if (rawDraftToRestore) {
+            p.setDraft(currentConvId, effectiveMode, rawDraftToRestore);
+          }
+          p.showToast("Network error while sending. Your draft was restored.");
           return false;
         } finally {
           if (mentionsAcrio) {

@@ -160,11 +160,16 @@ export const MessageTimeline = React.memo(function MessageTimeline({
   scrollTargetRef?: React.MutableRefObject<((msgId: string) => void) | null>;
 }) {
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const innerContentRef = useRef<HTMLDivElement | null>(null);
   const lastConvIdRef = useRef<string | null>(null);
+  const lastNonEmptyConvIdRef = useRef<string | null>(null);
   const prevLenRef = useRef<number>(0);
   const prevFirstIdRef = useRef<string | null>(null);
   const prevViewersCountRef = useRef<number>(0);
   const isNearBottomRef = useRef<boolean>(true);
+  const pinToBottomRef = useRef<boolean>(true);
+  const pinSettleUntilRef = useRef<number>(0);
+  const userScrolledUpRef = useRef<boolean>(false);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
 
   const todayKey = getIstDateKey(nowMs);
@@ -306,6 +311,8 @@ export const MessageTimeline = React.memo(function MessageTimeline({
   }
 
   const scrollRafRef = useRef<number | null>(null);
+  const rowsLengthRef = useRef<number>(rows.length);
+  rowsLengthRef.current = rows.length;
 
   useEffect(() => {
     return () => {
@@ -316,6 +323,28 @@ export const MessageTimeline = React.memo(function MessageTimeline({
     };
   }, []);
 
+  useEffect(() => {
+    const innerEl = innerContentRef.current;
+    const scrollEl = parentRef.current;
+    if (!innerEl || !scrollEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (!pinToBottomRef.current && Date.now() > pinSettleUntilRef.current) return;
+      if (userScrolledUpRef.current) return;
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+      isNearBottomRef.current = true;
+      setShowJumpBottom((prev) => (prev ? false : prev));
+    });
+    ro.observe(innerEl);
+    ro.observe(scrollEl);
+    return () => ro.disconnect();
+  }, []);
+
+  const markUserUpwardIntent = () => {
+    userScrolledUpRef.current = true;
+    pinToBottomRef.current = false;
+    pinSettleUntilRef.current = 0;
+  };
+
   const handleScroll = () => {
     if (scrollRafRef.current !== null) return;
     scrollRafRef.current = requestAnimationFrame(() => {
@@ -323,36 +352,80 @@ export const MessageTimeline = React.memo(function MessageTimeline({
       const el = parentRef.current;
       if (!el) return;
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      isNearBottomRef.current = distanceFromBottom < 180;
-      const shouldShow = distanceFromBottom > 260;
-      setShowJumpBottom((prev) => (prev === shouldShow ? prev : shouldShow));
+      if (distanceFromBottom < 180) {
+        isNearBottomRef.current = true;
+        userScrolledUpRef.current = false;
+        setShowJumpBottom((prev) => (prev ? false : prev));
+        return;
+      }
+      if (userScrolledUpRef.current || Date.now() > pinSettleUntilRef.current) {
+        isNearBottomRef.current = false;
+        pinToBottomRef.current = false;
+        setShowJumpBottom((prev) => (prev || distanceFromBottom <= 260 ? prev : true));
+      } else if (pinToBottomRef.current) {
+        // Virtualized row measurement grew container during initial settle; re-snap cleanly to bottom.
+        el.scrollTop = el.scrollHeight;
+      }
     });
   };
 
   useEffect(() => {
     if (rows.length === 0) return;
-    const isSwitching = lastConvIdRef.current !== conversationId;
+    const isConvChanged = lastConvIdRef.current !== conversationId;
+    const isFirstMessagesLoadedForConv =
+      messages.length > 0 && lastNonEmptyConvIdRef.current !== conversationId;
+    const isSwitching = isConvChanged || isFirstMessagesLoadedForConv;
+
     const firstMsgId = messages[0]?.id || null;
     const prevFirstId = prevFirstIdRef.current;
     const prevLen = prevLenRef.current;
     const deltaCount = messages.length - prevLen;
-
     const prevViewersCount = prevViewersCountRef.current;
 
     lastConvIdRef.current = conversationId;
+    if (messages.length > 0) {
+      lastNonEmptyConvIdRef.current = conversationId;
+    }
     prevLenRef.current = messages.length;
     prevFirstIdRef.current = firstMsgId;
     prevViewersCountRef.current = otherViewers.length;
 
-    if (isSwitching) {
-      isNearBottomRef.current = true;
-      requestAnimationFrame(() => {
-        rowVirtualizer.scrollToIndex(rows.length - 1, { align: "end" });
+    const snapToBottom = (smooth = false) => {
+      const el = parentRef.current;
+      const targetIdx = Math.max(0, rowsLengthRef.current - 1);
+      rowVirtualizer.scrollToIndex(targetIdx, {
+        align: "end",
+        behavior: smooth ? "smooth" : "auto",
       });
-      return;
+      if (el && !smooth) {
+        el.scrollTop = el.scrollHeight;
+      }
+    };
+
+    if (isSwitching) {
+      pinToBottomRef.current = true;
+      userScrolledUpRef.current = false;
+      isNearBottomRef.current = true;
+      pinSettleUntilRef.current = Date.now() + 1600;
+      setShowJumpBottom(false);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        snapToBottom(false);
+        raf2 = requestAnimationFrame(() => {
+          if (!userScrolledUpRef.current) {
+            snapToBottom(false);
+          }
+        });
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
     }
 
     if (deltaCount > 0 && prevFirstId && firstMsgId && firstMsgId !== prevFirstId) {
+      pinToBottomRef.current = false;
+      pinSettleUntilRef.current = 0;
       const anchorIdx = rows.findIndex(
         (r) => r.kind === "message" && r.message.id === prevFirstId
       );
@@ -368,13 +441,13 @@ export const MessageTimeline = React.memo(function MessageTimeline({
       (deltaCount > 0 ||
         Boolean(pendingAcrioCard) ||
         otherViewers.length > prevViewersCount) &&
-      isNearBottomRef.current
+      (isNearBottomRef.current || pinToBottomRef.current) &&
+      !userScrolledUpRef.current
     ) {
+      pinToBottomRef.current = true;
+      pinSettleUntilRef.current = Date.now() + 800;
       requestAnimationFrame(() => {
-        rowVirtualizer.scrollToIndex(rows.length - 1, {
-          align: "end",
-          behavior: "smooth",
-        });
+        snapToBottom(deltaCount <= 2);
       });
     }
   }, [conversationId, messages, otherViewers.length, pendingAcrioCard, rowVirtualizer, rows]);
@@ -384,10 +457,22 @@ export const MessageTimeline = React.memo(function MessageTimeline({
       <div
         ref={parentRef}
         onScroll={handleScroll}
+        onWheel={(e) => {
+          if (e.deltaY < -2) {
+            markUserUpwardIntent();
+          }
+        }}
+        onTouchMove={() => {
+          const el = parentRef.current;
+          if (el && el.scrollHeight - el.scrollTop - el.clientHeight > 40) {
+            userScrolledUpRef.current = true;
+          }
+        }}
         style={CLASSIC_CONCEPTS_CHAT_WALLPAPER_STYLE}
         className="flex-1 overflow-y-auto overflow-x-hidden scroll-contain px-3 sm:px-6 lg:px-8 py-3.5 sm:py-4 min-h-0"
       >
       <div
+        ref={innerContentRef}
         style={{
           height: `${rowVirtualizer.getTotalSize()}px`,
           width: "100%",

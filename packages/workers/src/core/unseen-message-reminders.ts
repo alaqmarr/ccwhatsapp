@@ -2,6 +2,7 @@ import { analyzeChatBeforeAcrioAction } from "@cc/connections";
 import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "@cc/database";
 import {
   autoScheduleFollowUpIfSafe,
+  formatSafeCustomerDisplayName,
   loadFullConversationContextForAcrio,
   postAcrioTeamNoteWithMention,
 } from "./acrio-chat-context";
@@ -13,6 +14,19 @@ import {
 export const UNSEEN_REMINDER_THRESHOLD_WORKING_MINUTES = 60;
 
 let unseenCheckRunning = false;
+
+const CLOSING_ACK_RE =
+  /^(?:ok+|okay|kk?|okey|sure|done|noted|fine|thanks|thank\s*you|tq|ty|thx|great|cool|good|nice|ji|yes|yep|sare|sari|theek(?:\s+hai)?|thik(?:\s+hai)?|acha+|accha+|hnji|haan|ok\s+sir|ok\s+madam|ok\s+mam|thanks\s+sir|thank\s+you\s+sir|[👍👌🙏🤝✅❤️😊🙂]+)[.!]*$/i;
+
+function isClosingAckOnlyBurst(msgs: { body?: string; voiceTranscript?: string }[]): boolean {
+  if (msgs.length === 0) return false;
+  return msgs.every((m) => {
+    if (m.voiceTranscript && m.voiceTranscript.trim()) return false;
+    const body = String(m.body || "").trim();
+    if (!body) return false;
+    return CLOSING_ACK_RE.test(body);
+  });
+}
 
 /**
  * Checks open, human-assigned customer conversations during Classic Concepts working hours
@@ -119,16 +133,49 @@ export async function checkAndRemindUnseenClientMessages(opts?: {
           continue;
         }
 
+        const hasPriorOutbound = nonNoteMsgs.some((m) => m.direction === "OUTBOUND");
+        if (hasPriorOutbound && isClosingAckOnlyBurst(trailingInbound)) {
+          continue;
+        }
+
+        const safeClientName = formatSafeCustomerDisplayName(
+          ctx.customerName,
+          ctx.customerPhone
+        );
         const advisorRes = await analyzeChatBeforeAcrioAction({
           mode: "UNSEEN_REMINDER_AND_FOLLOWUP",
-          customerName: ctx.customerName,
+          customerName: safeClientName,
           customerPhone: ctx.customerPhone,
           conversationStatus: ctx.status,
           assignedStaffName: ctx.assignedStaffName,
           hasPendingTask: ctx.hasPendingTask || ctx.hasRecentAutoFollowUp,
           chatMessages: ctx.transcript,
+          windowExpiresAt: ctx.windowExpiresAt,
+          nowIso,
           skipAi: opts?.skipAi,
         });
+
+        if (
+          advisorRes.decision === "NO_ACTION" ||
+          advisorRes.decision === "SKIP_ALREADY_HANDLED"
+        ) {
+          if (
+            advisorRes.followUp.needed &&
+            !ctx.hasPendingTask &&
+            !ctx.hasRecentAutoFollowUp
+          ) {
+            await autoScheduleFollowUpIfSafe({
+              conversationId: convId,
+              customerPhone: ctx.customerPhone,
+              customerName: safeClientName,
+              assignedStaffId: ctx.assignedStaffId,
+              assignedStaffName: ctx.assignedStaffName || "Team Member",
+              proposal: advisorRes.followUp,
+              nowMs,
+            }).catch(() => null);
+          }
+          continue;
+        }
 
         const assignedName = ctx.assignedStaffName || "Team Member";
         const workingMinsRounded = Math.max(60, Math.floor(workingMinutes));
@@ -140,11 +187,11 @@ export async function checkAndRemindUnseenClientMessages(opts?: {
           advisorRes.staffPingSummary ||
           "Customer sent a message waiting for your reply.";
 
-        const noteBody = `@${assignedName} Reminder: *${ctx.customerName}* sent a message over ${hoursText} ago (${workingMinsRounded} min during working hours) and it has not been seen yet.\n\n*What the client is waiting on:* ${waitSummary}`;
+        const noteBody = `@${assignedName} Reminder: *${safeClientName}* sent a message over ${hoursText} ago (${workingMinsRounded} min during working hours) and it has not been seen yet.\n\n*What the client is waiting on:* ${waitSummary}`;
 
         await postAcrioTeamNoteWithMention({
           conversationId: convId,
-          customerName: ctx.customerName,
+          customerName: safeClientName,
           body: noteBody,
           metadata: {
             acrioReply: true,
@@ -171,7 +218,7 @@ export async function checkAndRemindUnseenClientMessages(opts?: {
           await autoScheduleFollowUpIfSafe({
             conversationId: convId,
             customerPhone: ctx.customerPhone,
-            customerName: ctx.customerName,
+            customerName: safeClientName,
             assignedStaffId: ctx.assignedStaffId,
             assignedStaffName: assignedName,
             proposal: advisorRes.followUp,

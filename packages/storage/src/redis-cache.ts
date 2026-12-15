@@ -56,7 +56,7 @@ function getCacheState(): WhatsAppCacheEngineState {
       redisReady: false,
       redisEverReady: false,
       redisConfigured: false,
-      redisUrl: explicitUrl || "redis://127.0.0.1:6379",
+      redisUrl: explicitUrl || "redis://127.0.0.1:6379/1",
       hasExplicitRedisUrl: Boolean(explicitUrl),
       memoryStore: new Map<string, MemoryEntry>(),
       memoryUsedBytes: 0,

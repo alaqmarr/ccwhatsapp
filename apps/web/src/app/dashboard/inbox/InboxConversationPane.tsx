@@ -665,6 +665,25 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
         if (capHint) return capHint;
       }
     }
+
+    // Fallback: inspect recent staff outbound replies when customer wrote brief replies (e.g. "Ok" / "Repa")
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.direction !== "OUTBOUND" || m.billingCategory === "ACRIO") continue;
+      const saved =
+        translationsByMsgId[m.id] ||
+        (m.metadata?.aiTranslation as MessageAiTranslationData | undefined);
+      if (saved?.sourceLanguage && saved?.sourceLanguageCode && saved.sourceLanguageCode !== "en") {
+        const hint = detectClientNonEnglishHint(m.body);
+        return {
+          languageName: saved.sourceLanguage,
+          languageCode: saved.sourceLanguageCode,
+          script: hint?.script || "ROMANIZED",
+        };
+      }
+      const outHint = detectClientNonEnglishHint(m.body);
+      if (outHint) return outHint;
+    }
     return null;
   }, [
     messages,

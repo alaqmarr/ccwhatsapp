@@ -76,3 +76,58 @@ export interface BulkRetryResponse {
   results: BulkRetryItemResult[];
   error?: string;
 }
+
+export type BulkRetryJobItemStage =
+  | "QUEUED"
+  | "PREPARING"
+  | "COOLDOWN"
+  | "SENDING"
+  | "SENT"
+  | "DELIVERED"
+  | "READ"
+  | "FAILED"
+  | "SKIPPED";
+
+export interface BulkRetryJobItem {
+  messageId: string;
+  conversationId: string;
+  customerName: string;
+  customerPhone: string;
+  preview: string;
+  messageType: string;
+  stage: BulkRetryJobItemStage;
+  sentMessageId?: string;
+  waMessageId?: string | null;
+  deliveryStatus?: string;
+  error?: string;
+  updatedAt: string;
+}
+
+export interface BulkRetryJob {
+  id: string;
+  createdByUserId: string;
+  createdByName: string;
+  status: "RUNNING" | "PAUSED" | "COMPLETED" | "CANCELLED" | "RATE_LIMITED_PAUSED";
+  statusNote?: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+  currentIndex: number;
+  cooldownSeconds: number;
+  delayMinMs: number;
+  delayMaxMs: number;
+  asDocument: boolean;
+  asDocumentForMediaErrors: boolean;
+  counts: {
+    total: number;
+    queued: number;
+    preparing: number;
+    sending: number;
+    sent: number;
+    delivered: number;
+    read: number;
+    failed: number;
+    skipped: number;
+  };
+  items: BulkRetryJobItem[];
+}

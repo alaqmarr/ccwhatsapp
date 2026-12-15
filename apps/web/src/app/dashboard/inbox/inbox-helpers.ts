@@ -893,11 +893,74 @@ const CLIENT_ROMANIZED_TE = [
   "entha",
   "cheppandi",
   "pampandi",
+  "pampinchandi",
   "telugu",
   "meeru",
   "unnaya",
   "undha",
+  "undi",
   "namaskaram",
+  "eroju",
+  "iroju",
+  "e rju",
+  "repu",
+  "repa",
+  "pampista",
+  "pampistha",
+  "pampistunna",
+  "pampincha",
+  "chesta",
+  "chestha",
+  "chestunna",
+  "cheyandi",
+  "chesa",
+  "chesanu",
+  "ledhu",
+  "ledu",
+  "ante",
+  "aypothe",
+  "ayipothe",
+  "ayindi",
+  "ayyindi",
+  "avtundi",
+  "avthundi",
+  "unnaru",
+  "unnam",
+  "garu",
+  "andi",
+  "nenu",
+  "memu",
+  "miku",
+  "meeku",
+  "naku",
+  "naaku",
+  "vachindi",
+  "vastundi",
+  "vasthundi",
+  "ivvandi",
+  "chudandi",
+  "koncham",
+  "ippudu",
+  "tarvata",
+  "ninna",
+  "monna",
+  "enti",
+  "emiti",
+  "ela",
+  "eppudu",
+  "ekkada",
+  "enduku",
+  "mari",
+  "inka",
+  "kuda",
+  "aithe",
+  "ayithe",
+  "sare",
+  "cheppu",
+  "matladali",
+  "matladandi",
+  "teliyadu",
+  "dhanyavadalu",
 ];
 
 const CLIENT_ROMANIZED_TA = [
@@ -1087,6 +1150,155 @@ const CLIENT_ROMANIZED_HI = [
   "batayenge",
 ];
 
+const CLIENT_ROMANIZED_EU = [
+  "hola",
+  "gracias",
+  "quiero",
+  "precio",
+  "cuanto",
+  "buenos",
+  "buenas",
+  "necesito",
+  "cotizacion",
+  "bonjour",
+  "merci",
+  "beaucoup",
+  "voudrais",
+  "devis",
+  "combien",
+  "salut",
+  "danke",
+  "bitte",
+  "ich",
+  "brauche",
+  "preis",
+  "obrigado",
+  "obrigada",
+  "preciso",
+  "orcamento",
+  "ciao",
+  "grazie",
+  "prezzo",
+  "terima",
+  "kasih",
+  "harga",
+  "berapa",
+  "selamat",
+];
+
+const STRONG_SINGLE_FOREIGN_LANG: Record<string, { code: string; name: string }> = {
+  eroju: { code: "te", name: "Telugu" },
+  iroju: { code: "te", name: "Telugu" },
+  aypothe: { code: "te", name: "Telugu" },
+  ayipothe: { code: "te", name: "Telugu" },
+  pampista: { code: "te", name: "Telugu" },
+  pampistha: { code: "te", name: "Telugu" },
+  pampistunna: { code: "te", name: "Telugu" },
+  pampinchandi: { code: "te", name: "Telugu" },
+  pampandi: { code: "te", name: "Telugu" },
+  chesta: { code: "te", name: "Telugu" },
+  chestha: { code: "te", name: "Telugu" },
+  chestunna: { code: "te", name: "Telugu" },
+  cheyandi: { code: "te", name: "Telugu" },
+  ledhu: { code: "te", name: "Telugu" },
+  repu: { code: "te", name: "Telugu" },
+  repa: { code: "te", name: "Telugu" },
+  kavali: { code: "te", name: "Telugu" },
+  cheppandi: { code: "te", name: "Telugu" },
+  dhanyavadalu: { code: "te", name: "Telugu" },
+  namaskaram: { code: "te", name: "Telugu" },
+  chudandi: { code: "te", name: "Telugu" },
+  ivvandi: { code: "te", name: "Telugu" },
+  avtundi: { code: "te", name: "Telugu" },
+  avthundi: { code: "te", name: "Telugu" },
+  chahiye: { code: "hi", name: "Hindi" },
+  chahie: { code: "hi", name: "Hindi" },
+  namaste: { code: "hi", name: "Hindi" },
+  dhanyawad: { code: "hi", name: "Hindi" },
+  shukriya: { code: "hi", name: "Hindi" },
+  bataiye: { code: "hi", name: "Hindi" },
+  bhejo: { code: "hi", name: "Hindi" },
+  bhejenge: { code: "hi", name: "Hindi" },
+  bhaiya: { code: "hi", name: "Hindi" },
+  mujhe: { code: "hi", name: "Hindi" },
+  banwana: { code: "hi", name: "Hindi" },
+  venum: { code: "ta", name: "Tamil" },
+  sollunga: { code: "ta", name: "Tamil" },
+  anuppunga: { code: "ta", name: "Tamil" },
+  vanakkam: { code: "ta", name: "Tamil" },
+  evvalavu: { code: "ta", name: "Tamil" },
+  eshtu: { code: "kn", name: "Kannada" },
+  namaskara: { code: "kn", name: "Kannada" },
+  pahije: { code: "mr", name: "Marathi" },
+  pathva: { code: "mr", name: "Marathi" },
+  tumhi: { code: "mr", name: "Marathi" },
+  ketla: { code: "gu", name: "Gujarati" },
+  moklo: { code: "gu", name: "Gujarati" },
+  gracias: { code: "es", name: "Spanish" },
+  bonjour: { code: "fr", name: "French" },
+  merci: { code: "fr", name: "French" },
+  obrigado: { code: "pt", name: "Portuguese" },
+  obrigada: { code: "pt", name: "Portuguese" },
+  danke: { code: "de", name: "German" },
+};
+
+const COMMON_ENGLISH_WORDS = new Set([
+  "the","be","to","of","and","a","in","that","have","i","it","for","not","on","with","he","as","you","do","at",
+  "this","but","his","by","from","they","we","say","her","she","or","an","will","my","one","all","would","there","their",
+  "what","so","up","out","if","about","who","get","which","go","me","when","make","can","like","time","no","just","him",
+  "know","take","people","into","year","your","good","some","could","them","see","other","than","then","now","look","only",
+  "come","its","over","think","also","back","after","use","two","how","our","work","first","well","way","even","new","want",
+  "because","any","these","give","day","most","us","is","are","was","were","been","being","has","had","did","does","done",
+  "am","may","might","must","shall","should","very","much","more","many","such","here","where","why","each","every","both",
+  "few","same","own","still","too","yes","no","ok","okay","hi","hello","hey","sir","mam","madam","team","dear","please",
+  "pls","plz","thanks","thank","you","welcome","sorry","regards","today","tomorrow","yesterday","morning","afternoon",
+  "evening","night","soon","later","today","now","right","away","help","need","needs","needed","share","shared","sharing",
+  "send","sent","sending","check","checked","checking","confirm","confirmed","confirmation","order","orders","ordered",
+  "quote","quotation","quoted","price","prices","pricing","cost","rate","rates","amount","total","gst","tax","bill",
+  "invoice","payment","paid","pay","pending","due","advance","balance","shipping","ship","shipped","dispatch","dispatched",
+  "delivery","deliver","delivered","tracking","track","courier","package","box","crate","packing","packed","size","sizes",
+  "dimension","dimensions","height","width","length","depth","thickness","mm","cm","inch","inches","feet","ft","clear",
+  "frosted","black","white","gold","silver","led","light","acrylic","sheet","sheets","podium","podiums","stand","stands",
+  "award","awards","trophy","trophies","memento","mementos","plaque","plaques","sign","signage","display","frame","frames",
+  "logo","design","designs","sample","samples","photo","photos","image","images","video","videos","pdf","file","files",
+  "document","documents","catalog","catalogue","link","links","website","url","number","phone","call","calling","called",
+  "whatsapp","message","messages","reply","replied","wait","waiting","ready","stock","available","custom","customized",
+  "print","printed","printing","uv","laser","cut","cutting","engrave","engraved","engraving","polish","polishing","machine",
+  "machines","diamond","tool","tools","bender","quality","best","good","great","nice","fine","sure","noted","update",
+  "updated","status","details","detail","info","information","address","pincode","city","state","hyderabad","india",
+  "mumbai","delhi","bangalore","chennai","kolkata","pune","classic","concepts","edge","product","products","model",
+  "models","item","items","piece","pieces","pcs","qty","quantity","bulk","discount","minimum","moq","days","hours",
+  "week","month","within","before","after","until","from","around","about","approx","minimum","maximum","final","exact",
+  "still","yet","already","only","once","again","back","forward","further","regarding","question","query","enquiry",
+  "inquiry","request","requested","looking","buy","purchase","buying","looking","let","keep","hold","make","made",
+  "making","manufacture","manufacturer","factory","direct","workshop","office","sales","support","customer","client",
+  "partner","company","business","name","mail","email","receipt","slip","screenshot","attach","attached","attachment",
+  "voice","note","audio","read","seen","open","closed","window","template","approved","trying","try","issue","problem",
+  "error","failed","working","works","work","possible","impossible","different","same","similar","small","medium","large",
+  "big","tall","short","wide","heavy","weight","kg","kgs","gram","grams","pack","set","unit","units","per","for","via",
+  "through","between","under","above","below","next","previous","last","current","recent","early","late","fast","quick",
+  "quickly","urgently","urgent","immediately","asap","find","found","given","taken","getting","coming","going","having",
+  "telling","asked","asking","told","tell","say","saying","said","talk","talked","talking","spoke","speak","speaking",
+  "meet","meeting","visit","visiting","pick","pickup","drop","dropped","collect","collected","receive","received",
+  "receiving","start","started","starting","finish","finished","finishing","complete","completed","completing","process",
+  "processing","production","craft","crafted","approve","approved","approval","cancel","cancelled","change","changed",
+  "modify","modified","fix","fixed","resolve","resolved","solve","solved","connect","connected","connecting",
+]);
+
+function isCommonEnglishWordToken(word: string): boolean {
+  if (!word) return false;
+  if (COMMON_ENGLISH_WORDS.has(word)) return true;
+  for (const suffix of ["ing", "ed", "es", "ly", "tion", "ment", "ness", "able", "ful", "less", "er", "est", "s"]) {
+    if (word.length > suffix.length + 2 && word.endsWith(suffix)) {
+      const stem = word.slice(0, -suffix.length);
+      if (COMMON_ENGLISH_WORDS.has(stem) || COMMON_ENGLISH_WORDS.has(`${stem}e`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function detectClientNonEnglishHint(
   rawText: string | null | undefined
 ): CustomerDetectedLanguage | null {
@@ -1171,6 +1383,15 @@ export function detectClientNonEnglishHint(
   if (/[\u0E00-\u0E7F]/.test(text)) {
     return { languageCode: "th", languageName: "Thai", script: "NATIVE" };
   }
+  if (/[\u0370-\u03FF]/.test(text)) {
+    return { languageCode: "el", languageName: "Greek", script: "NATIVE" };
+  }
+  if (/[\u0590-\u05FF]/.test(text)) {
+    return { languageCode: "he", languageName: "Hebrew", script: "NATIVE" };
+  }
+  if (/[\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u1E00-\u1EFF]/.test(text)) {
+    return { languageCode: "und", languageName: "Non-English", script: "NATIVE" };
+  }
 
   const lower = text.toLowerCase();
   const countMatches = (markers: string[]) =>
@@ -1201,6 +1422,41 @@ export function detectClientNonEnglishHint(
   }
   if (countMatches(CLIENT_ROMANIZED_HI) >= 2) {
     return { languageCode: "hi", languageName: "Hindi", script: "ROMANIZED" };
+  }
+  if (countMatches(CLIENT_ROMANIZED_EU) >= 2) {
+    return { languageCode: "und", languageName: "Non-English", script: "ROMANIZED" };
+  }
+
+  const scrubbed = lower
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, " ")
+    .replace(/@[a-z0-9_.-]+/g, " ");
+  const rawTokens = scrubbed.match(/[a-z0-9]+/g) || [];
+  for (const tok of rawTokens) {
+    const strongHit = STRONG_SINGLE_FOREIGN_LANG[tok];
+    if (strongHit) {
+      return {
+        languageCode: strongHit.code,
+        languageName: strongHit.name,
+        script: "ROMANIZED",
+      };
+    }
+  }
+
+  const alphaWords = rawTokens.filter((tok) => /^[a-z]{2,}$/.test(tok));
+  const totalAlphaChars = alphaWords.reduce((acc, w) => acc + w.length, 0);
+  if (alphaWords.length >= 3 && totalAlphaChars >= 12) {
+    let englishHits = 0;
+    for (const w of alphaWords) {
+      if (isCommonEnglishWordToken(w)) englishHits += 1;
+    }
+    if (englishHits / alphaWords.length <= 0.45) {
+      return {
+        languageCode: "und",
+        languageName: "Non-English",
+        script: "ROMANIZED",
+      };
+    }
   }
 
   return null;

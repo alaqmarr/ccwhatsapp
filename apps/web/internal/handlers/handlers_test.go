@@ -2088,3 +2088,76 @@ func TestWave4BSecurityAndValidationGuards(t *testing.T) {
 		t.Fatalf("expected 503 when Pool is nil for HandleStaffPOST, got %d", nilPoolStaffRec.Code)
 	}
 }
+
+func TestLanguageDetectionAndBackupAndRetryHelpers(t *testing.T) {
+	// 1. Non-English detection covers Tenglish, brief foreign words, European text, and leaves English alone
+	nonEnglishSamples := []string{
+		"Ha eroju aypothe e rju pampista sir ledhu ante repu share chesta.",
+		"Repa",
+		"Hola quiero cotizar",
+		"Je voudrais un devis pour cinq pieces",
+		"మనం రేపు మాట్లాడుదాం",
+	}
+	for _, s := range nonEnglishSamples {
+		if h := detectLangHintGo(s); !h.IsNonEnglish {
+			t.Fatalf("expected detectLangHintGo(%q) IsNonEnglish=true, got %+v", s, h)
+		}
+	}
+	englishSamples := []string{
+		"Ok",
+		"Please share price for 5mm clear acrylic podium",
+		"Your order CC-9001 was dispatched today",
+	}
+	for _, s := range englishSamples {
+		if h := detectLangHintGo(s); h.IsNonEnglish {
+			t.Fatalf("expected detectLangHintGo(%q) IsNonEnglish=false, got %+v", s, h)
+		}
+	}
+
+	// 2. Backup relative file resolver blocks traversal and validates real .dump files
+	tmpDir := t.TempDir()
+	dumpPath := filepath.Join(tmpDir, "pre-update-pg-test.dump")
+	if err := os.WriteFile(dumpPath, []byte("PGDMP_TEST"), 0o644); err != nil {
+		t.Fatalf("failed to create test dump file: %v", err)
+	}
+	if _, _, errMsg := resolveBackupRelativeFileGo(tmpDir, "../etc/passwd"); errMsg == "" {
+		t.Fatalf("expected traversal path to be rejected")
+	}
+	if _, _, errMsg := resolveBackupRelativeFileGo(tmpDir, dumpPath); errMsg == "" {
+		t.Fatalf("expected absolute path to be rejected")
+	}
+	absGot, relGot, errMsg := resolveBackupRelativeFileGo(tmpDir, "pre-update-pg-test.dump")
+	if errMsg != "" || absGot == "" || relGot != "pre-update-pg-test.dump" {
+		t.Fatalf("expected valid dump resolution, got abs=%q rel=%q err=%q", absGot, relGot, errMsg)
+	}
+
+	// 3. Bulk retry job counters, rate-limit classification, and access checks
+	counts := computeBulkRetryCounts([]bulkRetryJobItemDTO{
+		{MessageID: "m1", Stage: "QUEUED"},
+		{MessageID: "m2", Stage: "PREPARING"},
+		{MessageID: "m3", Stage: "SENDING"},
+		{MessageID: "m4", Stage: "SENT"},
+		{MessageID: "m5", Stage: "DELIVERED"},
+		{MessageID: "m6", Stage: "FAILED"},
+		{MessageID: "m7", Stage: "SKIPPED"},
+	})
+	if counts.Total != 7 || counts.Queued != 1 || counts.Preparing != 1 || counts.Sending != 1 || counts.Sent != 1 || counts.Delivered != 1 || counts.Failed != 1 || counts.Skipped != 1 {
+		t.Fatalf("unexpected bulk retry counts: %+v", counts)
+	}
+	if !isMetaRateLimitErrorCode("131056", "") || !isMetaRateLimitErrorCode("131049", "") {
+		t.Fatalf("expected 131056 and 131049 to be classified as Meta rate limit codes")
+	}
+	if isMetaRateLimitErrorCode("131047", "24h window closed") {
+		t.Fatalf("did not expect 131047 to be classified as rate limit")
+	}
+	job := &bulkRetryJobDTO{ID: "j1", CreatedByUserID: "usr_a"}
+	if !canAccessBulkRetryJob(&auth.AuthenticatedUser{ID: "usr_a", Role: "STAFF"}, job) {
+		t.Fatalf("creator should access own bulk retry job")
+	}
+	if canAccessBulkRetryJob(&auth.AuthenticatedUser{ID: "usr_b", Role: "STAFF"}, job) {
+		t.Fatalf("other staff should not access someone else's bulk retry job")
+	}
+	if !canAccessBulkRetryJob(&auth.AuthenticatedUser{ID: "usr_admin", Role: "SUPERADMIN"}, job) {
+		t.Fatalf("SUPERADMIN should access bulk retry job")
+	}
+}

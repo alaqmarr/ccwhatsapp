@@ -38,7 +38,8 @@ data/*.sqlite-journal
 *.logs
 *.txt
 # Runtime Backups, Uploads & PM2 Logs
-backups/
+/backups/
+data/backups/
 uploads/
 logs/
 *.log

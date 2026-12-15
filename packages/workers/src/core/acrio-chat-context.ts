@@ -16,6 +16,18 @@ import { createNotification } from "@cc/workers/staff-notes/notifications";
 import type { ScheduledTaskNoteMetadata } from "@cc/workers/staff-notes/types";
 import { computeNextWorkingHoursSlotIst } from "./time-ist";
 
+export function formatSafeCustomerDisplayName(
+  rawName: string | null | undefined,
+  phone?: string | null | undefined
+): string {
+  const cleaned = String(rawName || "").trim();
+  if (/[\p{L}\p{N}]/u.test(cleaned)) {
+    return cleaned;
+  }
+  const cleanPhone = String(phone || "").trim();
+  return cleanPhone || "this client";
+}
+
 export interface LoadedAcrioChatContext {
   conversationId: string;
   customerPhone: string;
@@ -243,7 +255,7 @@ export async function autoScheduleFollowUpIfSafe(params: {
   // Re-verify latest DB guards right before creating the follow-up task
   const [convRes, pendingRes, recentAutoRes] = await Promise.all([
     conv.execute({
-      sql: `SELECT status, smart_category, assigned_team_name, assigned_staff_id, assigned_staff_name
+      sql: `SELECT status, smart_category, assigned_team_name, assigned_staff_id, assigned_staff_name, window_expires_at
             FROM conversations WHERE id = ? LIMIT 1`,
       args: [params.conversationId],
     }),
@@ -295,13 +307,22 @@ export async function autoScheduleFollowUpIfSafe(params: {
     ? liveStaffName || "Team Member"
     : "ACRIO";
 
-  const slot = computeNextWorkingHoursSlotIst(nowMs, params.proposal.offsetHours);
+  const rawWinExp = cRow.window_expires_at ? String(cRow.window_expires_at) : "";
+  const winExpMs = rawWinExp ? Date.parse(rawWinExp) : Number.NaN;
+  const slot = computeNextWorkingHoursSlotIst(nowMs, params.proposal.offsetHours, {
+    windowExpiresAtMs: Number.isFinite(winExpMs) ? winExpMs : null,
+  });
+  const canAutoSend = slot.fitsIn24hWindow;
+  const safeClientName = formatSafeCustomerDisplayName(
+    params.customerName,
+    params.customerPhone
+  );
   const cleanDraft = formatWhatsAppOutboundText(params.proposal.draftMessage).trim();
 
   const createdTask = await createStaffTask({
     conversationId: params.conversationId,
     customerPhone: params.customerPhone,
-    customerName: params.customerName,
+    customerName: safeClientName,
     title: params.proposal.title || "Follow up with customer",
     description:
       params.proposal.reason ||
@@ -316,7 +337,7 @@ export async function autoScheduleFollowUpIfSafe(params: {
     createdByName: "ACRIO",
     source: "ACRIO_AUTO_FOLLOWUP",
     scheduledMessageText: cleanDraft,
-    autoSendToClient: true,
+    autoSendToClient: canAutoSend,
   });
 
   const taskMeta: ScheduledTaskNoteMetadata = {
@@ -327,19 +348,21 @@ export async function autoScheduleFollowUpIfSafe(params: {
     dueLabel: createdTask.dueLabel,
     scheduledMessageText: createdTask.scheduledMessageText,
     assignedStaffName: createdTask.assignedStaffName,
-    customerName: params.customerName || "Customer",
+    customerName: safeClientName,
   };
 
   const tagPrefix = humanStaffId ? `@${humanStaffName} ` : "";
-  const noteBody = `${tagPrefix}Auto-scheduled a follow-up for *${
-    params.customerName || "this client"
-  }* (${createdTask.dueLabel}) so you do not have to track it manually.\n\n*Reason:* ${
-    params.proposal.reason || "Customer is awaiting follow-up."
-  }`;
+  const noteBody = canAutoSend
+    ? `${tagPrefix}Auto-scheduled a follow-up for *${safeClientName}* (${createdTask.dueLabel}) within the 24-hour chat window so you do not have to track it manually.\n\n*Reason:* ${
+        params.proposal.reason || "Customer is awaiting follow-up."
+      }`
+    : `${tagPrefix}Created a follow-up reminder for *${safeClientName}* (${createdTask.dueLabel}). Auto-send was turned off because the 24-hour window closes before the next working-hours slot. Please send an approved Utility template (such as \`cc_enquiry_followup_update\`) if needed.\n\n*Reason:* ${
+        params.proposal.reason || "Customer is awaiting follow-up."
+      }`;
 
   await postAcrioTeamNoteWithMention({
     conversationId: params.conversationId,
-    customerName: params.customerName,
+    customerName: safeClientName,
     body: noteBody,
     metadata: {
       acrioReply: true,

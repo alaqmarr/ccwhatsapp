@@ -5,11 +5,13 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -21,6 +23,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,61 +62,482 @@ func resolveBackupDirGo(a *runtime.App) string {
 	return filepath.Join(root, "backups")
 }
 
+var (
+	devDiagCacheMu    sync.Mutex
+	devDiagCacheData  []map[string]any
+	devDiagCacheUntil time.Time
+)
+
+func invalidateDevDiagCacheGo() {
+	devDiagCacheMu.Lock()
+	devDiagCacheData = nil
+	devDiagCacheUntil = time.Time{}
+	devDiagCacheMu.Unlock()
+}
+
 func loadMultiDatabaseDiagnosticsPG(ctx context.Context, a *runtime.App) []map[string]any {
 	out := make([]map[string]any, len(pgSchemaRegistry))
 	if a == nil || a.Pool == nil {
 		return out[:0]
 	}
-	var wg sync.WaitGroup
-	for idx, schemaMeta := range pgSchemaRegistry {
-		wg.Add(1)
-		go func(i int, s dbSchemaMeta) {
-			defer wg.Done()
-			rows, err := a.Pool.Query(ctx, `
-				SELECT table_name
-				FROM information_schema.tables
-				WHERE table_schema = $1 AND table_type = 'BASE TABLE'
-				ORDER BY table_name
-			`, s.Domain)
-			var tblNames []string
-			if err == nil {
-				for rows.Next() {
-					var name string
-					if rows.Scan(&name) == nil && name != "" {
-						tblNames = append(tblNames, name)
+
+	devDiagCacheMu.Lock()
+	if len(devDiagCacheData) > 0 && time.Now().Before(devDiagCacheUntil) {
+		cached := make([]map[string]any, len(devDiagCacheData))
+		copy(cached, devDiagCacheData)
+		devDiagCacheMu.Unlock()
+		return cached
+	}
+	devDiagCacheMu.Unlock()
+
+	schemas := make([]string, 0, len(pgSchemaRegistry))
+	for _, s := range pgSchemaRegistry {
+		schemas = append(schemas, s.Domain)
+	}
+
+	type statsRow struct {
+		tablesCount int64
+		totalRows   int64
+		sizeBytes   int64
+	}
+	bySchema := map[string]statsRow{}
+
+	rows, err := a.Pool.Query(ctx, `
+		SELECT schemaname,
+		       COUNT(*)::bigint AS tbl_cnt,
+		       COALESCE(SUM(GREATEST(n_live_tup, 0)), 0)::bigint AS live_rows,
+		       COALESCE(SUM(pg_total_relation_size(relid)), 0)::bigint AS total_bytes
+		FROM pg_stat_user_tables
+		WHERE schemaname = ANY($1)
+		GROUP BY schemaname
+	`, schemas)
+	if err == nil {
+		for rows.Next() {
+			var sch string
+			var sr statsRow
+			if rows.Scan(&sch, &sr.tablesCount, &sr.totalRows, &sr.sizeBytes) == nil && sch != "" {
+				bySchema[sch] = sr
+			}
+		}
+		rows.Close()
+	}
+
+	for idx, s := range pgSchemaRegistry {
+		sr := bySchema[s.Domain]
+		out[idx] = map[string]any{
+			"domain":      s.Domain,
+			"fileName":    s.FileName,
+			"description": s.Description,
+			"sizeBytes":   sr.sizeBytes,
+			"tablesCount": sr.tablesCount,
+			"totalRows":   sr.totalRows,
+		}
+	}
+
+	devDiagCacheMu.Lock()
+	devDiagCacheData = make([]map[string]any, len(out))
+	copy(devDiagCacheData, out)
+	devDiagCacheUntil = time.Now().Add(15 * time.Second)
+	devDiagCacheMu.Unlock()
+	return out
+}
+
+type backupScheduleExt struct {
+	IntervalHours  int  `json:"intervalHours"`
+	UploadOnUpdate bool `json:"uploadOnUpdate"`
+}
+
+func loadBackupScheduleExtPG(ctx context.Context, a *runtime.App) backupScheduleExt {
+	ext := backupScheduleExt{
+		IntervalHours:  24,
+		UploadOnUpdate: true,
+	}
+	if a == nil || a.Pool == nil {
+		return ext
+	}
+	var raw string
+	err := a.Pool.QueryRow(ctx, `SELECT COALESCE(value_json, '') FROM core_auth.setup_state WHERE key = 'backup_schedule_ext' LIMIT 1`).Scan(&raw)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return ext
+	}
+	var parsed map[string]any
+	if json.Unmarshal([]byte(raw), &parsed) == nil && parsed != nil {
+		if iv, ok := anyToFloat64(parsed["intervalHours"]); ok {
+			switch int(iv) {
+			case 0, 6, 12, 24, 168:
+				ext.IntervalHours = int(iv)
+			}
+		}
+		if b, ok := parsed["uploadOnUpdate"].(bool); ok {
+			ext.UploadOnUpdate = b
+		}
+	}
+	return ext
+}
+
+func saveBackupScheduleExtPG(ctx context.Context, a *runtime.App, ext backupScheduleExt) {
+	if a == nil || a.Pool == nil {
+		return
+	}
+	encoded, err := json.Marshal(ext)
+	if err != nil {
+		return
+	}
+	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+	_, _ = a.Pool.Exec(ctx, `
+		INSERT INTO core_auth.setup_state (key, value_json, updated_at)
+		VALUES ('backup_schedule_ext', $1, $2)
+		ON CONFLICT (key) DO UPDATE SET
+			value_json = EXCLUDED.value_json,
+			updated_at = EXCLUDED.updated_at
+	`, string(encoded), nowISO)
+}
+
+func resolveBackupRelativeFileGo(backupRoot, rawRel string) (absTarget string, cleanRel string, errMsg string) {
+	trimmed := strings.TrimSpace(rawRel)
+	if trimmed == "" {
+		return "", "", "Backup file path is required."
+	}
+	if strings.ContainsRune(trimmed, 0) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, `\`) || filepath.IsAbs(trimmed) {
+		return "", "", "Invalid backup file path."
+	}
+	absRoot, err := filepath.Abs(backupRoot)
+	if err != nil {
+		return "", "", "Could not resolve backup directory."
+	}
+	joined := filepath.Join(absRoot, filepath.FromSlash(trimmed))
+	absT, err := filepath.Abs(joined)
+	if err != nil {
+		return "", "", "Invalid backup file path."
+	}
+	rel, err := filepath.Rel(absRoot, absT)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", "", "Backup path escapes backup directory."
+	}
+	st, err := os.Stat(absT)
+	if err != nil || st.IsDir() {
+		return "", "", "Backup file not found on server."
+	}
+	lowName := strings.ToLower(st.Name())
+	if !strings.HasSuffix(lowName, ".dump") && !strings.HasSuffix(lowName, ".sql") && !strings.HasSuffix(lowName, ".sql.gz") && !strings.HasSuffix(lowName, ".json.gz") {
+		return "", "", "Unsupported backup file extension."
+	}
+	return absT, filepath.ToSlash(rel), ""
+}
+
+func listLocalBackupsGo(a *runtime.App, backupLogs []map[string]any) []map[string]any {
+	backupRoot := resolveBackupDirGo(a)
+	absRoot, err := filepath.Abs(backupRoot)
+	if err != nil {
+		return []map[string]any{}
+	}
+
+	logByFolder := map[string]map[string]any{}
+	logByFile := map[string]map[string]any{}
+	for _, bl := range backupLogs {
+		folder := filepath.Clean(strings.TrimSpace(anyToStr(bl["localFolderPath"])))
+		if folder != "" && folder != "." {
+			logByFolder[strings.ToLower(folder)] = bl
+			logByFolder[strings.ToLower(filepath.Base(folder))] = bl
+			logByFile[strings.ToLower(filepath.Base(folder))] = bl
+		}
+	}
+
+	out := make([]map[string]any, 0)
+	addFile := func(absFile string, info os.FileInfo, folderName string) {
+		name := info.Name()
+		low := strings.ToLower(name)
+		if !strings.HasSuffix(low, ".dump") && !strings.HasSuffix(low, ".sql") && !strings.HasSuffix(low, ".sql.gz") && !strings.HasSuffix(low, ".json.gz") {
+			return
+		}
+		rel, err := filepath.Rel(absRoot, absFile)
+		if err != nil {
+			return
+		}
+		relSlash := filepath.ToSlash(rel)
+
+		format := "SQL"
+		if strings.HasSuffix(low, ".dump") {
+			format = "PG_CUSTOM_DUMP"
+		} else if strings.HasSuffix(low, ".json.gz") {
+			format = "DIAGNOSTIC_JSON_GZ"
+		}
+
+		triggerSource := "MANUAL_OR_CLI"
+		if strings.HasPrefix(low, "pre-update-pg-") {
+			triggerSource = "PRE_UPDATE_AUTO"
+		} else if strings.HasPrefix(low, "pre-restore-pg-") {
+			triggerSource = "PRE_RESTORE_SAFETY"
+		}
+
+		var gdID, gdLink *string
+		var matched map[string]any
+		if m, ok := logByFile[strings.ToLower(name)]; ok {
+			matched = m
+		} else if folderName != "" {
+			if m, ok := logByFolder[strings.ToLower(folderName)]; ok {
+				matched = m
+			}
+		} else if m, ok := logByFolder[strings.ToLower(filepath.Clean(absFile))]; ok {
+			matched = m
+		}
+		if matched != nil {
+			if src := strings.TrimSpace(anyToStr(matched["triggerSource"])); src != "" {
+				triggerSource = src
+			}
+			if idPtr, ok := matched["googleDriveFileId"].(*string); ok && idPtr != nil && *idPtr != "" {
+				gdID = idPtr
+			}
+			if lkPtr, ok := matched["googleDriveLink"].(*string); ok && lkPtr != nil && *lkPtr != "" {
+				gdLink = lkPtr
+			}
+		}
+
+		out = append(out, map[string]any{
+			"relativePath":      relSlash,
+			"fileName":          name,
+			"folderName":        folderName,
+			"sizeBytes":         info.Size(),
+			"createdAt":         info.ModTime().UTC().Format(time.RFC3339Nano),
+			"triggerSource":     triggerSource,
+			"format":            format,
+			"isRestorable":      format == "PG_CUSTOM_DUMP" && info.Size() > 0,
+			"googleDriveFileId": gdID,
+			"googleDriveLink":   gdLink,
+		})
+	}
+
+	entries, err := os.ReadDir(absRoot)
+	if err != nil {
+		return out
+	}
+	for _, entry := range entries {
+		full := filepath.Join(absRoot, entry.Name())
+		if !entry.IsDir() {
+			if info, iErr := entry.Info(); iErr == nil {
+				addFile(full, info, "")
+			}
+			continue
+		}
+		if strings.HasPrefix(entry.Name(), "snapshot_") {
+			subEntries, sErr := os.ReadDir(full)
+			if sErr == nil {
+				for _, sub := range subEntries {
+					if sub.IsDir() {
+						continue
+					}
+					if info, iErr := sub.Info(); iErr == nil {
+						addFile(filepath.Join(full, sub.Name()), info, entry.Name())
 					}
 				}
-				rows.Close()
 			}
-
-			var totalRows int64
-			for _, tn := range tblNames {
-				safeIdent := strings.ReplaceAll(tn, `"`, `""`)
-				var cnt int64
-				if a.Pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"."%s"`, s.Domain, safeIdent)).Scan(&cnt) == nil {
-					totalRows += cnt
-				}
-			}
-
-			var sizeBytes int64
-			_ = a.Pool.QueryRow(ctx, `
-				SELECT COALESCE(SUM(pg_total_relation_size(quote_ident(table_schema) || '.' || quote_ident(table_name))), 0)
-				FROM information_schema.tables
-				WHERE table_schema = $1 AND table_type = 'BASE TABLE'
-			`, s.Domain).Scan(&sizeBytes)
-
-			out[i] = map[string]any{
-				"domain":      s.Domain,
-				"fileName":    s.FileName,
-				"description": s.Description,
-				"sizeBytes":   sizeBytes,
-				"tablesCount": len(tblNames),
-				"totalRows":   totalRows,
-			}
-		}(idx, schemaMeta)
+		}
 	}
-	wg.Wait()
+
+	sort.Slice(out, func(i, j int) bool {
+		return anyToStr(out[i]["createdAt"]) > anyToStr(out[j]["createdAt"])
+	})
+	if len(out) > 100 {
+		out = out[:100]
+	}
 	return out
+}
+
+func runPgDumpFileGo(ctx context.Context, pgURL string, outPath string) (sizeBytes int64, errText string) {
+	cmdCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	var cmd *exec.Cmd
+	if parsedPG, err := url.Parse(pgURL); err == nil && parsedPG != nil {
+		pgHost := parsedPG.Hostname()
+		if pgHost == "" {
+			pgHost = "127.0.0.1"
+		}
+		pgPort := parsedPG.Port()
+		if pgPort == "" {
+			pgPort = "5432"
+		}
+		pgUser := "postgres"
+		if parsedPG.User != nil {
+			if u := parsedPG.User.Username(); u != "" {
+				pgUser = u
+			}
+		}
+		pgDB := strings.TrimPrefix(parsedPG.Path, "/")
+		if pgDB == "" {
+			pgDB = "postgres"
+		}
+		cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-h", pgHost, "-p", pgPort, "-U", pgUser, "-d", pgDB, "-f", outPath)
+		cmdEnv := os.Environ()
+		if parsedPG.User != nil {
+			if pw, ok := parsedPG.User.Password(); ok && pw != "" {
+				cmdEnv = append(cmdEnv, "PGPASSWORD="+pw)
+			}
+		}
+		if sslMode := parsedPG.Query().Get("sslmode"); sslMode != "" {
+			cmdEnv = append(cmdEnv, "PGSSLMODE="+sslMode)
+		}
+		cmd.Env = cmdEnv
+	} else {
+		cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-d", pgURL, "-f", outPath)
+	}
+	var pgStderr bytes.Buffer
+	cmd.Stderr = &pgStderr
+	runErr := cmd.Run()
+	if runErr == nil {
+		if st, err := os.Stat(outPath); err == nil && st.Size() > 0 {
+			return st.Size(), ""
+		}
+	}
+	errSummary := strings.TrimSpace(pgStderr.String())
+	if errSummary == "" && runErr != nil {
+		errSummary = runErr.Error()
+	}
+	if len(errSummary) > 220 {
+		errSummary = errSummary[:220]
+	}
+	return 0, firstNonEmptyStr(errSummary, "pg_dump produced an empty archive")
+}
+
+func runPgRestoreFileGo(ctx context.Context, pgURL string, dumpPath string) (warningsText string, errText string) {
+	cmdCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	var cmd *exec.Cmd
+	if parsedPG, err := url.Parse(pgURL); err == nil && parsedPG != nil {
+		pgHost := parsedPG.Hostname()
+		if pgHost == "" {
+			pgHost = "127.0.0.1"
+		}
+		pgPort := parsedPG.Port()
+		if pgPort == "" {
+			pgPort = "5432"
+		}
+		pgUser := "postgres"
+		if parsedPG.User != nil {
+			if u := parsedPG.User.Username(); u != "" {
+				pgUser = u
+			}
+		}
+		pgDB := strings.TrimPrefix(parsedPG.Path, "/")
+		if pgDB == "" {
+			pgDB = "postgres"
+		}
+		cmd = exec.CommandContext(cmdCtx, "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "-h", pgHost, "-p", pgPort, "-U", pgUser, "-d", pgDB, dumpPath)
+		cmdEnv := os.Environ()
+		if parsedPG.User != nil {
+			if pw, ok := parsedPG.User.Password(); ok && pw != "" {
+				cmdEnv = append(cmdEnv, "PGPASSWORD="+pw)
+			}
+		}
+		if sslMode := parsedPG.Query().Get("sslmode"); sslMode != "" {
+			cmdEnv = append(cmdEnv, "PGSSLMODE="+sslMode)
+		}
+		cmd.Env = cmdEnv
+	} else {
+		cmd = exec.CommandContext(cmdCtx, "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "-d", pgURL, dumpPath)
+	}
+	var pgStderr bytes.Buffer
+	cmd.Stderr = &pgStderr
+	runErr := cmd.Run()
+	stderrStr := strings.TrimSpace(pgStderr.String())
+	if runErr == nil {
+		if len(stderrStr) > 220 {
+			stderrStr = stderrStr[:220]
+		}
+		return stderrStr, ""
+	}
+	// pg_restore often exits 1 only for ignored benign warnings unless FATAL/could not errors occurred.
+	lowErr := strings.ToLower(stderrStr)
+	if !strings.Contains(lowErr, "fatal:") &&
+		!strings.Contains(lowErr, "could not connect") &&
+		!strings.Contains(lowErr, "no matching tables") &&
+		!strings.Contains(lowErr, "not a valid") &&
+		!strings.Contains(lowErr, "input file does not appear") &&
+		stderrStr != "" &&
+		strings.Contains(lowErr, "errors ignored on restore") {
+		if len(stderrStr) > 220 {
+			stderrStr = stderrStr[:220]
+		}
+		return stderrStr, ""
+	}
+	msg := firstNonEmptyStr(stderrStr, runErr.Error())
+	if len(msg) > 260 {
+		msg = msg[:260]
+	}
+	return "", msg
+}
+
+func uploadFileToGoogleDriveGo(ctx context.Context, tok, folderID, archivePath, archiveName, archiveMimeType string) (fileID string, webLink string, httpCode int, errMsg string) {
+	if strings.TrimSpace(tok) == "" || strings.TrimSpace(archivePath) == "" {
+		return "", "", 0, "Google Drive access token is unavailable."
+	}
+	metaObj := map[string]any{
+		"name":     archiveName,
+		"mimeType": archiveMimeType,
+	}
+	if strings.TrimSpace(folderID) != "" {
+		metaObj["parents"] = []string{strings.TrimSpace(folderID)}
+	}
+	metaBytes, _ := json.Marshal(metaObj)
+
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	boundary := mw.Boundary()
+	go func() {
+		metaHdr := make(textproto.MIMEHeader)
+		metaHdr.Set("Content-Type", "application/json; charset=UTF-8")
+		if part, err := mw.CreatePart(metaHdr); err == nil {
+			_, _ = part.Write(metaBytes)
+		} else {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		binHdr := make(textproto.MIMEHeader)
+		binHdr.Set("Content-Type", archiveMimeType)
+		if part, err := mw.CreatePart(binHdr); err == nil {
+			if f, err := os.Open(archivePath); err == nil {
+				_, copyErr := io.Copy(part, f)
+				_ = f.Close()
+				if copyErr != nil {
+					_ = pw.CloseWithError(copyErr)
+					return
+				}
+			} else {
+				_ = pw.CloseWithError(err)
+				return
+			}
+		} else {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		_ = pw.CloseWithError(mw.Close())
+	}()
+
+	reqCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", pr)
+	if err != nil {
+		_ = pr.Close()
+		return "", "", 0, "Could not prepare Google Drive upload request."
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
+	resp, err := sharedHTTPClient(180 * time.Second).Do(req)
+	if err != nil {
+		return "", "", 0, "Network error while uploading to Google Drive."
+	}
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", resp.StatusCode, fmt.Sprintf("Google Drive upload returned HTTP %d.", resp.StatusCode)
+	}
+	var upOut struct {
+		ID          string `json:"id"`
+		WebViewLink string `json:"webViewLink"`
+	}
+	if json.Unmarshal(rb, &upOut) != nil || upOut.ID == "" {
+		return "", "", resp.StatusCode, "Google Drive returned an empty file ID."
+	}
+	return upOut.ID, upOut.WebViewLink, resp.StatusCode, ""
 }
 
 func loadQueueTelemetryPG(ctx context.Context, a *runtime.App) map[string]any {
@@ -214,8 +639,38 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if dlRel := strings.TrimSpace(r.URL.Query().Get("download")); dlRel != "" {
+		backupRoot := resolveBackupDirGo(a)
+		absTarget, _, errMsg := resolveBackupRelativeFileGo(backupRoot, dlRel)
+		if errMsg != "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": errMsg})
+			return
+		}
+		f, err := os.Open(absTarget)
+		if err != nil {
+			runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Backup file unavailable."})
+			return
+		}
+		defer func() { _ = f.Close() }()
+		st, err := f.Stat()
+		if err != nil {
+			runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Backup file unavailable."})
+			return
+		}
+		safeName := strings.ReplaceAll(filepath.Base(absTarget), `"`, "")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeName))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, safeName, st.ModTime(), f)
+		return
+	}
+
 	databases := loadMultiDatabaseDiagnosticsPG(ctx, a)
 	queue := loadQueueTelemetryPG(ctx, a)
+	schedExt := loadBackupScheduleExtPG(ctx, a)
+	envClientID := strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_ID"))
+	envClientSecret := strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_SECRET"))
 
 	cfgOut := map[string]any{
 		"enabled":                   true,
@@ -226,9 +681,12 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		"googleServiceAccountEmail": "",
 		"hasPrivateKey":             false,
 		"hasOauthRefreshToken":      false,
-		"googleClientId":            "",
+		"googleClientId":            envClientID,
+		"hasClientSecret":           envClientSecret != "",
 		"retentionDays":             30,
 		"includeMainWebsiteDb":      true,
+		"intervalHours":             schedExt.IntervalHours,
+		"uploadOnUpdate":            schedExt.UploadOnUpdate,
 		"lastRunAt":                 nil,
 		"lastRunStatus":             nil,
 	}
@@ -238,7 +696,7 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		var (
 			enInt, hr, min, retDays, incMain int64
 			tz, folderID, svcEmail, pKey     string
-			refTok, clientID                 string
+			refTok, clientID, clientSecret   string
 			lastAt, lastStat                 *string
 		)
 		err := a.Pool.QueryRow(ctx, `
@@ -246,12 +704,12 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			       COALESCE(timezone, 'Asia/Kolkata'), COALESCE(google_drive_folder_id, ''),
 			       COALESCE(google_service_account_email, ''), COALESCE(google_private_key, ''),
 			       COALESCE(google_oauth_refresh_token, ''), COALESCE(google_client_id, ''),
-			       COALESCE(retention_days, 30), COALESCE(include_main_website_db, 1),
+			       COALESCE(google_client_secret, ''), COALESCE(retention_days, 30), COALESCE(include_main_website_db, 1),
 			       last_run_at, last_run_status
 			FROM billing_ops.backup_settings
 			WHERE id = 'default'
 			LIMIT 1
-		`).Scan(&enInt, &hr, &min, &tz, &folderID, &svcEmail, &pKey, &refTok, &clientID, &retDays, &incMain, &lastAt, &lastStat)
+		`).Scan(&enInt, &hr, &min, &tz, &folderID, &svcEmail, &pKey, &refTok, &clientID, &clientSecret, &retDays, &incMain, &lastAt, &lastStat)
 		if err == nil {
 			cfgOut["enabled"] = enInt == 1
 			cfgOut["midnightHourIst"] = hr
@@ -261,7 +719,8 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			cfgOut["googleServiceAccountEmail"] = svcEmail
 			cfgOut["hasPrivateKey"] = strings.TrimSpace(pKey) != ""
 			cfgOut["hasOauthRefreshToken"] = strings.TrimSpace(refTok) != ""
-			cfgOut["googleClientId"] = clientID
+			cfgOut["googleClientId"] = firstNonEmptyStr(clientID, envClientID)
+			cfgOut["hasClientSecret"] = strings.TrimSpace(firstNonEmptyStr(clientSecret, envClientSecret)) != ""
 			cfgOut["retentionDays"] = retDays
 			cfgOut["includeMainWebsiteDb"] = incMain == 1
 			cfgOut["lastRunAt"] = lastAt
@@ -273,7 +732,7 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			       total_bytes, local_folder_path, google_drive_file_id, google_drive_link, details_message
 			FROM billing_ops.backup_logs
 			ORDER BY started_at DESC
-			LIMIT 12
+			LIMIT 25
 		`)
 		if err == nil {
 			for lRows.Next() {
@@ -300,6 +759,8 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	localBackups := listLocalBackupsGo(a, backupLogs)
+
 	sockCount := 0
 	if a != nil && a.Hub != nil {
 		sockCount = a.Hub.ConnectedCount()
@@ -313,15 +774,18 @@ func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		"recentEvents":     []any{},
 		"backupConfig":     cfgOut,
 		"backupLogs":       backupLogs,
+		"localBackups":     localBackups,
 	})
 }
 
 func getGoogleDriveTokenGo(ctx context.Context, svcEmail, privKey, refreshTok, clientID, clientSecret string) string {
+	effClientID := firstNonEmptyStr(clientID, strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_ID")))
+	effClientSec := firstNonEmptyStr(clientSecret, strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_SECRET")))
 	httpClient := sharedHTTPClient(15 * time.Second)
-	if refreshTok != "" && clientID != "" && clientSecret != "" {
+	if refreshTok != "" && effClientID != "" && effClientSec != "" {
 		form := url.Values{
-			"client_id":     {clientID},
-			"client_secret": {clientSecret},
+			"client_id":     {effClientID},
+			"client_secret": {effClientSec},
 			"refresh_token": {refreshTok},
 			"grant_type":    {"refresh_token"},
 		}
@@ -429,52 +893,12 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 		archiveName = "ccwhatsapp_pg_backup_" + stamp + ".dump"
 		archivePath = filepath.Join(runFolder, archiveName)
 		archiveMimeType = "application/octet-stream"
-		cmdCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
-		var cmd *exec.Cmd
-		if parsedPG, err := url.Parse(pgURL); err == nil && parsedPG != nil {
-			pgHost := parsedPG.Hostname()
-			if pgHost == "" {
-				pgHost = "127.0.0.1"
-			}
-			pgPort := parsedPG.Port()
-			if pgPort == "" {
-				pgPort = "5432"
-			}
-			pgUser := "postgres"
-			if parsedPG.User != nil {
-				if u := parsedPG.User.Username(); u != "" {
-					pgUser = u
-				}
-			}
-			pgDB := strings.TrimPrefix(parsedPG.Path, "/")
-			if pgDB == "" {
-				pgDB = "postgres"
-			}
-			cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-h", pgHost, "-p", pgPort, "-U", pgUser, "-d", pgDB, "-f", archivePath)
-			cmdEnv := os.Environ()
-			if parsedPG.User != nil {
-				if pw, ok := parsedPG.User.Password(); ok && pw != "" {
-					cmdEnv = append(cmdEnv, "PGPASSWORD="+pw)
-				}
-			}
-			if sslMode := parsedPG.Query().Get("sslmode"); sslMode != "" {
-				cmdEnv = append(cmdEnv, "PGSSLMODE="+sslMode)
-			}
-			cmd.Env = cmdEnv
-		} else {
-			cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-d", pgURL, "-f", archivePath)
+		sz, errSummary := runPgDumpFileGo(ctx, pgURL, archivePath)
+		if sz > 0 && errSummary == "" {
+			usedPgDump = true
+			dbCount = 1
+			totalBytes += sz
 		}
-		var pgStderr bytes.Buffer
-		cmd.Stderr = &pgStderr
-		pgRunErr := cmd.Run()
-		if pgRunErr == nil {
-			if st, err := os.Stat(archivePath); err == nil && st.Size() > 0 {
-				usedPgDump = true
-				dbCount = 1
-				totalBytes += st.Size()
-			}
-		}
-		cancel()
 
 		if !usedPgDump {
 			diags := loadMultiDatabaseDiagnosticsPG(ctx, a)
@@ -494,13 +918,6 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 				_, _ = gzw.Write(diagBytes)
 				_ = gzw.Close()
 				_ = gzFile.Close()
-			}
-			errSummary := strings.TrimSpace(pgStderr.String())
-			if errSummary == "" && pgRunErr != nil {
-				errSummary = pgRunErr.Error()
-			}
-			if len(errSummary) > 180 {
-				errSummary = errSummary[:180]
 			}
 			completedAt := time.Now().UTC().Format(time.RFC3339Nano)
 			failMsg := fmt.Sprintf("PostgreSQL backup failed (%s). Diagnostics written locally only.", firstNonEmptyStr(errSummary, "pg_dump produced an empty archive"))
@@ -560,78 +977,17 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 	detailsMsg := fmt.Sprintf("Saved backup of %d PostgreSQL snapshot item(s) (%.1f KB) on server. Add Google Drive settings below to upload automatically every midnight.", dbCount, float64(totalBytes)/1024.0)
 
 	if tok := getGoogleDriveTokenGo(ctx, svcEmail, privKey, refTok, clientID, clientSec); tok != "" && archivePath != "" {
-		metaObj := map[string]any{
-			"name":     archiveName,
-			"mimeType": archiveMimeType,
-		}
-		if folderID != "" {
-			metaObj["parents"] = []string{folderID}
-		}
-		metaBytes, _ := json.Marshal(metaObj)
-
-		pr, pw := io.Pipe()
-		mw := multipart.NewWriter(pw)
-		boundary := mw.Boundary()
-		go func() {
-			metaHdr := make(textproto.MIMEHeader)
-			metaHdr.Set("Content-Type", "application/json; charset=UTF-8")
-			if part, err := mw.CreatePart(metaHdr); err == nil {
-				_, _ = part.Write(metaBytes)
-			} else {
-				_ = pw.CloseWithError(err)
-				return
+		upID, upLink, _, upErr := uploadFileToGoogleDriveGo(ctx, tok, folderID, archivePath, archiveName, archiveMimeType)
+		if upID != "" {
+			gdFileID = &upID
+			if upLink != "" {
+				gdLink = &upLink
 			}
-			binHdr := make(textproto.MIMEHeader)
-			binHdr.Set("Content-Type", archiveMimeType)
-			if part, err := mw.CreatePart(binHdr); err == nil {
-				if f, err := os.Open(archivePath); err == nil {
-					_, copyErr := io.Copy(part, f)
-					_ = f.Close()
-					if copyErr != nil {
-						_ = pw.CloseWithError(copyErr)
-						return
-					}
-				} else {
-					_ = pw.CloseWithError(err)
-					return
-				}
-			} else {
-				_ = pw.CloseWithError(err)
-				return
-			}
-			_ = pw.CloseWithError(mw.Close())
-		}()
-
-		reqCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
-		if req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", pr); err == nil {
-			req.Header.Set("Authorization", "Bearer "+tok)
-			req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
-			if resp, err := sharedHTTPClient(120 * time.Second).Do(req); err == nil {
-				rb, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-				_ = resp.Body.Close()
-				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-					var upOut struct {
-						ID          string `json:"id"`
-						WebViewLink string `json:"webViewLink"`
-					}
-					if json.Unmarshal(rb, &upOut) == nil && upOut.ID != "" {
-						gdFileID = &upOut.ID
-						if upOut.WebViewLink != "" {
-							gdLink = &upOut.WebViewLink
-						}
-						status = "UPLOADED_TO_GDRIVE"
-						detailsMsg = fmt.Sprintf("Uploaded %d backup archive(s) (%.1f KB) to Google Drive.", dbCount, float64(archiveBytes)/1024.0)
-					}
-				} else {
-					detailsMsg = fmt.Sprintf("Saved local backup, but Google Drive upload returned HTTP %d.", resp.StatusCode)
-				}
-			} else {
-				_ = pr.Close()
-			}
-		} else {
-			_ = pr.Close()
+			status = "UPLOADED_TO_GDRIVE"
+			detailsMsg = fmt.Sprintf("Uploaded %d backup archive(s) (%.1f KB) to Google Drive.", dbCount, float64(archiveBytes)/1024.0)
+		} else if upErr != "" {
+			detailsMsg = fmt.Sprintf("Saved local backup, but %s", upErr)
 		}
-		cancel()
 	}
 
 	cutoff := time.Now().Add(-time.Duration(retentionDays) * 24 * time.Hour)
@@ -702,7 +1058,288 @@ func HandleDevBackupsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
 		result := executeMultiDatabaseBackupPG(bgCtx, a, "MANUAL_DEV")
+		invalidateDevDiagCacheGo()
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": result["ok"], "result": result})
+		return
+	}
+
+	if action == "test_gdrive" {
+		var folderID, svcEmail, privKey, refTok, clientID, clientSec string
+		if a != nil && a.Pool != nil {
+			_ = a.Pool.QueryRow(ctx, `
+				SELECT COALESCE(google_drive_folder_id, ''), COALESCE(google_service_account_email, ''),
+				       COALESCE(google_private_key, ''), COALESCE(google_oauth_refresh_token, ''),
+				       COALESCE(google_client_id, ''), COALESCE(google_client_secret, '')
+				FROM billing_ops.backup_settings WHERE id = 'default' LIMIT 1
+			`).Scan(&folderID, &svcEmail, &privKey, &refTok, &clientID, &clientSec)
+		}
+		tok := getGoogleDriveTokenGo(ctx, svcEmail, privKey, refTok, clientID, clientSec)
+		if tok == "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": "No valid Google Drive token found. Connect your Google account or enter valid credentials and save first.",
+			})
+			return
+		}
+		httpClient := sharedHTTPClient(15 * time.Second)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)", nil)
+		if err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not build Google Drive check request."})
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "Could not reach Google Drive API."})
+			return
+		}
+		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
+				"ok":    false,
+				"error": fmt.Sprintf("Google Drive returned HTTP %d. Reconnect your Google account or verify credentials.", resp.StatusCode),
+			})
+			return
+		}
+		var aboutOut struct {
+			User struct {
+				EmailAddress string `json:"emailAddress"`
+				DisplayName  string `json:"displayName"`
+			} `json:"user"`
+		}
+		_ = json.Unmarshal(rb, &aboutOut)
+		folderName := ""
+		if strings.TrimSpace(folderID) != "" {
+			fReq, fErr := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.googleapis.com/drive/v3/files/"+url.PathEscape(strings.TrimSpace(folderID))+"?fields=id,name,mimeType", nil)
+			if fErr == nil {
+				fReq.Header.Set("Authorization", "Bearer "+tok)
+				if fResp, fErr2 := httpClient.Do(fReq); fErr2 == nil {
+					fb, _ := io.ReadAll(io.LimitReader(fResp.Body, 32*1024))
+					_ = fResp.Body.Close()
+					if fResp.StatusCode >= 200 && fResp.StatusCode < 300 {
+						var fo struct {
+							Name string `json:"name"`
+						}
+						if json.Unmarshal(fb, &fo) == nil {
+							folderName = fo.Name
+						}
+					} else {
+						runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+							"ok":             false,
+							"connectedEmail": aboutOut.User.EmailAddress,
+							"error":          fmt.Sprintf("Connected as %s, but Drive Folder ID could not be accessed (HTTP %d).", firstNonEmptyStr(aboutOut.User.EmailAddress, "Google Drive user"), fResp.StatusCode),
+						})
+						return
+					}
+				}
+			}
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":             true,
+			"connectedEmail": aboutOut.User.EmailAddress,
+			"displayName":    aboutOut.User.DisplayName,
+			"folderName":     folderName,
+		})
+		return
+	}
+
+	if action == "disconnect_gdrive" {
+		if a != nil && a.Pool != nil {
+			nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+			_, err := a.Pool.Exec(ctx, `
+				UPDATE billing_ops.backup_settings
+				SET google_oauth_refresh_token = '',
+				    google_private_key = '',
+				    google_service_account_email = '',
+				    updated_by = $1,
+				    updated_at = $2
+				WHERE id = 'default'
+			`, user.Name, nowISO)
+			if err != nil {
+				runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to disconnect Google Drive."})
+				return
+			}
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+
+	if action == "upload_to_gdrive" {
+		relPath := strings.TrimSpace(jdCleanStr(body["relativePath"], 400))
+		backupRoot := resolveBackupDirGo(a)
+		absTarget, cleanRel, errMsg := resolveBackupRelativeFileGo(backupRoot, relPath)
+		if errMsg != "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": errMsg})
+			return
+		}
+		var folderID, svcEmail, privKey, refTok, clientID, clientSec string
+		if a != nil && a.Pool != nil {
+			_ = a.Pool.QueryRow(ctx, `
+				SELECT COALESCE(google_drive_folder_id, ''), COALESCE(google_service_account_email, ''),
+				       COALESCE(google_private_key, ''), COALESCE(google_oauth_refresh_token, ''),
+				       COALESCE(google_client_id, ''), COALESCE(google_client_secret, '')
+				FROM billing_ops.backup_settings WHERE id = 'default' LIMIT 1
+			`).Scan(&folderID, &svcEmail, &privKey, &refTok, &clientID, &clientSec)
+		}
+		tok := getGoogleDriveTokenGo(ctx, svcEmail, privKey, refTok, clientID, clientSec)
+		if tok == "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Google Drive is not connected yet."})
+			return
+		}
+		mimeType := "application/octet-stream"
+		if strings.HasSuffix(strings.ToLower(absTarget), ".gz") {
+			mimeType = "application/gzip"
+		}
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
+		defer cancel()
+		fileID, webLink, _, upErr := uploadFileToGoogleDriveGo(bgCtx, tok, folderID, absTarget, filepath.Base(absTarget), mimeType)
+		if fileID == "" {
+			runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": firstNonEmptyStr(upErr, "Google Drive upload failed.")})
+			return
+		}
+		st, _ := os.Stat(absTarget)
+		var fileSize int64
+		if st != nil {
+			fileSize = st.Size()
+		}
+		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+		msg := fmt.Sprintf("Uploaded %s (%.1f KB) to Google Drive.", filepath.Base(absTarget), float64(fileSize)/1024.0)
+		if a != nil && a.Pool != nil {
+			var gdLinkPtr *string
+			if webLink != "" {
+				gdLinkPtr = &webLink
+			}
+			_, _ = a.Pool.Exec(ctx, `
+				INSERT INTO billing_ops.backup_logs (
+					id, started_at, completed_at, trigger_source, status, databases_count,
+					total_bytes, local_folder_path, google_drive_file_id, google_drive_link, details_message
+				) VALUES ($1, $2, $3, 'MANUAL_GDRIVE_UPLOAD', 'UPLOADED_TO_GDRIVE', 1, $4, $5, $6, $7, $8)
+			`, randomHexID("bkp_", 4), nowISO, nowISO, fileSize, filepath.Dir(absTarget), &fileID, gdLinkPtr, msg)
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":                true,
+			"relativePath":      cleanRel,
+			"googleDriveFileId": fileID,
+			"googleDriveLink":   webLink,
+			"detailsMessage":    msg,
+		})
+		return
+	}
+
+	if action == "delete_backup" {
+		relPath := strings.TrimSpace(jdCleanStr(body["relativePath"], 400))
+		backupRoot := resolveBackupDirGo(a)
+		absTarget, _, errMsg := resolveBackupRelativeFileGo(backupRoot, relPath)
+		if errMsg != "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": errMsg})
+			return
+		}
+		if err := os.Remove(absTarget); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not delete backup file."})
+			return
+		}
+		parentDir := filepath.Dir(absTarget)
+		if strings.HasPrefix(filepath.Base(parentDir), "snapshot_") {
+			if rem, rErr := os.ReadDir(parentDir); rErr == nil && len(rem) == 0 {
+				_ = os.Remove(parentDir)
+			}
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+
+	if action == "restore_backup" {
+		confirmPhrase := strings.TrimSpace(jdCleanStr(body["confirmPhrase"], 40))
+		if confirmPhrase != "RESTORE" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type RESTORE to confirm database restore."})
+			return
+		}
+		relPath := strings.TrimSpace(jdCleanStr(body["relativePath"], 400))
+		backupRoot := resolveBackupDirGo(a)
+		absTarget, cleanRel, errMsg := resolveBackupRelativeFileGo(backupRoot, relPath)
+		if errMsg != "" {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": errMsg})
+			return
+		}
+		if !strings.HasSuffix(strings.ToLower(absTarget), ".dump") {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Only PostgreSQL custom archive (.dump) backups can be restored automatically."})
+			return
+		}
+		pgURL := ""
+		if a != nil && a.Cfg != nil {
+			pgURL = strings.TrimSpace(a.Cfg.DatabaseURL)
+		}
+		if pgURL == "" || strings.Contains(strings.ToLower(pgURL), "pglite") || strings.Contains(strings.ToLower(pgURL), "simple_protocol") {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Automatic restore requires a live PostgreSQL DATABASE_URL."})
+			return
+		}
+
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Minute)
+		defer cancel()
+
+		_ = os.MkdirAll(backupRoot, 0o755)
+		startedAt := time.Now().UTC().Format(time.RFC3339Nano)
+		stamp := strings.NewReplacer(":", "-", ".", "-").Replace(startedAt)
+		safetyName := "pre-restore-pg-" + stamp + ".dump"
+		safetyPath := filepath.Join(backupRoot, safetyName)
+		safetyBytes, dumpErr := runPgDumpFileGo(bgCtx, pgURL, safetyPath)
+		if dumpErr != "" || safetyBytes <= 0 {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": fmt.Sprintf("Pre-restore safety backup failed (%s). Database was not modified.", firstNonEmptyStr(dumpErr, "empty dump")),
+			})
+			return
+		}
+
+		warns, restoreErr := runPgRestoreFileGo(bgCtx, pgURL, absTarget)
+		completedAt := time.Now().UTC().Format(time.RFC3339Nano)
+		invalidateDevDiagCacheGo()
+		invalidateOperationalReadCachesPG(a)
+		invalidateContactsCachePG(a)
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+		invalidateMarketingCachePG(a)
+		invalidateStaffCachePG(a)
+		invalidateTeamsCachePG(a)
+		invalidateConversationDrawerCachePG(a)
+
+		if restoreErr != "" {
+			failMsg := fmt.Sprintf("Restore from %s failed (%s). Safety snapshot saved at %s.", cleanRel, restoreErr, safetyName)
+			if a != nil && a.Pool != nil {
+				_, _ = a.Pool.Exec(bgCtx, `
+					INSERT INTO billing_ops.backup_logs (
+						id, started_at, completed_at, trigger_source, status, databases_count,
+						total_bytes, local_folder_path, google_drive_file_id, google_drive_link, details_message
+					) VALUES ($1, $2, $3, 'MANUAL_RESTORE', 'RESTORE_FAILED', 1, $4, $5, NULL, NULL, $6)
+				`, randomHexID("rst_", 4), startedAt, completedAt, safetyBytes, absTarget, failMsg)
+			}
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+				"ok":               false,
+				"error":            failMsg,
+				"safetyBackupPath": safetyName,
+			})
+			return
+		}
+
+		okMsg := fmt.Sprintf("Restored PostgreSQL database from %s by %s. Safety snapshot saved as %s.", filepath.Base(absTarget), user.Name, safetyName)
+		if warns != "" {
+			okMsg += " Notes: " + warns
+		}
+		if a != nil && a.Pool != nil {
+			_, _ = a.Pool.Exec(bgCtx, `
+				INSERT INTO billing_ops.backup_logs (
+					id, started_at, completed_at, trigger_source, status, databases_count,
+					total_bytes, local_folder_path, google_drive_file_id, google_drive_link, details_message
+				) VALUES ($1, $2, $3, 'MANUAL_RESTORE', 'RESTORED', 7, $4, $5, NULL, NULL, $6)
+			`, randomHexID("rst_", 4), startedAt, completedAt, safetyBytes, absTarget, okMsg)
+		}
+		runtime.WriteJSON(w, http.StatusOK, map[string]any{
+			"ok":               true,
+			"restoredFrom":     cleanRel,
+			"safetyBackupPath": safetyName,
+			"detailsMessage":   okMsg,
+		})
 		return
 	}
 
@@ -766,7 +1403,189 @@ func HandleDevBackupsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save backup configuration."})
 			return
 		}
+		ext := loadBackupScheduleExtPG(ctx, a)
+		if iv, hasIV := anyToFloat64(body["intervalHours"]); hasIV {
+			switch int(iv) {
+			case 0, 6, 12, 24, 168:
+				ext.IntervalHours = int(iv)
+			}
+		}
+		if b, hasUp := body["uploadOnUpdate"].(bool); hasUp {
+			ext.UploadOnUpdate = b
+		}
+		saveBackupScheduleExtPG(ctx, a, ext)
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func resolveGDriveOAuthHMACSecret(a *runtime.App) []byte {
+	sec := ""
+	if a != nil && a.Cfg != nil {
+		sec = firstNonEmptyStr(strings.TrimSpace(os.Getenv("SESSION_SECRET")), a.Cfg.MetaAppSecret, a.Cfg.DatabaseURL, "ccwhatsapp-gdrive-oauth")
+	} else {
+		sec = firstNonEmptyStr(strings.TrimSpace(os.Getenv("SESSION_SECRET")), "ccwhatsapp-gdrive-oauth")
+	}
+	return []byte(sec)
+}
+
+func signGDriveOAuthState(secret []byte, userID string, expUnix int64) string {
+	payload := userID + "|" + strconv.FormatInt(expUnix, 10)
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(payload))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	return base64.RawURLEncoding.EncodeToString([]byte(payload + "|" + sig))
+}
+
+func verifyGDriveOAuthState(secret []byte, rawState string, expectedUserID string) bool {
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(rawState))
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(string(decoded), "|")
+	if len(parts) != 3 {
+		return false
+	}
+	uid, expStr, sig := parts[0], parts[1], parts[2]
+	if uid == "" || uid != expectedUserID {
+		return false
+	}
+	expUnix, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil || time.Now().Unix() > expUnix {
+		return false
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(uid + "|" + expStr))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(sig), []byte(expectedSig))
+}
+
+func resolvePublicRequestOriginGo(a *runtime.App, r *http.Request) string {
+	if a != nil && a.Cfg != nil {
+		base := strings.TrimRight(strings.TrimSpace(a.Cfg.WebAppOrigin), "/")
+		if strings.HasPrefix(base, "http://") || strings.HasPrefix(base, "https://") {
+			return base
+		}
+	}
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if proto == "" {
+		if r.TLS != nil {
+			proto = "https"
+		} else {
+			proto = "http"
+		}
+	}
+	host := firstNonEmptyStr(strings.TrimSpace(r.Header.Get("X-Forwarded-Host")), strings.TrimSpace(r.Host), "127.0.0.1:3007")
+	return proto + "://" + host
+}
+
+func HandleDevBackupsGDriveOAuthGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user, ok := requireRole(a, w, r, "DEV role required for Google Drive connection.", "DEV")
+	if !ok {
+		return
+	}
+
+	var dbClientID, dbClientSecret string
+	if a != nil && a.Pool != nil {
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT COALESCE(google_client_id, ''), COALESCE(google_client_secret, '')
+			FROM billing_ops.backup_settings WHERE id = 'default' LIMIT 1
+		`).Scan(&dbClientID, &dbClientSecret)
+	}
+	clientID := firstNonEmptyStr(dbClientID, strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_ID")))
+	clientSecret := firstNonEmptyStr(dbClientSecret, strings.TrimSpace(os.Getenv("GOOGLE_DRIVE_CLIENT_SECRET")))
+	redirectURI := resolvePublicRequestOriginGo(a, r) + "/api/dev/backups/gdrive-oauth"
+	secret := resolveGDriveOAuthHMACSecret(a)
+
+	q := r.URL.Query()
+	if errParam := strings.TrimSpace(q.Get("error")); errParam != "" {
+		http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape(errParam), http.StatusTemporaryRedirect)
+		return
+	}
+
+	if code := strings.TrimSpace(q.Get("code")); code != "" {
+		state := strings.TrimSpace(q.Get("state"))
+		if !verifyGDriveOAuthState(secret, state, user.ID) {
+			http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Security state check failed. Please try connecting Google Drive again."), http.StatusTemporaryRedirect)
+			return
+		}
+		if clientID == "" || clientSecret == "" {
+			http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Google Client ID and Client Secret must be saved before connecting."), http.StatusTemporaryRedirect)
+			return
+		}
+
+		form := url.Values{
+			"code":          {code},
+			"client_id":     {clientID},
+			"client_secret": {clientSecret},
+			"redirect_uri":  {redirectURI},
+			"grant_type":    {"authorization_code"},
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://oauth2.googleapis.com/token", strings.NewReader(form.Encode()))
+		if err != nil {
+			http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Failed to prepare token exchange request."), http.StatusTemporaryRedirect)
+			return
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := sharedHTTPClient(15 * time.Second).Do(req)
+		if err != nil {
+			http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Network error while connecting to Google."), http.StatusTemporaryRedirect)
+			return
+		}
+		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		_ = resp.Body.Close()
+
+		var tokOut struct {
+			RefreshToken string `json:"refresh_token"`
+			AccessToken  string `json:"access_token"`
+			Error        string `json:"error"`
+			ErrorDesc    string `json:"error_description"`
+		}
+		_ = json.Unmarshal(rb, &tokOut)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 || tokOut.Error != "" {
+			errMsg := firstNonEmptyStr(tokOut.ErrorDesc, tokOut.Error, fmt.Sprintf("HTTP %d", resp.StatusCode))
+			http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Google rejected authorization: "+errMsg), http.StatusTemporaryRedirect)
+			return
+		}
+		if strings.TrimSpace(tokOut.RefreshToken) == "" {
+			http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Google did not return a refresh token. Revoke previous app access in your Google Account and connect again."), http.StatusTemporaryRedirect)
+			return
+		}
+
+		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+		if a != nil && a.Pool != nil {
+			_, dbErr := a.Pool.Exec(ctx, `
+				UPDATE billing_ops.backup_settings
+				SET google_oauth_refresh_token = $1,
+				    google_client_id = CASE WHEN COALESCE(google_client_id, '') = '' THEN $2 ELSE google_client_id END,
+				    google_client_secret = CASE WHEN COALESCE(google_client_secret, '') = '' THEN $3 ELSE google_client_secret END,
+				    updated_by = $4,
+				    updated_at = $5
+				WHERE id = 'default'
+			`, tokOut.RefreshToken, clientID, clientSecret, user.Name, nowISO)
+			if dbErr != nil {
+				http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Failed to save Google Drive token."), http.StatusTemporaryRedirect)
+				return
+			}
+		}
+		http.Redirect(w, r, "/dashboard/backups?gdrive=connected", http.StatusTemporaryRedirect)
+		return
+	}
+
+	if clientID == "" || clientSecret == "" {
+		http.Redirect(w, r, "/dashboard/backups?gdrive_error="+url.QueryEscape("Enter and save your Google Client ID and Client Secret first."), http.StatusTemporaryRedirect)
+		return
+	}
+	state := signGDriveOAuthState(secret, user.ID, time.Now().Add(15*time.Minute).Unix())
+	authParams := url.Values{
+		"client_id":     {clientID},
+		"redirect_uri":  {redirectURI},
+		"response_type": {"code"},
+		"scope":         {"https://www.googleapis.com/auth/drive.file"},
+		"access_type":   {"offline"},
+		"prompt":        {"consent"},
+		"state":         {state},
+	}
+	http.Redirect(w, r, "https://accounts.google.com/o/oauth2/v2/auth?"+authParams.Encode(), http.StatusTemporaryRedirect)
 }

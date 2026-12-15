@@ -603,7 +603,7 @@ export async function checkAndSendDueTaskReminders(): Promise<number> {
           const noteBody =
             task.autoSendToClient &&
             (task.scheduledMessageText.trim() || task.scheduledAttachment?.url)
-              ? `${tagTarget} Scheduled item is due now (*${task.title}*) but could not auto-send (24-hour window closed or delivery paused).${
+              ? `${tagTarget} Scheduled item is due now (*${task.title}*) but could not auto-send because the 24-hour freeform window closed or delivery is paused. Use an approved Utility template (such as \`cc_enquiry_followup_update\`) to reopen the conversation.${
                   task.scheduledMessageText.trim()
                     ? `\n\nDraft ready:\n\n${task.scheduledMessageText}`
                     : ""

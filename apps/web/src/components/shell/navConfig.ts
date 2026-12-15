@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Contact2,
   Cpu,
+  Database,
   FileCode,
   FileText,
   HardDrive,
@@ -245,6 +246,12 @@ export function buildNavSections(
           href: "/dashboard/dev",
           label: "Dev Profit & Ops",
           icon: HardDrive,
+          visible: isDev,
+        },
+        {
+          href: "/dashboard/backups",
+          label: "Database Backups",
+          icon: Database,
           visible: isDev,
         },
         {

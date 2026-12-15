@@ -34,14 +34,168 @@ var (
 	reAiNumberToken       = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
 	reAiRomanHindiMarkers = regexp.MustCompile(`(?i)\b(?:namaste|mujhe|chahiye|chahie|banwana|bataiye|batao|kitna|kitne|kitni|kimat|keemat|kya|bhej|bhejo|bhaiya|karna|karega|karenge|milega|milegi|aap|aapka|aapko|hamara|mein|hain|nahi|nahin|jayega|hoga|hogi|lagta|chalega|pata|pura|kyunki|kyun|woh|uske|abhi|bahut|sirf|bhi|toh|kuch|raha|rahi|diya|dega|denge|liye|wala|wali|wale|lekin|agar|yaha|waha|kaha|kaise|sakta|sakti|sakte|ji)\b`)
 	reAiRomanMarathiMark  = regexp.MustCompile(`(?i)\b(?:mala|pahije|aahe|tumhi|amhi|sanga|pathva|marathi|kimmat|mahiti|kiti|kasa|hava|have|krupaya|dhanyawad|tumche|amche)\b`)
-	reAiRomanTeluguMark   = regexp.MustCompile(`(?i)\b(?:kavali|entha|cheppandi|pampandi|telugu|meeru|nenu|unnaya|undha|namaskaram|dhara)\b`)
+	reAiRomanTeluguMark   = regexp.MustCompile(`(?i)\b(?:kavali|entha|cheppandi|pampandi|pampinchandi|telugu|meeru|nenu|memu|unnaya|undha|undi|unnaru|unnam|namaskaram|dhara|eroju|iroju|e rju|repu|repa|pampista|pampistha|pampistunna|pampincha|chesta|chestha|chestunna|cheyandi|chesa|chesanu|ledhu|ledu|ante|aypothe|ayipothe|ayindi|ayyindi|avtundi|avthundi|garu|andi|miku|meeku|naku|naaku|vachindi|vastundi|vasthundi|ivvandi|chudandi|koncham|ippudu|tarvata|ninna|monna|enti|emiti|ela|eppudu|ekkada|enduku|mari|inka|kuda|aithe|ayithe|sare|cheppu|matladali|matladandi|teliyadu|dhanyavadalu)\b`)
 	reAiRomanTamilMark    = regexp.MustCompile(`(?i)\b(?:venum|evlo|evvalavu|sollunga|anuppunga|tamil|neenga|irukka|vanakkam|vilai)\b`)
 	reAiRomanKannadaMark  = regexp.MustCompile(`(?i)\b(?:beku|eshtu|heli|kalisi|kannada|neevu|ide|illa|bele|namaskara)\b`)
 	reAiRomanMalayalamMrk = regexp.MustCompile(`(?i)\b(?:venam|ethra|parayu|ayakkamo|malayalam|ningal|undo|vila|namaskaram)\b`)
 	reAiRomanGujaratiMark = regexp.MustCompile(`(?i)\b(?:joie|ketla|moklo|gujarati|tame|chhe|nathi|bhav|kem)\b`)
 	reAiRomanBengaliMark  = regexp.MustCompile(`(?i)\b(?:lagbe|koto|bolun|pathan|bangla|bengali|apni|ache|daam|nomoshkar)\b`)
+	reAiRomanEuroMark     = regexp.MustCompile(`(?i)\b(?:hola|gracias|quiero|precio|cuanto|buenos|buenas|necesito|bonjour|merci|beaucoup|voudrais|devis|combien|danke|bitte|ich|brauche|preis|obrigado|obrigada|preciso|ciao|grazie|prezzo|terima|kasih|harga|berapa)\b`)
+	reAiAlphaWord         = regexp.MustCompile(`[a-z]{2,}`)
+	reAiEmailToken        = regexp.MustCompile(`\b[\w.+-]+@[\w-]+\.[\w.-]+\b`)
+	reAiMentionToken      = regexp.MustCompile(`@[a-zA-Z0-9_.-]+`)
 	reAiCleanSpaces       = regexp.MustCompile(`\s+`)
 )
+
+var strongSingleForeignLangGo = map[string]struct {
+	code string
+	name string
+}{
+	"eroju":        {"te", "Telugu"},
+	"iroju":        {"te", "Telugu"},
+	"aypothe":      {"te", "Telugu"},
+	"ayipothe":     {"te", "Telugu"},
+	"pampista":     {"te", "Telugu"},
+	"pampistha":    {"te", "Telugu"},
+	"pampistunna":  {"te", "Telugu"},
+	"pampinchandi": {"te", "Telugu"},
+	"pampandi":     {"te", "Telugu"},
+	"chesta":       {"te", "Telugu"},
+	"chestha":      {"te", "Telugu"},
+	"chestunna":    {"te", "Telugu"},
+	"cheyandi":     {"te", "Telugu"},
+	"ledhu":        {"te", "Telugu"},
+	"repu":         {"te", "Telugu"},
+	"repa":         {"te", "Telugu"},
+	"kavali":       {"te", "Telugu"},
+	"cheppandi":    {"te", "Telugu"},
+	"dhanyavadalu": {"te", "Telugu"},
+	"namaskaram":   {"te", "Telugu"},
+	"chudandi":     {"te", "Telugu"},
+	"ivvandi":      {"te", "Telugu"},
+	"avtundi":      {"te", "Telugu"},
+	"avthundi":     {"te", "Telugu"},
+	"chahiye":      {"hi", "Hindi"},
+	"chahie":       {"hi", "Hindi"},
+	"namaste":      {"hi", "Hindi"},
+	"dhanyawad":    {"hi", "Hindi"},
+	"shukriya":     {"hi", "Hindi"},
+	"bataiye":      {"hi", "Hindi"},
+	"bhejo":        {"hi", "Hindi"},
+	"bhejenge":     {"hi", "Hindi"},
+	"bhaiya":       {"hi", "Hindi"},
+	"mujhe":        {"hi", "Hindi"},
+	"banwana":      {"hi", "Hindi"},
+	"venum":        {"ta", "Tamil"},
+	"sollunga":     {"ta", "Tamil"},
+	"anuppunga":    {"ta", "Tamil"},
+	"vanakkam":     {"ta", "Tamil"},
+	"evvalavu":     {"ta", "Tamil"},
+	"eshtu":        {"kn", "Kannada"},
+	"namaskara":    {"kn", "Kannada"},
+	"pahije":       {"mr", "Marathi"},
+	"pathva":       {"mr", "Marathi"},
+	"tumhi":        {"mr", "Marathi"},
+	"ketla":        {"gu", "Gujarati"},
+	"moklo":        {"gu", "Gujarati"},
+	"gracias":      {"es", "Spanish"},
+	"bonjour":      {"fr", "French"},
+	"merci":        {"fr", "French"},
+	"obrigado":     {"pt", "Portuguese"},
+	"obrigada":     {"pt", "Portuguese"},
+	"danke":        {"de", "German"},
+}
+
+var commonEnglishWordsGo = map[string]bool{
+	"the": true, "be": true, "to": true, "of": true, "and": true, "a": true, "in": true, "that": true, "have": true,
+	"it": true, "for": true, "not": true, "on": true, "with": true, "he": true, "as": true, "you": true, "do": true, "at": true,
+	"this": true, "but": true, "his": true, "by": true, "from": true, "they": true, "we": true, "say": true, "her": true, "she": true,
+	"or": true, "an": true, "will": true, "my": true, "one": true, "all": true, "would": true, "there": true, "their": true,
+	"what": true, "so": true, "up": true, "out": true, "if": true, "about": true, "who": true, "get": true, "which": true, "go": true,
+	"me": true, "when": true, "make": true, "can": true, "like": true, "time": true, "no": true, "just": true, "him": true,
+	"know": true, "take": true, "people": true, "into": true, "year": true, "your": true, "good": true, "some": true, "could": true,
+	"them": true, "see": true, "other": true, "than": true, "then": true, "now": true, "look": true, "only": true, "come": true,
+	"its": true, "over": true, "think": true, "also": true, "back": true, "after": true, "use": true, "two": true, "how": true,
+	"our": true, "work": true, "first": true, "well": true, "way": true, "even": true, "new": true, "want": true, "because": true,
+	"any": true, "these": true, "give": true, "day": true, "most": true, "us": true, "is": true, "are": true, "was": true,
+	"were": true, "been": true, "being": true, "has": true, "had": true, "did": true, "does": true, "done": true, "am": true,
+	"may": true, "might": true, "must": true, "shall": true, "should": true, "very": true, "much": true, "more": true, "many": true,
+	"such": true, "here": true, "where": true, "why": true, "each": true, "every": true, "both": true, "few": true, "same": true,
+	"own": true, "still": true, "too": true, "yes": true, "ok": true, "okay": true, "hi": true, "hello": true, "hey": true,
+	"sir": true, "mam": true, "madam": true, "team": true, "dear": true, "please": true, "pls": true, "plz": true, "thanks": true,
+	"thank": true, "welcome": true, "sorry": true, "regards": true, "today": true, "tomorrow": true, "yesterday": true,
+	"morning": true, "afternoon": true, "evening": true, "night": true, "soon": true, "later": true, "right": true, "away": true,
+	"help": true, "need": true, "needs": true, "needed": true, "share": true, "shared": true, "sharing": true, "send": true,
+	"sent": true, "sending": true, "check": true, "checked": true, "checking": true, "confirm": true, "confirmed": true,
+	"confirmation": true, "order": true, "orders": true, "ordered": true, "quote": true, "quotation": true, "quoted": true,
+	"price": true, "prices": true, "pricing": true, "cost": true, "rate": true, "rates": true, "amount": true, "total": true,
+	"gst": true, "tax": true, "bill": true, "invoice": true, "payment": true, "paid": true, "pay": true, "pending": true,
+	"due": true, "advance": true, "balance": true, "shipping": true, "ship": true, "shipped": true, "dispatch": true,
+	"dispatched": true, "delivery": true, "deliver": true, "delivered": true, "tracking": true, "track": true, "courier": true,
+	"package": true, "box": true, "crate": true, "packing": true, "packed": true, "size": true, "sizes": true, "dimension": true,
+	"dimensions": true, "height": true, "width": true, "length": true, "depth": true, "thickness": true, "mm": true, "cm": true,
+	"inch": true, "inches": true, "feet": true, "ft": true, "clear": true, "frosted": true, "black": true, "white": true,
+	"gold": true, "silver": true, "led": true, "light": true, "acrylic": true, "sheet": true, "sheets": true, "podium": true,
+	"podiums": true, "stand": true, "stands": true, "award": true, "awards": true, "trophy": true, "trophies": true,
+	"memento": true, "mementos": true, "plaque": true, "plaques": true, "sign": true, "signage": true, "display": true,
+	"frame": true, "frames": true, "logo": true, "design": true, "designs": true, "sample": true, "samples": true, "photo": true,
+	"photos": true, "image": true, "images": true, "video": true, "videos": true, "pdf": true, "file": true, "files": true,
+	"document": true, "documents": true, "catalog": true, "catalogue": true, "link": true, "links": true, "website": true,
+	"url": true, "number": true, "phone": true, "call": true, "calling": true, "called": true, "whatsapp": true, "message": true,
+	"messages": true, "reply": true, "replied": true, "wait": true, "waiting": true, "ready": true, "stock": true,
+	"available": true, "custom": true, "customized": true, "print": true, "printed": true, "printing": true, "uv": true,
+	"laser": true, "cut": true, "cutting": true, "engrave": true, "engraved": true, "engraving": true, "polish": true,
+	"polishing": true, "machine": true, "machines": true, "diamond": true, "tool": true, "tools": true, "bender": true,
+	"quality": true, "best": true, "great": true, "nice": true, "fine": true, "sure": true, "noted": true, "update": true,
+	"updated": true, "status": true, "details": true, "detail": true, "info": true, "information": true, "address": true,
+	"pincode": true, "city": true, "state": true, "hyderabad": true, "india": true, "mumbai": true, "delhi": true,
+	"bangalore": true, "chennai": true, "kolkata": true, "pune": true, "classic": true, "concepts": true, "edge": true,
+	"product": true, "products": true, "model": true, "models": true, "item": true, "items": true, "piece": true,
+	"pieces": true, "pcs": true, "qty": true, "quantity": true, "bulk": true, "discount": true, "minimum": true, "moq": true,
+	"days": true, "hours": true, "week": true, "month": true, "within": true, "before": true, "until": true, "around": true,
+	"approx": true, "maximum": true, "final": true, "exact": true, "yet": true, "already": true, "once": true, "again": true,
+	"forward": true, "further": true, "regarding": true, "question": true, "query": true, "enquiry": true, "inquiry": true,
+	"request": true, "requested": true, "looking": true, "buy": true, "purchase": true, "buying": true, "let": true,
+	"keep": true, "hold": true, "made": true, "making": true, "manufacture": true, "manufacturer": true, "factory": true,
+	"direct": true, "workshop": true, "office": true, "sales": true, "support": true, "customer": true, "client": true,
+	"partner": true, "company": true, "business": true, "name": true, "mail": true, "email": true, "receipt": true, "slip": true,
+	"screenshot": true, "attach": true, "attached": true, "attachment": true, "voice": true, "note": true, "audio": true,
+	"read": true, "seen": true, "open": true, "closed": true, "window": true, "template": true, "approved": true,
+	"trying": true, "try": true, "issue": true, "problem": true, "error": true, "failed": true, "working": true, "works": true,
+	"possible": true, "impossible": true, "different": true, "similar": true, "small": true, "medium": true, "large": true,
+	"big": true, "tall": true, "short": true, "wide": true, "heavy": true, "weight": true, "kg": true, "kgs": true,
+	"gram": true, "grams": true, "pack": true, "set": true, "unit": true, "units": true, "per": true, "via": true,
+	"through": true, "between": true, "under": true, "above": true, "below": true, "next": true, "previous": true, "last": true,
+	"current": true, "recent": true, "early": true, "late": true, "fast": true, "quick": true, "quickly": true, "urgently": true,
+	"urgent": true, "immediately": true, "asap": true, "find": true, "found": true, "given": true, "taken": true,
+	"getting": true, "coming": true, "going": true, "having": true, "telling": true, "asked": true, "asking": true, "told": true,
+	"tell": true, "saying": true, "said": true, "talk": true, "talked": true, "talking": true, "spoke": true, "speak": true,
+	"speaking": true, "meet": true, "meeting": true, "visit": true, "visiting": true, "pick": true, "pickup": true, "drop": true,
+	"dropped": true, "collect": true, "collected": true, "receive": true, "received": true, "receiving": true, "start": true,
+	"started": true, "starting": true, "finish": true, "finished": true, "finishing": true, "complete": true, "completed": true,
+	"completing": true, "process": true, "processing": true, "production": true, "craft": true, "crafted": true, "approve": true,
+	"approval": true, "cancel": true, "cancelled": true, "change": true, "changed": true, "modify": true, "modified": true,
+	"fix": true, "fixed": true, "resolve": true, "resolved": true, "solve": true, "solved": true, "connect": true,
+	"connected": true, "connecting": true,
+}
+
+func isCommonEnglishWordGo(word string) bool {
+	if word == "" {
+		return false
+	}
+	if commonEnglishWordsGo[word] {
+		return true
+	}
+	for _, suf := range []string{"ing", "ed", "es", "ly", "tion", "ment", "ness", "able", "ful", "less", "er", "est", "s"} {
+		if len(word) > len(suf)+2 && strings.HasSuffix(word, suf) {
+			stem := word[:len(word)-len(suf)]
+			if commonEnglishWordsGo[stem] || commonEnglishWordsGo[stem+"e"] {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func tokenizeDevanagariWordsGo(text string) map[string]bool {
 	tokens := map[string]bool{}
@@ -103,7 +257,7 @@ func detectLangHintGo(raw string) convLangHint {
 	if text == "" {
 		return convLangHint{LanguageCode: "en", LanguageName: "English", Script: "ENGLISH"}
 	}
-	var devanagari, telugu, tamil, kannada, malayalam, gujarati, bengali, odia, gurmukhi, arabic, sinhala, cyrillic, hangul, kana, cjk, thai int
+	var devanagari, telugu, tamil, kannada, malayalam, gujarati, bengali, odia, gurmukhi, arabic, sinhala, cyrillic, hangul, kana, cjk, thai, greek, hebrew, latinExt int
 	for _, r := range text {
 		switch {
 		case r >= 0x0900 && r <= 0x097F:
@@ -138,6 +292,12 @@ func detectLangHintGo(raw string) convLangHint {
 			cjk++
 		case r >= 0x0E00 && r <= 0x0E7F:
 			thai++
+		case r >= 0x0370 && r <= 0x03FF:
+			greek++
+		case r >= 0x0590 && r <= 0x05FF:
+			hebrew++
+		case (r >= 0x00C0 && r <= 0x00D6) || (r >= 0x00D8 && r <= 0x00F6) || (r >= 0x00F8 && r <= 0x024F) || (r >= 0x1E00 && r <= 0x1EFF):
+			latinExt++
 		}
 	}
 	bestName, bestCode, bestCount := "", "", 0
@@ -162,6 +322,9 @@ func detectLangHintGo(raw string) convLangHint {
 		{kana, "ja", "Japanese"},
 		{cjk, "zh", "Chinese"},
 		{thai, "th", "Thai"},
+		{greek, "el", "Greek"},
+		{hebrew, "he", "Hebrew"},
+		{latinExt, "und", "Non-English"},
 	}
 	for _, ch := range checks {
 		if ch.cnt > bestCount {
@@ -198,11 +361,30 @@ func detectLangHintGo(raw string) convLangHint {
 		{reAiRomanGujaratiMark, "gu", "Gujarati"},
 		{reAiRomanBengaliMark, "bn", "Bengali"},
 		{reAiRomanHindiMarkers, "hi", "Hindi (Hinglish)"},
+		{reAiRomanEuroMark, "und", "Non-English"},
 	}
 	for _, rc := range romanChecks {
 		if matches := rc.re.FindAllString(text, -1); len(matches) >= 2 {
 			return convLangHint{IsNonEnglish: true, LanguageCode: rc.code, LanguageName: rc.name, Script: "ROMANIZED"}
 		}
+	}
+	scrubbed := strings.ToLower(reAiMentionToken.ReplaceAllString(reAiEmailToken.ReplaceAllString(reAiURLToken.ReplaceAllString(text, " "), " "), " "))
+	alphaWords := reAiAlphaWord.FindAllString(scrubbed, -1)
+	for _, tok := range alphaWords {
+		if hit, ok := strongSingleForeignLangGo[tok]; ok {
+			return convLangHint{IsNonEnglish: true, LanguageCode: hit.code, LanguageName: hit.name, Script: "ROMANIZED"}
+		}
+	}
+	totalAlphaChars := 0
+	englishHits := 0
+	for _, w := range alphaWords {
+		totalAlphaChars += len(w)
+		if isCommonEnglishWordGo(w) {
+			englishHits++
+		}
+	}
+	if len(alphaWords) >= 3 && totalAlphaChars >= 12 && float64(englishHits)/float64(len(alphaWords)) <= 0.45 {
+		return convLangHint{IsNonEnglish: true, LanguageCode: "und", LanguageName: "Non-English", Script: "ROMANIZED"}
 	}
 	return convLangHint{IsNonEnglish: false, LanguageCode: "en", LanguageName: "English", Script: "ENGLISH"}
 }
@@ -223,10 +405,10 @@ func isGenuineEnglishCandidateGo(sourceText, englishText string) bool {
 			return false
 		}
 	}
-	if len(reAiRomanHindiMarkers.FindAllString(en, -1)) >= 2 ||
-		len(reAiRomanMarathiMark.FindAllString(en, -1)) >= 2 ||
-		len(reAiRomanTeluguMark.FindAllString(en, -1)) >= 2 ||
-		len(reAiRomanTamilMark.FindAllString(en, -1)) >= 2 {
+	if !isGenuineEnglishCandidateGo("probe", en) {
+		return false
+	}
+	if detectLangHintGo(en).IsNonEnglish {
 		return false
 	}
 	if strings.EqualFold(strings.TrimSpace(sourceText), en) {
@@ -598,7 +780,7 @@ func handleConvTranslateMessagesPG(ctx context.Context, a *runtime.App, w http.R
 			SELECT id, COALESCE(body, ''), direction, metadata_json
 			FROM conversations.messages
 			WHERE conversation_id = $1
-			  AND direction IN ('INBOUND', 'INTERNAL')
+			  AND direction IN ('INBOUND', 'OUTBOUND', 'INTERNAL')
 			  AND sender_name != 'ACRIO'
 			ORDER BY created_at DESC
 			LIMIT 12

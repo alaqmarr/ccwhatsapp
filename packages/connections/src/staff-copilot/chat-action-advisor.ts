@@ -57,10 +57,68 @@ const DEFERRED_FOLLOWUP_RE =
   /\b(will check|get back|will revert|revert back|tomorrow|next week|2 days|two days|few days|discuss with|let you know|call later|confirm later|follow\s*up|check with (?:my|our) (?:team|boss|manager|sir|partner)|send quotation later|share quote later)\b/i;
 
 const QUOTE_OR_SAMPLE_RE =
-  /\b(quotation|quote sent|proforma|pi sent|estimate sent|bulk order|bulk pricing|sample)\b/i;
+  /\b(quotation|quote sent|proforma|pi sent|estimate sent|bulk order|bulk pricing|sample|design|logo)\b/i;
 
 const STAFF_QUERY_SIGNAL_RE =
-  /\b(price|rate|cost|quote|quotation|discount|Bulk|gst|delivery|dispatch|tracking|order id|size|dimension|custom|thick|mm|urgent|invoice|payment|sample|confirm|when will)\b/i;
+  /\b(price|rate|cost|quote|quotation|discount|bulk|gst|delivery|dispatch|tracking|order id|size|dimension|custom|thick|mm|urgent|invoice|payment|sample|confirm|when will)\b/i;
+
+function detectConversationLanguageSummary(
+  entries: AcrioChatTranscriptEntry[]
+): { code: string; label: string } {
+  const nonNotes = entries.filter((m) => !m.isNote).slice(-10);
+  const combined = nonNotes
+    .map((m) => `${m.body || ""} ${m.voiceTranscript || ""}`)
+    .join(" ")
+    .trim();
+  if (!combined) return { code: "en", label: "English" };
+
+  if (/[\u0C00-\u0C7F]/.test(combined)) return { code: "te", label: "Telugu (native Telugu script)" };
+  if (/[\u0900-\u097F]/.test(combined)) return { code: "hi", label: "Hindi/Marathi (Devanagari script)" };
+  if (/[\u0B80-\u0BFF]/.test(combined)) return { code: "ta", label: "Tamil (native Tamil script)" };
+  if (/[\u0C80-\u0CFF]/.test(combined)) return { code: "kn", label: "Kannada (native Kannada script)" };
+  if (/[\u0D00-\u0D7F]/.test(combined)) return { code: "ml", label: "Malayalam (native Malayalam script)" };
+  if (/[\u0A80-\u0AFF]/.test(combined)) return { code: "gu", label: "Gujarati (native Gujarati script)" };
+  if (/[\u0980-\u09FF]/.test(combined)) return { code: "bn", label: "Bengali (native Bengali script)" };
+  if (/[\u0600-\u06FF]/.test(combined)) return { code: "ar", label: "Arabic/Urdu (native script)" };
+
+  if (/\b(?:eroju|iroju|repu|repa|pampista|pampistha|chesta|chestha|ledhu|ledu|aypothe|ayipothe|kavali|cheppandi|pampandi|meeru|nenu|miku|naku|ivvandi|chudandi|sare)\b/i.test(combined)) {
+    return { code: "te-rom", label: "Romanized Telugu (Tenglish)" };
+  }
+  if (/\b(?:namaste|mujhe|chahiye|bataiye|bhejo|kitna|karenge|milega|aapka|nahi|karna|karega|dhanyawad|shukriya)\b/i.test(combined)) {
+    return { code: "hi-rom", label: "Hindi (Hinglish in Latin letters)" };
+  }
+  if (/\b(?:venum|sollunga|anuppunga|vanakkam|evlo|neenga)\b/i.test(combined)) {
+    return { code: "ta-rom", label: "Romanized Tamil (Tanglish)" };
+  }
+  if (/\b(?:beku|eshtu|heli|kalisi|neevu|namaskara)\b/i.test(combined)) {
+    return { code: "kn-rom", label: "Romanized Kannada (Kanglish)" };
+  }
+  if (/\b(?:pahije|tumhi|pathva|kasa|aahe)\b/i.test(combined)) {
+    return { code: "mr-rom", label: "Romanized Marathi" };
+  }
+  return { code: "en", label: "Same language used in recent messages (English or client's language)" };
+}
+
+function formatIstForPrompt(rawIso?: string | null): string {
+  if (!rawIso) return "Unknown / expired";
+  const ms = Date.parse(rawIso);
+  if (!Number.isFinite(ms)) return "Unknown / expired";
+  try {
+    return (
+      new Date(ms).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }) + " IST"
+    );
+  } catch {
+    return rawIso;
+  }
+}
 
 function parseTimestampMs(raw?: string): number | null {
   if (!raw) return null;
@@ -345,6 +403,8 @@ export async function analyzeChatBeforeAcrioAction(params: {
   plannedMessageText?: string;
   taskCreatedAt?: string;
   acrioDraftReply?: string;
+  windowExpiresAt?: string | null;
+  nowIso?: string;
   skipAi?: boolean;
 }): Promise<AcrioChatActionResult> {
   const deterministic = runDeterministicAdvisor(params);
@@ -397,12 +457,20 @@ export async function analyzeChatBeforeAcrioAction(params: {
     return deterministic;
   }
 
+  const detectedLang = detectConversationLanguageSummary(params.chatMessages);
+  const nowIstText = formatIstForPrompt(params.nowIso || new Date().toISOString());
+  const windowIstText = formatIstForPrompt(params.windowExpiresAt);
+
   const systemPrompt = `You are ACRIO's smart coordinator for Classic Concepts (acrylic display stands & trophies).
 Read the full WhatsApp chat (including staff notes and voice transcripts) before ACRIO acts.
 
 RULES:
-- Use simple everyday layman English so any staff member or customer understands right away.
+- Use simple everyday layman wording so any staff member or customer understands right away.
 - Zero em-dashes, zero spaced en-dashes, zero double-hyphens, zero AI buzzwords (no bespoke, elevate, delve, meticulous, seamless, utilize, robust).
+- Staff internal fields ("title", "reason", "staffPingSummary", "skipReason") MUST be in clear everyday English.
+- CRITICAL CUSTOMER LANGUAGE RULE: "followUp.draftMessage" MUST be written in the EXACT SAME language and script used by the staff and customer in the recent chat (for example: Romanized Telugu/Tenglish if staff/customer are chatting in Tenglish, Hinglish if in Hinglish, Telugu script if in Telugu script, English only when they chat in English). Never translate a Tenglish/Hinglish/regional conversation into formal English for "draftMessage".
+- CRITICAL WINDOW & TIMING RULE: Check "WhatsApp 24h Freeform Window Expires At (IST)". Pick "offsetHours" between 2 and 20 so a scheduled follow-up sends BEFORE the 24-hour window closes (or at least 2 hours before expiry). Never put time-sensitive words like "tomorrow" or "today" inside "followUp.draftMessage" because the message sends later.
+- CRITICAL ACKNOWLEDGEMENT RULE: For "UNSEEN_REMINDER_AND_FOLLOWUP", if the customer's trailing message after a staff reply is just a brief closing acknowledgement ("Ok", "Thanks", "Sare", emoji) and they are NOT waiting for an immediate answer, return "decision": "NO_ACTION". Only use "PING_ASSIGNED_STAFF" if the customer actually asked something unanswered or awaits action.
 - Return ONLY a valid JSON object matching this exact schema:
 {
   "decision": "SEND_AS_PLANNED" | "PING_ASSIGNED_STAFF" | "SKIP_ALREADY_HANDLED" | "NO_ACTION",
@@ -410,10 +478,10 @@ RULES:
   "skipReason": "1 short plain-English reason if decision is SKIP_ALREADY_HANDLED (otherwise empty)",
   "followUp": {
     "needed": boolean,
-    "title": "Short task title under 60 chars",
-    "reason": "1 short line why follow-up is needed",
-    "offsetHours": number (between 4 and 72; use 24 for tomorrow, 48 for 2 days, 72 for next week),
-    "draftMessage": "Short warm plain-English WhatsApp follow-up message under 260 chars (empty if needed is false)"
+    "title": "Short English task title under 60 chars",
+    "reason": "1 short English line why follow-up is needed",
+    "offsetHours": number (between 2 and 72; pick <= 20 when 24h window is open so it sends before window closes),
+    "draftMessage": "Short warm follow-up message under 260 chars in the conversation's active language/script (empty if needed is false)"
   }
 }
 
@@ -422,17 +490,21 @@ Mode guidance:
   - If customer sent a new unanswered query after task creation -> decision = "PING_ASSIGNED_STAFF" so staff answers first (do not send stale message).
   - If staff already answered or issue is clearly closed -> decision = "SKIP_ALREADY_HANDLED".
   - Otherwise -> decision = "SEND_AS_PLANNED". Keep followUp.needed = false.
-- UNSEEN_REMINDER_AND_FOLLOWUP: A customer message went unseen 1h+ inside working hours.
-  - Set decision = "PING_ASSIGNED_STAFF" and write a clear staffPingSummary of what the client is waiting for.
-  - Only set followUp.needed = true if hasPendingTask is false AND the chat shows a future follow-up is also needed (e.g. client asked to revert later or quote awaits confirmation).
+- UNSEEN_REMINDER_AND_FOLLOWUP: Check whether a customer message went unanswered 1h+ inside working hours.
+  - If client only sent a closing ack ("Ok", "Thanks", "Sare") after staff replied -> decision = "NO_ACTION".
+  - Otherwise -> decision = "PING_ASSIGNED_STAFF" and write a clear staffPingSummary.
+  - Only set followUp.needed = true if hasPendingTask is false AND the chat promises a future step/design/quote/revert. Write draftMessage in the chat's active language and schedule within the 24h window when open.
 - ACRIO_PRE_SEND_EVAL: ACRIO is about to send a reply in chat.
-  - Set followUp.needed = true ONLY if hasPendingTask is false AND a quotation/catalogue follow-up or "will check/revert later" follow-up would prevent staff from forgetting this client.
+  - Set followUp.needed = true ONLY if hasPendingTask is false AND a quotation/catalogue/sample follow-up would prevent forgetting this client, matching the chat's active language and 24h window.
   - Set decision = "PING_ASSIGNED_STAFF" ONLY if a human staff member is assigned or clearly needed for an open question.`;
 
   const userPrompt = `Mode: ${params.mode}
 Customer: ${params.customerName || "Customer"} (${params.customerPhone})
 Conversation Status: ${params.conversationStatus}
 Assigned Staff: ${params.assignedStaffName || "Unassigned / ACRIO"}
+Current Time (IST): ${nowIstText}
+WhatsApp 24h Freeform Window Expires At (IST): ${windowIstText}
+Active Chat Language: ${detectedLang.label}
 Already Has Pending Follow-Up Task: ${params.hasPendingTask ? "YES (must set followUp.needed = false)" : "NO"}
 ${params.taskCreatedAt ? `Scheduled Task Created At: ${params.taskCreatedAt}\n` : ""}${
     params.plannedMessageText
@@ -487,7 +559,7 @@ ${transcript}`;
     const followNeeded = allowFollowUp && draftMsg.length >= 8;
     const offsetRaw = Number(rawFollow.offsetHours ?? 24);
     const offsetHours = Number.isFinite(offsetRaw)
-      ? Math.max(4, Math.min(72, Math.round(offsetRaw)))
+      ? Math.max(2, Math.min(72, Math.round(offsetRaw)))
       : 24;
 
     const staffPingSummary =

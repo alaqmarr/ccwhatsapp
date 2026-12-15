@@ -23,12 +23,14 @@ import {
   fetchFailedMessagesData,
 } from "@/lib/dashboard-queries";
 import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import { dispatchBulkRetryJobStart } from "@/components/BulkRetryJobTray";
 import {
   getClientSearchParams,
   syncUrlParams,
   usePopstateSync,
 } from "@/lib/url-state";
 import type {
+  BulkRetryJob,
   BulkRetryResponse,
   FailedMessageItem,
   FailedMessagesResponse,
@@ -371,7 +373,7 @@ export function FailedMessagesClient({
 
   const handleBulkRetry = useCallback(
     async (targetIds: string[], asDocumentForMediaErrors: boolean) => {
-      const cleanIds = targetIds.slice(0, 50);
+      const cleanIds = targetIds.slice(0, 100);
       if (cleanIds.length === 0) return;
       setActionError(null);
       setBulkReport(null);
@@ -381,21 +383,25 @@ export function FailedMessagesClient({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: "bulk_retry",
+            action: "start_bulk_retry_job",
             messageIds: cleanIds,
             asDocumentForMediaErrors,
           }),
         });
-        const data = (await res.json().catch(() => ({}))) as BulkRetryResponse;
-        if (!res.ok || !data?.ok) {
-          setActionError(data?.error || "Bulk retry could not complete.");
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          job?: BulkRetryJob;
+        };
+        if (!res.ok || !data?.ok || !data?.job) {
+          setActionError(data?.error || "Could not start background retry job.");
           return;
         }
-        setBulkReport(data);
+        dispatchBulkRetryJobStart(data.job);
         setSelectedIds(new Set());
         invalidateAll();
       } catch {
-        setActionError("Network error while running bulk retry.");
+        setActionError("Network error while starting bulk retry.");
       } finally {
         setBulkRetrying(false);
       }
@@ -457,7 +463,7 @@ export function FailedMessagesClient({
               disabled={bulkRetrying}
               onClick={() =>
                 handleBulkRetry(
-                  retryableItems.slice(0, 50).map((it) => it.id),
+                  retryableItems.slice(0, 100).map((it) => it.id),
                   asDocForMediaErrors
                 )
               }
@@ -465,8 +471,8 @@ export function FailedMessagesClient({
             >
               <Send className="h-4 w-4" />
               {bulkRetrying
-                ? "Retrying..."
-                : `Retry All Ready (${Math.min(retryableItems.length, 50)})`}
+                ? "Starting queue..."
+                : `Retry All Ready (${Math.min(retryableItems.length, 100)})`}
             </button>
           )}
           <button
@@ -686,7 +692,7 @@ export function FailedMessagesClient({
           {selectedIds.size > 0 && (
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-neutral-700">
-                {selectedIds.size} selected{selectedIds.size > 50 ? " (first 50 will run)" : ""}
+                {selectedIds.size} selected{selectedIds.size > 100 ? " (first 100 will run)" : ""}
               </span>
               <button
                 type="button"
