@@ -84,6 +84,8 @@ export function NewChatTemplateModal({
   const [selectedTplId, setSelectedTplId] = useState<string>(defaultReadyTplId);
   const [headerVals, setHeaderVals] = useState<Record<number, string>>({});
   const [bodyVals, setBodyVals] = useState<Record<number, string>>({});
+  const [headerMediaUrl, setHeaderMediaUrl] = useState("");
+  const [buttonUrlSuffix, setButtonUrlSuffix] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -94,6 +96,8 @@ export function NewChatTemplateModal({
     setName(initialName);
     setError("");
     setButtonPayload("");
+    setHeaderMediaUrl("");
+    setButtonUrlSuffix("");
     if (defaultReadyTplId) {
       setSelectedTplId(defaultReadyTplId);
     }
@@ -157,10 +161,28 @@ export function NewChatTemplateModal({
     [activeTpl]
   );
   const bodyVars = useMemo(() => varIndices(activeTpl?.bodyText), [activeTpl]);
+  const mediaHeaderType = (activeTpl?.headerType || "").toUpperCase();
+  const needsHeaderMediaUrl =
+    mediaHeaderType === "IMAGE" ||
+    mediaHeaderType === "VIDEO" ||
+    mediaHeaderType === "DOCUMENT";
+  const hasDynamicUrlButton = Boolean(
+    activeTpl?.buttons?.some(
+      (b) =>
+        b.type === "URL" &&
+        /\{\{1\}\}/.test(String((b as { url?: string }).url || ""))
+    ) || /\{\{1\}\}/.test(String(activeTpl?.ctaUrl || ""))
+  );
 
   // Smartly fill template variables from customer name/phone (or "Hey there" when name is unavailable)
   useEffect(() => {
     if (!open || !activeTpl) return;
+    const savedMedia =
+      activeTpl.headerMediaUrl && /^https?:\/\//i.test(activeTpl.headerMediaUrl)
+        ? activeTpl.headerMediaUrl
+        : "";
+    setHeaderMediaUrl(savedMedia);
+    setButtonUrlSuffix("");
     const filled = smartFillTemplateForCustomer(activeTpl, {
       name,
       phone,
@@ -243,8 +265,25 @@ export function NewChatTemplateModal({
         }
       }
 
+      const trimmedMediaUrl = headerMediaUrl.trim();
+      if (needsHeaderMediaUrl && (!/^https?:\/\//i.test(trimmedMediaUrl) || /localhost|127\.0\.0\.1/i.test(trimmedMediaUrl))) {
+        setError(`Please provide a public HTTPS link for the template ${mediaHeaderType.toLowerCase()} header.`);
+        return;
+      }
+      const trimmedUrlSuffix = buttonUrlSuffix.trim();
+      if (hasDynamicUrlButton && !trimmedUrlSuffix) {
+        setError("Please fill the dynamic button link suffix.");
+        return;
+      }
+
       const components: Record<string, unknown>[] = [];
-      if (headerVars.length > 0) {
+      if (needsHeaderMediaUrl && trimmedMediaUrl) {
+        const mk = mediaHeaderType.toLowerCase();
+        components.push({
+          type: "header",
+          parameters: [{ type: mk, [mk]: { link: trimmedMediaUrl } }],
+        });
+      } else if (headerVars.length > 0) {
         components.push({
           type: "header",
           parameters: headerVars.map((idx) => ({
@@ -262,6 +301,14 @@ export function NewChatTemplateModal({
           })),
         });
       }
+      if (hasDynamicUrlButton && trimmedUrlSuffix) {
+        components.push({
+          type: "button",
+          sub_type: "url",
+          index: "0",
+          parameters: [{ type: "text", text: trimmedUrlSuffix }],
+        });
+      }
 
       setSubmitting(true);
       try {
@@ -277,6 +324,8 @@ export function NewChatTemplateModal({
             templateName: activeTpl.name,
             billingCategory: activeTpl.category,
             languageCode: activeTpl.language,
+            ...(needsHeaderMediaUrl && trimmedMediaUrl ? { headerMediaUrl: trimmedMediaUrl } : {}),
+            ...(hasDynamicUrlButton && trimmedUrlSuffix ? { buttonUrlSuffix: trimmedUrlSuffix } : {}),
             ...(components.length > 0 ? { templateComponents: components } : {}),
             messageText: renderedPreview,
           }),
@@ -441,7 +490,8 @@ export function NewChatTemplateModal({
           )}
 
           {mode === "TEMPLATE" ? (
-            <TemplateSelectorSection
+            <>
+              <TemplateSelectorSection
               templates={filteredTemplates}
               starterTemplates={availableStarterTemplates}
               filteredTemplates={filteredTemplates}
@@ -462,6 +512,43 @@ export function NewChatTemplateModal({
               }
               renderedPreview={renderedPreview}
             />
+            {needsHeaderMediaUrl && (
+              <div>
+                <label
+                  htmlFor="cc-newchat-header-media"
+                  className="block text-xs font-medium text-neutral-700 mb-1"
+                >
+                  Header {mediaHeaderType.toLowerCase()} HTTPS link
+                </label>
+                <input
+                  id="cc-newchat-header-media"
+                  type="url"
+                  value={headerMediaUrl}
+                  onChange={(e) => setHeaderMediaUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-xs"
+                />
+              </div>
+            )}
+            {hasDynamicUrlButton && (
+              <div>
+                <label
+                  htmlFor="cc-newchat-btn-suffix"
+                  className="block text-xs font-medium text-neutral-700 mb-1"
+                >
+                  Button dynamic URL value
+                </label>
+                <input
+                  id="cc-newchat-btn-suffix"
+                  type="text"
+                  value={buttonUrlSuffix}
+                  onChange={(e) => setButtonUrlSuffix(e.target.value)}
+                  placeholder="Enter link suffix or order number"
+                  className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-xs"
+                />
+              </div>
+            )}
+          </>
           ) : (
             <FreeTextMessageSection
               mode={mode}

@@ -220,6 +220,8 @@ export function JustdialClient({
     const leadId = params.get("lead")?.trim();
     if (leadId) {
       setSelectedId(leadId);
+    } else {
+      setSelectedId(null);
     }
     setMobileShowDetail(params.get("pane") === "detail");
     setTimeout(() => {
@@ -342,7 +344,8 @@ export function JustdialClient({
 
   const handleMobileBack = useCallback(() => {
     setMobileShowDetail(false);
-    syncUrlParams({ pane: null }, "replace");
+    setSelectedId(null);
+    syncUrlParams({ lead: null, pane: null }, "replace");
   }, []);
 
   const handleNavigateToChat = useCallback(

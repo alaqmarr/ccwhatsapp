@@ -156,7 +156,9 @@ export function OnboardingClient({
       }
       setCompletedSteps(next);
       if (finishAll) {
-        if (initialUser.status === "ACTIVE") {
+        if (initialUser.role === "CLIENT") {
+          router.replace("/dashboard/pricing");
+        } else if (initialUser.status === "ACTIVE") {
           router.replace("/dashboard/inbox");
         }
       } else if (activeIdx < ONBOARDING_MODULES.length - 1) {
@@ -218,7 +220,9 @@ export function OnboardingClient({
               className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-60"
             >
               <WhatsAppLogoIcon size={14} />
-              <span>Open Customer Chats</span>
+              <span>
+                {initialUser.role === "CLIENT" ? "Open Rate Card" : "Open Customer Chats"}
+              </span>
             </button>
           </div>
         </div>

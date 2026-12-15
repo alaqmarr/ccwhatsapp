@@ -83,7 +83,11 @@ interface InboxUiState {
 
 const INBOX_DRAFTS_STORAGE_KEY = "cc_inbox_drafts_v1";
 
-function persistDraftsToStorage(draftsByKey: Record<string, string>) {
+let draftsPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingDraftsSnapshot: Record<string, string> | null = null;
+let draftsUnloadBound = false;
+
+function writeDraftsToStorageNow(draftsByKey: Record<string, string>) {
   if (typeof window === "undefined") return;
   try {
     const entries = Object.entries(draftsByKey)
@@ -96,6 +100,37 @@ function persistDraftsToStorage(draftsByKey: Record<string, string>) {
   } catch {
     // ignore storage quota errors
   }
+}
+
+function flushScheduledDraftsPersist() {
+  if (draftsPersistTimer) {
+    clearTimeout(draftsPersistTimer);
+    draftsPersistTimer = null;
+  }
+  if (pendingDraftsSnapshot) {
+    const snap = pendingDraftsSnapshot;
+    pendingDraftsSnapshot = null;
+    writeDraftsToStorageNow(snap);
+  }
+}
+
+function scheduleDraftsPersist(draftsByKey: Record<string, string>) {
+  if (typeof window === "undefined") return;
+  pendingDraftsSnapshot = draftsByKey;
+  if (!draftsUnloadBound) {
+    draftsUnloadBound = true;
+    window.addEventListener("beforeunload", flushScheduledDraftsPersist);
+    window.addEventListener("pagehide", flushScheduledDraftsPersist);
+  }
+  if (draftsPersistTimer) clearTimeout(draftsPersistTimer);
+  draftsPersistTimer = setTimeout(() => {
+    draftsPersistTimer = null;
+    if (pendingDraftsSnapshot) {
+      const snap = pendingDraftsSnapshot;
+      pendingDraftsSnapshot = null;
+      writeDraftsToStorageNow(snap);
+    }
+  }, 350);
 }
 
 export function getDraftKey(
@@ -233,7 +268,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       } else {
         delete nextDrafts[key];
       }
-      persistDraftsToStorage(nextDrafts);
+      scheduleDraftsPersist(nextDrafts);
       return {
         draftsByKey: nextDrafts,
       };
@@ -245,7 +280,12 @@ export const useInboxStore = create<InboxUiState>((set) => ({
         [getDraftKey(convId, "NOTE")]: text,
       };
       delete nextDrafts[getDraftKey(convId, "REPLY")];
-      persistDraftsToStorage(nextDrafts);
+      if (draftsPersistTimer) {
+        clearTimeout(draftsPersistTimer);
+        draftsPersistTimer = null;
+      }
+      pendingDraftsSnapshot = null;
+      writeDraftsToStorageNow(nextDrafts);
       return {
         composerMode: "NOTE",
         draftsByKey: nextDrafts,
@@ -359,6 +399,11 @@ export const useInboxStore = create<InboxUiState>((set) => ({
   setPendingSendConfirm: (pendingSendConfirm) => set({ pendingSendConfirm }),
   setHighlightedMsgId: (highlightedMsgId) => set({ highlightedMsgId }),
   resetInboxState: () => {
+    if (draftsPersistTimer) {
+      clearTimeout(draftsPersistTimer);
+      draftsPersistTimer = null;
+    }
+    pendingDraftsSnapshot = null;
     try {
       if (typeof window !== "undefined") {
         window.localStorage.removeItem(INBOX_DRAFTS_STORAGE_KEY);

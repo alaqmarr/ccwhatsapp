@@ -30,6 +30,9 @@ export async function fetchConversationDetail(
   conversationId: string,
   opts?: { prefetch?: boolean; includeDrawer?: boolean; preserveUnread?: boolean }
 ): Promise<ConversationDetailBundle & { teams?: unknown[] }> {
+  if (!conversationId || conversationId === "__MY_LEADS__") {
+    throw new Error("Virtual thread does not have a server conversation record.");
+  }
   const params = new URLSearchParams();
   if (opts?.prefetch) params.set("prefetch", "1");
   if (opts?.includeDrawer === false) params.set("includeDrawer", "0");
@@ -78,6 +81,9 @@ export async function fetchConversationDrawer(conversationId: string): Promise<
     | "drawerHydrated"
   >
 > {
+  if (!conversationId || conversationId === "__MY_LEADS__") {
+    throw new Error("Virtual thread does not have a drawer record.");
+  }
   const res = await fetch(`/api/conversations/${conversationId}?mode=drawer`, {
     cache: "no-store",
   });
@@ -126,13 +132,24 @@ export function mergeServerDetailWithCached(
       )
     : [];
 
-  // Retain optimistic messages currently in flight
-  const pendingOptimistic = prev.messages.filter(
-    (m) =>
-      m.id.startsWith("optimistic_") &&
-      !serverIds.has(m.id) &&
-      !(m.waMessageId && serverWaIds.has(m.waMessageId))
-  );
+  // Retain optimistic messages currently in flight unless already materialized by server
+  const pendingOptimistic = prev.messages.filter((m) => {
+    if (!m.id.startsWith("optimistic_")) return false;
+    if (serverIds.has(m.id)) return false;
+    if (m.waMessageId && serverWaIds.has(m.waMessageId)) return false;
+    const optBody = (m.body || "").trim();
+    const optTs = new Date(m.createdAt).getTime();
+    if (m.direction === "OUTBOUND" && optBody && !Number.isNaN(optTs)) {
+      const matchedInServer = serverBundle.messages.some((sm) => {
+        if (sm.direction !== "OUTBOUND") return false;
+        if ((sm.body || "").trim() !== optBody) return false;
+        const smTs = new Date(sm.createdAt).getTime();
+        return !Number.isNaN(smTs) && Math.abs(smTs - optTs) <= 20_000;
+      });
+      if (matchedInServer) return false;
+    }
+    return true;
+  });
 
   const mergedMessages = [
     ...olderPreloaded,
@@ -172,7 +189,7 @@ export async function prefetchConversationDetail(
   queryClient: QueryClient,
   convId: string
 ): Promise<void> {
-  if (!convId) return;
+  if (!convId || convId === "__MY_LEADS__") return;
   await queryClient.prefetchQuery({
     queryKey: inboxKeys.detail(convId),
     queryFn: async () => {
@@ -413,6 +430,7 @@ export function attachInboxRealtimeQuerySync(params: {
   };
 
   const scheduleDetailRefetch = (convId: string, isActive: boolean) => {
+    if (!convId || convId === "__MY_LEADS__") return;
     const existing = detailTimers.get(convId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -563,10 +581,14 @@ export function attachInboxRealtimeQuerySync(params: {
     }
   };
 
+  let lastReconnectResyncAt = 0;
   const handleReconnectResync = () => {
+    const now = Date.now();
+    if (now - lastReconnectResyncAt < 2_000) return;
+    lastReconnectResyncAt = now;
     scheduleThreadsInvalidate();
     const activeId = getSelectedId();
-    if (activeId) {
+    if (activeId && activeId !== "__MY_LEADS__") {
       scheduleDetailRefetch(activeId, true);
     }
   };

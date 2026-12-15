@@ -92,7 +92,8 @@ export function InboxClient({
   const isAdminOrSuperadmin =
     initialData.currentUserRole === "DEV" ||
     initialData.currentUserRole === "SUPERADMIN" ||
-    initialData.currentUserRole === "ADMIN";
+    initialData.currentUserRole === "ADMIN" ||
+    initialData.currentUserRole === "MANAGER";
   const canUseChatFilters = initialData.canUseChatFilters;
 
   const composerMode = useInboxStore((s) => s.composerMode);
@@ -448,7 +449,14 @@ export function InboxClient({
     } else {
       rt.lastSyncedProfileConvIdRef.current = null;
     }
-    void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(convId) });
+    const detailState = queryClient.getQueryState(inboxKeys.detail(convId));
+    const isFreshCached =
+      Boolean(cached) &&
+      Boolean(detailState?.dataUpdatedAt) &&
+      Date.now() - Number(detailState?.dataUpdatedAt || 0) < 8_000;
+    if (!isFreshCached) {
+      void queryClient.invalidateQueries({ queryKey: inboxKeys.detail(convId) });
+    }
   }, [detail, queryClient, rt, selectConversationInStore, selectedId, setAudienceTab, setMobilePane, syncProfileFields]);
 
   const handleMobileBackToList = useCallback(() => {
@@ -599,14 +607,19 @@ export function InboxClient({
       setSelectedId(null);
       rt.selectedIdRef.current = null;
     }
+    if (!urlChat) {
+      pushedMobileChatCountRef.current = 0;
+    }
 
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       const urlPane = (params.get("pane") || "").toLowerCase();
       if (urlPane === "info") {
         setMobilePane("INFO");
       } else if (urlPane === "chat") {
+        pushedMobileInfoRef.current = false;
         setMobilePane("CHAT");
       } else {
+        pushedMobileInfoRef.current = false;
         setMobilePane("LIST");
       }
     }
@@ -709,7 +722,7 @@ export function InboxClient({
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-      if (ev.key.toLowerCase() !== "n") return;
+      if (ev.key.toLowerCase() !== "u") return;
       ev.preventDefault();
       const candidates = rt.filteredThreads.filter(
         (t) =>

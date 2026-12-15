@@ -233,14 +233,39 @@ export function FailedMessagesClient({
       if (timer) clearTimeout(timer);
       timer = setTimeout(invalidateAll, 600);
     };
-    const u1 = subscribeRealtimeEvent("message:status", schedule);
-    const u2 = subscribeRealtimeEvent("message:new", schedule);
+    const retryableIds = new Set(retryableItems.map((item) => item.id));
+    const u1 = subscribeRealtimeEvent("message:status", (ev) => {
+      try {
+        const p = JSON.parse(ev.data || "{}") as {
+          status?: unknown;
+          messageId?: unknown;
+        };
+        const st = String(p?.status || "").toUpperCase();
+        const mid = p?.messageId ? String(p.messageId) : "";
+        if (st === "FAILED" || (mid && retryableIds.has(mid))) {
+          schedule();
+        }
+      } catch {
+        schedule();
+      }
+    });
+    const u2 = subscribeRealtimeEvent("message:new", (ev) => {
+      try {
+        const p = JSON.parse(ev.data || "{}") as { status?: unknown; deliveryStatus?: unknown };
+        const st = String(p?.deliveryStatus || p?.status || "").toUpperCase();
+        if (st === "FAILED") {
+          schedule();
+        }
+      } catch {
+        // non-failed new messages do not affect failed queue
+      }
+    });
     return () => {
       if (timer) clearTimeout(timer);
       u1();
       u2();
     };
-  }, [invalidateAll]);
+  }, [invalidateAll, retryableItems]);
 
   const handleReasonChange = useCallback((nextReason: FailedReasonFilter) => {
     setReason(nextReason);

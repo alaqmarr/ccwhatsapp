@@ -142,6 +142,7 @@ export const VoiceNotePlayer = React.memo(function VoiceNotePlayer({
   const isPlayingRef = useRef(false);
   const isSeekingRef = useRef(false);
   const durationDecodedUrlRef = useRef("");
+  const durationDecodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeUrlRef = useRef(url);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
@@ -184,6 +185,10 @@ export const VoiceNotePlayer = React.memo(function VoiceNotePlayer({
   useEffect(() => {
     const audioEl = audioRef.current;
     return () => {
+      if (durationDecodeTimerRef.current) {
+        clearTimeout(durationDecodeTimerRef.current);
+        durationDecodeTimerRef.current = null;
+      }
       if (audioEl && !audioEl.paused) {
         audioEl.pause();
       }
@@ -204,6 +209,10 @@ export const VoiceNotePlayer = React.memo(function VoiceNotePlayer({
   }, []);
 
   useEffect(() => {
+    if (durationDecodeTimerRef.current) {
+      clearTimeout(durationDecodeTimerRef.current);
+      durationDecodeTimerRef.current = null;
+    }
     activeUrlRef.current = url;
     isSeekingRef.current = false;
     durationDecodedUrlRef.current = "";
@@ -224,7 +233,10 @@ export const VoiceNotePlayer = React.memo(function VoiceNotePlayer({
     durationDecodedUrlRef.current = targetUrl;
 
     try {
-      const res = await fetch(targetUrl, { credentials: "same-origin" });
+      const res = await fetch(targetUrl, {
+        credentials: "same-origin",
+        cache: "force-cache",
+      });
       if (!res.ok) return;
       const contentLen = Number(res.headers.get("content-length") || 0);
       if (contentLen > MAX_DECODE_AUDIO_BYTES) return;
@@ -261,7 +273,16 @@ export const VoiceNotePlayer = React.memo(function VoiceNotePlayer({
         return resolved;
       }
       if (triggerDecodeIfMissing) {
-        void decodeFallbackDuration(url);
+        if (durationDecodeTimerRef.current) {
+          clearTimeout(durationDecodeTimerRef.current);
+        }
+        durationDecodeTimerRef.current = setTimeout(() => {
+          durationDecodeTimerRef.current = null;
+          if (audioRef.current && readElementDuration(audioRef.current) > 0) {
+            return;
+          }
+          void decodeFallbackDuration(url);
+        }, 650);
       }
       return 0;
     },

@@ -118,7 +118,7 @@ export function useInboxRealtimeAndData({
     queryKey: inboxKeys.threads,
     queryFn: fetchInboxThreads,
     initialData: initialData.threads,
-    initialDataUpdatedAt: initialData.threads.length >= 80 ? 0 : undefined,
+    initialDataUpdatedAt: initialData.serverNowMs || Date.now(),
     staleTime: 10_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
@@ -258,8 +258,10 @@ export function useInboxRealtimeAndData({
 
   useEffect(() => {
     let cancelled = false;
+    let lastSignalsAt = 0;
     const loadSignals = async () => {
       try {
+        lastSignalsAt = Date.now();
         const [cbRes, ntfRes, taskRes] = await Promise.all([
           fetch("/api/callback-requests?status=PENDING", {
             cache: "no-store",
@@ -305,13 +307,14 @@ export function useInboxRealtimeAndData({
       reloadMyLeads
     );
     const unsubCq = subscribeRealtimeEvent("call_queue:updated", reloadMyLeads);
-    const onFocus = () => {
-      if (document.visibilityState === "visible") {
-        void loadSignals();
-      }
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastSignalsAt < 3_000) return;
+      setNowMs(Date.now() + serverOffsetMsRef.current);
+      void loadSignals();
     };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       cancelled = true;
       unsubCb();
@@ -319,8 +322,8 @@ export function useInboxRealtimeAndData({
       unsubTask();
       unsubAssign();
       unsubCq();
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [queryClient]);
 
@@ -367,23 +370,47 @@ export function useInboxRealtimeAndData({
   async function markPendingCallbackDone() {
     if (!pendingCallback) return;
     const targetId = pendingCallback.id;
+    const prevSnapshot = callbackReqs;
     setCallbackReqs((prev) => prev.filter((r) => String(r.id) !== targetId));
-    await fetch("/api/callback-requests", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: targetId, status: "DONE" }),
-    });
-    showToast("Marked as called.");
+    try {
+      const res = await fetch("/api/callback-requests", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: targetId, status: "DONE" }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setCallbackReqs(prevSnapshot);
+        showToast(data?.error || "Could not update callback status.");
+        return;
+      }
+      showToast("Marked as called.");
+    } catch {
+      setCallbackReqs(prevSnapshot);
+      showToast("Network error updating callback status.");
+    }
   }
 
   async function markTaskDone(taskId: string) {
+    const prevSnapshot = pendingTasksList;
     setPendingTasksList((prev) => prev.filter((t) => t.id !== taskId));
-    await fetch("/api/tasks", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: taskId, status: "DONE" }),
-    });
-    showToast("Task marked done.");
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: taskId, status: "DONE" }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setPendingTasksList(prevSnapshot);
+        showToast(data?.error || "Could not update task status.");
+        return;
+      }
+      showToast("Task marked done.");
+    } catch {
+      setPendingTasksList(prevSnapshot);
+      showToast("Network error updating task status.");
+    }
   }
 
   async function snoozeTask(taskId: string, snoozeMinutes: number) {
@@ -426,14 +453,24 @@ export function useInboxRealtimeAndData({
   }
 
   async function cancelScheduledTask(taskId: string) {
+    const prevSnapshot = pendingTasksList;
     setPendingTasksList((prev) => prev.filter((t) => t.id !== taskId));
-    const res = await fetch("/api/tasks", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: taskId, status: "CANCELLED" }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: taskId, status: "CANCELLED" }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setPendingTasksList(prevSnapshot);
+        showToast(data?.error || "Could not cancel scheduled message.");
+        return;
+      }
       showToast("Scheduled message cancelled.");
+    } catch {
+      setPendingTasksList(prevSnapshot);
+      showToast("Network error cancelling scheduled message.");
     }
   }
 
@@ -547,14 +584,10 @@ export function useInboxRealtimeAndData({
   );
 
   useEffect(() => {
-    const t = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        return;
-      }
+    if (threadsQuery.dataUpdatedAt) {
       setNowMs(Date.now() + serverOffsetMsRef.current);
-    }, 15000);
-    return () => clearInterval(t);
-  }, []);
+    }
+  }, [threadsQuery.dataUpdatedAt]);
 
   useEffect(() => {
     if (!detail) return;
@@ -566,7 +599,13 @@ export function useInboxRealtimeAndData({
 
   const hydratingDrawerForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedId || !shouldIncludeDrawer || !detail || detail.drawerHydrated !== false) {
+    if (
+      !selectedId ||
+      selectedId === MY_LEADS_THREAD_ID ||
+      !shouldIncludeDrawer ||
+      !detail ||
+      detail.drawerHydrated !== false
+    ) {
       return;
     }
     if (
@@ -618,6 +657,7 @@ export function useInboxRealtimeAndData({
 
   const fetchAndCacheDetail = useCallback(
     async (convId: string, updateProfileInputs = false) => {
+      if (!convId || convId === MY_LEADS_THREAD_ID) return;
       try {
         const bundle = await queryClient.fetchQuery<ConversationDetailBundle>({
           queryKey: inboxKeys.detail(convId),
@@ -674,7 +714,9 @@ export function useInboxRealtimeAndData({
         setSelectedId(chatParam);
         selectedIdRef.current = chatParam;
         lastSyncedProfileConvIdRef.current = null;
-        void fetchAndCacheDetail(chatParam, true);
+        if (chatParam !== MY_LEADS_THREAD_ID) {
+          void fetchAndCacheDetail(chatParam, true);
+        }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -727,7 +769,7 @@ export function useInboxRealtimeAndData({
   const handleLoadOlderMessages = useCallback(async () => {
     const convId = selectedIdRef.current;
     const cursor = detail?.oldestMessageCursor;
-    if (!convId || !cursor || loadingOlderMessages) return;
+    if (!convId || convId === MY_LEADS_THREAD_ID || !cursor || loadingOlderMessages) return;
     setLoadingOlderMessages(true);
     try {
       await loadOlderMessagesIntoCache(queryClient, convId, cursor);

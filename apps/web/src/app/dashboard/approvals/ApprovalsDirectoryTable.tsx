@@ -29,6 +29,7 @@ export interface StaffAccountItem {
 
 export type StatusFilter =
   | "ALL"
+  | "PENDING_APPROVAL"
   | "ACTIVE"
   | "REJECTED"
   | "SUSPENDED"
@@ -270,13 +271,17 @@ export const ApprovalsDirectoryTable = React.memo(function ApprovalsDirectoryTab
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {(
             [
-              { key: "ALL", label: `All (${counts.ALL})` },
+              { key: "ALL", label: `Directory (${counts.ALL})` },
+              {
+                key: "PENDING_APPROVAL",
+                label: `Verified Pending (${counts.PENDING_APPROVAL})`,
+              },
               { key: "ACTIVE", label: `Active (${counts.ACTIVE})` },
               { key: "REJECTED", label: `Rejected (${counts.REJECTED})` },
               { key: "SUSPENDED", label: `Paused (${counts.SUSPENDED})` },
               {
                 key: "UNVERIFIED_EMAIL",
-                label: `Unverified (${counts.UNVERIFIED_EMAIL})`,
+                label: `Unverified Email (${counts.UNVERIFIED_EMAIL})`,
               },
             ] as const
           ).map((tab) => (

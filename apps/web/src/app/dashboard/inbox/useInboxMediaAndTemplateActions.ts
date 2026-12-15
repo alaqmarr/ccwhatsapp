@@ -62,7 +62,18 @@ export function useInboxMediaAndTemplateActions(
     if (!p.selectedId) return { ok: false, error: "No chat is open." };
     const chatId = p.selectedId;
     const components: Record<string, unknown>[] = [];
-    if (payload.headerValues.length > 0) {
+    const trimmedHeaderMediaUrl = payload.headerMediaUrl?.trim() || "";
+    const mediaHeaderType = (payload.template.headerType || "").toUpperCase();
+    if (
+      trimmedHeaderMediaUrl &&
+      (mediaHeaderType === "IMAGE" || mediaHeaderType === "VIDEO" || mediaHeaderType === "DOCUMENT")
+    ) {
+      const mediaKey = mediaHeaderType.toLowerCase();
+      components.push({
+        type: "header",
+        parameters: [{ type: mediaKey, [mediaKey]: { link: trimmedHeaderMediaUrl } }],
+      });
+    } else if (payload.headerValues.length > 0) {
       components.push({
         type: "header",
         parameters: payload.headerValues.map((v) => ({ type: "text", text: v })),
@@ -72,6 +83,15 @@ export function useInboxMediaAndTemplateActions(
       components.push({
         type: "body",
         parameters: payload.bodyValues.map((v) => ({ type: "text", text: v })),
+      });
+    }
+    const trimmedBtnSuffix = payload.buttonUrlSuffix?.trim() || "";
+    if (trimmedBtnSuffix) {
+      components.push({
+        type: "button",
+        sub_type: "url",
+        index: "0",
+        parameters: [{ type: "text", text: trimmedBtnSuffix }],
       });
     }
 
@@ -102,7 +122,8 @@ export function useInboxMediaAndTemplateActions(
           templateName: payload.template.name,
           billingCategory: payload.template.category,
           languageCode: payload.template.language,
-          ...(payload.headerMediaUrl ? { headerMediaUrl: payload.headerMediaUrl } : {}),
+          ...(trimmedHeaderMediaUrl ? { headerMediaUrl: trimmedHeaderMediaUrl } : {}),
+          ...(trimmedBtnSuffix ? { buttonUrlSuffix: trimmedBtnSuffix } : {}),
           ...(components.length > 0 ? { templateComponents: components } : {}),
         }),
       });

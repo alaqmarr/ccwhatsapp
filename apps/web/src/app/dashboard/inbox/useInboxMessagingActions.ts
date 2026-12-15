@@ -514,7 +514,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
 
     const trimmedDraft = currentReplyText.trim();
     const isUrlOnly = /^https?:\/\/\S+$/i.test(trimmedDraft);
-    if (trimmedDraft.length > 0 && !isUrlOnly) {
+    if (trimmedDraft.length >= 2 && !isUrlOnly) {
       const convId = p.selectedId;
       const recipientName =
         p.detail.customer?.name ||

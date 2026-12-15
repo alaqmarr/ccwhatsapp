@@ -46,11 +46,13 @@ export function ApprovalsClient({
   const validApprovalStatus = (v: string | null): StatusFilter | null => {
     const up = (v || "").toUpperCase();
     return up === "ALL" ||
+      up === "PENDING_APPROVAL" ||
       up === "PENDING" ||
       up === "ACTIVE" ||
       up === "REJECTED" ||
-      up === "SUSPENDED"
-      ? (up as StatusFilter)
+      up === "SUSPENDED" ||
+      up === "UNVERIFIED_EMAIL"
+      ? ((up === "PENDING" ? "PENDING_APPROVAL" : up) as StatusFilter)
       : null;
   };
   useUrlParamState(
@@ -244,6 +246,7 @@ export function ApprovalsClient({
     const others: StaffAccountItem[] = [];
     const c = {
       ALL: 0,
+      PENDING_APPROVAL: 0,
       ACTIVE: 0,
       REJECTED: 0,
       SUSPENDED: 0,
@@ -252,6 +255,7 @@ export function ApprovalsClient({
     for (const acc of accounts) {
       if (acc.status === "PENDING_APPROVAL") {
         pending.push(acc);
+        c.PENDING_APPROVAL += 1;
       } else {
         others.push(acc);
         c.ALL += 1;
@@ -270,8 +274,9 @@ export function ApprovalsClient({
 
   const filteredDirectory = useMemo(() => {
     if (statusFilter === "ALL") return otherAccounts;
+    if (statusFilter === "PENDING_APPROVAL") return pendingAccounts;
     return otherAccounts.filter((a) => a.status === statusFilter);
-  }, [otherAccounts, statusFilter]);
+  }, [otherAccounts, pendingAccounts, statusFilter]);
 
   return (
     <div className="w-full px-4 sm:px-6 py-5 space-y-6">

@@ -50,12 +50,13 @@ function promoteNativeTitle(el: Element | null): HTMLElement | null {
   const rawTitle = el.getAttribute("title");
   if (rawTitle !== null) {
     const trimmed = rawTitle.trim();
-    if (trimmed && !el.getAttribute("data-tooltip")) {
+    if (trimmed) {
       el.setAttribute("data-tooltip", trimmed);
+      el.setAttribute("data-tooltip-from-title", "1");
     }
     if (
       trimmed &&
-      !el.hasAttribute("aria-label") &&
+      (!el.hasAttribute("aria-label") || el.getAttribute("data-tooltip-from-title") === "1") &&
       !el.hasAttribute("aria-labelledby") &&
       !String(el.textContent || "").trim()
     ) {
@@ -148,6 +149,9 @@ export function GlobalTooltipProvider() {
 
       const commit = () => {
         if (!anchor.isConnected) return;
+        promoteNativeTitle(anchor);
+        const freshText = String(anchor.getAttribute("data-tooltip") || "").trim();
+        if (!freshText) return;
         if (activeAnchorRef.current && activeAnchorRef.current !== anchor) {
           if (activeAnchorRef.current.getAttribute("aria-describedby") === TOOLTIP_ID) {
             activeAnchorRef.current.removeAttribute("aria-describedby");
@@ -165,7 +169,7 @@ export function GlobalTooltipProvider() {
         });
         setActive({
           id: seqRef.current,
-          text,
+          text: freshText,
           shortcut,
           preferredSide,
           anchor,

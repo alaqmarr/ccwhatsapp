@@ -33,7 +33,13 @@ export function DashboardClient({
 
   const validLeadTab = (v: string | null): LeadTabKey | null => {
     const up = (v || "").toUpperCase();
-    return up === "ALL" || up === "MINE" || up === "RECENT" ? up : null;
+    return up === "ALL" ||
+      up === "MINE" ||
+      up === "HOT" ||
+      up === "WAITING" ||
+      up === "RECENT"
+      ? up
+      : null;
   };
   useUrlParamState(
     "tab",

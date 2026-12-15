@@ -30,6 +30,31 @@ export const AiThinkingOrb = React.memo(function AiThinkingOrb({
   label?: string;
   className?: string;
 }) {
+  if (paused) {
+    const dotSize = Math.max(3, Math.round(size / 5));
+    const dotColor = theme === "dark" ? "#ffffff" : "#111b21";
+    return (
+      <span
+        role={label ? "img" : undefined}
+        aria-label={label}
+        className={`inline-flex items-center justify-center shrink-0 align-middle ${className}`}
+        style={{ width: size, height: size, gap: Math.max(2, Math.round(dotSize / 2)) }}
+      >
+        <span
+          className="rounded-full opacity-80"
+          style={{ width: dotSize, height: dotSize, backgroundColor: dotColor }}
+        />
+        <span
+          className="rounded-full opacity-60"
+          style={{ width: dotSize, height: dotSize, backgroundColor: dotColor }}
+        />
+        <span
+          className="rounded-full opacity-40"
+          style={{ width: dotSize, height: dotSize, backgroundColor: dotColor }}
+        />
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex items-center justify-center shrink-0 align-middle ${className}`}
@@ -39,7 +64,7 @@ export const AiThinkingOrb = React.memo(function AiThinkingOrb({
         size={size}
         theme={theme}
         speed={speed}
-        paused={paused}
+        paused={false}
         aria-label={label}
       />
     </span>

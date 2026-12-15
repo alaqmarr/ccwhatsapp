@@ -15,7 +15,7 @@ export default async function TeamsAndEscalationPage() {
     redirect("/onboarding");
   }
 
-  const canManage = ["DEV", "SUPERADMIN", "ADMIN"].includes(user.role);
+  const canManage = ["DEV", "SUPERADMIN", "ADMIN", "MANAGER"].includes(user.role);
 
   return <TeamsDataBoundary canManage={canManage} />;
 }

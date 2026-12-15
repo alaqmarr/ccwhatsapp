@@ -38,7 +38,7 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	wantAll := r.URL.Query().Get("scope") == "all" &&
-		(user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "ADMIN")
+		(user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "ADMIN" || user.Role == "MANAGER")
 	scopeLabel := "mine"
 	if wantAll {
 		scopeLabel = "all"

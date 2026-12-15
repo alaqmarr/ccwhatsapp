@@ -164,9 +164,18 @@ export function AppShell({
     };
 
     loadBadges();
+    const unsubStatus = subscribeRealtimeEvent("message:status", (ev) => {
+      try {
+        const payload = JSON.parse(ev.data || "{}") as { status?: unknown };
+        if (String(payload?.status || "").toUpperCase() === "FAILED") {
+          scheduleReload();
+        }
+      } catch {
+        // ignore malformed status payload
+      }
+    });
     const events = [
       "message:new",
-      "message:status",
       "conversation:updated",
       "conversation:assigned",
       "conversation:resolved",
@@ -175,7 +184,7 @@ export function AppShell({
       "enquiry:updated",
       "justdial:updated",
     ] as const;
-    const unsubs = events.map((ev) => subscribeRealtimeEvent(ev, scheduleReload));
+    const unsubs = [unsubStatus, ...events.map((ev) => subscribeRealtimeEvent(ev, scheduleReload))];
     const onBackOnline = () => {
       loadBadges();
     };

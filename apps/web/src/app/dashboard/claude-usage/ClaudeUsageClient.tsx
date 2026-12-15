@@ -74,11 +74,14 @@ export function ClaudeUsageClient({
   const [showConfigDrawer, setShowConfigDrawer] = useState<boolean>(false);
   const cuUrlHydratedRef = useRef(false);
   const cuFromPopstateRef = useRef(false);
+  const deepLinkedCustomRangeRef = useRef<{ start: string; end: string } | null>(null);
 
   useEffect(() => {
     const sp = getClientSearchParams();
     const p = sp.get("preset")?.trim();
     let hasDeepLinkedPreset = false;
+    let nextStart = customStart;
+    let nextEnd = customEnd;
     if (
       p === "today" ||
       p === "7d" ||
@@ -94,19 +97,25 @@ export function ClaudeUsageClient({
     }
     const st = sp.get("start")?.trim();
     if (st) {
+      nextStart = st;
       setCustomStart(st);
       if (p === "custom") hasDeepLinkedPreset = true;
     }
     const en = sp.get("end")?.trim();
     if (en) {
+      nextEnd = en;
       setCustomEnd(en);
       if (p === "custom") hasDeepLinkedPreset = true;
     }
     if (hasDeepLinkedPreset) {
       skippedInitialFetchRef.current = false;
       setSkippedInitialFetch(true);
+      if (p === "custom") {
+        deepLinkedCustomRangeRef.current = { start: nextStart, end: nextEnd };
+      }
     }
     cuUrlHydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   usePopstateSync((params) => {
@@ -233,6 +242,12 @@ export function ClaudeUsageClient({
   useEffect(() => {
     if (skippedInitialFetchRef.current) {
       skippedInitialFetchRef.current = false;
+      return;
+    }
+    if (preset === "custom" && deepLinkedCustomRangeRef.current) {
+      const range = deepLinkedCustomRangeRef.current;
+      deepLinkedCustomRangeRef.current = null;
+      void fetchReport("custom", range.start, range.end, false);
       return;
     }
     if (preset !== "custom") {

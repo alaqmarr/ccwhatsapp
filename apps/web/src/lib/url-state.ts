@@ -119,8 +119,10 @@ export function useUrlParamState(
   usePopstateSync((params) => {
     const raw = params.get(key);
     const next = raw && raw.trim() ? raw.trim() : null;
-    fromPopstateRef.current = true;
-    lastValueRef.current = next;
+    if (next !== lastValueRef.current) {
+      fromPopstateRef.current = true;
+      lastValueRef.current = next;
+    }
     onRestoreRef.current(next);
   });
 
