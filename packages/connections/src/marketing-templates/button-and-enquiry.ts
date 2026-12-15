@@ -259,8 +259,7 @@ export async function evaluateWebsiteEnquiryWithAi(params: {
   }
 
   const clientKey = await resolveSharedAnthropicApiKey("client");
-  const adminKey = await resolveSharedAnthropicApiKey("admin");
-  const apiKey = clientKey.apiKey || adminKey.apiKey;
+  const apiKey = clientKey.apiKey;
   let lastAiError: string | null = null;
   let lastUsage: AiTokenUsage | null = null;
 

@@ -126,7 +126,8 @@ func HandleCacheSyncPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Anthropic API key should start with sk-ant-"})
 			return
 		}
-		if err := saveSharedAnthropicAPIKeyPG(ctx, a, rawKey, rawKey); err != nil {
+		existingAdminKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "admin")
+		if err := saveSharedAnthropicAPIKeyPG(ctx, a, rawKey, existingAdminKey); err != nil {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not save Anthropic API key."})
 			return
 		}

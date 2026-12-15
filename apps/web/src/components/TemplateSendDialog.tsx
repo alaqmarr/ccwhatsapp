@@ -324,7 +324,7 @@ export function TemplateSendDialog({
                   setError("");
                   setConfirmed(false);
                   setStep(
-                    step === "REVIEW" && (bodyIdx.length || headerIdx.length || needsHeaderMediaUrl)
+                    step === "REVIEW" && (bodyIdx.length || headerIdx.length || needsHeaderMediaUrl || hasDynamicUrlButton)
                       ? "FILL"
                       : "PICK"
                   );

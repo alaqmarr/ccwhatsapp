@@ -221,14 +221,14 @@ export function TasksClient({
 
   useEffect(() => {
     const editId = pendingEditTaskRef.current;
-    if (!editId) return;
+    if (!editId || tasksQuery.isLoading) return;
+    pendingEditTaskRef.current = null;
     const match = tasks.find((t) => t.id === editId);
     if (match) {
-      pendingEditTaskRef.current = null;
       setConfirmDeleteId(null);
       setEditingTaskId(match.id);
     }
-  }, [tasks]);
+  }, [tasks, tasksQuery.isLoading]);
 
   usePopstateSync((params) => {
     tasksFromPopstateRef.current = true;

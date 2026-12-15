@@ -147,7 +147,7 @@ func HandleFailedMessagesGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 		JOIN conversations.conversations c ON c.id = m.conversation_id
 		WHERE %s
 		ORDER BY m.created_at DESC
-		LIMIT 500
+		LIMIT 2000
 	`, strings.Join(where, " AND "))
 
 	rows, err := a.Pool.Query(ctx, sqlQuery, args...)

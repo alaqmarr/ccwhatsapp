@@ -1,19 +1,11 @@
 import React from "react";
-import { redirect } from "next/navigation";
-import { hasPermission } from "@cc/rbac";
-import { getCurrentUser } from "@/lib/session";
+import { requireActiveDashboardAccess } from "@/lib/dashboard-auth-guard";
 import { TrackingDataBoundary } from "./TrackingDataBoundary";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrderTrackingDashboardPage() {
-  const user = await getCurrentUser();
-  if (!user || user.status !== "ACTIVE") {
-    redirect("/login");
-  }
-  if (!hasPermission(user.role, "crm:view_customer_360", user.status)) {
-    redirect("/dashboard/inbox");
-  }
+  await requireActiveDashboardAccess("crm:view_customer_360");
 
   return <TrackingDataBoundary />;
 }

@@ -670,7 +670,6 @@ func handleCallQueueMutationWithBody(a *runtime.App, w http.ResponseWriter, r *h
 		normPhone := firstNonEmptyStr(normalizeWhatsAppPhoneGo(rawPhone), rawPhone)
 		custName := firstNonEmptyStr(anyToStr(body["customerName"]), normPhone, "Caller")
 		source := firstNonEmptyStr(anyToStr(body["source"]), "Direct Call")
-		ranked := computePerformanceRankedStaffPG(r.Context(), a)
 
 		var assignedStaffID *string
 		assignedStaffName := ""
@@ -680,6 +679,10 @@ func handleCallQueueMutationWithBody(a *runtime.App, w http.ResponseWriter, r *h
 		if mode == "MANUAL" && manualID != "" {
 			for _, s := range listActiveNonClientStaffWithAvailabilityPG(r.Context(), a) {
 				if s.ID == manualID {
+					if strings.EqualFold(s.Role, "DEV") && s.ID != user.ID && !auth.CanAssignToDev(user.Role) {
+						runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only Managers and Superadmins can assign leads to Dev accounts."})
+						return
+					}
 					idCopy := s.ID
 					assignedStaffID = &idCopy
 					assignedStaffName = s.Name
@@ -696,16 +699,21 @@ func handleCallQueueMutationWithBody(a *runtime.App, w http.ResponseWriter, r *h
 			} else {
 				assignmentReason = "Added to open team pickup pool"
 			}
-		} else if (mode == "AUTO_PERFORMANCE" || mode == "AUTO_RANDOM") && len(ranked) > 0 {
-			cands := make([]sequentialCandidate, 0, len(ranked))
-			for _, rk := range ranked {
-				cands = append(cands, sequentialCandidate{ID: rk.StaffID, Name: rk.StaffName})
-			}
-			if pick := pickNextSequentialStaffAtoZPG(r.Context(), a, cands, "call_dispatch_queue"); pick != nil {
-				idCopy := pick.Chosen.ID
-				assignedStaffID = &idCopy
-				assignedStaffName = pick.Chosen.Name
-				assignmentReason = fmt.Sprintf("Assigned sequentially A-Z (%d of %d)", pick.Position, pick.Total)
+		} else if mode == "AUTO_PERFORMANCE" || mode == "AUTO_RANDOM" {
+			ranked := computePerformanceRankedStaffPG(r.Context(), a)
+			if len(ranked) > 0 {
+				cands := make([]sequentialCandidate, 0, len(ranked))
+				for _, rk := range ranked {
+					cands = append(cands, sequentialCandidate{ID: rk.StaffID, Name: rk.StaffName})
+				}
+				if pick := pickNextSequentialStaffAtoZPG(r.Context(), a, cands, "call_dispatch_queue"); pick != nil {
+					idCopy := pick.Chosen.ID
+					assignedStaffID = &idCopy
+					assignedStaffName = pick.Chosen.Name
+					assignmentReason = fmt.Sprintf("Assigned sequentially A-Z (%d of %d)", pick.Position, pick.Total)
+				} else {
+					assignmentReason = "Added to open team pickup pool"
+				}
 			} else {
 				assignmentReason = "Added to open team pickup pool"
 			}

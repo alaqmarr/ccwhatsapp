@@ -322,8 +322,32 @@ func upsertSyncedContactFullPG(ctx context.Context, a *runtime.App, in syncedCon
 	finalSegment := firstNonEmptyStr(strings.TrimSpace(in.AcrioSegment), exSegment, "Active Prospect")
 
 	var finalTags []string
-	if in.Tags != nil || in.SetTags {
+	if in.SetTags {
 		seen := make(map[string]struct{}, len(in.Tags))
+		for _, t := range in.Tags {
+			c := strings.TrimSpace(t)
+			if c != "" {
+				if _, dup := seen[c]; !dup {
+					seen[c] = struct{}{}
+					finalTags = append(finalTags, c)
+				}
+			}
+		}
+	} else if in.Tags != nil {
+		var existing []string
+		if exTagsJSON != "" {
+			_ = json.Unmarshal([]byte(exTagsJSON), &existing)
+		}
+		seen := make(map[string]struct{}, len(existing)+len(in.Tags))
+		for _, t := range existing {
+			c := strings.TrimSpace(t)
+			if c != "" {
+				if _, dup := seen[c]; !dup {
+					seen[c] = struct{}{}
+					finalTags = append(finalTags, c)
+				}
+			}
+		}
 		for _, t := range in.Tags {
 			c := strings.TrimSpace(t)
 			if c != "" {

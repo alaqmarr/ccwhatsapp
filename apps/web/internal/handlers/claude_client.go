@@ -250,9 +250,6 @@ func saveSharedAnthropicAPIKeyPG(ctx context.Context, a *runtime.App, clientKey,
 	}
 	cClean := strings.TrimSpace(clientKey)
 	aClean := strings.TrimSpace(adminKey)
-	if aClean == "" {
-		aClean = cClean
-	}
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 	valBytes, _ := json.Marshal(map[string]any{
 		"anthropicApiKey": cClean,

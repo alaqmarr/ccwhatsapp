@@ -142,8 +142,14 @@ export async function registerCustomerCallbackRequest(params: {
     .execute({
       sql: `UPDATE conversations
             SET priority = 'HIGH',
-                assigned_team_id = NULL,
-                assigned_team_name = 'System (ACRIO) • Callback requested',
+                assigned_team_id = CASE
+                  WHEN COALESCE(assigned_staff_id, '') IN ('', 'ACRIO') THEN NULL
+                  ELSE assigned_team_id
+                END,
+                assigned_team_name = CASE
+                  WHEN COALESCE(assigned_staff_id, '') IN ('', 'ACRIO') THEN 'System (ACRIO) • Callback requested'
+                  ELSE assigned_team_name
+                END,
                 unread_count = unread_count + 1
             WHERE id = ?`,
       args: [params.conversationId],

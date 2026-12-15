@@ -182,13 +182,13 @@ export function TrackingClient({
 
   useEffect(() => {
     const editId = pendingEditOrderRef.current;
-    if (!editId) return;
+    if (!editId || loading) return;
+    pendingEditOrderRef.current = null;
     const match = rows.find((r) => (r.orderno || r.orderId) === editId);
     if (match) {
-      pendingEditOrderRef.current = null;
       startEdit(match);
     }
-  }, [rows, startEdit]);
+  }, [loading, rows, startEdit]);
 
   usePopstateSync((params) => {
     trkFromPopstateRef.current = true;

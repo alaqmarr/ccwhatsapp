@@ -34,10 +34,61 @@ function isPublicExternalIpAddress(ip: string): boolean {
     return true;
   }
   if (version === 6) {
-    if (clean === "::" || clean === "::1") return false;
-    if (clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("ff")) {
-      return false;
+    const parseIpv6Hextets = (addr: string): number[] | null => {
+      const noZone = addr.split("%")[0].toLowerCase();
+      const dblIdx = noZone.indexOf("::");
+      if (dblIdx !== -1 && noZone.indexOf("::", dblIdx + 2) !== -1) return null;
+      const sides = dblIdx !== -1 ? noZone.split("::") : [noZone];
+      const expandSide = (part: string): number[] | null => {
+        if (!part) return [];
+        const rawGroups = part.split(":");
+        const out: number[] = [];
+        for (let idx = 0; idx < rawGroups.length; idx++) {
+          const g = rawGroups[idx];
+          if (g.includes(".")) {
+            if (idx !== rawGroups.length - 1 || net.isIP(g) !== 4) return null;
+            const octs = g.split(".").map(Number);
+            out.push(((octs[0] << 8) | octs[1]) >>> 0, ((octs[2] << 8) | octs[3]) >>> 0);
+          } else {
+            if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+            out.push(parseInt(g, 16));
+          }
+        }
+        return out;
+      };
+      const left = expandSide(sides[0]);
+      if (!left) return null;
+      if (dblIdx === -1) return left.length === 8 ? left : null;
+      const right = expandSide(sides[1] || "");
+      if (!right) return null;
+      const missing = 8 - (left.length + right.length);
+      if (missing < 1) return null;
+      return [...left, ...new Array<number>(missing).fill(0), ...right];
+    };
+
+    const h = parseIpv6Hextets(clean);
+    if (!h) return false;
+    const isAllZeroPrefix = (count: number) => h.slice(0, count).every((v) => v === 0);
+    // Unspecified (::) and loopback (::1)
+    if (isAllZeroPrefix(7) && (h[7] === 0 || h[7] === 1)) return false;
+    // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96)
+    if ((isAllZeroPrefix(5) && h[5] === 0xffff) || isAllZeroPrefix(6)) {
+      const mappedV4 = `${h[6] >> 8}.${h[6] & 0xff}.${h[7] >> 8}.${h[7] & 0xff}`;
+      return isPublicExternalIpAddress(mappedV4);
     }
+    // NAT64 well-known prefix (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+    if (h[0] === 0x0064 && h[1] === 0xff9b) {
+      if (h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) {
+        const mappedV4 = `${h[6] >> 8}.${h[6] & 0xff}.${h[7] >> 8}.${h[7] & 0xff}`;
+        return isPublicExternalIpAddress(mappedV4);
+      }
+      if (h[2] === 0x0001) return false;
+    }
+    // Link-local (fe80::/10), site-local (fec0::/10), unique-local (fc00::/7), multicast (ff00::/8)
+    if ((h[0] & 0xffc0) === 0xfe80) return false;
+    if ((h[0] & 0xffc0) === 0xfec0) return false;
+    if ((h[0] & 0xfe00) === 0xfc00) return false;
+    if ((h[0] & 0xff00) === 0xff00) return false;
     return true;
   }
   return false;

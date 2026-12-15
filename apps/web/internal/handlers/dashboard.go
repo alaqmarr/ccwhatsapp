@@ -15,18 +15,24 @@ import (
 	"ccwhatsapp-web/internal/runtime"
 )
 
+type dashAssignAgg struct {
+	staffID string
+	count   int64
+	avgSec  *int64
+	medSec  *int64
+}
+
 type dashboardTeamSnapshot struct {
-	openRows         []dashConvRow
-	recentChatRows   []dashConvRow
-	resolvedAggs     []dashResolvedAgg
-	assignStaffIDs   []string
-	assignFirstResps []*int64
-	outboundAggs     []dashOutboundAgg
-	inboundDates     []string
-	newTodayCount    int64
-	callbacks        []dashCallbackRow
-	staffAccounts    []auth.FullUser
-	enquiries        []map[string]any
+	openRows       []dashConvRow
+	recentChatRows []dashConvRow
+	resolvedAggs   []dashResolvedAgg
+	assignAggs     []dashAssignAgg
+	outboundAggs   []dashOutboundAgg
+	inboundByDay   map[string]int64
+	newTodayCount  int64
+	callbacks      []dashCallbackRow
+	staffAccounts  []auth.FullUser
+	enquiries      []map[string]any
 }
 
 type dashConvRow struct {
@@ -178,27 +184,29 @@ func loadDashboardTeamSnapshotPG(ctx context.Context, a *runtime.App, todayStart
 
 		g.Go(func() error {
 			rows, err := a.Pool.Query(gCtx, `
-				SELECT COALESCE(to_staff_id, ''), first_response_seconds
+				SELECT COALESCE(to_staff_id, '') AS sid,
+				       COUNT(*),
+				       ROUND(AVG(first_response_seconds))::BIGINT,
+				       ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY first_response_seconds) FILTER (WHERE first_response_seconds IS NOT NULL))::BIGINT
 				FROM conversations.conversation_assignments
 				WHERE assigned_at >= $1
+				  AND COALESCE(to_staff_id, '') != ''
+				  AND COALESCE(to_staff_id, '') != 'ACRIO'
+				GROUP BY COALESCE(to_staff_id, '')
 			`, cutoff30)
 			if err != nil {
 				return nil
 			}
 			defer rows.Close()
-			var sids []string
-			var secs []*int64
+			var list []dashAssignAgg
 			for rows.Next() {
-				var sid string
-				var sec *int64
-				if rows.Scan(&sid, &sec) == nil {
-					sids = append(sids, sid)
-					secs = append(secs, sec)
+				var x dashAssignAgg
+				if rows.Scan(&x.staffID, &x.count, &x.avgSec, &x.medSec) == nil {
+					list = append(list, x)
 				}
 			}
 			dataMu.Lock()
-			snap.assignStaffIDs = sids
-			snap.assignFirstResps = secs
+			snap.assignAggs = list
 			dataMu.Unlock()
 			return nil
 		})
@@ -231,23 +239,26 @@ func loadDashboardTeamSnapshotPG(ctx context.Context, a *runtime.App, todayStart
 
 		g.Go(func() error {
 			rows, err := a.Pool.Query(gCtx, `
-				SELECT created_at
+				SELECT TO_CHAR((created_at::timestamptz AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS d_key,
+				       COUNT(*)
 				FROM conversations.messages
 				WHERE direction = 'INBOUND' AND created_at >= $1
+				GROUP BY d_key
 			`, cutoff7)
 			if err != nil {
 				return nil
 			}
 			defer rows.Close()
-			var list []string
+			dayCounts := make(map[string]int64, 8)
 			for rows.Next() {
-				var ts string
-				if rows.Scan(&ts) == nil {
-					list = append(list, ts)
+				var dKey string
+				var cnt int64
+				if rows.Scan(&dKey, &cnt) == nil && dKey != "" {
+					dayCounts[dKey] = cnt
 				}
 			}
 			dataMu.Lock()
-			snap.inboundDates = list
+			snap.inboundByDay = dayCounts
 			dataMu.Unlock()
 			return nil
 		})
@@ -582,10 +593,9 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	openRows := teamSnap.openRows
 	recentChatRows := teamSnap.recentChatRows
 	resolvedAggs := teamSnap.resolvedAggs
-	assignStaffIDs := teamSnap.assignStaffIDs
-	assignFirstResps := teamSnap.assignFirstResps
+	assignAggs := teamSnap.assignAggs
 	outboundAggs := teamSnap.outboundAggs
-	inboundDates := teamSnap.inboundDates
+	inboundByDaySnap := teamSnap.inboundByDay
 	newTodayCount := teamSnap.newTodayCount
 	callbacks := teamSnap.callbacks
 	staffAccounts := teamSnap.staffAccounts
@@ -637,21 +647,11 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		m.ResolvedToday += r.cTod
 	}
 
-	respByStaff := make(map[string][]int64)
-	for idx, sid := range assignStaffIDs {
-		if sid == "" || sid == "ACRIO" {
-			continue
-		}
-		m := ensureMetric(sid, firstNonEmptyStr(nameByID[sid], sid), "STAFF")
-		m.Assignments30d++
-		if sec := assignFirstResps[idx]; sec != nil {
-			respByStaff[sid] = append(respByStaff[sid], *sec)
-		}
-	}
-	for sid, arr := range respByStaff {
-		m := metricsByStaff[sid]
-		m.AvgFirstResponseSec = int64AverageGo(arr)
-		m.MedianFirstResponseSec = int64MedianGo(arr)
+	for _, r := range assignAggs {
+		m := ensureMetric(r.staffID, firstNonEmptyStr(nameByID[r.staffID], r.staffID), "STAFF")
+		m.Assignments30d += r.count
+		m.AvgFirstResponseSec = r.avgSec
+		m.MedianFirstResponseSec = r.medSec
 	}
 
 	for _, r := range outboundAggs {
@@ -847,15 +847,7 @@ func HandleDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	for i := 6; i >= 0; i-- {
 		dKey := now.Add(time.Duration(-i) * 24 * time.Hour).In(istLocation).Format("2006-01-02")
 		days[6-i] = dKey
-		inboundByDay[dKey] = 0
-	}
-	for _, ts := range inboundDates {
-		if t, err := parseISOAny(ts); err == nil {
-			dKey := t.In(istLocation).Format("2006-01-02")
-			if _, ok := inboundByDay[dKey]; ok {
-				inboundByDay[dKey]++
-			}
-		}
+		inboundByDay[dKey] = inboundByDaySnap[dKey]
 	}
 	inboundLast7Days := make([]map[string]any, 0, 7)
 	for _, dKey := range days {

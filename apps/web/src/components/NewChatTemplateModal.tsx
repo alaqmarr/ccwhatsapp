@@ -94,11 +94,17 @@ export function NewChatTemplateModal({
   useEffect(() => {
     if (!open) {
       lastInitTplKeyRef.current = "";
+      setTplSearch("");
+      setOrgType("B2B");
+      setText("");
       return;
     }
     setMode(initialMode);
     setPhone(initialPhone);
     setName(initialName);
+    setTplSearch("");
+    setOrgType("B2B");
+    setText("");
     setError("");
     setButtonPayload("");
     setHeaderMediaUrl("");

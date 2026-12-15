@@ -123,12 +123,29 @@ export function useUrlParamState(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
+  const popstateResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (popstateResetTimerRef.current !== null) {
+        window.clearTimeout(popstateResetTimerRef.current);
+      }
+    };
+  }, []);
+
   usePopstateSync((params) => {
     const raw = params.get(key);
     const next = raw && raw.trim() ? raw.trim() : null;
     if (next !== lastValueRef.current) {
       fromPopstateRef.current = true;
       lastValueRef.current = next;
+      if (popstateResetTimerRef.current !== null) {
+        window.clearTimeout(popstateResetTimerRef.current);
+      }
+      popstateResetTimerRef.current = window.setTimeout(() => {
+        fromPopstateRef.current = false;
+        popstateResetTimerRef.current = null;
+      }, 0);
     }
     onRestoreRef.current(next);
   });

@@ -729,15 +729,15 @@ export function useInboxRealtimeAndData({
     const wasBypassedByServer =
       Boolean(initialData.requestedChatId) && !initialData.initialSelectedId;
     if (chatParam && !wasBypassedByServer) {
-      setMobilePane("CHAT");
       if (chatParam !== selectedIdRef.current) {
-        setSelectedId(chatParam);
+        useInboxStore.getState().selectConversation(chatParam);
         selectedIdRef.current = chatParam;
         lastSyncedProfileConvIdRef.current = null;
         if (chatParam !== MY_LEADS_THREAD_ID) {
           void fetchAndCacheDetail(chatParam, true);
         }
       }
+      setMobilePane("CHAT");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

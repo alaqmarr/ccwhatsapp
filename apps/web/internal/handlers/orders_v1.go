@@ -416,12 +416,20 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	orderTx, txErr := a.Pool.Begin(ctx)
+	if txErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not start order transaction."})
+		return
+	}
+	defer func() { _ = orderTx.Rollback(ctx) }()
+	_, _ = orderTx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))`, orderno)
+
 	var existingID string
 	if externalOrderID != nil {
-		_ = a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customer_orders WHERE external_order_id = $1 LIMIT 1`, *externalOrderID).Scan(&existingID)
+		_ = orderTx.QueryRow(ctx, `SELECT id FROM crm_orders.customer_orders WHERE external_order_id = $1 LIMIT 1`, *externalOrderID).Scan(&existingID)
 	}
 	if existingID == "" {
-		_ = a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customer_orders WHERE LOWER(orderno) = LOWER($1) OR LOWER(order_number) = LOWER($1) LIMIT 1`, orderno).Scan(&existingID)
+		_ = orderTx.QueryRow(ctx, `SELECT id FROM crm_orders.customer_orders WHERE LOWER(orderno) = LOWER($1) OR LOWER(order_number) = LOWER($1) LIMIT 1`, orderno).Scan(&existingID)
 	}
 
 	quantity := parseQtyIntegerGo(qty)
@@ -440,7 +448,7 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		} else {
 			rowID = randomHexID("ord_", 4)
 		}
-		_, err := a.Pool.Exec(ctx, `
+		_, err := orderTx.Exec(ctx, `
 			INSERT INTO crm_orders.customer_orders (
 				id, external_order_id, order_number, orderno, customer_id, customer_phone,
 				custname, custmobile, items_summary, itemname, quantity, qty,
@@ -466,7 +474,7 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			return
 		}
 	} else {
-		_, err := a.Pool.Exec(ctx, `
+		_, err := orderTx.Exec(ctx, `
 			UPDATE crm_orders.customer_orders
 			SET external_order_id = COALESCE($1, external_order_id),
 			    order_number = $2,
@@ -502,6 +510,10 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not update existing order."})
 			return
 		}
+	}
+	if err := orderTx.Commit(ctx); err != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not commit order transaction."})
+		return
 	}
 
 	customerID, conversationID := syncCustomerAndAggregatesPG(ctx, a, normalizedPhone, custname, nowISO)

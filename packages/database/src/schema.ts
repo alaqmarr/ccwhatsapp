@@ -29,6 +29,7 @@ export const emailVerificationsTable = sqliteTable("email_verifications", {
   email: text("email").notNull(),
   otpCode: text("otp_code").notNull(),
   expiresAt: text("expires_at").notNull(),
+  failedAttempts: integer("failed_attempts").notNull().default(0),
   verifiedAt: text("verified_at"),
   createdAt: text("created_at").notNull(),
 });

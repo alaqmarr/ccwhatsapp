@@ -183,7 +183,7 @@ const AnalyticsCategoriesAndAuditLog = React.memo(
                 value={logSearch}
                 onChange={(e) => onLogSearchChange(e.target.value)}
                 placeholder="Search customer, phone, or agent..."
-                className="pl-8 pr-3 py-1.5 rounded-md border border-neutral-300 text-xs w-60"
+                className="min-h-11 sm:min-h-8 pl-8 pr-3 py-1.5 rounded-md border border-neutral-300 text-xs w-full sm:w-60"
               />
             </div>
 
@@ -191,7 +191,7 @@ const AnalyticsCategoriesAndAuditLog = React.memo(
               aria-label="Filter assignment log by outcome"
               value={outcomeFilter}
               onChange={(e) => onOutcomeFilterChange(e.target.value)}
-              className="px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white text-xs text-neutral-800"
+              className="min-h-11 sm:min-h-8 px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white text-xs text-neutral-800"
             >
               <option value="ALL">All Assignments</option>
               <option value="HUMAN">Human Staff Only</option>

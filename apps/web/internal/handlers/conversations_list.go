@@ -893,8 +893,15 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	}
 	templateName := strings.TrimSpace(anyToStr(body["templateName"]))
 	isTemplate := direction == "OUTBOUND" && (templateName != "" || anyToStr(body["messageType"]) == "TEMPLATE")
+	if direction == "OUTBOUND" && anyToStr(body["messageType"]) == "TEMPLATE" && templateName == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "Select an approved WhatsApp template.",
+		})
+		return
+	}
 
-	var tplLang, tplHdrType, tplHdrMedia, tplButtonsJSON, tplCategory string
+	var tplLang, tplHdrType, tplHdrMedia, tplHdrLocJSON, tplButtonsJSON, tplCategory string
 	hasTplRecord := false
 	if isTemplate && templateName != "" {
 		var appStatus, bodyTxt string
@@ -902,12 +909,12 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		if a.Pool.QueryRow(ctx, `
 			SELECT COALESCE(approval_status, 'APPROVED'), COALESCE(language, 'en'),
 			       COALESCE(header_type, 'NONE'), COALESCE(header_media_url, ''),
-			       COALESCE(buttons_json, '[]'), COALESCE(body_text, ''), header_text,
-			       COALESCE(category, 'UTILITY')
+			       COALESCE(header_location_json, ''), COALESCE(buttons_json, '[]'),
+			       COALESCE(body_text, ''), header_text, COALESCE(category, 'UTILITY')
 			FROM marketing.templates
 			WHERE name = $1
 			LIMIT 1
-		`, templateName).Scan(&appStatus, &tplLang, &tplHdrType, &tplHdrMedia, &tplButtonsJSON, &bodyTxt, &hdrTxt, &tplCategory) == nil {
+		`, templateName).Scan(&appStatus, &tplLang, &tplHdrType, &tplHdrMedia, &tplHdrLocJSON, &tplButtonsJSON, &bodyTxt, &hdrTxt, &tplCategory) == nil {
 			hasTplRecord = true
 			if appStatus != "APPROVED" {
 				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
@@ -916,6 +923,12 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 				})
 				return
 			}
+		} else {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": fmt.Sprintf(`Approved WhatsApp template "%s" was not found.`, templateName),
+			})
+			return
 		}
 		if isFirstContactGreetingTemplateGo(templateName) {
 			if hasExistingChatOrCustomerHistoryPG(ctx, a, "", e164Phone) {
@@ -1148,6 +1161,32 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 					templateComponents = append([]map[string]any{{
 						"type":       "header",
 						"parameters": []map[string]any{{"type": mk, mk: map[string]any{"link": headerMediaURL}}},
+					}}, templateComponents...)
+				}
+			} else if headerType == "LOCATION" {
+				hasHeader := false
+				for _, c := range templateComponents {
+					if strings.EqualFold(anyToStr(c["type"]), "header") {
+						hasHeader = true
+						break
+					}
+				}
+				if !hasHeader {
+					locMap := map[string]any{}
+					if strings.TrimSpace(tplHdrLocJSON) != "" {
+						_ = json.Unmarshal([]byte(tplHdrLocJSON), &locMap)
+					}
+					templateComponents = append([]map[string]any{{
+						"type": "header",
+						"parameters": []map[string]any{{
+							"type": "location",
+							"location": map[string]any{
+								"name":      firstNonEmptyStr(anyToStr(locMap["name"]), "Classic Concepts"),
+								"address":   firstNonEmptyStr(anyToStr(locMap["address"]), "1-6-44/2 Muthyam Reddy Estate, Kanajiguda, Alwal, Secunderabad 500015"),
+								"latitude":  firstNonEmptyStr(anyToStr(locMap["latitude"]), "17.4947378"),
+								"longitude": firstNonEmptyStr(anyToStr(locMap["longitude"]), "78.496725"),
+							},
+						}},
 					}}, templateComponents...)
 				}
 			}

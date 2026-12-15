@@ -1407,7 +1407,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
         return;
       }
       const startConvId = activeConv.id;
-      const currentComposerMode = composerMode;
+      const currentComposerMode = useInboxStore.getState().composerMode;
       const switchedToNote = !windowOpen;
       const uploaded: StagedComposerAttachment[] = [];
       try {

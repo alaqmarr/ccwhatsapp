@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto"
@@ -456,7 +457,10 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 		} else {
 			cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-d", pgURL, "-f", archivePath)
 		}
-		if err := cmd.Run(); err == nil {
+		var pgStderr bytes.Buffer
+		cmd.Stderr = &pgStderr
+		pgRunErr := cmd.Run()
+		if pgRunErr == nil {
 			if st, err := os.Stat(archivePath); err == nil && st.Size() > 0 {
 				usedPgDump = true
 				dbCount = 1
@@ -464,6 +468,58 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 			}
 		}
 		cancel()
+
+		if !usedPgDump {
+			diags := loadMultiDatabaseDiagnosticsPG(ctx, a)
+			diagBytes, _ := json.MarshalIndent(diags, "", "  ")
+			diagFile := filepath.Join(runFolder, "postgres_diagnostics.json")
+			_ = os.WriteFile(diagFile, diagBytes, 0o644)
+			dbCount = len(diags)
+			if dbCount == 0 {
+				dbCount = 1
+			}
+			totalBytes += int64(len(diagBytes))
+			archiveName = "ccwhatsapp_pg_backup_" + stamp + ".json.gz"
+			archivePath = filepath.Join(runFolder, archiveName)
+			archiveMimeType = "application/gzip"
+			if gzFile, err := os.OpenFile(archivePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644); err == nil {
+				gzw := gzip.NewWriter(gzFile)
+				_, _ = gzw.Write(diagBytes)
+				_ = gzw.Close()
+				_ = gzFile.Close()
+			}
+			errSummary := strings.TrimSpace(pgStderr.String())
+			if errSummary == "" && pgRunErr != nil {
+				errSummary = pgRunErr.Error()
+			}
+			if len(errSummary) > 180 {
+				errSummary = errSummary[:180]
+			}
+			completedAt := time.Now().UTC().Format(time.RFC3339Nano)
+			failMsg := fmt.Sprintf("PostgreSQL backup failed (%s). Diagnostics written locally only.", firstNonEmptyStr(errSummary, "pg_dump produced an empty archive"))
+			if a != nil && a.Pool != nil {
+				_, _ = a.Pool.Exec(ctx, `
+					INSERT INTO billing_ops.backup_logs (
+						id, started_at, completed_at, trigger_source, status, databases_count,
+						total_bytes, local_folder_path, google_drive_file_id, google_drive_link, details_message
+					) VALUES ($1, $2, $3, $4, 'BACKUP_FAILED', $5, $6, $7, NULL, NULL, $8)
+				`, randomHexID("bkp_", 4), startedAt, completedAt, triggerSource, dbCount, totalBytes, runFolder, failMsg)
+				_, _ = a.Pool.Exec(ctx, `
+					UPDATE billing_ops.backup_settings
+					SET last_run_at = $1, last_run_status = 'BACKUP_FAILED', updated_at = $2
+					WHERE id = 'default'
+				`, completedAt, completedAt)
+			}
+			return map[string]any{
+				"ok":              false,
+				"status":          "BACKUP_FAILED",
+				"databasesCount":  dbCount,
+				"totalBytes":      totalBytes,
+				"localFolderPath": runFolder,
+				"detailsMessage":  failMsg,
+				"error":           failMsg,
+			}
+		}
 	}
 
 	if !usedPgDump {

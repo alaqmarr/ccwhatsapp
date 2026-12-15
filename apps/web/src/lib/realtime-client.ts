@@ -251,6 +251,15 @@ export function subscribeRealtimeConnectionStatus(
   ensureWindowSyncAttached(hub);
   return () => {
     hub.statusListeners.delete(listener);
+    if (hub.totalSubscribers === 0 && hub.statusListeners.size === 0) {
+      if (hub.reconnectTimer) {
+        clearTimeout(hub.reconnectTimer);
+        hub.reconnectTimer = null;
+      }
+      hub.reconnectAttempt = 0;
+      teardownEventSource(hub);
+      hub.cleanupWindowSync?.();
+    }
   };
 }
 

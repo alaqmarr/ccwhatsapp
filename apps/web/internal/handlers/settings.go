@@ -268,41 +268,74 @@ func HandleSettingsSave(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	hasRatingUpdate := body.RatingRedirectURL != nil || body.ResetRatingClicks
-	settings := loadPlatformSettingsPG(r.Context(), a)
+	var settings platformSettingsRecord
 	if hasRatingUpdate || body.VoiceStt == nil {
-		nextURL := settings.RatingRedirectURL
 		if body.RatingRedirectURL != nil {
-			norm, errMsg := validateRatingRedirectURLWithError(*body.RatingRedirectURL)
-			if errMsg != "" {
+			if _, errMsg := validateRatingRedirectURLWithError(*body.RatingRedirectURL); errMsg != "" {
 				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
 					"ok":    false,
 					"error": errMsg,
 				})
 				return
 			}
-			nextURL = norm
-		}
-		nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-		clicks := settings.RatingClickCount
-		lastClick := settings.LastRatingClickAt
-		if body.ResetRatingClicks {
-			clicks = 0
-			lastClick = nil
-		}
-		byName := settings.UpdatedByName
-		if cleanActor := strings.TrimSpace(user.Name); cleanActor != "" {
-			byName = &cleanActor
-		}
-		settings = platformSettingsRecord{
-			RatingRedirectURL: nextURL,
-			RatingClickCount:  clicks,
-			LastRatingClickAt: lastClick,
-			UpdatedAt:         &nowISO,
-			UpdatedByName:     byName,
 		}
 		if a.Pool != nil {
+			tx, txErr := a.Pool.Begin(r.Context())
+			if txErr != nil {
+				runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+					"ok":    false,
+					"error": "Could not save platform settings right now.",
+				})
+				return
+			}
+			defer func() { _ = tx.Rollback(r.Context()) }()
+
+			var lockedRaw string
+			_ = tx.QueryRow(r.Context(), `
+				SELECT value_json FROM core_auth.setup_state
+				WHERE key = $1
+				FOR UPDATE
+			`, platformSettingsKey).Scan(&lockedRaw)
+
+			settings = loadPlatformSettingsPG(r.Context(), a)
+			if strings.TrimSpace(lockedRaw) != "" {
+				var parsedLocked platformSettingsRecord
+				if json.Unmarshal([]byte(lockedRaw), &parsedLocked) == nil {
+					if strings.TrimSpace(parsedLocked.RatingRedirectURL) != "" {
+						settings.RatingRedirectURL = parsedLocked.RatingRedirectURL
+					}
+					settings.RatingClickCount = parsedLocked.RatingClickCount
+					settings.LastRatingClickAt = parsedLocked.LastRatingClickAt
+					settings.UpdatedAt = parsedLocked.UpdatedAt
+					settings.UpdatedByName = parsedLocked.UpdatedByName
+				}
+			}
+
+			nextURL := settings.RatingRedirectURL
+			if body.RatingRedirectURL != nil {
+				norm, _ := validateRatingRedirectURLWithError(*body.RatingRedirectURL)
+				nextURL = norm
+			}
+			nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+			clicks := settings.RatingClickCount
+			lastClick := settings.LastRatingClickAt
+			if body.ResetRatingClicks {
+				clicks = 0
+				lastClick = nil
+			}
+			byName := settings.UpdatedByName
+			if cleanActor := strings.TrimSpace(user.Name); cleanActor != "" {
+				byName = &cleanActor
+			}
+			settings = platformSettingsRecord{
+				RatingRedirectURL: nextURL,
+				RatingClickCount:  clicks,
+				LastRatingClickAt: lastClick,
+				UpdatedAt:         &nowISO,
+				UpdatedByName:     byName,
+			}
 			encoded, _ := json.Marshal(settings)
-			if _, err := a.Pool.Exec(r.Context(), `
+			if _, err := tx.Exec(r.Context(), `
 				INSERT INTO core_auth.setup_state (key, value_json, updated_at)
 				VALUES ($1, $2, $3)
 				ON CONFLICT (key) DO UPDATE SET
@@ -315,7 +348,18 @@ func HandleSettingsSave(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 				})
 				return
 			}
+			if err := tx.Commit(r.Context()); err != nil {
+				runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
+					"ok":    false,
+					"error": "Could not save platform settings right now.",
+				})
+				return
+			}
+		} else {
+			settings = loadPlatformSettingsPG(r.Context(), a)
 		}
+	} else {
+		settings = loadPlatformSettingsPG(r.Context(), a)
 	}
 
 	if voiceSttOut == nil {

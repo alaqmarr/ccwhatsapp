@@ -68,7 +68,6 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_quick_replies_staff ON staff_quick_replies (staff_id, is_shared)`,
       `CREATE INDEX IF NOT EXISTS idx_ai_train_ex_enabled ON ai_training_examples (is_enabled, category)`,
       `CREATE INDEX IF NOT EXISTS idx_call_queue_status ON call_dispatch_queue (status, assigned_staff_id, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS idx_custom_links_code_nocase ON custom_links (LOWER(code))`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_links_code_unique ON custom_links (LOWER(code))`,
       `CREATE INDEX IF NOT EXISTS idx_custom_links_slug ON custom_links (LOWER(product_slug))`,
       `CREATE INDEX IF NOT EXISTS idx_lead_fwd_created ON lead_forwards (created_at DESC)`,

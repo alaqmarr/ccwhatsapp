@@ -109,6 +109,11 @@ export function UtmAnalyticsClient({
   initialData: UtmAnalyticsPayload;
   userRole: UserRole;
 }) {
+  const canManageCustomLinks = hasPermission(
+    userRole,
+    "links:manage_custom_links",
+    "ACTIVE"
+  );
   const [range, setRange] = useState<UtmRangeOption>(initialData.range);
   const [brand, setBrand] = useState<UtmBrandFilter>(initialData.brandFilter);
   const [includeBots, setIncludeBots] = useState<boolean>(
@@ -142,7 +147,7 @@ export function UtmAnalyticsClient({
       t === "PRODUCTS_LINKS" ||
       t === "AUDIENCE" ||
       t === "EVENTS" ||
-      t === "BUILDER"
+      (t === "BUILDER" && canManageCustomLinks)
     ) {
       setActiveTab(t);
     }
@@ -180,7 +185,7 @@ export function UtmAnalyticsClient({
         t === "PRODUCTS_LINKS" ||
         t === "AUDIENCE" ||
         t === "EVENTS" ||
-        t === "BUILDER"
+        (t === "BUILDER" && canManageCustomLinks)
         ? (t as UtmSubTab)
         : "OVERVIEW"
     );
@@ -383,7 +388,7 @@ export function UtmAnalyticsClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
+            <div className="inline-flex flex-wrap max-w-full rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
               {BRAND_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -400,7 +405,7 @@ export function UtmAnalyticsClient({
               ))}
             </div>
 
-            <div className="inline-flex rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
+            <div className="inline-flex flex-wrap max-w-full rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
               {RANGE_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -469,7 +474,7 @@ export function UtmAnalyticsClient({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search URL, product, short code, click ID, city..."
-              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
+              className="min-h-11 sm:min-h-8 w-full rounded-lg border border-neutral-200 bg-neutral-50 pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/30 focus:border-[#008069]"
             />
           </div>
 
@@ -477,7 +482,7 @@ export function UtmAnalyticsClient({
             value={source}
             onChange={(e) => setSource(e.target.value)}
             aria-label="Filter by UTM source"
-            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+            className="min-h-11 sm:min-h-8 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
           >
             <option value="">All Sources</option>
             {data.facets.sources.map((s) => (
@@ -491,7 +496,7 @@ export function UtmAnalyticsClient({
             value={medium}
             onChange={(e) => setMedium(e.target.value)}
             aria-label="Filter by UTM medium"
-            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+            className="min-h-11 sm:min-h-8 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
           >
             <option value="">All Mediums</option>
             {data.facets.mediums.map((m) => (
@@ -505,7 +510,7 @@ export function UtmAnalyticsClient({
             value={campaign}
             onChange={(e) => setCampaign(e.target.value)}
             aria-label="Filter by UTM campaign"
-            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+            className="min-h-11 sm:min-h-8 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
           >
             <option value="">All Campaigns</option>
             {data.facets.campaigns.map((c) => (
@@ -519,7 +524,7 @@ export function UtmAnalyticsClient({
             value={channel}
             onChange={(e) => setChannel(e.target.value)}
             aria-label="Filter by channel"
-            className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+            className="min-h-11 sm:min-h-8 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
           >
             <option value="">All Channels</option>
             {data.facets.channels.map((ch) => (
@@ -534,7 +539,7 @@ export function UtmAnalyticsClient({
               value={eventType}
               onChange={(e) => setEventType(e.target.value)}
               aria-label="Filter by event type"
-              className="flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
+              className="min-h-11 sm:min-h-8 flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs text-neutral-800"
             >
               <option value="">All Events</option>
               {data.facets.eventTypes.map((et) => (
@@ -562,7 +567,9 @@ export function UtmAnalyticsClient({
           aria-label="UTM Analytics sections"
           className="flex flex-wrap gap-1.5 pt-2 border-t border-neutral-100"
         >
-          {UTM_TABS.map((tab) => {
+          {UTM_TABS.filter(
+            (tab) => tab.id !== "BUILDER" || canManageCustomLinks
+          ).map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -639,7 +646,7 @@ export function UtmAnalyticsClient({
             <UtmLiveEventsTable events={data.recentEvents} />
           )}
 
-          {activeTab === "BUILDER" && (
+          {activeTab === "BUILDER" && canManageCustomLinks && (
             <UtmLinkBuilderPanel
               savedCampaigns={data.savedCampaigns}
               canDelete={canDeleteSavedCampaign}

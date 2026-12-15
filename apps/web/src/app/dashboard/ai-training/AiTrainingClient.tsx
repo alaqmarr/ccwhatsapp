@@ -140,24 +140,24 @@ export function AiTrainingClient({
 
   useEffect(() => {
     const exId = pendingEditExRef.current;
-    if (!exId) return;
+    if (!exId || loading) return;
+    pendingEditExRef.current = null;
     const match = examples.find((e) => e.id === exId);
     if (match) {
-      pendingEditExRef.current = null;
       startEditExample(match);
     }
-  }, [examples]);
+  }, [examples, loading]);
 
   useEffect(() => {
     const rlId = pendingEditRuleRef.current;
-    if (!rlId) return;
+    if (!rlId || loading) return;
+    pendingEditRuleRef.current = null;
     const match = rules.find((r) => r.id === rlId);
     if (match) {
-      pendingEditRuleRef.current = null;
       setEditRuleId(match.id);
       setTab("RULES");
     }
-  }, [rules]);
+  }, [rules, loading]);
 
   usePopstateSync((params) => {
     aitFromPopstateRef.current = true;
@@ -218,6 +218,19 @@ export function AiTrainingClient({
 
   const startEditRule = useCallback((r: TrainingRule) => {
     setEditRuleId(r.id);
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (nextTab: "QA" | "RULES" | "DOCS" | "AD_MAPS" | "SIMULATOR") => {
+      setTab(nextTab);
+    if (nextTab !== "QA") {
+      pendingEditExRef.current = null;
+      setEditExId(null);
+    }
+    if (nextTab !== "RULES") {
+      pendingEditRuleRef.current = null;
+      setEditRuleId(null);
+    }
   }, []);
 
   const toggleExample = useCallback(
@@ -399,7 +412,7 @@ export function AiTrainingClient({
           type="button"
           role="tab"
           aria-selected={tab === "QA"}
-          onClick={() => setTab("QA")}
+          onClick={() => handleSelectTab("QA")}
           className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "QA"
               ? "bg-neutral-900 text-white"
@@ -413,7 +426,7 @@ export function AiTrainingClient({
           type="button"
           role="tab"
           aria-selected={tab === "RULES"}
-          onClick={() => setTab("RULES")}
+          onClick={() => handleSelectTab("RULES")}
           className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "RULES"
               ? "bg-neutral-900 text-white"
@@ -427,7 +440,7 @@ export function AiTrainingClient({
           type="button"
           role="tab"
           aria-selected={tab === "DOCS"}
-          onClick={() => setTab("DOCS")}
+          onClick={() => handleSelectTab("DOCS")}
           className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "DOCS"
               ? "bg-neutral-900 text-white"
@@ -441,7 +454,7 @@ export function AiTrainingClient({
           type="button"
           role="tab"
           aria-selected={tab === "AD_MAPS"}
-          onClick={() => setTab("AD_MAPS")}
+          onClick={() => handleSelectTab("AD_MAPS")}
           className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "AD_MAPS"
               ? "bg-neutral-900 text-white"
@@ -455,7 +468,7 @@ export function AiTrainingClient({
           type="button"
           role="tab"
           aria-selected={tab === "SIMULATOR"}
-          onClick={() => setTab("SIMULATOR")}
+          onClick={() => handleSelectTab("SIMULATOR")}
           className={`min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "SIMULATOR"
               ? "bg-[#008069] text-white"

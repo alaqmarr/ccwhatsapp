@@ -233,6 +233,21 @@ export async function handleInboundMessage(
 
   const parsed = parseInboundMessageContent(msg);
   const contextWaId = String(msg?.context?.id || parsed.reactionTargetWaId || "").trim();
+  const isPassiveEvent =
+    parsed.rawType === "reaction" ||
+    parsed.rawType === "system" ||
+    parsed.rawType === "request_welcome";
+  const skipUnreadAndPush =
+    parsed.rawType === "system" ||
+    parsed.rawType === "request_welcome";
+  let isAudioDocumentPrecheck = false;
+  if (parsed.messageType === "DOCUMENT" && parsed.mediaMeta) {
+    const mLow = String(parsed.mediaMeta.mimeType || "").toLowerCase().split(";")[0].trim();
+    const fLow = String(parsed.mediaMeta.filename || "").toLowerCase().trim();
+    isAudioDocumentPrecheck =
+      mLow.startsWith("audio/") ||
+      /\.(ogg|opus|mp3|m4a|wav|aac|webm)$/i.test(fLow);
+  }
 
   const custId = await ensureInboundCustomerAndContact({
     e164,
@@ -329,12 +344,13 @@ export async function handleInboundMessage(
           smart_category, assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
           escalation_level, waiting_since, unread_count, last_message_preview, last_message_at,
           last_message_direction, last_message_status, window_expires_at, created_at
-        ) VALUES (?, ?, ?, ?, 'OPEN', 'NORMAL', 'General Enquiry', 'ACRIO', 'ACRIO', NULL, 'System (ACRIO)', 'P0', NULL, 1, ?, ?, 'INBOUND', 'DELIVERED', ?, ?)`,
+        ) VALUES (?, ?, ?, ?, 'OPEN', 'NORMAL', 'General Enquiry', 'ACRIO', 'ACRIO', NULL, 'System (ACRIO)', 'P0', NULL, ?, ?, ?, 'INBOUND', 'DELIVERED', ?, ?)`,
         args: [
           convId,
           e164,
           contactName,
           custId,
+          skipUnreadAndPush ? 0 : 1,
           friendlyPreview,
           msgTimestampIso,
           msgWindowExp,
@@ -342,23 +358,23 @@ export async function handleInboundMessage(
         ],
       });
     } else {
-      resetToAcrio = prevStatus === "RESOLVED";
-      const isHumanOwned = !resetToAcrio && prevStaffId !== "ACRIO";
+      resetToAcrio = !isPassiveEvent && prevStatus === "RESOLVED";
+      const isHumanOwned = !resetToAcrio && !isPassiveEvent && prevStaffId !== "ACRIO";
       await tx.execute({
         sql: `UPDATE conversations
-              SET status = CASE WHEN status = 'RESOLVED' THEN 'OPEN' ELSE status END,
+              SET status = CASE WHEN ? = 1 THEN 'OPEN' ELSE status END,
                   assigned_staff_id = CASE WHEN ? = 1 THEN 'ACRIO' ELSE assigned_staff_id END,
                   assigned_staff_name = CASE WHEN ? = 1 THEN 'ACRIO' ELSE assigned_staff_name END,
                   assigned_team_id = CASE WHEN ? = 1 THEN NULL ELSE assigned_team_id END,
                   assigned_team_name = CASE WHEN ? = 1 THEN 'System (ACRIO)' ELSE assigned_team_name END,
                   escalation_level = CASE WHEN ? = 1 THEN 'P0' ELSE escalation_level END,
                   waiting_since = CASE WHEN ? = 1 THEN COALESCE(waiting_since, ?) ELSE waiting_since END,
-                  unread_count = unread_count + 1,
+                  unread_count = CASE WHEN ? = 1 THEN unread_count ELSE unread_count + 1 END,
                   last_message_preview = ?,
                   last_message_at = ?,
                   last_message_direction = 'INBOUND',
                   last_message_status = 'DELIVERED',
-                  window_expires_at = ?
+                  window_expires_at = CASE WHEN ? = 1 THEN window_expires_at ELSE ? END
               WHERE id = ?`,
         args: [
           resetToAcrio ? 1 : 0,
@@ -366,21 +382,26 @@ export async function handleInboundMessage(
           resetToAcrio ? 1 : 0,
           resetToAcrio ? 1 : 0,
           resetToAcrio ? 1 : 0,
-          isHumanOwned ? 1 : 0,
+          resetToAcrio ? 1 : 0,
+          isHumanOwned && !skipUnreadAndPush ? 1 : 0,
           nowIso,
+          skipUnreadAndPush ? 1 : 0,
           friendlyPreview,
           msgTimestampIso,
+          skipUnreadAndPush ? 1 : 0,
           msgWindowExp,
           convId,
         ],
       });
-      await tx.execute({
-        sql: `UPDATE staff_conversation_states
-              SET unread_count = unread_count + 1,
-                  updated_at = ?
-              WHERE conversation_id = ?`,
-        args: [nowIso, convId],
-      });
+      if (!skipUnreadAndPush) {
+        await tx.execute({
+          sql: `UPDATE staff_conversation_states
+                SET unread_count = unread_count + 1,
+                    updated_at = ?
+                WHERE conversation_id = ?`,
+          args: [nowIso, convId],
+        });
+      }
     }
 
     const markReadRes = await tx.execute({
@@ -413,6 +434,15 @@ export async function handleInboundMessage(
     await tx.commit();
   } catch (err) {
     await tx.rollback().catch(() => {});
+    const errCode = String((err as { code?: unknown })?.code || "");
+    const errMsg = String((err as Error)?.message || err || "");
+    if (
+      inboundWaMessageId &&
+      (errCode === "23505" ||
+        /duplicate key value|UNIQUE constraint failed/i.test(errMsg))
+    ) {
+      return;
+    }
     throw err;
   }
 
@@ -420,7 +450,7 @@ export async function handleInboundMessage(
     void invalidateWhatsAppCacheTags(["contacts-meta"]).catch(() => {});
   }
 
-  if (isNew || resetToAcrio) {
+  if ((isNew || resetToAcrio) && !isPassiveEvent) {
     const assignTime = new Date(Math.max(0, Date.now() - 2)).toISOString();
     await logConversationAssignment({
       conversationId: convId,
@@ -530,7 +560,7 @@ export async function handleInboundMessage(
         return transcriptText || null;
       })
       .catch(() => null);
-    if (parsed.messageType === "AUDIO") {
+    if (parsed.messageType === "AUDIO" || isAudioDocumentPrecheck) {
       voiceSttPromise = mediaPipelinePromise;
     } else {
       void mediaPipelinePromise;
@@ -604,6 +634,7 @@ export async function handleInboundMessage(
     senderName: contactName,
     messageType: parsed.messageType,
     text: String(parsed.textBody || "").slice(0, 220),
+    silent: skipUnreadAndPush || undefined,
     assignedStaffId:
       !resetToAcrio && prevStaffId && prevStaffId !== "ACRIO"
         ? prevStaffId

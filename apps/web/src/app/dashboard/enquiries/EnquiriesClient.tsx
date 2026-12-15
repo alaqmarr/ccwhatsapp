@@ -127,6 +127,8 @@ export function EnquiriesClient({
     const enqId = params.get("enquiry")?.trim();
     if (enqId) {
       setSelectedId(enqId);
+    } else {
+      setSelectedId(null);
     }
     setMobileShowDetail(params.get("pane") === "detail");
     setTimeout(() => {

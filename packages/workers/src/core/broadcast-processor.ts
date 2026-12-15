@@ -120,12 +120,20 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
       args: [nowIso, nowIso],
     });
 
+    const marketingBlocked = inQuietHours || marketingDailyRemaining <= 0;
     const activeRes = await mkt.execute({
-      sql: `SELECT * FROM broadcasts
-            WHERE status IN ('QUEUED', 'SENDING')
-              AND (next_dispatch_at IS NULL OR next_dispatch_at <= ?)
-            ORDER BY created_at ASC
-            LIMIT 3`,
+      sql: marketingBlocked
+        ? `SELECT * FROM broadcasts
+           WHERE status IN ('QUEUED', 'SENDING')
+             AND COALESCE(billing_category, 'MARKETING') != 'MARKETING'
+             AND (next_dispatch_at IS NULL OR next_dispatch_at <= ?)
+           ORDER BY created_at ASC
+           LIMIT 3`
+        : `SELECT * FROM broadcasts
+           WHERE status IN ('QUEUED', 'SENDING')
+             AND (next_dispatch_at IS NULL OR next_dispatch_at <= ?)
+           ORDER BY created_at ASC
+           LIMIT 3`,
       args: [nowIso],
     });
 
@@ -252,6 +260,7 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
         templateName: tplName,
         languageCode: tplLang,
         templateComponents,
+        skipTemplateCountIncrement: true,
       });
 
       const finishedAtMs = Date.now();

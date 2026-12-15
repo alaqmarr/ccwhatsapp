@@ -11,18 +11,14 @@ export default async function SetupPage() {
     if (!initialData.currentUser) {
       redirect("/login");
     }
+    if (initialData.currentUser.status !== "ACTIVE") {
+      redirect("/onboarding");
+    }
     if (initialData.currentUser.role === "CLIENT") {
       redirect("/dashboard/pricing");
     }
-    if (
-      !isDevRole(initialData.currentUser.role) ||
-      initialData.currentUser.status !== "ACTIVE"
-    ) {
-      redirect(
-        initialData.currentUser.status === "ACTIVE"
-          ? "/dashboard/inbox"
-          : "/onboarding"
-      );
+    if (!isDevRole(initialData.currentUser.role)) {
+      redirect("/dashboard/inbox");
     }
   }
 

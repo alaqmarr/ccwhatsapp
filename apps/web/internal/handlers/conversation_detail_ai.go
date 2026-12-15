@@ -426,7 +426,7 @@ func translateReplyToLangClaudeGo(ctx context.Context, a *runtime.App, text, tar
 	}
 	tr := formatWhatsAppOutboundTextGo(sanitizePlainEnglishGo(out.TranslatedText))
 	if !preservesURLsAndNumbersGo(cleanText, tr) {
-		tr = formatWhatsAppOutboundTextGo(sanitizePlainEnglishGo(out.TranslatedText))
+		return cleanText, "FALLBACK", res.DurationMs
 	}
 	return tr, "CLAUDE_CACHED", res.DurationMs
 }

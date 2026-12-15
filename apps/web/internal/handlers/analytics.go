@@ -48,7 +48,7 @@ func resolveAnalyticsCutoffGo(rawRange string, now time.Time) (normRange string,
 	case "all":
 		return "all", "1970-01-01T00:00:00.000Z", 30
 	default:
-		return lower, "1970-01-01T00:00:00.000Z", 30
+		return "all", "1970-01-01T00:00:00.000Z", 30
 	}
 }
 

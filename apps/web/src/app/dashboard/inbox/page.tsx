@@ -1,7 +1,5 @@
 import React from "react";
-import { redirect } from "next/navigation";
-import { hasPermission } from "@cc/rbac";
-import { getCurrentUser } from "@/lib/session";
+import { requireActiveDashboardAccess } from "@/lib/dashboard-auth-guard";
 import {
   normalizeInboxAudienceTab,
   normalizeInboxQuickFilter,
@@ -15,13 +13,9 @@ export default async function InboxPage({
 }: {
   searchParams: Promise<{ chat?: string; filter?: string; tab?: string }>;
 }) {
-  const user = await getCurrentUser();
-  if (!user) {
-    redirect("/login");
-  }
-  if (!hasPermission(user.role, "inbox:view", user.status)) {
-    redirect("/onboarding");
-  }
+  const user = await requireActiveDashboardAccess("inbox:view", {
+    unauthorizedRedirect: "/onboarding",
+  });
 
   const sp = await searchParams;
   const initialFilter = normalizeInboxQuickFilter(sp?.filter);

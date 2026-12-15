@@ -172,13 +172,13 @@ export function AiLogsClient({
 
   useEffect(() => {
     const logId = pendingInspectLogIdRef.current;
-    if (!logId || entries.length === 0) return;
+    if (!logId || logsQuery.isLoading) return;
+    pendingInspectLogIdRef.current = null;
     const match = entries.find((e) => e.id === logId);
     if (match) {
-      pendingInspectLogIdRef.current = null;
       setInspectedEntry(match);
     }
-  }, [entries]);
+  }, [entries, logsQuery.isLoading]);
 
   usePopstateSync((params) => {
     logsFromPopstateRef.current = true;

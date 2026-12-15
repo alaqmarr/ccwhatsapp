@@ -569,6 +569,8 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 
 	pool := a.PoolSafe()
 	dbReadOK := pool == nil
+	dbModeOverride := ""
+	dbHasValidPair := false
 	if pool != nil {
 		rows, err := pool.Query(ctx, `
 			SELECT key, value_json FROM core_auth.setup_state
@@ -600,14 +602,20 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 					WebhookVerifyToken    string `json:"webhookVerifyToken"`
 				}
 				if json.Unmarshal([]byte(rawJSON), &dbCfg) == nil {
-					if m := strings.TrimSpace(dbCfg.Mode); m != "" && cfg.Mode != "LIVE_META_CLOUD" {
-						cfg.Mode = m
-					}
 					if pid := strings.TrimSpace(dbCfg.PhoneNumberID); pid != "" && (cfg.PhoneNumberID == "" || isValidNumericID(pid)) {
 						cfg.PhoneNumberID = pid
 					}
 					if tok := strings.TrimSpace(dbCfg.SystemUserAccessToken); tok != "" && (cfg.SystemUserAccessToken == "" || isValidProductionToken(tok)) {
 						cfg.SystemUserAccessToken = tok
+					}
+					if isValidNumericID(dbCfg.PhoneNumberID) && isValidProductionToken(dbCfg.SystemUserAccessToken) {
+						dbHasValidPair = true
+					}
+					if m := strings.TrimSpace(dbCfg.Mode); m != "" && (a.Cfg == nil || !a.Cfg.WhatsAppModeExplicit) {
+						dbModeOverride = m
+						cfg.Mode = m
+					} else if m != "" && cfg.Mode != "LIVE_META_CLOUD" {
+						cfg.Mode = m
 					}
 					if sec := strings.TrimSpace(dbCfg.MetaAppSecret); sec != "" {
 						cfg.MetaAppSecret = sec
@@ -622,7 +630,9 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 	if a.Cfg != nil && a.Cfg.WhatsAppForceSandbox {
 		cfg.Mode = "SANDBOX_SIMULATOR"
 	} else if cfg.PhoneNumberID != "" && cfg.SystemUserAccessToken != "" && cfg.Mode != "LIVE_META_CLOUD" {
-		if a.Cfg == nil || !a.Cfg.WhatsAppModeExplicit || !strings.EqualFold(strings.TrimSpace(a.Cfg.WhatsAppMode), "SANDBOX_SIMULATOR") {
+		explicitEnvSandbox := a.Cfg != nil && a.Cfg.WhatsAppModeExplicit && strings.EqualFold(strings.TrimSpace(a.Cfg.WhatsAppMode), "SANDBOX_SIMULATOR")
+		explicitDbSandbox := strings.EqualFold(dbModeOverride, "SANDBOX_SIMULATOR") && dbHasValidPair
+		if !explicitEnvSandbox && !explicitDbSandbox {
 			cfg.Mode = "LIVE_META_CLOUD"
 		}
 	}

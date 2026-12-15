@@ -296,6 +296,22 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		}
 	}
 
+	var preExID, preExStatus, preExStaffID, preExStaffName, preExTeamName string
+	if custPhone != "" {
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT id, COALESCE(status, 'OPEN'), COALESCE(assigned_staff_id, ''),
+			       COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, '')
+			FROM conversations.conversations WHERE customer_phone = $1 LIMIT 1
+		`, custPhone).Scan(&preExID, &preExStatus, &preExStaffID, &preExStaffName, &preExTeamName)
+		if !hasAssignPerm && preExID != "" && preExStatus != "RESOLVED" && preExStaffID != "" && preExStaffID != "ACRIO" && preExStaffID != user.ID && preExStaffID != chosen.ID {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+				"ok":    false,
+				"error": "You can only forward leads for chats assigned to you.",
+			})
+			return
+		}
+	}
+
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	newLeadID := randomHexID("lead_", 5)
 

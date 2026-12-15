@@ -528,7 +528,11 @@ export function ensureBackgroundWorkersRunning(): void {
     globalWorkerRunner.__ccPushBridgeAttached = true;
     socketHub.subscribe((evt) => {
       const p = (evt.payload || {}) as Record<string, unknown>;
-      if (evt.type === "message:new" && String(p.direction || "") === "INBOUND") {
+      if (
+        evt.type === "message:new" &&
+        String(p.direction || "") === "INBOUND" &&
+        !p.silent
+      ) {
         const assignedStaffId = p.assignedStaffId ? String(p.assignedStaffId) : "";
         const targetStaff =
           assignedStaffId && assignedStaffId !== "ACRIO"

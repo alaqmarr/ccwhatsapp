@@ -1140,15 +1140,18 @@ export function createPostgresCompatClient(
           });
         },
         close(): void {
-          if (!txClosed) {
-            txClosed = true;
-            void conn
-              .query("ROLLBACK")
-              .catch(() => {})
-              .finally(() => {
+          void enqueueTxOp(async () => {
+            if (!txClosed) {
+              txClosed = true;
+              try {
+                await conn.query("ROLLBACK");
+              } catch {
+                // Ignore rollback error during connection teardown
+              } finally {
                 conn.release();
-              });
-          }
+              }
+            }
+          });
         },
         get closed(): boolean {
           return txClosed;

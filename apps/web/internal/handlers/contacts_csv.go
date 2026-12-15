@@ -543,8 +543,8 @@ func mergeUniqueNotesGo(existingNotes string, newLines []string) string {
 		pushLine(line)
 	}
 	out := strings.Join(merged, "\n")
-	if len(out) > 3500 {
-		out = out[:3500]
+	if runes := []rune(out); len(runes) > 3500 {
+		out = string(runes[:3500])
 	}
 	return out
 }

@@ -89,7 +89,7 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	g, gCtx := errgroup.WithContext(r.Context())
 
 	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
+		query := `
 			SELECT id, COALESCE(owner_name, ''), staff_id, staff_name, COALESCE(staff_phone, ''), lead_text,
 			       COALESCE(customer_name, ''), COALESCE(customer_phone, ''), call_queue_id,
 			       COALESCE(assignment_mode, 'NAMED'), COALESCE(delivery_status, 'PENDING_WINDOW'),
@@ -97,7 +97,23 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			FROM conversations.lead_forwards
 			ORDER BY created_at DESC
 			LIMIT 250
-		`)
+		`
+		args := []any{}
+		if !wantAll {
+			query = `
+				SELECT id, COALESCE(owner_name, ''), staff_id, staff_name, COALESCE(staff_phone, ''), lead_text,
+				       COALESCE(customer_name, ''), COALESCE(customer_phone, ''), call_queue_id,
+				       COALESCE(assignment_mode, 'NAMED'), COALESCE(delivery_status, 'PENDING_WINDOW'),
+				       COALESCE(delivery_note, ''), COALESCE(media_json, '[]'), created_at
+				FROM conversations.lead_forwards
+				WHERE staff_id = $1
+				   OR ($2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(staff_phone, ''), '[^0-9]', '', 'g'), 10) = $2)
+				ORDER BY created_at DESC
+				LIMIT 250
+			`
+			args = []any{user.ID, myPhoneSuffix}
+		}
+		rows, err := a.Pool.Query(gCtx, query, args...)
 		if err != nil {
 			return nil
 		}
@@ -112,7 +128,7 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	})
 
 	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
+		query := `
 			SELECT id, COALESCE(customer_phone, ''), COALESCE(customer_name, ''), COALESCE(source, 'Call Dispatch Queue'),
 			       COALESCE(product_topic, ''), COALESCE(notes, ''), COALESCE(assignment_mode, ''),
 			       COALESCE(assignment_reason, ''), assigned_staff_id, COALESCE(assigned_staff_name, ''),
@@ -121,7 +137,28 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			FROM conversations.call_dispatch_queue
 			ORDER BY created_at DESC
 			LIMIT 250
-		`)
+		`
+		args := []any{}
+		if !wantAll {
+			query = `
+				SELECT id, COALESCE(customer_phone, ''), COALESCE(customer_name, ''), COALESCE(source, 'Call Dispatch Queue'),
+				       COALESCE(product_topic, ''), COALESCE(notes, ''), COALESCE(assignment_mode, ''),
+				       COALESCE(assignment_reason, ''), assigned_staff_id, COALESCE(assigned_staff_name, ''),
+				       COALESCE(status, 'PENDING'), COALESCE(priority, 'NORMAL'), conversation_id,
+				       COALESCE(submitted_by_name, 'Desk'), created_at
+				FROM conversations.call_dispatch_queue
+				WHERE assigned_staff_id = $1
+				   OR id IN (
+				     SELECT call_queue_id FROM conversations.lead_forwards
+				     WHERE call_queue_id IS NOT NULL
+				       AND (staff_id = $1 OR ($2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(staff_phone, ''), '[^0-9]', '', 'g'), 10) = $2))
+				   )
+				ORDER BY created_at DESC
+				LIMIT 250
+			`
+			args = []any{user.ID, myPhoneSuffix}
+		}
+		rows, err := a.Pool.Query(gCtx, query, args...)
 		if err != nil {
 			return nil
 		}
@@ -136,7 +173,7 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	})
 
 	g.Go(func() error {
-		rows, err := a.Pool.Query(gCtx, `
+		query := `
 			SELECT id, COALESCE(customer_phone, ''), COALESCE(customer_name, ''), COALESCE(smart_category, ''),
 			       COALESCE(priority, 'NORMAL'), assigned_staff_id, COALESCE(assigned_staff_name, ''),
 			       COALESCE(assigned_team_name, ''), COALESCE(status, 'ASSIGNED'),
@@ -148,7 +185,26 @@ func HandleLeadsMineGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			  AND assigned_staff_id != 'ACRIO'
 			ORDER BY last_message_at DESC
 			LIMIT 250
-		`)
+		`
+		args := []any{}
+		if !wantAll {
+			query = `
+				SELECT id, COALESCE(customer_phone, ''), COALESCE(customer_name, ''), COALESCE(smart_category, ''),
+				       COALESCE(priority, 'NORMAL'), assigned_staff_id, COALESCE(assigned_staff_name, ''),
+				       COALESCE(assigned_team_name, ''), COALESCE(status, 'ASSIGNED'),
+				       COALESCE(last_message_preview, ''), COALESCE(last_message_at, ''),
+				       COALESCE(collaborators_json, '[]'), created_at
+				FROM conversations.conversations
+				WHERE status != 'RESOLVED'
+				  AND assigned_staff_id IS NOT NULL
+				  AND assigned_staff_id != 'ACRIO'
+				  AND (assigned_staff_id = $1 OR COALESCE(collaborators_json, '[]') LIKE $2)
+				ORDER BY last_message_at DESC
+				LIMIT 250
+			`
+			args = []any{user.ID, "%" + user.ID + "%"}
+		}
+		rows, err := a.Pool.Query(gCtx, query, args...)
 		if err != nil {
 			return nil
 		}

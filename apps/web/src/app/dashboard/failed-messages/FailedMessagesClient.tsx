@@ -527,7 +527,7 @@ export function FailedMessagesClient({
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search customer name, phone, message text, or error code"
-              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-9 pr-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
+              className="min-h-11 sm:min-h-9 w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-9 pr-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -535,7 +535,7 @@ export function FailedMessagesClient({
             aria-label="Message type filter"
             value={msgType}
             onChange={(e) => handleTypeChange(e.target.value as FailedTypeFilter)}
-            className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-800 focus:border-emerald-500 focus:outline-none"
+            className="min-h-11 sm:min-h-9 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-800 focus:border-emerald-500 focus:outline-none"
           >
             <option value="ALL">All Types</option>
             <option value="TEXT">Text Messages</option>
@@ -547,7 +547,7 @@ export function FailedMessagesClient({
             aria-label="Date range filter"
             value={range}
             onChange={(e) => handleRangeChange(e.target.value as FailedRangeFilter)}
-            className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-800 focus:border-emerald-500 focus:outline-none"
+            className="min-h-11 sm:min-h-9 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-800 focus:border-emerald-500 focus:outline-none"
           >
             <option value="24h">Last 24 hours</option>
             <option value="7d">Last 7 days</option>
@@ -564,7 +564,7 @@ export function FailedMessagesClient({
                 key={tab.key}
                 type="button"
                 onClick={() => handleReasonChange(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
                     ? "border-neutral-900 bg-neutral-900 text-white"
                     : "border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100"
@@ -694,7 +694,7 @@ export function FailedMessagesClient({
                 onClick={() =>
                   handleBulkRetry(Array.from(selectedIds), asDocForMediaErrors)
                 }
-                className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
+                className="min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 {bulkRetrying ? "Retrying..." : "Retry Selected"}
@@ -702,7 +702,7 @@ export function FailedMessagesClient({
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
-                className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
+                className="min-h-11 sm:min-h-8 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
               >
                 Clear
               </button>
@@ -1000,7 +1000,7 @@ export function FailedMessagesClient({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleRetryOne(item, false)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         {retryingIds.has(item.id) ? "Retrying" : "Retry"}
@@ -1013,7 +1013,7 @@ export function FailedMessagesClient({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleRetryOne(item, true)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 disabled:opacity-50"
+                          className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 disabled:opacity-50"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           Retry as Document
@@ -1023,7 +1023,7 @@ export function FailedMessagesClient({
                       href={`/dashboard/inbox?chat=${encodeURIComponent(
                         item.conversationId
                       )}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                      className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       Open Chat

@@ -218,7 +218,10 @@ func loadPricingPayloadPG(ctx context.Context, a *runtime.App, user *auth.Authen
 			totalMsgs += cr.cnt
 			usageSum += billedR
 		}
-		aiCnt := int64(len(aiLogsSummary.Entries))
+		aiCnt := aiLogsSummary.TotalRequestCount
+		if aiCnt < int64(len(aiLogsSummary.Entries)) {
+			aiCnt = int64(len(aiLogsSummary.Entries))
+		}
 		if aiCnt > 0 && clientFree > 0 {
 			aiBilled := roundToDigits(float64(aiCnt)*clientFree, 2)
 			byCategory = append(byCategory, map[string]any{

@@ -328,7 +328,7 @@ export function ClaudeUsageClient({
           <div
             role="tablist"
             aria-label="Usage date range"
-            className="inline-flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5"
+            className="inline-flex flex-wrap max-w-full rounded-lg border border-neutral-200 bg-neutral-100 p-0.5"
           >
             {(
               [

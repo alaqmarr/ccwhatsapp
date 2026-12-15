@@ -1417,13 +1417,21 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 		return
 	}
 
+	prevRaw := ""
+	if metaRaw != nil {
+		prevRaw = *metaRaw
+	}
 	if decision == "CANCEL" {
 		pending["status"] = "CANCELLED"
 		pending["decidedByStaffName"] = ac.User.Name
 		pending["decidedAt"] = ac.NowISO
 		meta["pendingAction"] = pending
 		mb, _ := json.Marshal(meta)
-		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
+		tag, _ := a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2 AND conversation_id = $3 AND COALESCE(metadata_json, '') = $4`, string(mb), noteMsgID, ac.ID, prevRaw)
+		if tag.RowsAffected() == 0 {
+			runtime.WriteJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "This ACRIO action has already been confirmed or cancelled."})
+			return
+		}
 		if a.Hub != nil {
 			a.Hub.Emit("conversation:updated", map[string]any{
 				"conversationId": ac.ID,
@@ -1431,6 +1439,15 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 			})
 		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "actionStatus": "CANCELLED"})
+		return
+	}
+
+	pending["status"] = "CONFIRMING"
+	meta["pendingAction"] = pending
+	claimBytes, _ := json.Marshal(meta)
+	claimTag, claimErr := a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2 AND conversation_id = $3 AND COALESCE(metadata_json, '') = $4`, string(claimBytes), noteMsgID, ac.ID, prevRaw)
+	if claimErr != nil || claimTag.RowsAffected() == 0 {
+		runtime.WriteJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "This ACRIO action is already being processed or was completed."})
 		return
 	}
 

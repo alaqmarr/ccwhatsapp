@@ -163,13 +163,13 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   useEffect(() => {
     const qId = pendingQueueIdRef.current;
-    if (!qId) return;
+    if (!qId || overviewQuery.isLoading) return;
+    pendingQueueIdRef.current = null;
     const found = broadcasts.find((b) => b.id === qId);
     if (found) {
-      pendingQueueIdRef.current = null;
       setInspectBroadcast(found);
     }
-  }, [broadcasts]);
+  }, [broadcasts, overviewQuery.isLoading]);
 
   usePopstateSync((params) => {
     mktFromPopstateRef.current = true;

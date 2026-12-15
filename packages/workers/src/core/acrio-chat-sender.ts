@@ -81,11 +81,21 @@ export async function sendAcrioChatMessage(params: {
         imgIso,
       ],
     });
-    if (imgSendRes.ok && imgSendRes.mode === "SANDBOX_SIMULATOR") {
-      scheduleSandboxDeliveryReceipt({
-        conversationId: params.conversationId,
+    if (imgSendRes.ok) {
+      if (imgSendRes.mode === "SANDBOX_SIMULATOR") {
+        scheduleSandboxDeliveryReceipt({
+          conversationId: params.conversationId,
+          messageId: imgMsgId,
+          waMessageId: imgSendRes.waMessageId,
+        });
+      }
+      await recordDualPricingLedgerEntry({
         messageId: imgMsgId,
-        waMessageId: imgSendRes.waMessageId,
+        conversationId: params.conversationId,
+        customerPhone: params.customerPhone,
+        category: "ACRIO",
+        staffName: "ACRIO Auto-Handler",
+        deliveryMode: imgSendRes.mode,
       });
     }
   }
@@ -121,11 +131,21 @@ export async function sendAcrioChatMessage(params: {
         locIso,
       ],
     });
-    if (locSendRes.ok && locSendRes.mode === "SANDBOX_SIMULATOR") {
-      scheduleSandboxDeliveryReceipt({
-        conversationId: params.conversationId,
+    if (locSendRes.ok) {
+      if (locSendRes.mode === "SANDBOX_SIMULATOR") {
+        scheduleSandboxDeliveryReceipt({
+          conversationId: params.conversationId,
+          messageId: locMsgId,
+          waMessageId: locSendRes.waMessageId,
+        });
+      }
+      await recordDualPricingLedgerEntry({
         messageId: locMsgId,
-        waMessageId: locSendRes.waMessageId,
+        conversationId: params.conversationId,
+        customerPhone: params.customerPhone,
+        category: "ACRIO",
+        staffName: "ACRIO Auto-Handler",
+        deliveryMode: locSendRes.mode,
       });
     }
   }
@@ -147,6 +167,39 @@ export async function sendAcrioChatMessage(params: {
         bodyText: params.text,
         simulateAsyncDelivery: true,
       });
+      if (first.ok) {
+        const firstMsgId = `msg_acrio_txt_${crypto.randomUUID().slice(0, 8)}`;
+        const firstIso = new Date().toISOString();
+        await conv.execute({
+          sql: `INSERT INTO messages (
+            id, conversation_id, direction, sender_type, sender_name, message_type,
+            billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
+          ) VALUES (?, ?, 'OUTBOUND', 'ACRIO', 'ACRIO', 'TEXT', 'ACRIO', ?, '{}', ?, ?, ?)`,
+          args: [
+            firstMsgId,
+            params.conversationId,
+            params.text,
+            first.waMessageId,
+            first.deliveryStatus,
+            firstIso,
+          ],
+        });
+        if (first.mode === "SANDBOX_SIMULATOR") {
+          scheduleSandboxDeliveryReceipt({
+            conversationId: params.conversationId,
+            messageId: firstMsgId,
+            waMessageId: first.waMessageId,
+          });
+        }
+        await recordDualPricingLedgerEntry({
+          messageId: firstMsgId,
+          conversationId: params.conversationId,
+          customerPhone: params.customerPhone,
+          category: "ACRIO",
+          staffName: "ACRIO Auto-Handler",
+          deliveryMode: first.mode,
+        });
+      }
       sendRes = first.ok
         ? await sendWhatsAppCloudMessage({
             toPhone: params.customerPhone,

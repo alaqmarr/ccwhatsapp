@@ -115,6 +115,7 @@ export function DevClient({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>("");
   const skippedInitialFetchRef = useRef<boolean>(Boolean(initialData));
+  const mountedLoadRef = useRef<boolean>(Boolean(initialData));
   const lastFetchedRangeRef = useRef<string>("30d");
   const analyticsAbortRef = useRef<AbortController | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,8 +223,9 @@ export function DevClient({
   );
 
   useEffect(() => {
-    if (!pricing && !initialData) {
-      skippedInitialFetchRef.current = false;
+    if (!mountedLoadRef.current) {
+      mountedLoadRef.current = true;
+      lastFetchedRangeRef.current = range;
       void loadAllDevData(range);
       return;
     }
@@ -234,8 +236,10 @@ export function DevClient({
       }
       return;
     }
-    void fetchAnalyticsForRange(range);
-  }, [fetchAnalyticsForRange, initialData, loadAllDevData, pricing, range]);
+    if (range !== lastFetchedRangeRef.current) {
+      void fetchAnalyticsForRange(range);
+    }
+  }, [fetchAnalyticsForRange, loadAllDevData, range]);
 
   const handleRefreshAll = useCallback(async () => {
     await loadAllDevData(range);

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
@@ -16,12 +17,18 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"ccwhatsapp-web/internal/runtime"
 )
 
 const maxDiskCacheBytes = 64 * 1024 * 1024
 
-var reSafeFilenameChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+var (
+	reSafeFilenameChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+	mediaDownloadSF     singleflight.Group
+	persistMediaSem     = make(chan struct{}, 8)
+)
 
 func isActiveContentMimeOrName(contentType, fileName string) bool {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
@@ -373,33 +380,38 @@ func writeFileAtomic(targetPath string, data []byte, perm os.FileMode) error {
 }
 
 func persistMediaAsync(uploadsDir, mediaID, finalFilename, contentType string, data []byte) {
-	go func() {
-		if uploadsDir == "" {
-			return
-		}
-		if os.MkdirAll(uploadsDir, 0o755) != nil {
-			return
-		}
-		safeSuffix := reSafeFilenameChars.ReplaceAllString(finalFilename, "_")
-		storedFileName := mediaID + "_" + safeSuffix
-		binPath := filepath.Join(uploadsDir, storedFileName)
-		metaPath := filepath.Join(uploadsDir, mediaID+".json")
-		if writeFileAtomic(binPath, data, 0o644) != nil {
-			return
-		}
-		metaJSON, err := json.MarshalIndent(map[string]any{
-			"id":                 mediaID,
-			"fileName":           finalFilename,
-			"storedFileName":     storedFileName,
-			"mimeType":           contentType,
-			"sizeBytes":          len(data),
-			"protectedFromPurge": true,
-			"createdAt":          time.Now().UTC().Format(time.RFC3339Nano),
-		}, "", "  ")
-		if err == nil {
-			_ = writeFileAtomic(metaPath, metaJSON, 0o644)
-		}
-	}()
+	if uploadsDir == "" || len(data) == 0 {
+		return
+	}
+	select {
+	case persistMediaSem <- struct{}{}:
+		go func() {
+			defer func() { <-persistMediaSem }()
+			if os.MkdirAll(uploadsDir, 0o755) != nil {
+				return
+			}
+			safeSuffix := reSafeFilenameChars.ReplaceAllString(finalFilename, "_")
+			storedFileName := mediaID + "_" + safeSuffix
+			binPath := filepath.Join(uploadsDir, storedFileName)
+			metaPath := filepath.Join(uploadsDir, mediaID+".json")
+			if writeFileAtomic(binPath, data, 0o644) != nil {
+				return
+			}
+			metaJSON, err := json.MarshalIndent(map[string]any{
+				"id":                 mediaID,
+				"fileName":           finalFilename,
+				"storedFileName":     storedFileName,
+				"mimeType":           contentType,
+				"sizeBytes":          len(data),
+				"protectedFromPurge": true,
+				"createdAt":          time.Now().UTC().Format(time.RFC3339Nano),
+			}, "", "  ")
+			if err == nil {
+				_ = writeFileAtomic(metaPath, metaJSON, 0o644)
+			}
+		}()
+	default:
+	}
 }
 
 func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, mediaIDParam string) {
@@ -577,24 +589,41 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 	}
 
 	canonicalFilename := mediaID + "." + ext
-	buf, err := io.ReadAll(io.LimitReader(cdnResp.Body, maxDiskCacheBytes+1))
-	if err != nil {
+	type sfMediaPayload struct {
+		buf []byte
+		err error
+	}
+	sfVal, sfErr, _ := mediaDownloadSF.Do(mediaID, func() (any, error) {
+		b, readErr := io.ReadAll(io.LimitReader(cdnResp.Body, maxDiskCacheBytes+1))
+		if readErr != nil {
+			return sfMediaPayload{err: readErr}, readErr
+		}
+		if int64(len(b)) <= maxDiskCacheBytes && a.Cfg != nil {
+			persistMediaAsync(a.Cfg.UploadsDir, mediaID, canonicalFilename, contentType, b)
+		}
+		return sfMediaPayload{buf: b}, nil
+	})
+	_ = context.Background
+	resPayload, _ := sfVal.(sfMediaPayload)
+	if sfErr != nil || resPayload.err != nil {
+		errMsg := ""
+		if sfErr != nil {
+			errMsg = sfErr.Error()
+		}
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
 			"ok":      false,
 			"error":   "Failed to stream media attachment",
-			"details": err.Error(),
+			"details": errMsg,
 		})
 		return
 	}
+	buf := resPayload.buf
 	if int64(len(buf)) > maxDiskCacheBytes {
 		runtime.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 			"ok":    false,
 			"error": "Media attachment exceeds 64 MB buffer limit without Content-Length.",
 		})
 		return
-	}
-	if a.Cfg != nil {
-		persistMediaAsync(a.Cfg.UploadsDir, mediaID, canonicalFilename, contentType, buf)
 	}
 	etag := computeBufferEtag(buf)
 	serveBytesWithRangeAndEtag(w, r, buf, contentType, cacheControl, etag, disposition)

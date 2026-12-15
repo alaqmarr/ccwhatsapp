@@ -162,12 +162,15 @@ export async function seedCoreConfigurationAndTemplates(
         parsedAi = {};
       }
     }
-    if (!parsedAi.clientApiKey || !parsedAi.adminApiKey) {
+    if (
+      (!parsedAi.clientApiKey && envClientKey) ||
+      (!parsedAi.adminApiKey && envAdminKey)
+    ) {
       const nextAi = {
         ...parsedAi,
-        anthropicApiKey: String(parsedAi.anthropicApiKey || envClientKey || envAdminKey),
-        clientApiKey: String(parsedAi.clientApiKey || envClientKey || envAdminKey),
-        adminApiKey: String(parsedAi.adminApiKey || envAdminKey || envClientKey),
+        anthropicApiKey: String(parsedAi.anthropicApiKey || envClientKey || ""),
+        clientApiKey: String(parsedAi.clientApiKey || envClientKey || ""),
+        adminApiKey: String(parsedAi.adminApiKey || envAdminKey || ""),
         model: "claude-haiku-5-5",
       };
       await auth.execute({

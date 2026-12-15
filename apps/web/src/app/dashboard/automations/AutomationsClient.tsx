@@ -111,13 +111,13 @@ export function AutomationsClient({
 
   useEffect(() => {
     const editId = pendingEditRuleRef.current;
-    if (!editId) return;
+    if (!editId || loading) return;
+    pendingEditRuleRef.current = null;
     const match = rules.find((r) => r.id === editId);
     if (match) {
-      pendingEditRuleRef.current = null;
       setEditingRuleId(match.id);
     }
-  }, [rules]);
+  }, [loading, rules]);
 
   usePopstateSync((params) => {
     autoFromPopstateRef.current = true;

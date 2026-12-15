@@ -273,7 +273,17 @@ export function InboxClient({
         setSearchQuery("");
       }
 
-      setSelectedId(initialData.initialSelectedId);
+      if (initialData.initialSelectedId) {
+        selectConversationInStore(initialData.initialSelectedId);
+        const nextUnread =
+          initialData.threads.find((t) => t.id === initialData.initialSelectedId)?.unreadCount || 0;
+        unreadCountOnOpenRef.current = { convId: initialData.initialSelectedId, count: nextUnread };
+        setUnreadDividerCount(nextUnread);
+      } else {
+        setSelectedId(null);
+        unreadCountOnOpenRef.current = { convId: null, count: 0 };
+        setUnreadDividerCount(0);
+      }
       rt.selectedIdRef.current = initialData.initialSelectedId;
       setMobilePane(initialData.initialSelectedId ? "CHAT" : "LIST");
       hasHydratedSelectionRef.current = true;
@@ -297,7 +307,9 @@ export function InboxClient({
     initialData.initialAudienceTab,
     initialData.initialSelectedId,
     initialData.initialDetail,
+    rt.queryClient,
     initSelectedId,
+    selectConversationInStore,
     setSelectedId,
     setMobilePane,
     setAudienceTab,
@@ -615,9 +627,14 @@ export function InboxClient({
     const urlChat = params.get("chat");
     if (urlChat && urlChat !== selectedId) {
       if (urlChat === MY_LEADS_THREAD_ID) {
+        unreadCountOnOpenRef.current = { convId: MY_LEADS_THREAD_ID, count: 0 };
+        setUnreadDividerCount(0);
         selectConversationInStore(MY_LEADS_THREAD_ID);
         rt.selectedIdRef.current = MY_LEADS_THREAD_ID;
       } else {
+        const nextUnread = rt.threads.find((t) => t.id === urlChat)?.unreadCount || 0;
+        unreadCountOnOpenRef.current = { convId: urlChat, count: nextUnread };
+        setUnreadDividerCount(nextUnread);
         selectConversationInStore(urlChat);
         rt.selectedIdRef.current = urlChat;
         void queryClient.invalidateQueries({
@@ -625,6 +642,8 @@ export function InboxClient({
         });
       }
     } else if (!urlChat && selectedId !== null) {
+      unreadCountOnOpenRef.current = { convId: null, count: 0 };
+      setUnreadDividerCount(0);
       setSelectedId(null);
       rt.selectedIdRef.current = null;
     }

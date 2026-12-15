@@ -85,7 +85,7 @@ export const TemplateLibraryTable = React.memo(function TemplateLibraryTable({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search templates..."
-              className="pl-8 pr-3 py-1.5 rounded-md border border-neutral-300 text-xs"
+              className="min-h-11 sm:min-h-8 pl-8 pr-3 py-1.5 rounded-md border border-neutral-300 text-xs"
             />
           </div>
 
@@ -93,7 +93,7 @@ export const TemplateLibraryTable = React.memo(function TemplateLibraryTable({
             aria-label="Filter by template category"
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
-            className="rounded-md border border-neutral-300 px-2.5 py-1.5 bg-white"
+            className="min-h-11 sm:min-h-8 rounded-md border border-neutral-300 px-2.5 py-1.5 bg-white"
           >
             <option value="ALL">All Categories</option>
             <option value="MARKETING">Marketing</option>
@@ -105,7 +105,7 @@ export const TemplateLibraryTable = React.memo(function TemplateLibraryTable({
             aria-label="Filter by template status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-md border border-neutral-300 px-2.5 py-1.5 bg-white"
+            className="min-h-11 sm:min-h-8 rounded-md border border-neutral-300 px-2.5 py-1.5 bg-white"
           >
             <option value="ALL">All Statuses</option>
             <option value="APPROVED">Approved</option>

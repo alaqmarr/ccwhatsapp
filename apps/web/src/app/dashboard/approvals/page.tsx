@@ -1,18 +1,15 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { isSuperAdminCapable } from "@cc/rbac";
-import { getCurrentUser } from "@/lib/session";
+import { requireActiveDashboardAccess } from "@/lib/dashboard-auth-guard";
 import { ApprovalsDataBoundary } from "./ApprovalsDataBoundary";
 
 export const dynamic = "force-dynamic";
 
 export default async function StaffApprovalsPage() {
-  const user = await getCurrentUser();
-  if (!user || user.status !== "ACTIVE") {
-    redirect("/login");
-  }
+  const user = await requireActiveDashboardAccess();
   if (!isSuperAdminCapable(user.role)) {
-    redirect("/dashboard/inbox");
+    redirect(user.role === "CLIENT" ? "/dashboard/pricing" : "/dashboard/inbox");
   }
 
   return <ApprovalsDataBoundary user={user} />;

@@ -88,7 +88,7 @@ func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	canManage := auth.HasPermission(user.Role, "templates:manage", user.Status)
 	isDev := auth.IsDevRole(user.Role)
 	isSuper := auth.IsSuperAdminCapable(user.Role)
-	cKey := fmt.Sprintf("templates:%s%v|%v|%v", poolCacheKeyPrefix(a), canManage, isDev, isSuper)
+	cKey := fmt.Sprintf("templates:%s%s|%v|%v|%v", poolCacheKeyPrefix(a), user.Role, canManage, isDev, isSuper)
 	_ = getOrComputeJSONCache(ctx, w, cKey, 10*time.Second, func(ctx context.Context) (any, error) {
 
 	catalog := getCachedEcosystemCatalogGo(ctx, a)

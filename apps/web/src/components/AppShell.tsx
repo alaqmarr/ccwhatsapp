@@ -28,7 +28,7 @@ import {
   RoleBadge,
   WhatsAppLogoIcon,
 } from "@cc/ui";
-import { subscribeRealtimeEvent } from "@/lib/realtime-client";
+import { parseRealtimeEventPayload, subscribeRealtimeEvent } from "@/lib/realtime-client";
 import { useInboxStore } from "@/lib/inbox-store";
 import { prefetchDashboardRouteData } from "@/lib/dashboard-queries";
 import { useUrlParamState } from "@/lib/url-state";
@@ -166,7 +166,7 @@ export function AppShell({
     loadBadges();
     const unsubStatus = subscribeRealtimeEvent("message:status", (ev) => {
       try {
-        const payload = JSON.parse(ev.data || "{}") as { status?: unknown };
+        const payload = parseRealtimeEventPayload(ev);
         if (String(payload?.status || "").toUpperCase() === "FAILED") {
           scheduleReload();
         }

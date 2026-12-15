@@ -117,15 +117,19 @@ func getBroadcastQueueSettingsPG(ctx context.Context, a *runtime.App) broadcastQ
 
 	nowIst := time.Now().In(istLocation)
 	startIst := time.Date(nowIst.Year(), nowIst.Month(), nowIst.Day(), 0, 0, 0, 0, istLocation)
+	endIst := startIst.Add(24 * time.Hour)
 	startUtcISO := startIst.UTC().Format("2006-01-02T15:04:05.000Z")
+	endUtcISO := endIst.UTC().Format("2006-01-02T15:04:05.000Z")
 	_ = a.Pool.QueryRow(ctx, `
 		SELECT COUNT(*)
 		FROM marketing.broadcast_recipients r
 		JOIN marketing.broadcasts b ON b.id = r.broadcast_id
 		WHERE b.billing_category = 'MARKETING'
-		  AND r.status IN ('SENT', 'DELIVERED', 'READ')
-		  AND r.sent_at >= $1
-	`, startUtcISO).Scan(&out.SentTodayMarketingCount)
+		  AND (
+		    (r.status IN ('SENT', 'DELIVERED', 'READ') AND r.sent_at >= $1)
+		    OR (r.status IN ('QUEUED', 'SENDING') AND COALESCE(r.scheduled_at, r.created_at) >= $1 AND COALESCE(r.scheduled_at, r.created_at) < $2)
+		  )
+	`, startUtcISO, endUtcISO).Scan(&out.SentTodayMarketingCount)
 	return out
 }
 
@@ -421,6 +425,7 @@ func buildAcrioSmartMarketingSegmentPG(ctx context.Context, a *runtime.App, rawP
 			FROM crm_orders.customers
 			WHERE opt_in_marketing = 1
 			ORDER BY lifetime_value_inr DESC
+			LIMIT 2000
 		`)
 		if err == nil {
 			for rows.Next() {
@@ -470,9 +475,6 @@ func buildAcrioSmartMarketingSegmentPG(ctx context.Context, a *runtime.App, rawP
 			}
 		}
 		filtered = append(filtered, c)
-	}
-	if len(filtered) == 0 {
-		filtered = all
 	}
 
 	suggestedName := "ACRIO Targeted Segment"
@@ -859,6 +861,52 @@ func enqueueBroadcastSafePG(ctx context.Context, a *runtime.App, name, listID, t
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	_, _ = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(77202609)`)
+	if tplCat == "MARKETING" && queuedCnt > 0 {
+		nowIstLock := time.Now().In(istLocation)
+		startIstLock := time.Date(nowIstLock.Year(), nowIstLock.Month(), nowIstLock.Day(), 0, 0, 0, 0, istLocation)
+		endIstLock := startIstLock.Add(24 * time.Hour)
+		var lockedUsed int64
+		_ = tx.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM marketing.broadcast_recipients r
+			JOIN marketing.broadcasts b ON b.id = r.broadcast_id
+			WHERE b.billing_category = 'MARKETING'
+			  AND (
+			    (r.status IN ('SENT', 'DELIVERED', 'READ') AND r.sent_at >= $1)
+			    OR (r.status IN ('QUEUED', 'SENDING') AND COALESCE(r.scheduled_at, r.created_at) >= $1 AND COALESCE(r.scheduled_at, r.created_at) < $2)
+			  )
+		`, startIstLock.UTC().Format("2006-01-02T15:04:05.000Z"), endIstLock.UTC().Format("2006-01-02T15:04:05.000Z")).Scan(&lockedUsed)
+		lockedRem := settings.DailyMarketingCap - lockedUsed
+		if lockedRem < 0 {
+			lockedRem = 0
+		}
+		if queuedCnt > lockedRem {
+			var kept int64
+			capReason := fmt.Sprintf("Daily WhatsApp marketing cap (%d/day) reached", settings.DailyMarketingCap)
+			for i := range inserts {
+				if inserts[i].status != "QUEUED" {
+					continue
+				}
+				if kept < lockedRem {
+					kept++
+				} else {
+					inserts[i].status = "SKIPPED"
+					rCopy := capReason
+					inserts[i].skipReason = &rCopy
+					queuedCnt--
+					skippedCnt++
+				}
+			}
+			if queuedCnt == 0 {
+				initStatus = "COMPLETED"
+				startedPtr = nil
+				nextDispPtr = nil
+				compPtr = &nowISO
+			}
+		}
+	}
+
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO marketing.broadcasts (
 			id, name, list_id, list_name, template_id, template_name, billing_category,
@@ -880,13 +928,29 @@ func enqueueBroadcastSafePG(ctx context.Context, a *runtime.App, name, listID, t
 		return map[string]any{"ok": false, "error": "Could not save broadcast campaign."}, http.StatusInternalServerError
 	}
 
-	for _, ins := range inserts {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO marketing.broadcast_recipients (
-				id, broadcast_id, customer_name, customer_phone, variables_json, rendered_body,
-				status, skip_or_error_reason, attempts, scheduled_at, created_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10)
-		`, ins.id, bcID, ins.cname, ins.phone, ins.varsJSON, ins.body, ins.status, ins.skipReason, ins.schAt, nowISO); err != nil {
+	const insertBatchChunk = 250
+	for start := 0; start < len(inserts); start += insertBatchChunk {
+		end := start + insertBatchChunk
+		if end > len(inserts) {
+			end = len(inserts)
+		}
+		batch := &pgx.Batch{}
+		for _, ins := range inserts[start:end] {
+			batch.Queue(`
+				INSERT INTO marketing.broadcast_recipients (
+					id, broadcast_id, customer_name, customer_phone, variables_json, rendered_body,
+					status, skip_or_error_reason, attempts, scheduled_at, created_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10)
+			`, ins.id, bcID, ins.cname, ins.phone, ins.varsJSON, ins.body, ins.status, ins.skipReason, ins.schAt, nowISO)
+		}
+		br := tx.SendBatch(ctx, batch)
+		for i := start; i < end; i++ {
+			if _, bErr := br.Exec(); bErr != nil {
+				_ = br.Close()
+				return map[string]any{"ok": false, "error": "Could not queue broadcast recipients."}, http.StatusInternalServerError
+			}
+		}
+		if cErr := br.Close(); cErr != nil {
 			return map[string]any{"ok": false, "error": "Could not queue broadcast recipients."}, http.StatusInternalServerError
 		}
 	}

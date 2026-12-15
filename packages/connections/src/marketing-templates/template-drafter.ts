@@ -109,8 +109,7 @@ export async function draftMetaCompliantTemplateWithAi(params: {
   });
 
   const adminKeyInfo = await resolveSharedAnthropicApiKey("admin");
-  const clientKeyInfo = await resolveSharedAnthropicApiKey("client");
-  const apiKey = adminKeyInfo.apiKey || clientKeyInfo.apiKey;
+  const apiKey = adminKeyInfo.apiKey;
   let lastAiError: string | null = null;
   let lastUsage: AiTokenUsage | null = null;
 

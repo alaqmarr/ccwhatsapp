@@ -147,7 +147,23 @@ export async function saveSharedAnthropicApiKey(
 ): Promise<void> {
   const auth = getRawLibSqlClient("core_auth");
   const cleanClient = apiKey.trim();
-  const cleanAdmin = (adminApiKey || apiKey).trim();
+  let cleanAdmin = typeof adminApiKey === "string" ? adminApiKey.trim() : "";
+  if (typeof adminApiKey !== "string") {
+    const prevRes = await auth
+      .execute({
+        sql: `SELECT value_json FROM setup_state WHERE key = 'ai_config' LIMIT 1`,
+        args: [],
+      })
+      .catch(() => ({ rows: [] as Array<Record<string, unknown>> }));
+    if (prevRes.rows[0]?.value_json) {
+      try {
+        const prev = JSON.parse(String(prevRes.rows[0].value_json)) as Record<string, unknown>;
+        cleanAdmin = String(prev.adminApiKey || "").trim();
+      } catch {
+        cleanAdmin = "";
+      }
+    }
+  }
   const now = new Date().toISOString();
   await auth.execute({
     sql: `INSERT INTO setup_state (key, value_json, updated_at)

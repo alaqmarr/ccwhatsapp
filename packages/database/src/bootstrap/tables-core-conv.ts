@@ -35,6 +35,7 @@ export async function createCoreAuthTables(): Promise<void> {
         email TEXT NOT NULL,
         otp_code TEXT NOT NULL,
         expires_at TEXT NOT NULL,
+        failed_attempts INTEGER NOT NULL DEFAULT 0,
         verified_at TEXT,
         created_at TEXT NOT NULL
       )`,
@@ -119,6 +120,14 @@ export async function createCoreAuthTables(): Promise<void> {
   try {
     await auth.execute(
       `ALTER TABLE users ADD COLUMN availability_note TEXT DEFAULT ''`
+    );
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await auth.execute(
+      `ALTER TABLE email_verifications ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0`
     );
   } catch {
     // Column already exists

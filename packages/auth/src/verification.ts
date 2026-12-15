@@ -66,8 +66,14 @@ export async function registerStaffAccount(params: {
     const existingUserId = String(existing.rows[0].id);
     if (existingStatus === "UNVERIFIED_EMAIL") {
       await auth.execute({
-        sql: `INSERT INTO email_verifications (id, user_id, email, otp_code, expires_at, created_at)
-              VALUES (?, ?, ?, ?, ?, ?)`,
+        sql: `UPDATE email_verifications
+              SET expires_at = ?
+              WHERE LOWER(email) = ? AND verified_at IS NULL AND expires_at > ?`,
+        args: [isoNow, cleanEmail, isoNow],
+      });
+      await auth.execute({
+        sql: `INSERT INTO email_verifications (id, user_id, email, otp_code, expires_at, failed_attempts, created_at)
+              VALUES (?, ?, ?, ?, ?, 0, ?)`,
         args: [
           `otp_${crypto.randomUUID().slice(0, 8)}`,
           existingUserId,
@@ -158,7 +164,7 @@ export async function verifyStaffEmailOtp(params: {
   const cleanOtp = params.otpCode.trim();
 
   const res = await auth.execute({
-    sql: `SELECT id, user_id, otp_code, expires_at, verified_at
+    sql: `SELECT id, user_id, otp_code, expires_at, verified_at, COALESCE(failed_attempts, 0) AS failed_attempts
           FROM email_verifications
           WHERE LOWER(email) = ?
           ORDER BY created_at DESC
@@ -168,9 +174,22 @@ export async function verifyStaffEmailOtp(params: {
 
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
+  const latestActive = res.rows.find((r) => {
+    if (r.verified_at) return false;
+    const expMs = Date.parse(String(r.expires_at || ""));
+    return Number.isFinite(expMs) && expMs >= nowMs;
+  });
+  if (latestActive && Number(latestActive.failed_attempts ?? 0) >= 5) {
+    return {
+      ok: false,
+      error: "Too many wrong attempts. Please request a new 6-digit verification code.",
+    };
+  }
+
   const cleanOtpBuf = Buffer.from(cleanOtp, "utf8");
   const match = res.rows.find((r) => {
     if (r.verified_at) return false;
+    if (Number(r.failed_attempts ?? 0) >= 5) return false;
     const expMs = Date.parse(String(r.expires_at || ""));
     if (!Number.isFinite(expMs) || expMs < nowMs) return false;
     const rowOtpBuf = Buffer.from(String(r.otp_code || ""), "utf8");
@@ -181,6 +200,24 @@ export async function verifyStaffEmailOtp(params: {
   });
 
   if (!match) {
+    if (latestActive) {
+      const nextAttempts = Number(latestActive.failed_attempts ?? 0) + 1;
+      await auth
+        .execute({
+          sql: `UPDATE email_verifications
+                SET failed_attempts = ?,
+                    expires_at = CASE WHEN ? >= 5 THEN ? ELSE expires_at END
+                WHERE id = ?`,
+          args: [nextAttempts, nextAttempts, nowIso, String(latestActive.id)],
+        })
+        .catch(() => {});
+      if (nextAttempts >= 5) {
+        return {
+          ok: false,
+          error: "Too many wrong attempts. Please request a new 6-digit verification code.",
+        };
+      }
+    }
     return {
       ok: false,
       error: "Invalid or expired 6-digit verification code.",

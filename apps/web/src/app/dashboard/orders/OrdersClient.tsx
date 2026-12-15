@@ -149,13 +149,13 @@ export function OrdersClient({
 
   useEffect(() => {
     const targetId = pendingRestoreOrderIdRef.current;
-    if (!targetId) return;
+    if (!targetId || ordersQuery.isLoading) return;
+    pendingRestoreOrderIdRef.current = null;
     const match = data.orders.find((o) => o.id === targetId);
     if (match) {
-      pendingRestoreOrderIdRef.current = null;
       setSelectedOrder(match);
     }
-  }, [data.orders]);
+  }, [data.orders, ordersQuery.isLoading]);
 
   usePopstateSync((params) => {
     ordersFromPopstateRef.current = true;

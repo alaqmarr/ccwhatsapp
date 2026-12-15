@@ -150,6 +150,10 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 6 characters."})
 			return
 		}
+		if len([]byte(password)) > 72 {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at most 72 characters."})
+			return
+		}
 
 		var existingID string
 		errDup := a.Pool.QueryRow(ctx, `SELECT id FROM core_auth.users WHERE LOWER(email) = $1 LIMIT 1`, cleanEmail).Scan(&existingID)

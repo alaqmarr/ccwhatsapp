@@ -515,11 +515,16 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	if sourceFilter != "ALL" {
 		clauses = append(clauses, `COALESCE(source, 'MANUAL') = `+addArg(sourceFilter))
 	}
+	escapeLikeLiteral := func(v string) string {
+		r := strings.ReplaceAll(v, `\`, `\\`)
+		r = strings.ReplaceAll(r, `%`, `\%`)
+		return strings.ReplaceAll(r, `_`, `\_`)
+	}
 	if groupFilter != "ALL" {
-		clauses = append(clauses, `groups_json LIKE `+addArg(`%"`+groupFilter+`"%`))
+		clauses = append(clauses, `groups_json LIKE `+addArg(`%"`+escapeLikeLiteral(groupFilter)+`"%`)+` ESCAPE '\'`)
 	}
 	if tagFilter != "ALL" {
-		clauses = append(clauses, `tags_json LIKE `+addArg(`%"`+tagFilter+`"%`))
+		clauses = append(clauses, `tags_json LIKE `+addArg(`%"`+escapeLikeLiteral(tagFilter)+`"%`)+` ESCAPE '\'`)
 	}
 	if qLower != "" {
 		pat := addArg("%" + strings.TrimSpace(qParams.Get("q")) + "%")
@@ -1828,9 +1833,10 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			return
 		}
 
-		var custID string
-		if a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, phone).Scan(&custID) != nil || custID == "" {
-			custID = randomHexID("cust_", 4)
+		var custIDPtr *string
+		var foundCustID string
+		if a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, phone).Scan(&foundCustID) == nil && foundCustID != "" {
+			custIDPtr = &foundCustID
 		}
 
 		convID := randomHexID("conv_", 4)
@@ -1840,7 +1846,7 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 				assigned_staff_id, assigned_staff_name, assigned_team_id, assigned_team_name,
 				escalation_level, waiting_since, unread_count, last_message_preview, last_message_at, created_at
 			) VALUES ($1, $2, $3, $4, 'ASSIGNED', 'NORMAL', 'General Enquiry', $5, $6, 'team_sales', 'Sales Team', 'P0', NULL, 0, 'Opened from Contacts Database', $7, $8)
-		`, convID, phone, contactName, custID, user.ID, user.Name, nowISO, nowISO)
+		`, convID, phone, contactName, custIDPtr, user.ID, user.Name, nowISO, nowISO)
 
 		_, _ = a.Pool.Exec(ctx, `
 			INSERT INTO conversations.conversation_assignments (

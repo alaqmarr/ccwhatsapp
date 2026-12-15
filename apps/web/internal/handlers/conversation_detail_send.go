@@ -476,6 +476,13 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 
 	templateName := strings.TrimSpace(anyToStr(body["templateName"]))
 	isTemplate := anyToStr(body["messageType"]) == "TEMPLATE" || templateName != ""
+	if anyToStr(body["messageType"]) == "TEMPLATE" && templateName == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "Select an approved WhatsApp template.",
+		})
+		return
+	}
 	if !isTemplate && !isWhatsAppServiceWindowOpenGo(cRow.WindowExpiresAt, time.UnixMilli(ac.NowMs).UTC()) {
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"ok":           false,
@@ -510,6 +517,12 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 				})
 				return
 			}
+		} else {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"error": fmt.Sprintf(`Approved WhatsApp template "%s" was not found.`, templateName),
+			})
+			return
 		}
 		if isFirstContactGreetingTemplateGo(templateName) {
 			if hasExistingChatOrCustomerHistoryPG(ctx, a, ac.ID, cRow.CustomerPhone) {
@@ -1254,20 +1267,27 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 	}
 
 	var (
-		rowID, msgType, msgBody, dir, delStatus string
-		tplName, metaRaw                        *string
+		rowID, msgType, msgBody, billCategory string
+		tplName, metaRaw                      *string
 	)
-	err := a.Pool.QueryRow(ctx, `
-		SELECT id, message_type, COALESCE(body, ''), template_name, metadata_json, direction, COALESCE(delivery_status, '')
-		FROM conversations.messages
-		WHERE id = $1 AND conversation_id = $2
-		LIMIT 1
-	`, msgID, conv.ID).Scan(&rowID, &msgType, &msgBody, &tplName, &metaRaw, &dir, &delStatus)
-	if err != nil || rowID == "" || dir != "OUTBOUND" {
+	claimErr := a.Pool.QueryRow(ctx, `
+		UPDATE conversations.messages
+		SET delivery_status = 'SENDING'
+		WHERE id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND'
+		  AND UPPER(TRIM(COALESCE(delivery_status, ''))) = 'FAILED'
+		RETURNING id, message_type, COALESCE(body, ''), template_name, metadata_json, COALESCE(billing_category, '')
+	`, msgID, conv.ID).Scan(&rowID, &msgType, &msgBody, &tplName, &metaRaw, &billCategory)
+	if claimErr != nil || rowID == "" {
+		var curDir, curStatus string
+		if a.Pool.QueryRow(ctx, `
+			SELECT direction, COALESCE(delivery_status, '')
+			FROM conversations.messages
+			WHERE id = $1 AND conversation_id = $2
+			LIMIT 1
+		`, msgID, conv.ID).Scan(&curDir, &curStatus) == nil && curDir == "OUTBOUND" {
+			return retryOutboundResult{HTTPStatus: http.StatusConflict, Error: "Only failed messages can be retried."}
+		}
 		return retryOutboundResult{HTTPStatus: http.StatusNotFound, NotFound: true, Error: "Outbound message not found."}
-	}
-	if strings.ToUpper(strings.TrimSpace(delStatus)) != "FAILED" {
-		return retryOutboundResult{HTTPStatus: http.StatusConflict, Error: "Only failed messages can be retried."}
 	}
 
 	meta := map[string]any{}
@@ -1281,6 +1301,7 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 	}
 	isTemplate := msgType == "TEMPLATE" || tplStr != ""
 	if !isTemplate && !isWhatsAppServiceWindowOpenGo(conv.WindowExpiresAt, time.Now().UTC()) {
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET delivery_status = 'FAILED' WHERE id = $1 AND delivery_status = 'SENDING'`, msgID)
 		return retryOutboundResult{
 			HTTPStatus:   http.StatusBadRequest,
 			WindowClosed: true,
@@ -1426,6 +1447,23 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 		SET message_type = $1, delivery_status = $2, wa_message_id = $3, metadata_json = $4
 		WHERE id = $5
 	`, nextMsgType, sendRes.DeliveryStatus, waArg, string(metaBytes), msgID)
+
+	if sendRes.Ok && isTemplate {
+		if tplStr != "" {
+			_, _ = a.Pool.Exec(ctx, `UPDATE marketing.templates SET sent_count = COALESCE(sent_count, 0) + 1 WHERE name = $1`, tplStr)
+		}
+		ledgerCat := strings.ToUpper(strings.TrimSpace(billCategory))
+		if ledgerCat != "MARKETING" && ledgerCat != "UTILITY" && ledgerCat != "AUTHENTICATION" {
+			ledgerCat = "UTILITY"
+		}
+		recordDualPricingLedgerEntryPG(ctx, a, billingLedgerInput{
+			MessageID:      msgID,
+			ConversationID: conv.ID,
+			CustomerPhone:  conv.CustomerPhone,
+			Category:       ledgerCat,
+			DeliveryMode:   sendRes.Mode,
+		})
+	}
 
 	var latestMsgID string
 	if a.Pool.QueryRow(ctx, `SELECT id FROM conversations.messages WHERE conversation_id = $1 AND direction IN ('INBOUND', 'OUTBOUND') ORDER BY created_at DESC LIMIT 1`, conv.ID).Scan(&latestMsgID) == nil && latestMsgID == msgID {

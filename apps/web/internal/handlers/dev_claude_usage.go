@@ -613,7 +613,9 @@ func buildClaudeUsageAndSpendComparisonPG(ctx context.Context, a *runtime.App, p
 		if hasAdm {
 			admPrefixPtr = maskKeyPrefixPtrGo(admKey)
 		}
-		sharedWsWithOther := isSharedWs || strings.EqualFold(strings.TrimSpace(savedCfg["ANTHROPIC_WORKSPACE_SHARED"]), "true")
+		sharedWsWithOther := isSharedWs ||
+			strings.EqualFold(strings.TrimSpace(savedCfg["ACRIO_WORKSPACE_SHARED_WITH_OTHER_INTEGRATIONS"]), "true") ||
+			strings.EqualFold(strings.TrimSpace(savedCfg["ANTHROPIC_WORKSPACE_SHARED"]), "true")
 		if e != nil && wsID != "" {
 			for kid, km := range e.APIKeysMap {
 				if kid != keyID && km.WorkspaceID == wsID && km.Status != "archived" {

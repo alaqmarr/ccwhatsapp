@@ -6,6 +6,10 @@ import {
 } from "@cc/database";
 import { sendWhatsAppCloudMessage } from "@cc/connections";
 import { socketHub } from "@cc/sockets";
+import {
+  logConversationAssignment,
+  recordAssignedFirstResponse,
+} from "@cc/workers/core/assignment-tracking";
 import type {
   MissingCompanyDocPrompt,
   NoteAttachmentPayload,
@@ -65,7 +69,10 @@ export async function dispatchStaffCustomerReply(params: {
   const conv = getRawLibSqlClient("conversations");
   const nowIso = new Date().toISOString();
   const cRes = await conv.execute({
-    sql: `SELECT assigned_staff_id FROM conversations WHERE id = ? LIMIT 1`,
+    sql: `SELECT assigned_staff_id, assigned_staff_name, assigned_team_name, escalation_level, customer_phone, customer_name
+          FROM conversations
+          WHERE id = ?
+          LIMIT 1`,
     args: [params.conversationId],
   });
   const cRow = cRes.rows[0] as Record<string, unknown> | undefined;
@@ -179,6 +186,34 @@ export async function dispatchStaffCustomerReply(params: {
         params.conversationId,
       ],
     });
+    if (shouldAutoAssign) {
+      await logConversationAssignment({
+        conversationId: params.conversationId,
+        customerPhone: String(cRow?.customer_phone || params.customerPhone),
+        customerName: String(cRow?.customer_name || params.customerPhone),
+        fromStaffId: cRow?.assigned_staff_id ? String(cRow.assigned_staff_id) : null,
+        fromStaffName: cRow?.assigned_staff_name ? String(cRow.assigned_staff_name) : null,
+        fromTeamName: cRow?.assigned_team_name ? String(cRow.assigned_team_name) : null,
+        toStaffId: params.actorStaffId,
+        toStaffName: params.actorStaffName,
+        toTeamId: "team_sales",
+        toTeamName: "Sales Team",
+        escalationLevel: String(cRow?.escalation_level || "P0"),
+        assignmentSource: "MANUAL_ASSIGN",
+        assignedByName: params.actorStaffName,
+        reason: "Auto-assigned on staff outbound reply",
+        assignedAt: nowIso,
+      }).catch(() => {});
+      await recordAssignedFirstResponse({
+        conversationId: params.conversationId,
+        responderId: params.actorStaffId,
+        responderName: params.actorStaffName,
+        responderTeamId: "team_sales",
+        responderTeamName: "Sales Team",
+        messageId: outMsgId,
+        respondedAt: nowIso,
+      }).catch(() => {});
+    }
   } else {
     await conv.execute({
       sql: `UPDATE conversations

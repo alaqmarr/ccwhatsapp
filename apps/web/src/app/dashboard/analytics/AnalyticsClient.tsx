@@ -217,7 +217,7 @@ export function AnalyticsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md bg-neutral-100 p-0.5 border border-neutral-200">
+          <div className="inline-flex flex-wrap max-w-full rounded-md bg-neutral-100 p-0.5 border border-neutral-200">
             {(
               [
                 { id: "today", label: "Today" },
