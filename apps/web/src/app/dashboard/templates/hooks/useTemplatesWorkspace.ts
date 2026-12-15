@@ -298,20 +298,40 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
     editorTopRef.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
+  const tplUrlHydratedRef = useRef(false);
+  const tplFromPopstateRef = useRef(false);
+  const pendingEditTplRef = useRef<string | null>(null);
+  const pendingTestTplRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const sp = getClientSearchParams();
+    const qParam = sp.get("q");
+    if (qParam && qParam.trim()) setSearchQuery(qParam);
+    const catParam = sp.get("cat");
+    if (catParam && catParam.trim()) setCatFilter(catParam.trim());
+    const stParam = sp.get("status");
+    if (stParam && stParam.trim()) setStatusFilter(stParam.trim());
+    const editId = sp.get("edit")?.trim();
+    if (editId) pendingEditTplRef.current = editId;
+    const testId = sp.get("test")?.trim();
+    if (testId) pendingTestTplRef.current = testId;
+    tplUrlHydratedRef.current = true;
+  }, []);
+
   useEffect(() => {
     const editId = pendingEditTplRef.current;
-    if (editId) {
+    if (editId && templates.length > 0) {
+      pendingEditTplRef.current = null;
       const match = templates.find((t) => t.id === editId);
       if (match) {
-        pendingEditTplRef.current = null;
         loadTemplateIntoEditor(match);
       }
     }
     const testId = pendingTestTplRef.current;
-    if (testId) {
+    if (testId && templates.length > 0) {
+      pendingTestTplRef.current = null;
       const match = templates.find((t) => t.id === testId);
       if (match) {
-        pendingTestTplRef.current = null;
         setTestModalTpl(match);
       }
     }
@@ -372,26 +392,6 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
       testModalTpl ? "push" : "replace"
     );
   }, [testModalTpl]);
-
-  const tplUrlHydratedRef = useRef(false);
-  const tplFromPopstateRef = useRef(false);
-  const pendingEditTplRef = useRef<string | null>(null);
-  const pendingTestTplRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    const sp = getClientSearchParams();
-    const qParam = sp.get("q");
-    if (qParam && qParam.trim()) setSearchQuery(qParam);
-    const catParam = sp.get("cat");
-    if (catParam && catParam.trim()) setCatFilter(catParam.trim());
-    const stParam = sp.get("status");
-    if (stParam && stParam.trim()) setStatusFilter(stParam.trim());
-    const editId = sp.get("edit")?.trim();
-    if (editId) pendingEditTplRef.current = editId;
-    const testId = sp.get("test")?.trim();
-    if (testId) pendingTestTplRef.current = testId;
-    tplUrlHydratedRef.current = true;
-  }, []);
 
   const wrapBodySelection = useCallback(
     (marker: "*" | "_" | "~" | "`") => {
