@@ -37,7 +37,7 @@ export async function resolveSharedAnthropicApiKey(
 
   const roleEnvKey = (
     agentRole === "admin"
-      ? process.env.ANTHROPIC_ADMIN_API_KEY || process.env.ANTHROPIC_API_KEY || ""
+      ? process.env.ANTHROPIC_ADMIN_API_KEY || ""
       : process.env.ANTHROPIC_CLIENT_API_KEY || process.env.ANTHROPIC_API_KEY || ""
   ).trim();
   if (roleEnvKey.startsWith("sk-ant-")) {
@@ -53,7 +53,7 @@ export async function resolveSharedAnthropicApiKey(
       const parsed = JSON.parse(String(row.rows[0].value_json));
       const key = String(
         agentRole === "admin"
-          ? parsed?.adminApiKey || parsed?.anthropicApiKey || ""
+          ? parsed?.adminApiKey || ""
           : parsed?.clientApiKey || parsed?.anthropicApiKey || ""
       ).trim();
       if (key.startsWith("sk-ant-")) {
@@ -74,7 +74,7 @@ export async function resolveSharedAnthropicApiKey(
       if (r) {
         const dbKey = String(
           agentRole === "admin"
-            ? r.anthropicAdminApiKey || r.anthropicApiKey || ""
+            ? r.anthropicAdminApiKey || ""
             : r.anthropicClientApiKey || r.anthropicApiKey || ""
         ).trim();
         if (dbKey.startsWith("sk-ant-")) {
@@ -100,11 +100,13 @@ export async function resolveSharedAnthropicApiKey(
         ? /ANTHROPIC_ADMIN_API_KEY\s*=\s*["']?(sk-ant-[A-Za-z0-9_-]+)["']?/
         : /ANTHROPIC_CLIENT_API_KEY\s*=\s*["']?(sk-ant-[A-Za-z0-9_-]+)["']?/;
     const fallbackVar =
-      /ANTHROPIC_API_KEY\s*=\s*["']?(sk-ant-[A-Za-z0-9_-]+)["']?/;
+      agentRole === "admin"
+        ? null
+        : /ANTHROPIC_API_KEY\s*=\s*["']?(sk-ant-[A-Za-z0-9_-]+)["']?/;
     for (const p of ccEnvPaths) {
       if (fs.existsSync(/*turbopackIgnore: true*/ p)) {
         const content = fs.readFileSync(/*turbopackIgnore: true*/ p, "utf8");
-        const match = content.match(targetVar) || content.match(fallbackVar);
+        const match = content.match(targetVar) || (fallbackVar ? content.match(fallbackVar) : null);
         if (match?.[1]) {
           return { apiKey: match[1], source: "classicconcepts_env" };
         }
@@ -401,6 +403,35 @@ export async function snapshotAllDatabasesToFolder(
       sizeBytes: stat.size,
     });
     totalBytes += stat.size;
+  } else if (pgUrl && pgUrl.toLowerCase().startsWith("pglite://")) {
+    const rawDataDir = pgUrl.slice("pglite://".length).trim();
+    if (!rawDataDir || rawDataDir.toLowerCase() === "memory") {
+      throw new Error("In-memory pglite://memory databases cannot be snapshotted to disk.");
+    }
+    const resolvedDir = path.resolve(/*turbopackIgnore: true*/ rawDataDir);
+    if (!fs.existsSync(/*turbopackIgnore: true*/ resolvedDir)) {
+      throw new Error(`PGlite data directory not found: ${resolvedDir}`);
+    }
+    const outDir = path.join(/*turbopackIgnore: true*/ targetFolder, "ccwhatsapp_pglite_data");
+    if (fs.existsSync(/*turbopackIgnore: true*/ outDir)) {
+      fs.rmSync(/*turbopackIgnore: true*/ outDir, { recursive: true, force: true });
+    }
+    fs.cpSync(/*turbopackIgnore: true*/ resolvedDir, outDir, { recursive: true, force: true });
+    let dirSize = 0;
+    const walkSize = (dir: string) => {
+      for (const entry of fs.readdirSync(/*turbopackIgnore: true*/ dir, { withFileTypes: true })) {
+        const p = path.join(/*turbopackIgnore: true*/ dir, entry.name);
+        if (entry.isDirectory()) walkSize(p);
+        else dirSize += fs.statSync(/*turbopackIgnore: true*/ p).size;
+      }
+    };
+    walkSize(outDir);
+    files.push({
+      domain: "pglite_data_dir",
+      filePath: outDir,
+      sizeBytes: dirSize,
+    });
+    totalBytes += dirSize;
   } else {
     for (const domain of Object.keys(DATABASE_FILES) as DatabaseDomain[]) {
       const client = getRawLibSqlClient(domain);

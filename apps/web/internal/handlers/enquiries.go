@@ -514,7 +514,7 @@ func syncWebsiteEnquiryStatusAcrossSitesGo(ctx context.Context, a *runtime.App, 
 	return bridgeUpdated, dbUpdated, emailDeliveredBySite, emailErr
 }
 
-func evaluateWebsiteEnquiryWithAiPG(ctx context.Context, a *runtime.App, brand, customerName, customerPhone, productName, message string) evaluatedWebsiteEnquiryDTO {
+func evaluateWebsiteEnquiryWithAiPG(ctx context.Context, a *runtime.App, brand, customerName, customerPhone, productName, message, keyRole string) evaluatedWebsiteEnquiryDTO {
 	started := time.Now()
 	firstName := "there"
 	if fields := strings.Fields(strings.TrimSpace(customerName)); len(fields) > 0 {
@@ -601,10 +601,11 @@ func evaluateWebsiteEnquiryWithAiPG(ctx context.Context, a *runtime.App, brand, 
 		}
 	}
 
-	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
-	if apiKey == "" {
-		apiKey, _ = resolveSharedAnthropicAPIKeyPG(ctx, a, "admin")
+	role := "client"
+	if strings.EqualFold(strings.TrimSpace(keyRole), "admin") {
+		role = "admin"
 	}
+	apiKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, role)
 
 	if apiKey != "" {
 		ctxBlock := strings.Join(matchContextLines, "\n")
@@ -840,7 +841,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		if customTone != "" {
 			combinedMsg += "\n\n[Staff Note / Tone: " + customTone + "]"
 		}
-		evalRes := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, getEnqField("customerPhone", 60), prodName, combinedMsg)
+		evalRes := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, getEnqField("customerPhone", 60), prodName, combinedMsg, "admin")
 		if id := getEnqField("id", 120); id != "" {
 			_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.ecosystem_enquiries SET ai_suggested_reply = $1, updated_at = $2 WHERE id = $3`, evalRes.SmartReplyText, nowISO, id)
 			invalidateEnquiriesCachePG(a)
@@ -985,15 +986,23 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 								message_type, billing_category, body, delivery_status, created_at
 							) VALUES ($1, $2, $3, 'OUTBOUND', 'STAFF', $4, $5, 'TEXT', 'FREE_CHAT', $6, $7, $8)
 						`, outMsgID, convID, waRes.WaMessageID, user.Name, user.ID, replyMsg, waRes.DeliveryStatus, nowISO)
-						prev := user.Name + ": " + replyMsg
-						if len(prev) > 140 {
-							prev = prev[:140]
+						if waDelivered {
+							prev := user.Name + ": " + replyMsg
+							if len(prev) > 140 {
+								prev = prev[:140]
+							}
+							_, _ = a.Pool.Exec(ctx, `
+								UPDATE conversations.conversations
+								SET last_message_preview = $1, last_message_at = $2, waiting_since = NULL, unread_count = 0
+								WHERE id = $3
+							`, prev, nowISO, convID)
+						} else {
+							_, _ = a.Pool.Exec(ctx, `
+								UPDATE conversations.conversations
+								SET last_message_status = $1
+								WHERE id = $2
+							`, waRes.DeliveryStatus, convID)
 						}
-						_, _ = a.Pool.Exec(ctx, `
-							UPDATE conversations.conversations
-							SET last_message_preview = $1, last_message_at = $2, waiting_since = NULL, unread_count = 0
-							WHERE id = $3
-						`, prev, nowISO, convID)
 					}
 				}
 			} else if convID != "" {

@@ -293,6 +293,30 @@ func serveLocalMediaFile(
 		dispVerb = "attachment"
 	}
 
+	total := st.Size()
+	hasRange, br := parseByteRange(r.Header.Get("Range"), total)
+	if hasRange && !br.valid {
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", total))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return true
+	}
+
+	var f *os.File
+	if hasRange || total > 0 {
+		var openErr error
+		f, openErr = os.Open(binPath)
+		if openErr != nil {
+			return false
+		}
+		defer f.Close()
+		if hasRange {
+			if _, seekErr := f.Seek(br.start, io.SeekStart); seekErr != nil {
+				return false
+			}
+		}
+	}
+
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if isActive {
@@ -303,22 +327,7 @@ func serveLocalMediaFile(
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, dispVerb, fileName))
 
-	total := st.Size()
-	hasRange, br := parseByteRange(r.Header.Get("Range"), total)
 	if hasRange {
-		if !br.valid {
-			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", total))
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return true
-		}
-		f, err := os.Open(binPath)
-		if err != nil {
-			return false
-		}
-		defer f.Close()
-		if _, err := f.Seek(br.start, io.SeekStart); err != nil {
-			return false
-		}
 		length := br.end - br.start + 1
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", br.start, br.end, total))
 		w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
@@ -335,11 +344,6 @@ func serveLocalMediaFile(
 		return true
 	}
 
-	f, err := os.Open(binPath)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
 	w.Header().Set("Content-Length", strconv.FormatInt(total, 10))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
@@ -469,96 +473,129 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		return
 	}
 
-	metaClient := sharedHTTPClient(15 * time.Second)
-	metaReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://graph.facebook.com/v21.0/"+url.PathEscape(mediaID), nil)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to build Meta request"})
-		return
+	type sfMediaPayload struct {
+		statusCode  int
+		errMsg      string
+		errDetails  string
+		buf         []byte
+		contentType string
+		isActive    bool
+		finalName   string
+		tooLarge    bool
 	}
-	metaReq.Header.Set("Authorization", "Bearer "+accessToken)
-	metaReq.Header.Set("User-Agent", "ccwhatsapp/1.0")
-	metaResp, err := metaClient.Do(metaReq)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
-			"ok":      false,
-			"error":   "Failed to stream media attachment",
-			"details": err.Error(),
-		})
-		return
-	}
-	defer metaResp.Body.Close()
 
-	if metaResp.StatusCode < 200 || metaResp.StatusCode >= 300 {
-		errBytes, _ := io.ReadAll(io.LimitReader(metaResp.Body, 4096))
-		status := http.StatusBadGateway
-		if metaResp.StatusCode == http.StatusNotFound {
-			status = http.StatusNotFound
+	sfVal, _, _ := mediaDownloadSF.Do(mediaID, func() (any, error) {
+		metaClient := sharedHTTPClient(15 * time.Second)
+		metaReq, err := http.NewRequestWithContext(context.WithoutCancel(r.Context()), http.MethodGet, "https://graph.facebook.com/v21.0/"+url.PathEscape(mediaID), nil)
+		if err != nil {
+			return sfMediaPayload{statusCode: http.StatusInternalServerError, errMsg: "Failed to build Meta request"}, nil
 		}
-		errMsg := string(errBytes)
-		if len(errMsg) > 300 {
-			errMsg = errMsg[:300]
+		metaReq.Header.Set("Authorization", "Bearer "+accessToken)
+		metaReq.Header.Set("User-Agent", "ccwhatsapp/1.0")
+		metaResp, err := metaClient.Do(metaReq)
+		if err != nil {
+			return sfMediaPayload{statusCode: http.StatusInternalServerError, errMsg: "Failed to stream media attachment", errDetails: err.Error()}, nil
 		}
-		runtime.WriteJSON(w, status, map[string]any{
-			"ok":      false,
-			"error":   fmt.Sprintf("Meta Graph API request failed with status %d", metaResp.StatusCode),
-			"details": errMsg,
-		})
-		return
-	}
+		defer metaResp.Body.Close()
 
-	var metaInfo struct {
-		URL      string `json:"url"`
-		MimeType string `json:"mime_type"`
-		FileSize int64  `json:"file_size"`
-	}
-	if json.NewDecoder(metaResp.Body).Decode(&metaInfo) != nil || strings.TrimSpace(metaInfo.URL) == "" {
-		runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
+		if metaResp.StatusCode < 200 || metaResp.StatusCode >= 300 {
+			errBytes, _ := io.ReadAll(io.LimitReader(metaResp.Body, 4096))
+			status := http.StatusBadGateway
+			if metaResp.StatusCode == http.StatusNotFound {
+				status = http.StatusNotFound
+			}
+			errMsg := string(errBytes)
+			if len(errMsg) > 300 {
+				errMsg = errMsg[:300]
+			}
+			return sfMediaPayload{
+				statusCode: status,
+				errMsg:     fmt.Sprintf("Meta Graph API request failed with status %d", metaResp.StatusCode),
+				errDetails: errMsg,
+			}, nil
+		}
+
+		var metaInfo struct {
+			URL      string `json:"url"`
+			MimeType string `json:"mime_type"`
+			FileSize int64  `json:"file_size"`
+		}
+		if json.NewDecoder(metaResp.Body).Decode(&metaInfo) != nil || strings.TrimSpace(metaInfo.URL) == "" {
+			return sfMediaPayload{statusCode: http.StatusBadGateway, errMsg: "Media download link was not returned by Meta"}, nil
+		}
+		if !isAllowedMetaCdnURL(metaInfo.URL) {
+			return sfMediaPayload{statusCode: http.StatusBadGateway, errMsg: "Untrusted Meta CDN media URL"}, nil
+		}
+
+		cdnClient := sharedHTTPClient(30 * time.Second)
+		cdnReq, err := http.NewRequestWithContext(context.WithoutCancel(r.Context()), http.MethodGet, metaInfo.URL, nil)
+		if err != nil {
+			return sfMediaPayload{statusCode: http.StatusInternalServerError, errMsg: "Failed to build CDN request"}, nil
+		}
+		cdnReq.Header.Set("Authorization", "Bearer "+accessToken)
+		cdnReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+		cdnResp, err := cdnClient.Do(cdnReq)
+		if err != nil {
+			return sfMediaPayload{statusCode: http.StatusInternalServerError, errMsg: "Failed to stream media attachment", errDetails: err.Error()}, nil
+		}
+		defer cdnResp.Body.Close()
+
+		if cdnResp.StatusCode < 200 || cdnResp.StatusCode >= 300 {
+			return sfMediaPayload{statusCode: cdnResp.StatusCode, errMsg: "Could not download media binary from Meta CDN"}, nil
+		}
+
+		contentType := firstNonEmptyStr(metaInfo.MimeType, cdnResp.Header.Get("Content-Type"), "application/octet-stream")
+		ext := resolveExtensionFromContentType(contentType)
+		contentLen := metaInfo.FileSize
+		if contentLen <= 0 {
+			if hdrLen, err := strconv.ParseInt(cdnResp.Header.Get("Content-Length"), 10, 64); err == nil && hdrLen > 0 {
+				contentLen = hdrLen
+			}
+		}
+		if contentLen > maxDiskCacheBytes {
+			return sfMediaPayload{tooLarge: true, contentType: contentType, statusCode: http.StatusRequestEntityTooLarge, errMsg: "Media attachment exceeds 64 MB buffer limit."}, nil
+		}
+
+		b, readErr := io.ReadAll(io.LimitReader(cdnResp.Body, maxDiskCacheBytes+1))
+		if readErr != nil {
+			return sfMediaPayload{statusCode: http.StatusInternalServerError, errMsg: "Failed to stream media attachment", errDetails: readErr.Error()}, nil
+		}
+		if int64(len(b)) > maxDiskCacheBytes {
+			return sfMediaPayload{tooLarge: true, statusCode: http.StatusRequestEntityTooLarge, errMsg: "Media attachment exceeds 64 MB buffer limit without Content-Length."}, nil
+		}
+		canonicalFilename := mediaID + "." + ext
+		if a.Cfg != nil {
+			persistMediaAsync(a.Cfg.UploadsDir, mediaID, canonicalFilename, contentType, b)
+		}
+		return sfMediaPayload{
+			statusCode:  http.StatusOK,
+			buf:         b,
+			contentType: contentType,
+			finalName:   firstNonEmptyStr(requestedFilename, canonicalFilename),
+		}, nil
+	})
+
+	resPayload, _ := sfVal.(sfMediaPayload)
+	if resPayload.statusCode != http.StatusOK {
+		errOut := map[string]any{
 			"ok":    false,
-			"error": "Media download link was not returned by Meta",
-		})
+			"error": firstNonEmptyStr(resPayload.errMsg, "Failed to stream media attachment"),
+		}
+		if resPayload.errDetails != "" {
+			errOut["details"] = resPayload.errDetails
+		}
+		code := resPayload.statusCode
+		if code == 0 {
+			code = http.StatusInternalServerError
+		}
+		runtime.WriteJSON(w, code, errOut)
 		return
 	}
 
-	if !isAllowedMetaCdnURL(metaInfo.URL) {
-		runtime.WriteJSON(w, http.StatusBadGateway, map[string]any{
-			"ok":    false,
-			"error": "Untrusted Meta CDN media URL",
-		})
-		return
-	}
-
-	cdnClient := sharedHTTPClient(30 * time.Second)
-	cdnReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, metaInfo.URL, nil)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to build CDN request"})
-		return
-	}
-	cdnReq.Header.Set("Authorization", "Bearer "+accessToken)
-	cdnReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-	cdnResp, err := cdnClient.Do(cdnReq)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
-			"ok":      false,
-			"error":   "Failed to stream media attachment",
-			"details": err.Error(),
-		})
-		return
-	}
-	defer cdnResp.Body.Close()
-
-	if cdnResp.StatusCode < 200 || cdnResp.StatusCode >= 300 {
-		runtime.WriteJSON(w, cdnResp.StatusCode, map[string]any{
-			"ok":    false,
-			"error": "Could not download media binary from Meta CDN",
-		})
-		return
-	}
-
-	contentType := firstNonEmptyStr(metaInfo.MimeType, cdnResp.Header.Get("Content-Type"), "application/octet-stream")
-	ext := resolveExtensionFromContentType(contentType)
-	finalFilename := strings.ReplaceAll(firstNonEmptyStr(requestedFilename, mediaID+"."+ext), `"`, "")
+	ext := resolveExtensionFromContentType(resPayload.contentType)
+	finalFilename := strings.ReplaceAll(firstNonEmptyStr(requestedFilename, resPayload.finalName, mediaID+"."+ext), `"`, "")
 	dispVerb := "inline"
-	isActive := isActiveContentMimeOrName(contentType, finalFilename)
+	isActive := isActiveContentMimeOrName(resPayload.contentType, finalFilename)
 	if forceDownload || isActive {
 		dispVerb = "attachment"
 	}
@@ -568,63 +605,6 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 	}
 	disposition := fmt.Sprintf(`%s; filename="%s"`, dispVerb, finalFilename)
 	cacheControl := "private, max-age=86400, stale-while-revalidate=3600"
-
-	contentLen := metaInfo.FileSize
-	if contentLen <= 0 {
-		if hdrLen, err := strconv.ParseInt(cdnResp.Header.Get("Content-Length"), 10, 64); err == nil && hdrLen > 0 {
-			contentLen = hdrLen
-		}
-	}
-
-	if contentLen > maxDiskCacheBytes {
-		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Cache-Control", cacheControl)
-		w.Header().Set("Content-Disposition", disposition)
-		w.Header().Set("Content-Length", strconv.FormatInt(contentLen, 10))
-		w.WriteHeader(http.StatusOK)
-		if r.Method != http.MethodHead {
-			_, _ = io.Copy(w, cdnResp.Body)
-		}
-		return
-	}
-
-	canonicalFilename := mediaID + "." + ext
-	type sfMediaPayload struct {
-		buf []byte
-		err error
-	}
-	sfVal, sfErr, _ := mediaDownloadSF.Do(mediaID, func() (any, error) {
-		b, readErr := io.ReadAll(io.LimitReader(cdnResp.Body, maxDiskCacheBytes+1))
-		if readErr != nil {
-			return sfMediaPayload{err: readErr}, readErr
-		}
-		if int64(len(b)) <= maxDiskCacheBytes && a.Cfg != nil {
-			persistMediaAsync(a.Cfg.UploadsDir, mediaID, canonicalFilename, contentType, b)
-		}
-		return sfMediaPayload{buf: b}, nil
-	})
-	_ = context.Background
-	resPayload, _ := sfVal.(sfMediaPayload)
-	if sfErr != nil || resPayload.err != nil {
-		errMsg := ""
-		if sfErr != nil {
-			errMsg = sfErr.Error()
-		}
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
-			"ok":      false,
-			"error":   "Failed to stream media attachment",
-			"details": errMsg,
-		})
-		return
-	}
-	buf := resPayload.buf
-	if int64(len(buf)) > maxDiskCacheBytes {
-		runtime.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
-			"ok":    false,
-			"error": "Media attachment exceeds 64 MB buffer limit without Content-Length.",
-		})
-		return
-	}
-	etag := computeBufferEtag(buf)
-	serveBytesWithRangeAndEtag(w, r, buf, contentType, cacheControl, etag, disposition)
+	etag := computeBufferEtag(resPayload.buf)
+	serveBytesWithRangeAndEtag(w, r, resPayload.buf, resPayload.contentType, cacheControl, etag, disposition)
 }

@@ -67,8 +67,12 @@ async function recoverStaleSendingBroadcastRecipients(
       });
     } else {
       await mkt.execute({
-        sql: `UPDATE broadcasts SET queued_count = ?, failed_count = ? WHERE id = ?`,
-        args: [remainingQueued, failedCount, bcId],
+        sql: `UPDATE broadcasts
+              SET status = CASE WHEN status = 'COMPLETED' AND ? > 0 THEN 'SENDING' ELSE status END,
+                  queued_count = ?,
+                  failed_count = ?
+              WHERE id = ?`,
+        args: [remainingQueued + remainingSending, remainingQueued, failedCount, bcId],
       });
     }
   }
@@ -370,12 +374,16 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
         });
 
         const remRes = await mkt.execute({
-          sql: `SELECT COUNT(*) as cnt FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'QUEUED'`,
+          sql: `SELECT COUNT(*) AS active_cnt,
+                       COALESCE(SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queued_cnt
+                FROM broadcast_recipients
+                WHERE broadcast_id = ? AND status IN ('QUEUED', 'SENDING')`,
           args: [bcId],
         });
-        const remainingQueued = Number(remRes.rows[0]?.cnt ?? 0);
+        const remainingInFlight = Number(remRes.rows[0]?.active_cnt ?? 0);
+        const remainingQueued = Number(remRes.rows[0]?.queued_cnt ?? 0);
 
-        if (shouldCircuitBreak && remainingQueued > 0) {
+        if (shouldCircuitBreak && remainingInFlight > 0) {
           const pauseReason = out.isRateOrSpamBlock
             ? `Paused automatically to protect your WhatsApp number from Meta rate limits (${out.error || "rate limit"}). Wait 15 minutes before resuming.`
             : `Paused automatically after ${nextConsecutiveFailures} failed messages in a row (${out.error || "send error"}). Check settings and click Resume.`;
@@ -398,7 +406,7 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
             pausedReason: pauseReason,
           });
         } else {
-          const nextStatus = remainingQueued === 0 ? "COMPLETED" : "SENDING";
+          const nextStatus = remainingInFlight === 0 ? "COMPLETED" : "SENDING";
           const nextDispatchIso = new Date(
             finishedAtMs + delaySec * 1000
           ).toISOString();
@@ -415,8 +423,8 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
               nextStatus,
               remainingQueued,
               nextConsecutiveFailures,
-              remainingQueued > 0 ? nextDispatchIso : null,
-              remainingQueued,
+              remainingInFlight > 0 ? nextDispatchIso : null,
+              remainingInFlight,
               finishedIso,
               bcId,
             ],

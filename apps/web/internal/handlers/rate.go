@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -11,6 +12,8 @@ import (
 	"ccwhatsapp-web/internal/ratelimit"
 	"ccwhatsapp-web/internal/runtime"
 )
+
+var rateClickSem = make(chan struct{}, 32)
 
 const notConfiguredRatingHTML = `<!doctype html>
 <html lang="en">
@@ -170,35 +173,46 @@ func HandleRateGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	if targetURL, ok := validateRatingRedirectURL(settings.RatingRedirectURL); ok {
 		if !skipTrack && a.Pool != nil {
 			nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-			tx, txErr := a.Pool.Begin(r.Context())
-			if txErr == nil {
-				var curJSON string
-				var curSettings platformSettingsRecord
-				if tx.QueryRow(r.Context(), `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' FOR UPDATE`).Scan(&curJSON) == nil && strings.TrimSpace(curJSON) != "" {
-					_ = json.Unmarshal([]byte(curJSON), &curSettings)
-				} else {
-					curSettings = settings
-				}
-				if curSettings.RatingClickCount < 0 {
-					curSettings.RatingClickCount = 0
-				}
-				curSettings.RatingRedirectURL = targetURL
-				curSettings.RatingClickCount++
-				curSettings.LastRatingClickAt = &nowISO
-				updatedAt := nowISO
-				if curSettings.UpdatedAt != nil && strings.TrimSpace(*curSettings.UpdatedAt) != "" {
-					updatedAt = *curSettings.UpdatedAt
-				}
-				if encoded, err := json.Marshal(curSettings); err == nil {
-					_, _ = tx.Exec(r.Context(), `
-						INSERT INTO core_auth.setup_state (key, value_json, updated_at)
-						VALUES ('platform_settings', $1, $2)
-						ON CONFLICT (key) DO UPDATE SET
-							value_json = EXCLUDED.value_json,
-							updated_at = EXCLUDED.updated_at
-					`, string(encoded), updatedAt)
-				}
-				_ = tx.Commit(r.Context())
+			select {
+			case rateClickSem <- struct{}{}:
+				go func(app *runtime.App, redirURL, tsISO string, fallbackSettings platformSettingsRecord) {
+					defer func() { <-rateClickSem }()
+					bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					tx, txErr := app.Pool.Begin(bgCtx)
+					if txErr != nil {
+						return
+					}
+					defer func() { _ = tx.Rollback(bgCtx) }()
+					var curJSON string
+					var curSettings platformSettingsRecord
+					if tx.QueryRow(bgCtx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' FOR UPDATE`).Scan(&curJSON) == nil && strings.TrimSpace(curJSON) != "" {
+						_ = json.Unmarshal([]byte(curJSON), &curSettings)
+					} else {
+						curSettings = fallbackSettings
+					}
+					if curSettings.RatingClickCount < 0 {
+						curSettings.RatingClickCount = 0
+					}
+					curSettings.RatingRedirectURL = redirURL
+					curSettings.RatingClickCount++
+					curSettings.LastRatingClickAt = &tsISO
+					updatedAt := tsISO
+					if curSettings.UpdatedAt != nil && strings.TrimSpace(*curSettings.UpdatedAt) != "" {
+						updatedAt = *curSettings.UpdatedAt
+					}
+					if encoded, err := json.Marshal(curSettings); err == nil {
+						_, _ = tx.Exec(bgCtx, `
+							INSERT INTO core_auth.setup_state (key, value_json, updated_at)
+							VALUES ('platform_settings', $1, $2)
+							ON CONFLICT (key) DO UPDATE SET
+								value_json = EXCLUDED.value_json,
+								updated_at = EXCLUDED.updated_at
+						`, string(encoded), updatedAt)
+					}
+					_ = tx.Commit(bgCtx)
+				}(a, targetURL, nowISO, settings)
+			default:
 			}
 		}
 		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")

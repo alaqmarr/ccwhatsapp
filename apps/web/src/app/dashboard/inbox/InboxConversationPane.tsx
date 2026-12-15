@@ -398,9 +398,9 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
   const typingIdleTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    setOtherViewers([]);
     const convId = activeConv?.id;
     if (!convId || isMyLeadsSelected) {
-      setOtherViewers([]);
       return;
     }
     let cancelled = false;

@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -20,7 +21,8 @@ type GlobalSearchHit struct {
 }
 
 func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	if _, ok := requireActiveInternalUser(a, w, r); !ok {
+	user, ok := requireActiveInternalUser(a, w, r)
+	if !ok {
 		return
 	}
 
@@ -39,6 +41,11 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	canInbox := auth.HasPermission(user.Role, "inbox:view", user.Status)
+	canContacts := auth.HasPermission(user.Role, "contacts:view", user.Status)
+	canOrders := auth.HasPermission(user.Role, "crm:view_customer_360", user.Status)
+	canEnquiries := auth.HasPermission(user.Role, "enquiries:view", user.Status)
+
 	like := "%" + rawQ + "%"
 	chats := make([]GlobalSearchHit, 0)
 	contacts := make([]GlobalSearchHit, 0)
@@ -49,7 +56,8 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	g, gCtx := errgroup.WithContext(r.Context())
 
-	g.Go(func() error {
+	if canInbox {
+		g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''),
 			       COALESCE(last_message_preview, ''), COALESCE(status, 'OPEN')
@@ -87,8 +95,10 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	}
 
-	g.Go(func() error {
+	if canContacts {
+		g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(name, ''), COALESCE(phone, ''), COALESCE(company_name, ''), COALESCE(city, '')
 			FROM contacts.contacts
@@ -116,8 +126,10 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	}
 
-	g.Go(func() error {
+	if canOrders {
+		g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(orderno, ''), COALESCE(order_number, ''),
 			       COALESCE(custname, ''), COALESCE(customer_phone, ''), COALESCE(custmobile, ''),
@@ -168,8 +180,10 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	}
 
-	g.Go(func() error {
+	if canEnquiries {
+		g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''),
 			       COALESCE(product_name, ''), COALESCE(status, 'New'), COALESCE(brand, '')
@@ -204,8 +218,10 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	}
 
-	g.Go(func() error {
+	if canEnquiries {
+		g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(leadid, ''), COALESCE(name, ''), COALESCE(mobile, ''),
 			       COALESCE(company, ''), COALESCE(category, ''), COALESCE(status, 'New')
@@ -238,8 +254,10 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	}
 
-	g.Go(func() error {
+	if canInbox {
+		g.Go(func() error {
 		rows, err := a.Pool.Query(gCtx, `
 			SELECT id, COALESCE(title, ''), COALESCE(customer_name, ''), COALESCE(customer_phone, ''),
 			       COALESCE(status, 'PENDING'), COALESCE(due_label, ''), COALESCE(conversation_id, '')
@@ -273,6 +291,7 @@ func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	}
 
 	_ = g.Wait()
 

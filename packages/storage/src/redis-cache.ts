@@ -61,13 +61,13 @@ function getCacheState(): WhatsAppCacheEngineState {
       memoryStore: new Map<string, MemoryEntry>(),
       memoryUsedBytes: 0,
       tagVersions: {
-        "cc-products": 0,
-        "ce53-machines": 0,
-        "customer-history": 0,
-        "acrio-replies": 0,
-        "custom-links": 0,
-        "contacts-meta": 0,
-        "company-docs": 0,
+        "cc-products": 1,
+        "ce53-machines": 1,
+        "customer-history": 1,
+        "acrio-replies": 1,
+        "custom-links": 1,
+        "contacts-meta": 1,
+        "company-docs": 1,
       },
       inflight: new Map<string, Promise<unknown>>(),
       hits: 0,
@@ -160,7 +160,7 @@ async function syncTagVersionsFromRedis(state: WhatsAppCacheEngineState): Promis
     for (let i = 0; i < WHATSAPP_CACHE_TAGS.length; i++) {
       const tag = WHATSAPP_CACHE_TAGS[i];
       const remoteVer = Number(vals[i] || 0);
-      if (Number.isFinite(remoteVer) && remoteVer > (state.tagVersions[tag] ?? 0)) {
+      if (Number.isFinite(remoteVer) && remoteVer > (state.tagVersions[tag] || 1)) {
         state.tagVersions[tag] = remoteVer;
         for (const [k, entry] of state.memoryStore.entries()) {
           if (entry.tags.includes(tag)) {
@@ -356,10 +356,20 @@ export async function invalidateWhatsAppCacheTags(
 ): Promise<void> {
   const state = getCacheState();
   for (const tag of tags) {
-    state.tagVersions[tag] = (state.tagVersions[tag] || 1) + 1;
+    let nextVer = (state.tagVersions[tag] || 1) + 1;
     if (state.redisReady && state.redisClient) {
-      void state.redisClient.incr(`ccwa:tagver:${tag}`).catch(() => {});
+      const redisKey = `ccwa:tagver:${tag}`;
+      try {
+        await state.redisClient.set(redisKey, "1", "NX");
+        const incremented = await state.redisClient.incr(redisKey);
+        if (Number.isFinite(incremented) && incremented > 1) {
+          nextVer = Math.max(nextVer, incremented);
+        }
+      } catch {
+        // Fall back to local version bump on transient Redis error
+      }
     }
+    state.tagVersions[tag] = nextVer;
   }
 
   for (const [k, entry] of state.memoryStore.entries()) {

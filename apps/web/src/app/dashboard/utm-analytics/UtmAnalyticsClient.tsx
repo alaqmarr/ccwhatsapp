@@ -454,14 +454,16 @@ export function UtmAnalyticsClient({
               <span>Export CSV</span>
             </a>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("BUILDER")}
-              className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              <span>Build UTM Link</span>
-            </button>
+            {canManageCustomLinks && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("BUILDER")}
+                className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Build UTM Link</span>
+              </button>
+            )}
           </div>
         </div>
 

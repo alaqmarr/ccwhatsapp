@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"ccwhatsapp-web/internal/auth"
@@ -54,24 +55,30 @@ type ctwaAdMappingDTO struct {
 	UpdatedAt     string `json:"updatedAt"`
 }
 
+var (
+	ctwaAdMappingsOnce sync.Once
+)
+
 func ensureCtwaAdMappingsTablePG(ctx context.Context, a *runtime.App) {
 	if a == nil || a.Pool == nil {
 		return
 	}
-	_, _ = a.Pool.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS conversations.ctwa_ad_mappings (
-			id TEXT PRIMARY KEY,
-			ad_source_id TEXT NOT NULL UNIQUE,
-			ad_headline TEXT DEFAULT '',
-			product_slug TEXT NOT NULL,
-			product_sku TEXT DEFAULT '',
-			product_name TEXT DEFAULT '',
-			custom_pitch TEXT DEFAULT '',
-			created_by_name TEXT DEFAULT 'Team',
-			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL
-		)
-	`)
+	ctwaAdMappingsOnce.Do(func() {
+		_, _ = a.Pool.Exec(ctx, `
+			CREATE TABLE IF NOT EXISTS conversations.ctwa_ad_mappings (
+				id TEXT PRIMARY KEY,
+				ad_source_id TEXT NOT NULL UNIQUE,
+				ad_headline TEXT DEFAULT '',
+				product_slug TEXT NOT NULL,
+				product_sku TEXT DEFAULT '',
+				product_name TEXT DEFAULT '',
+				custom_pitch TEXT DEFAULT '',
+				created_by_name TEXT DEFAULT 'Team',
+				created_at TEXT NOT NULL,
+				updated_at TEXT NOT NULL
+			)
+		`)
+	})
 }
 
 func listCtwaAdMappingsPG(ctx context.Context, a *runtime.App) []ctwaAdMappingDTO {
@@ -358,6 +365,18 @@ func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 
 	action := strings.TrimSpace(jdCleanStr(body["action"], 60))
 	if action == "simulate" {
+		canSim := auth.HasPermission(user.Role, "acrio:manage_training", user.Status) ||
+			auth.HasPermission(user.Role, "acrio:use_chat_copilot", user.Status)
+		if !canSim {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied."})
+			return
+		}
+		if a != nil && a.Limiter != nil {
+			if allowed, _ := a.Limiter.Allow("aitrain-sim", user.ID, 20, time.Minute); !allowed {
+				runtime.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many simulator requests. Please wait a minute and try again."})
+				return
+			}
+		}
 		latestQ := strings.TrimSpace(jdCleanStr(body["question"], 2000))
 		if latestQ == "" {
 			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Enter a customer test message first."})

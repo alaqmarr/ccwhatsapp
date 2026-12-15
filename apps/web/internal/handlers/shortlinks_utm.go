@@ -20,6 +20,7 @@ import (
 )
 
 var (
+	shortLinkTrackSem  = make(chan struct{}, 64)
 	reEdgePort         = regexp.MustCompile(`(?i):3002\b`)
 	reEdgePathPrefix   = regexp.MustCompile(`(?i)^/?(?:products|consumables)/`)
 	reProtoHost        = regexp.MustCompile(`(?i)^https?://[^/]+`)
@@ -168,14 +169,6 @@ func HandleShortLinkRedirectGET(a *runtime.App, w http.ResponseWriter, r *http.R
 	target := mergeIncomingQueryParams(baseTarget, r.URL.Query())
 
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
-	_, _ = a.Pool.Exec(r.Context(), `
-		UPDATE conversations.custom_links
-		SET clicks_count = clicks_count + 1,
-		    last_clicked_at = $1,
-		    target_url = CASE WHEN target_url != $2 THEN $2 ELSE target_url END
-		WHERE id = $3
-	`, nowISO, baseTarget, link.ID)
-
 	utmSource := ""
 	utmMedium := ""
 	utmCampaign := ""
@@ -193,8 +186,7 @@ func HandleShortLinkRedirectGET(a *runtime.App, w http.ResponseWriter, r *http.R
 		}
 		acceptLang = first
 	}
-
-	_, _ = recordUtmEventPG(a, r.Context(), utmRecordInput{
+	utmIn := utmRecordInput{
 		EventType:       "SHORTLINK_CLICK",
 		Brand:           brandHint,
 		ShortCode:       link.Code,
@@ -215,7 +207,25 @@ func HandleShortLinkRedirectGET(a *runtime.App, w http.ResponseWriter, r *http.R
 		CreatedByStaff:  link.CreatedByName,
 		EventLabel:      link.Title,
 		OccurredAt:      nowISO,
-	})
+	}
+
+	select {
+	case shortLinkTrackSem <- struct{}{}:
+		go func(app *runtime.App, linkRow *customLinkRow, bt, ts string, evIn utmRecordInput) {
+			defer func() { <-shortLinkTrackSem }()
+			bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = app.Pool.Exec(bgCtx, `
+				UPDATE conversations.custom_links
+				SET clicks_count = clicks_count + 1,
+				    last_clicked_at = $1,
+				    target_url = CASE WHEN target_url != $2 THEN $2 ELSE target_url END
+				WHERE id = $3
+			`, ts, bt, linkRow.ID)
+			_, _ = recordUtmEventPG(app, bgCtx, evIn)
+		}(a, link, baseTarget, nowISO, utmIn)
+	default:
+	}
 
 	http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 }

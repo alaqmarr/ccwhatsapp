@@ -122,7 +122,7 @@ export function OrdersClient({
     | null
   >(null);
 
-  const ordersUrlHydratedRef = useRef(false);
+  const [ordersUrlHydrated, setOrdersUrlHydrated] = useState(false);
   const ordersFromPopstateRef = useRef(false);
   const pendingRestoreOrderIdRef = useRef<string | null>(null);
 
@@ -144,7 +144,7 @@ export function OrdersClient({
     if (ordId && ordId.trim()) {
       pendingRestoreOrderIdRef.current = ordId.trim();
     }
-    ordersUrlHydratedRef.current = true;
+    setOrdersUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -177,7 +177,7 @@ export function OrdersClient({
   });
 
   useEffect(() => {
-    if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;
+    if (!ordersUrlHydrated || ordersFromPopstateRef.current) return;
     syncUrlParams(
       {
         tab: activeTab === "QUOTATIONS" ? "QUOTATIONS" : null,
@@ -185,24 +185,24 @@ export function OrdersClient({
       },
       "replace"
     );
-  }, [activeTab, statusFilter]);
+  }, [ordersUrlHydrated, activeTab, statusFilter]);
 
   useEffect(() => {
-    if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;
+    if (!ordersUrlHydrated || ordersFromPopstateRef.current) return;
     const timer = window.setTimeout(() => {
       syncUrlParams({ q: query.trim() || null }, "replace");
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [ordersUrlHydrated, query]);
 
   useEffect(() => {
-    if (!ordersUrlHydratedRef.current || ordersFromPopstateRef.current) return;
+    if (!ordersUrlHydrated || ordersFromPopstateRef.current) return;
     if (pendingRestoreOrderIdRef.current) return;
     syncUrlParams(
       { order: selectedOrder?.id || null },
       selectedOrder ? "push" : "replace"
     );
-  }, [selectedOrder]);
+  }, [ordersUrlHydrated, selectedOrder]);
 
   const activeOrderModal: string | null = showAddOrder
     ? "add"
@@ -616,7 +616,7 @@ export function OrdersClient({
               type="button"
               onClick={() => setShowApiPanel((v) => !v)}
               aria-expanded={showApiPanel}
-              className={`cc-press cc-btn cc-btn-sm min-h-[40px] sm:min-h-8 border cursor-pointer ${
+              className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 border cursor-pointer ${
                 showApiPanel
                   ? "border-[#008069] bg-[#e8f5f0] text-[#008069]"
                   : "border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700"
@@ -630,7 +630,7 @@ export function OrdersClient({
           <button
             type="button"
             onClick={handleOpenAddOrder}
-            className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-[40px] sm:min-h-8 cursor-pointer"
+            className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Order</span>
@@ -640,7 +640,7 @@ export function OrdersClient({
             type="button"
             onClick={() => void refreshData()}
             disabled={refreshing}
-            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[40px] sm:min-h-8 cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
@@ -725,7 +725,7 @@ export function OrdersClient({
               <button
                 type="button"
                 onClick={() => setStatusFilter("ALL")}
-                className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-8 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                   statusFilter === "ALL"
                     ? "bg-neutral-900 hover:bg-neutral-800 text-white"
                     : "cc-btn-secondary text-neutral-700"
@@ -739,7 +739,7 @@ export function OrdersClient({
                   type="button"
                   onClick={() => setStatusFilter(st.key)}
                   title={st.hint}
-                  className={`cc-press cc-btn cc-btn-sm min-h-[36px] sm:min-h-8 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                  className={`cc-press cc-btn cc-btn-sm min-h-[44px] sm:min-h-8 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
                     statusFilter === st.key
                       ? "bg-[#008069] hover:bg-[#006b57] text-white"
                       : "cc-btn-secondary text-neutral-700"
@@ -825,14 +825,14 @@ export function OrdersClient({
                           setDetailError("");
                           setSelectedOrder(o);
                         }}
-                        className="flex-1 cc-btn cc-btn-sm cc-btn-secondary min-h-[40px] sm:min-h-8 min-w-0 cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-secondary min-h-[44px] sm:min-h-8 min-w-0 cursor-pointer"
                       >
                         Details
                       </button>
                       <button
                         type="button"
                         onClick={() => setTemplateTarget({ kind: "ORDER", order: o })}
-                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary min-h-[40px] sm:min-h-8 min-w-0 cursor-pointer"
+                        className="flex-1 cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 min-w-0 cursor-pointer"
                       >
                         <WhatsAppLogoIcon className="w-3.5 h-3.5" />
                         <span>Template</span>
@@ -841,7 +841,7 @@ export function OrdersClient({
                         <Link
                           href={`/dashboard/inbox?chat=${encodeURIComponent(o.conversationId)}`}
                           aria-label={`Open WhatsApp chat for ${o.custname}`}
-                          className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] shrink-0 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069]"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-8 sm:min-h-8 shrink-0 inline-flex items-center justify-center rounded-lg border border-neutral-200 bg-white hover:bg-[#e8f5f0] text-[#008069]"
                         >
                           <WhatsAppLogoIcon className="w-4 h-4" />
                         </Link>

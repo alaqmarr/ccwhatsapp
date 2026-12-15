@@ -331,6 +331,7 @@ func computeClaudeAiCostBreakdownGo(entries []aiTraceLogEntry, usdToInrRate, gst
 type aiLogsSummaryForAnalytics struct {
 	Entries             []aiTraceLogEntry
 	TotalRequestCount   int64
+	LiveAiRequestCount  int64
 	TotalInputTokens    int64
 	TotalOutputTokens   int64
 	TotalCombinedTokens int64
@@ -345,10 +346,13 @@ func readAiTraceLogsForAnalyticsPG(ctx context.Context, a *runtime.App, sinceUTC
 		limit = 5000
 	}
 	_ = a.Pool.QueryRow(ctx, `
-		SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0)
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN outcome_source = 'LIVE_AI' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(input_tokens), 0),
+		       COALESCE(SUM(output_tokens), 0)
 		FROM billing_ops.ai_trace_logs
 		WHERE ($1 = '' OR timestamp_utc >= $1)
-	`, sinceUTC).Scan(&out.TotalRequestCount, &out.TotalInputTokens, &out.TotalOutputTokens)
+	`, sinceUTC).Scan(&out.TotalRequestCount, &out.LiveAiRequestCount, &out.TotalInputTokens, &out.TotalOutputTokens)
 	out.TotalCombinedTokens = out.TotalInputTokens + out.TotalOutputTokens
 
 	rows, err := a.Pool.Query(ctx, `

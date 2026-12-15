@@ -184,7 +184,8 @@ export function InboxComposerPopoversSlot({
             await executeComposerSend({
               overrideAttachment: att,
               overrideCaption: curDraft || att.suggestedCaption || "",
-              modeOverride: effectiveAttachMode,
+              modeOverride:
+                effectiveAttachMode === "NOTE" ? "NOTE" : undefined,
             });
           }}
           onSendUploadedAttachments={async (atts) => {
@@ -196,7 +197,8 @@ export function InboxComposerPopoversSlot({
             await executeComposerSend({
               overrideAttachments: atts,
               overrideCaption: curDraft || atts[0]?.suggestedCaption || "",
-              modeOverride: effectiveAttachMode,
+              modeOverride:
+                effectiveAttachMode === "NOTE" ? "NOTE" : undefined,
             });
           }}
           onShowToast={showToast}

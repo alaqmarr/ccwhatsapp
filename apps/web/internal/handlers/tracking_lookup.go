@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -421,6 +422,11 @@ func fetchBridgeOrderPG(ctx context.Context, a *runtime.App, orderInput string) 
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode >= 500 {
+					trackingBridgeCoolMu.Lock()
+					trackingBridgeCool[e.url] = time.Now().Add(trackingBridgeCooldown)
+					trackingBridgeCoolMu.Unlock()
+				}
 				return nil
 			}
 			trackingBridgeCoolMu.Lock()
@@ -446,7 +452,7 @@ func fetchBridgeOrderPG(ctx context.Context, a *runtime.App, orderInput string) 
 					EstDelivery   string `json:"estimatedDelivery"`
 				} `json:"orders"`
 			}
-			if json.NewDecoder(resp.Body).Decode(&body) != nil || len(body.Orders) == 0 {
+			if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&body) != nil || len(body.Orders) == 0 {
 				return nil
 			}
 			o := body.Orders[0]

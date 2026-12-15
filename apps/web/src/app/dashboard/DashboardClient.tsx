@@ -301,14 +301,14 @@ export function DashboardClient({
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="cc-press cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
+            className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin text-[#008069]" : ""}`} />
             <span>{isFetching ? "Refreshing..." : "Refresh"}</span>
           </button>
           <Link
             href="/dashboard/enquiries"
-            className="cc-btn cc-btn-sm cc-btn-secondary"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
           >
             <Mail className="w-3.5 h-3.5 text-[#008069]" />
             <span>Website enquiries</span>
@@ -320,14 +320,14 @@ export function DashboardClient({
           </Link>
           <Link
             href="/dashboard/orders"
-            className="cc-btn cc-btn-sm cc-btn-secondary"
+            className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
           >
             <ClipboardList className="w-3.5 h-3.5 text-[#008069]" />
             <span>Orders</span>
           </Link>
           <Link
             href="/dashboard/inbox"
-            className="cc-btn cc-btn-sm cc-btn-primary"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8"
           >
             <WhatsAppLogoIcon className="w-3.5 h-3.5" />
             <span>Open chats</span>
@@ -352,7 +352,7 @@ export function DashboardClient({
                 type="button"
                 onClick={() => void refetch()}
                 disabled={isFetching}
-                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer disabled:opacity-60"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-60"
               >
                 Retry
               </button>
@@ -361,7 +361,7 @@ export function DashboardClient({
               <button
                 type="button"
                 onClick={() => setActionError(null)}
-                className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
               >
                 Dismiss
               </button>

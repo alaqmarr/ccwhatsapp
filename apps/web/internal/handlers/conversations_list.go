@@ -778,16 +778,17 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 		}
 	}
 
+	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 	var updatedCount, skippedCount int
 	for _, cid := range ids {
-		var curStaff, curStatus, custPhone, custName, smartCat, priority, preview string
+		var curStaff, curStaffName, curTeamName, curStatus, custPhone, custName, smartCat, priority, preview, lastDir string
 		if a.Pool.QueryRow(ctx, `
-			SELECT COALESCE(assigned_staff_id, ''), COALESCE(status, ''),
-			       COALESCE(customer_phone, ''), COALESCE(customer_name, ''),
+			SELECT COALESCE(assigned_staff_id, ''), COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''),
+			       COALESCE(status, ''), COALESCE(customer_phone, ''), COALESCE(customer_name, ''),
 			       COALESCE(smart_category, 'General Enquiry'), COALESCE(priority, 'NORMAL'),
-			       COALESCE(last_message_preview, '')
+			       COALESCE(last_message_preview, ''), COALESCE(last_message_direction, 'INBOUND')
 			FROM conversations.conversations WHERE id = $1 LIMIT 1
-		`, cid).Scan(&curStaff, &curStatus, &custPhone, &custName, &smartCat, &priority, &preview) != nil {
+		`, cid).Scan(&curStaff, &curStaffName, &curTeamName, &curStatus, &custPhone, &custName, &smartCat, &priority, &preview, &lastDir) != nil {
 			skippedCount++
 			continue
 		}
@@ -813,11 +814,31 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 				WHERE id = $1
 			`, cid); err == nil {
 				updatedCount++
+				logConversationAssignmentPG(ctx, a, logAssignmentInput{
+					ConversationID:   cid,
+					CustomerPhone:    custPhone,
+					CustomerName:     custName,
+					FromStaffID:      optStrPtr(curStaff),
+					FromStaffName:    optStrPtr(curStaffName),
+					FromTeamName:     optStrPtr(curTeamName),
+					ToStaffID:        strPtr("ACRIO"),
+					ToStaffName:      "ACRIO",
+					ToTeamName:       "System (ACRIO)",
+					EscalationLevel:  "P0",
+					AssignmentSource: "RETURN_TO_SYSTEM",
+					AssignedByName:   user.Name,
+					Reason:           "Bulk returned to ACRIO",
+					AssignedAt:       nowISO,
+				})
 			}
 		} else {
 			if curStaff == targetStaffID && curStatus != "RESOLVED" {
 				skippedCount++
 				continue
+			}
+			waitArg := any(nil)
+			if lastDir == "INBOUND" {
+				waitArg = nowISO
 			}
 			if _, err := a.Pool.Exec(ctx, `
 				UPDATE conversations.conversations
@@ -826,10 +847,29 @@ func handleConversationsBulkAssignPG(ctx context.Context, a *runtime.App, w http
 				    assigned_staff_name = $2,
 				    assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
 				    assigned_team_name = COALESCE(NULLIF(assigned_team_name, 'System (ACRIO)'), 'Sales Team'),
-				    escalation_level = 'P0'
-				WHERE id = $3
-			`, targetStaffID, targetStaffName, cid); err == nil {
+				    escalation_level = 'P0',
+				    waiting_since = CASE WHEN $3::TEXT IS NOT NULL THEN COALESCE(waiting_since, $3::TEXT) ELSE waiting_since END
+				WHERE id = $4
+			`, targetStaffID, targetStaffName, waitArg, cid); err == nil {
 				updatedCount++
+				teamSales := "team_sales"
+				logConversationAssignmentPG(ctx, a, logAssignmentInput{
+					ConversationID:   cid,
+					CustomerPhone:    custPhone,
+					CustomerName:     custName,
+					FromStaffID:      optStrPtr(curStaff),
+					FromStaffName:    optStrPtr(curStaffName),
+					FromTeamName:     optStrPtr(curTeamName),
+					ToStaffID:        &targetStaffID,
+					ToStaffName:      targetStaffName,
+					ToTeamID:         &teamSales,
+					ToTeamName:       "Sales Team",
+					EscalationLevel:  "P0",
+					AssignmentSource: "MANUAL_ASSIGN",
+					AssignedByName:   user.Name,
+					Reason:           "Bulk assigned from Inbox",
+					AssignedAt:       nowISO,
+				})
 				if targetStaffID != user.ID && targetEmail != "" {
 					subj := fmt.Sprintf("Assigned WhatsApp Chat: %s", firstNonEmptyStr(custName, custPhone))
 					textBody := fmt.Sprintf("Hello %s,\n\n%s assigned you a chat (%s, %s, %s).\nLatest: %s\n", targetStaffName, user.Name, custName, custPhone, smartCat, preview)
@@ -941,15 +981,44 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		}
 	}
 
+	var existingConvID, prevStatus, prevStaffID, prevStaffName, prevTeamName string
+	var existingWindow *string
+	err := a.Pool.QueryRow(ctx, `
+		SELECT id, COALESCE(status, 'OPEN'), COALESCE(assigned_staff_id, ''),
+		       COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''), window_expires_at
+		FROM conversations.conversations WHERE customer_phone = $1 LIMIT 1
+	`, e164Phone).Scan(&existingConvID, &prevStatus, &prevStaffID, &prevStaffName, &prevTeamName, &existingWindow)
+	if err != nil || existingConvID == "" {
+		sfx := phoneSuffix10(e164Phone)
+		if len(sfx) >= 10 {
+			_ = a.Pool.QueryRow(ctx, `
+				SELECT id, COALESCE(status, 'OPEN'), COALESCE(assigned_staff_id, ''),
+				       COALESCE(assigned_staff_name, ''), COALESCE(assigned_team_name, ''), window_expires_at
+				FROM conversations.conversations
+				WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE $1
+				LIMIT 1
+			`, "%"+sfx).Scan(&existingConvID, &prevStatus, &prevStaffID, &prevStaffName, &prevTeamName, &existingWindow)
+		}
+	}
+
+	isNew := existingConvID == ""
+	if direction == "OUTBOUND" && !isTemplate && (isNew || !isWhatsAppServiceWindowOpenGo(existingWindow, time.Now().UTC())) {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":           false,
+			"windowClosed": true,
+			"error":        "24-hour customer service window is closed or this is a new chat. Choose an approved WhatsApp template instead.",
+		})
+		return
+	}
+
 	orgType := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["organizationType"])), "Business")
-	var customerID string
-	if a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, e164Phone).Scan(&customerID) != nil || customerID == "" {
-		customerID = randomHexID("cust_", 4)
+	customerID, _ := findOrCreateCustomerForPhonePG(ctx, a, e164Phone, customerName, nowISO, "New WhatsApp Lead")
+	if customerID != "" && orgType != "" {
 		_, _ = a.Pool.Exec(ctx, `
-			INSERT INTO crm_orders.customers (
-				id, phone, name, organization_type, acrio_segment, last_interaction_at, created_at
-			) VALUES ($1, $2, $3, $4, 'New WhatsApp Lead', $5, $6)
-		`, customerID, e164Phone, customerName, orgType, nowISO, nowISO)
+			UPDATE crm_orders.customers
+			SET organization_type = COALESCE(NULLIF(organization_type, ''), $1)
+			WHERE id = $2
+		`, orgType, customerID)
 	}
 
 	contactSrc := "MANUAL"
@@ -963,34 +1032,6 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		Source:           contactSrc,
 		LastContactedAt:  nowISO,
 	})
-
-	var existingConvID, prevStatus, prevStaffID string
-	var existingWindow *string
-	err := a.Pool.QueryRow(ctx, `
-		SELECT id, COALESCE(status, 'OPEN'), COALESCE(assigned_staff_id, ''), window_expires_at
-		FROM conversations.conversations WHERE customer_phone = $1 LIMIT 1
-	`, e164Phone).Scan(&existingConvID, &prevStatus, &prevStaffID, &existingWindow)
-	if err != nil || existingConvID == "" {
-		sfx := phoneSuffix10(e164Phone)
-		if len(sfx) >= 10 {
-			_ = a.Pool.QueryRow(ctx, `
-				SELECT id, COALESCE(status, 'OPEN'), COALESCE(assigned_staff_id, ''), window_expires_at
-				FROM conversations.conversations
-				WHERE REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE $1
-				LIMIT 1
-			`, "%"+sfx).Scan(&existingConvID, &prevStatus, &prevStaffID, &existingWindow)
-		}
-	}
-
-	isNew := existingConvID == ""
-	if direction == "OUTBOUND" && !isTemplate && (isNew || !isWhatsAppServiceWindowOpenGo(existingWindow, time.Now().UTC())) {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
-			"ok":           false,
-			"windowClosed": true,
-			"error":        "24-hour customer service window is closed or this is a new chat. Choose an approved WhatsApp template instead.",
-		})
-		return
-	}
 
 	convID := existingConvID
 	if isNew {
@@ -1271,23 +1312,53 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 		}
 
 		if !isNew && sendSucceeded {
+			shouldAutoAssign := prevStaffID == "" || prevStaffID == "ACRIO" || (auth.IsDevRole(user.Role) && prevStaffID != user.ID)
+			if shouldAutoAssign {
+				preserveAssignedStaffUnreadBeforeAnswerPG(ctx, a, convID, user.ID, nowISO)
+			}
+			asgFlag := 0
+			if shouldAutoAssign {
+				asgFlag = 1
+			}
 			_, _ = a.Pool.Exec(ctx, `
 				UPDATE conversations.conversations
-				SET status = 'ASSIGNED',
-				    assigned_staff_id = $1,
-				    assigned_staff_name = $2,
-				    assigned_team_id = COALESCE(assigned_team_id, 'team_sales'),
+				SET status = CASE WHEN $1 = 1 THEN 'ASSIGNED' ELSE status END,
+				    assigned_staff_id = CASE WHEN $1 = 1 THEN $2 ELSE assigned_staff_id END,
+				    assigned_staff_name = CASE WHEN $1 = 1 THEN $3 ELSE assigned_staff_name END,
+				    assigned_team_id = CASE WHEN $1 = 1 THEN COALESCE(assigned_team_id, 'team_sales') ELSE assigned_team_id END,
 				    assigned_team_name = CASE
-				      WHEN assigned_team_id IS NULL THEN 'Sales Team'
+				      WHEN $1 = 1 THEN COALESCE(NULLIF(assigned_team_name, 'System (ACRIO)'), 'Sales Team')
 				      ELSE assigned_team_name
 				    END,
 				    waiting_since = NULL,
-				    last_message_preview = $3,
-				    last_message_at = $4,
+				    unread_count = CASE WHEN $1 = 1 THEN 0 ELSE unread_count END,
+				    last_message_preview = $4,
+				    last_message_at = $5,
 				    last_message_direction = 'OUTBOUND',
-				    last_message_status = $5
-				WHERE id = $6
-			`, user.ID, user.Name, preview, nowISO, deliveryStatus, convID)
+				    last_message_status = $6
+				WHERE id = $7
+			`, asgFlag, user.ID, user.Name, preview, nowISO, deliveryStatus, convID)
+			if shouldAutoAssign && prevStaffID != "" && prevStaffID != "ACRIO" {
+				fromID := prevStaffID
+				teamID := "team_sales"
+				logConversationAssignmentPG(ctx, a, logAssignmentInput{
+					ConversationID:   convID,
+					CustomerPhone:    e164Phone,
+					CustomerName:     customerName,
+					FromStaffID:      &fromID,
+					FromStaffName:    optStrPtr(prevStaffName),
+					FromTeamName:     optStrPtr(prevTeamName),
+					ToStaffID:        &user.ID,
+					ToStaffName:      user.Name,
+					ToTeamID:         &teamID,
+					ToTeamName:       "Sales Team",
+					EscalationLevel:  "P0",
+					AssignmentSource: "STAFF_TAKEOVER",
+					AssignedByName:   user.Name,
+					Reason:           "Replied directly from Inbox",
+					AssignedAt:       nowISO,
+				})
+			}
 		} else {
 			_, _ = a.Pool.Exec(ctx, `
 				UPDATE conversations.conversations

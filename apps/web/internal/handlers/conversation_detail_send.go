@@ -1401,6 +1401,20 @@ func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConv
 			}
 		}
 		if !mediaUploadFailed {
+			if msgType == "LOCATION" {
+				if locMap, ok := meta["locationPin"].(map[string]any); ok {
+					latVal, latOk := locMap["latitude"].(float64)
+					lonVal, lonOk := locMap["longitude"].(float64)
+					if latOk && lonOk {
+						in.Location = &sendWhatsAppLocationInput{
+							Name:      anyToStr(locMap["name"]),
+							Address:   anyToStr(locMap["address"]),
+							Latitude:  latVal,
+							Longitude: lonVal,
+						}
+					}
+				}
+			}
 			if ctaMeta != nil && anyToStr(ctaMeta["url"]) != "" {
 				in.CTAButton = &sendWhatsAppCTAButtonInput{
 					DisplayText: firstNonEmptyStr(anyToStr(ctaMeta["label"]), "Track Order"),

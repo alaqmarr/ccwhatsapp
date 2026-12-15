@@ -705,15 +705,27 @@ func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	taskType := normalizeTaskTypeGo(jdCleanStr(body["taskType"], 30))
 
 	assigneeID := firstNonEmptyStr(strings.TrimSpace(jdCleanStr(body["assignedStaffId"], 120)), user.ID)
-	assigneeName := strings.TrimSpace(jdCleanStr(body["assignedStaffName"], 160))
-	if assigneeID != "" && assigneeName == "" && a != nil && a.Pool != nil {
-		var sName string
-		if a.Pool.QueryRow(ctx, `SELECT name FROM core_auth.users WHERE id = $1 LIMIT 1`, assigneeID).Scan(&sName) == nil {
-			assigneeName = sName
-		}
+	if assigneeID != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to assign tasks to another teammate."})
+		return
 	}
-	if assigneeName == "" {
-		assigneeName = user.Name
+	assigneeName := user.Name
+	if assigneeID != "" {
+		var sName, sRole string
+		if a.Pool.QueryRow(ctx, `
+			SELECT COALESCE(name, ''), COALESCE(role, '')
+			FROM core_auth.users
+			WHERE id = $1 AND status = 'ACTIVE' AND role != 'CLIENT'
+			LIMIT 1
+		`, assigneeID).Scan(&sName, &sRole) != nil {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Selected staff account is not active or does not exist."})
+			return
+		}
+		if strings.EqualFold(sRole, "DEV") && assigneeID != user.ID && !auth.CanAssignToDev(user.Role) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only Managers and Superadmins can assign tasks to Dev accounts."})
+			return
+		}
+		assigneeName = sName
 	}
 
 	var schedAtt *staffTaskScheduledAttachmentDTO
@@ -740,7 +752,37 @@ func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	reqAuto := false
 	if b, ok := body["autoSendToClient"].(bool); ok && b {
+		if !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to schedule customer messages."})
+			return
+		}
 		reqAuto = true
+	}
+
+	var convIDPtr *string
+	if cid := strings.TrimSpace(jdCleanStr(body["conversationId"], 120)); cid != "" {
+		var convOwner string
+		if a.Pool.QueryRow(ctx, `SELECT COALESCE(assigned_staff_id, '') FROM conversations.conversations WHERE id = $1 LIMIT 1`, cid).Scan(&convOwner) != nil {
+			runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Target conversation was not found."})
+			return
+		}
+		if convOwner != "" && convOwner != "ACRIO" && convOwner != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You can only schedule actions or sends for your own or ACRIO conversations."})
+			return
+		}
+		convIDPtr = &cid
+	}
+	if schedAct != nil {
+		if !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+			if schedAct.Type == "ASSIGN_STAFF" && schedAct.StaffID != "" && schedAct.StaffID != user.ID {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to schedule chat assignments to another teammate."})
+				return
+			}
+			if !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to schedule conversation actions."})
+				return
+			}
+		}
 	}
 
 	schedMsg := strings.TrimSpace(jdCleanStr(body["scheduledMessageText"], 4000))
@@ -756,10 +798,6 @@ func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		autoInt = 1
 	}
 
-	var convIDPtr *string
-	if cid := strings.TrimSpace(jdCleanStr(body["conversationId"], 120)); cid != "" {
-		convIDPtr = &cid
-	}
 	custName := strings.TrimSpace(jdCleanStr(body["customerName"], 160))
 	custPhone := strings.TrimSpace(jdCleanStr(body["customerPhone"], 60))
 	desc := strings.TrimSpace(jdCleanStr(body["description"], 2000))
@@ -871,6 +909,26 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 
 	if action == "send_now" {
+		if !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to execute scheduled send or action."})
+			return
+		}
+		if existing.ScheduledAction != nil {
+			actType := existing.ScheduledAction.Type
+			if actType == "ASSIGN_STAFF" && existing.ScheduledAction.StaffID != "" && existing.ScheduledAction.StaffID != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to assign chats to another teammate."})
+				return
+			}
+		}
+		if existing.ConversationID != nil && *existing.ConversationID != "" {
+			var convOwner string
+			if a.Pool.QueryRow(ctx, `SELECT COALESCE(assigned_staff_id, '') FROM conversations.conversations WHERE id = $1 LIMIT 1`, *existing.ConversationID).Scan(&convOwner) == nil {
+				if convOwner != "" && convOwner != "ACRIO" && convOwner != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+					runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "You can only execute scheduled actions on your own or ACRIO conversations."})
+					return
+				}
+			}
+		}
 		if rawOver, hasOver := body["scheduledMessageText"].(string); hasOver && strings.TrimSpace(rawOver) != "" {
 			formattedOver := formatWhatsAppOutboundTextGo(rawOver)
 			if formattedOver != existing.ScheduledMessageText {
@@ -961,12 +1019,27 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 	if _, hasAssign := body["assignedStaffId"]; hasAssign {
 		newStaffID := strings.TrimSpace(jdCleanStr(body["assignedStaffId"], 120))
-		newStaffName := strings.TrimSpace(jdCleanStr(body["assignedStaffName"], 160))
-		if newStaffID != "" && newStaffName == "" && a != nil && a.Pool != nil {
-			_ = a.Pool.QueryRow(ctx, `SELECT name FROM core_auth.users WHERE id = $1 LIMIT 1`, newStaffID).Scan(&newStaffName)
-		}
+		newStaffName := ""
 		var staffPtr *string
 		if newStaffID != "" {
+			if newStaffID != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to reassign tasks to another teammate."})
+				return
+			}
+			var sRole string
+			if a.Pool.QueryRow(ctx, `
+				SELECT COALESCE(name, ''), COALESCE(role, '')
+				FROM core_auth.users
+				WHERE id = $1 AND status = 'ACTIVE' AND role != 'CLIENT'
+				LIMIT 1
+			`, newStaffID).Scan(&newStaffName, &sRole) != nil {
+				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Selected staff account is not active or does not exist."})
+				return
+			}
+			if strings.EqualFold(sRole, "DEV") && newStaffID != user.ID && !auth.CanAssignToDev(user.Role) {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only Managers and Superadmins can assign tasks to Dev accounts."})
+				return
+			}
 			staffPtr = &newStaffID
 		}
 		sets = append(sets, "assigned_staff_id = "+addArg(staffPtr), "assigned_staff_name = "+addArg(newStaffName))

@@ -72,7 +72,7 @@ export function ClaudeUsageClient({
   void skippedInitialFetch;
 
   const [showConfigDrawer, setShowConfigDrawer] = useState<boolean>(false);
-  const cuUrlHydratedRef = useRef(false);
+  const [cuUrlHydrated, setCuUrlHydrated] = useState(false);
   const cuFromPopstateRef = useRef(false);
   const deepLinkedCustomRangeRef = useRef<{ start: string; end: string } | null>(null);
 
@@ -108,13 +108,12 @@ export function ClaudeUsageClient({
       if (p === "custom") hasDeepLinkedPreset = true;
     }
     if (hasDeepLinkedPreset) {
-      skippedInitialFetchRef.current = false;
       setSkippedInitialFetch(true);
       if (p === "custom") {
         deepLinkedCustomRangeRef.current = { start: nextStart, end: nextEnd };
       }
     }
-    cuUrlHydratedRef.current = true;
+    setCuUrlHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -141,7 +140,7 @@ export function ClaudeUsageClient({
   });
 
   useEffect(() => {
-    if (!cuUrlHydratedRef.current || cuFromPopstateRef.current) return;
+    if (!cuUrlHydrated || cuFromPopstateRef.current) return;
     syncUrlParams(
       {
         preset: preset !== "mtd" ? preset : null,
@@ -150,7 +149,7 @@ export function ClaudeUsageClient({
       },
       "replace"
     );
-  }, [preset, customStart, customEnd]);
+  }, [cuUrlHydrated, preset, customStart, customEnd]);
 
   useUrlParamState(
     "drawer",

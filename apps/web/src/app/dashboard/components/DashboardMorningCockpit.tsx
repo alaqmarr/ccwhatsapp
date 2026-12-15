@@ -89,7 +89,7 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
                   {t.conversationId && (
                     <Link
                       href={`/dashboard/inbox?chat=${encodeURIComponent(t.conversationId)}`}
-                      className="cc-press px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-700"
+                      className="cc-press inline-flex items-center min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-700"
                     >
                       Chat
                     </Link>
@@ -99,7 +99,7 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
                     disabled={busyTaskId === t.id}
                     onClick={() => onMarkTaskDone(t.id)}
                     title="Mark done"
-                    className="cc-press inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    className="cc-press inline-flex items-center gap-1 min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                   >
                     <Check className="w-3 h-3" />
                     <span>Done</span>
@@ -177,14 +177,14 @@ export const DashboardMorningCockpit = React.memo(function DashboardMorningCockp
                   {c.conversationId && (
                     <Link
                       href={`/dashboard/inbox?chat=${encodeURIComponent(c.conversationId)}`}
-                      className="cc-press px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-700"
+                      className="cc-press inline-flex items-center min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-[11px] font-medium text-neutral-700"
                     >
                       Chat
                     </Link>
                   )}
                   <Link
                     href="/dashboard/call-queue"
-                    className="cc-press px-2 py-1 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-semibold"
+                    className="cc-press inline-flex items-center min-h-11 sm:min-h-0 px-3 sm:px-2 py-1 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-semibold"
                   >
                     Handle
                   </Link>

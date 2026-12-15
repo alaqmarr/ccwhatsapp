@@ -338,8 +338,11 @@ func loadPricingPayloadPG(ctx context.Context, a *runtime.App, user *auth.Authen
 		usageSum += billedR
 	}
 
-	if aiCosts.TotalRequestsAllModels > 0 && clientFree > 0 {
-		reqCnt := aiCosts.TotalRequestsAllModels
+	reqCnt := aiLogsSummary.TotalRequestCount
+	if reqCnt <= 0 {
+		reqCnt = aiCosts.TotalRequestsAllModels
+	}
+	if reqCnt > 0 && clientFree > 0 {
 		reqBilled := roundToDigits(float64(reqCnt)*clientFree, 2)
 		aiB, aiG, aiW := waAiBase, waAiGst, waAiWithGst
 		if attachedWaHaiku {

@@ -15,6 +15,7 @@ import {
   claimAutomationWaMessageId,
   getInboundTurnSeq,
   nextInboundTurnSeq,
+  releaseAutomationWaMessageId,
   withConversationWorkerLock,
 } from "./webhook-idempotency";
 
@@ -87,12 +88,17 @@ export async function processInboundAutomations(
     }
   }
 
-  await withConversationWorkerLock(params.conversationId, async () => {
-    if (getInboundTurnSeq(params.conversationId) !== mySeq) {
-      return;
-    }
-    await processInboundAutomationsLocked(params, mySeq);
-  });
+  try {
+    await withConversationWorkerLock(params.conversationId, async () => {
+      if (getInboundTurnSeq(params.conversationId) !== mySeq) {
+        return;
+      }
+      await processInboundAutomationsLocked(params, mySeq);
+    });
+  } catch (err) {
+    releaseAutomationWaMessageId(params.waMessageId);
+    throw err;
+  }
 }
 
 async function processInboundAutomationsLocked(

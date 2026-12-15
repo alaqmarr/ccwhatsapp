@@ -67,7 +67,7 @@ export function AiTrainingClient({
   const [loadError, setLoadError] = useState("");
   const [togglingId, setTogglingId] = useState("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const aitUrlHydratedRef = useRef(false);
+  const [aitUrlHydrated, setAitUrlHydrated] = useState(false);
   const aitFromPopstateRef = useRef(false);
   const pendingEditExRef = useRef<string | null>(null);
   const pendingEditRuleRef = useRef<string | null>(null);
@@ -135,7 +135,7 @@ export function AiTrainingClient({
     if (exId) pendingEditExRef.current = exId;
     const rlId = sp.get("editRule")?.trim();
     if (rlId) pendingEditRuleRef.current = rlId;
-    aitUrlHydratedRef.current = true;
+    setAitUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -191,7 +191,7 @@ export function AiTrainingClient({
   });
 
   useEffect(() => {
-    if (!aitUrlHydratedRef.current || aitFromPopstateRef.current) return;
+    if (!aitUrlHydrated || aitFromPopstateRef.current) return;
     if (pendingEditExRef.current || pendingEditRuleRef.current) return;
     syncUrlParams(
       {
@@ -201,7 +201,7 @@ export function AiTrainingClient({
       },
       "push"
     );
-  }, [tab, editExId, editRuleId]);
+  }, [aitUrlHydrated, tab, editExId, editRuleId]);
 
   const startEditExample = useCallback((ex: TrainingExample) => {
     setEditExId(ex.id);

@@ -268,7 +268,7 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	aiEval := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, rawPhone, prodName, msgText)
+	aiEval := evaluateWebsiteEnquiryWithAiPG(ctx, a, brand, custName, rawPhone, prodName, msgText, "client")
 	normPhone := normalizeWhatsAppPhoneGo(rawPhone)
 	var convID *string
 	waDelivered := false
@@ -293,9 +293,12 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		_ = a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = $1 LIMIT 1`, normPhone).Scan(&custID)
 		resolvedConvCustomerID := firstNonEmptyStr(custID, contactID)
 
-		var exConvID string
+		var exConvID, exStatus, exStaffID, exStaffName string
 		var winExp *string
-		_ = a.Pool.QueryRow(ctx, `SELECT id, window_expires_at FROM conversations.conversations WHERE customer_phone = $1 LIMIT 1`, normPhone).Scan(&exConvID, &winExp)
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT id, COALESCE(status, 'OPEN'), COALESCE(assigned_staff_id, ''), COALESCE(assigned_staff_name, ''), window_expires_at
+			FROM conversations.conversations WHERE customer_phone = $1 LIMIT 1
+		`, normPhone).Scan(&exConvID, &exStatus, &exStaffID, &exStaffName, &winExp)
 
 		inboundDisplay := fmt.Sprintf("[Website Enquiry - %s]", brandTag)
 		if prodName != "" {
@@ -309,18 +312,26 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 
 		if exConvID != "" {
 			convID = &exConvID
+			keepHuman := exStatus != "RESOLVED" && exStaffID != "" && exStaffID != "ACRIO"
+			if keepHuman {
+				assignedStaffName = exStaffName
+			}
+			keepFlag := 0
+			if keepHuman {
+				keepFlag = 1
+			}
 			_, _ = a.Pool.Exec(ctx, `
 				UPDATE conversations.conversations
-				SET status = 'OPEN',
-				    customer_name = COALESCE(NULLIF($1, ''), customer_name),
-				    priority = $2,
-				    smart_category = $3,
+				SET status = CASE WHEN $1 = 1 THEN status ELSE 'OPEN' END,
+				    customer_name = COALESCE(NULLIF($2, ''), customer_name),
+				    priority = $3,
+				    smart_category = $4,
 				    unread_count = unread_count + 1,
-				    last_message_preview = $4,
-				    last_message_at = $5,
-				    waiting_since = COALESCE(waiting_since, $5)
-				WHERE id = $6
-			`, custName, aiEval.Priority, aiEval.SmartCategory, preview, nowISO, exConvID)
+				    last_message_preview = $5,
+				    last_message_at = $6,
+				    waiting_since = COALESCE(waiting_since, $6)
+				WHERE id = $7
+			`, keepFlag, custName, aiEval.Priority, aiEval.SmartCategory, preview, nowISO, exConvID)
 			incrementStaffConvUnreadPG(ctx, a, exConvID, nowISO)
 		} else {
 			newCID := randomHexID("conv_", 4)

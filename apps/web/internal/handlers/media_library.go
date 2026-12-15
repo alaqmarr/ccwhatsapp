@@ -1,13 +1,18 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"ccwhatsapp-web/internal/runtime"
 )
+
+var mediaLibSF singleflight.Group
 
 type cachedMediaResourceDTO struct {
 	Title         string `json:"title"`
@@ -98,169 +103,192 @@ func HandleMediaLibraryGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	mediaLibMu.Unlock()
 
 	if !cacheValid {
-		catalog := getCachedEcosystemCatalogGo(ctx, a)
-		companyDocs := listCompanyDocumentsForCatalogPG(ctx, a, true)
-		ecoDocs := fetchLiveEcosystemDocumentsPG(ctx, a, false)
+		type mediaLibBuildResult struct {
+			resources []cachedMediaResourceDTO
+			products  []cachedMediaProductDTO
+		}
+		sfVal, _, _ := mediaLibSF.Do(poolCacheKeyPrefix(a)+"media-lib", func() (any, error) {
+			mediaLibMu.Lock()
+			if time.Now().Before(mediaLibExpiresAt) && mediaLibRes != nil {
+				resCopy, prodCopy := mediaLibRes, mediaLibProds
+				mediaLibMu.Unlock()
+				return mediaLibBuildResult{resources: resCopy, products: prodCopy}, nil
+			}
+			mediaLibMu.Unlock()
 
-		seenURLs := make(map[string]bool)
-		resources = make([]cachedMediaResourceDTO, 0)
+			bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			catalog := getCachedEcosystemCatalogGo(bgCtx, a)
+			companyDocs := listCompanyDocumentsForCatalogPG(bgCtx, a, true)
+			ecoDocs := fetchLiveEcosystemDocumentsPG(bgCtx, a, false)
 
-		for _, it := range catalog.AllItems {
-			for _, res := range it.Resources {
-				title := firstNonEmptyStr(res.Title, res.Name)
-				u := strings.TrimSpace(res.URL)
-				if title == "" || !isRealDownloadableDocURLGo(u, "") || seenURLs[u] {
+			seenURLs := make(map[string]bool)
+			builtResources := make([]cachedMediaResourceDTO, 0)
+
+			for i := len(companyDocs) - 1; i >= 0; i-- {
+				d := companyDocs[i]
+				if d.MediaURL == "" || !isRealDownloadableDocURLGo(d.MediaURL, d.MimeType) || seenURLs[d.MediaURL] {
 					continue
 				}
-				seenURLs[u] = true
-				safeSlug := reTrimHyphens.ReplaceAllString(reSlugNonAlnum.ReplaceAllString(title, "-"), "")
-				fn := safeSlug + ".pdf"
-				if safeSlug == "" {
-					fn = "Catalogue.pdf"
-				} else if strings.HasSuffix(strings.ToLower(safeSlug), ".pdf") {
-					fn = safeSlug
+				seenURLs[d.MediaURL] = true
+				title := d.Title
+				if d.DocNumber != "" {
+					title = d.Title + " (" + d.DocNumber + ")"
 				}
-				bl := firstNonEmptyStr(it.BrandLabel, "Classic Concepts")
-				resources = append(resources, cachedMediaResourceDTO{
+				fn := d.FileName
+				if fn == "" {
+					fn = d.Slug + ".pdf"
+				}
+				builtResources = append(builtResources, cachedMediaResourceDTO{
 					Title:      title,
-					URL:        u,
+					URL:        d.MediaURL,
 					FileName:   fn,
-					BrandLabel: bl,
-					searchHay:  strings.ToLower(title + " " + bl),
+					BrandLabel: "Company Document",
+					searchHay:  strings.ToLower(title + " Company Document"),
 				})
 			}
-		}
 
-		for _, ed := range ecoDocs {
-			if ed.Source == "HUB_UPLOAD" || ed.MediaURL == "" || !isRealDownloadableDocURLGo(ed.MediaURL, ed.MimeType) || seenURLs[ed.MediaURL] {
-				continue
+			for i := len(ecoDocs) - 1; i >= 0; i-- {
+				ed := ecoDocs[i]
+				if ed.Source == "HUB_UPLOAD" || ed.MediaURL == "" || !isRealDownloadableDocURLGo(ed.MediaURL, ed.MimeType) || seenURLs[ed.MediaURL] {
+					continue
+				}
+				seenURLs[ed.MediaURL] = true
+				title := ed.Title + " (" + ed.SourceLabel + ")"
+				builtResources = append(builtResources, cachedMediaResourceDTO{
+					Title:      title,
+					URL:        ed.MediaURL,
+					FileName:   ed.FileName,
+					BrandLabel: ed.SourceLabel,
+					searchHay:  strings.ToLower(title + " " + ed.SourceLabel),
+				})
 			}
-			seenURLs[ed.MediaURL] = true
-			title := ed.Title + " (" + ed.SourceLabel + ")"
-			resources = append([]cachedMediaResourceDTO{{
-				Title:      title,
-				URL:        ed.MediaURL,
-				FileName:   ed.FileName,
-				BrandLabel: ed.SourceLabel,
-				searchHay:  strings.ToLower(title + " " + ed.SourceLabel),
-			}}, resources...)
-		}
 
-		for _, d := range companyDocs {
-			if d.MediaURL == "" || !isRealDownloadableDocURLGo(d.MediaURL, d.MimeType) || seenURLs[d.MediaURL] {
-				continue
+			for _, it := range catalog.AllItems {
+				for _, res := range it.Resources {
+					title := firstNonEmptyStr(res.Title, res.Name)
+					u := strings.TrimSpace(res.URL)
+					if title == "" || !isRealDownloadableDocURLGo(u, "") || seenURLs[u] {
+						continue
+					}
+					seenURLs[u] = true
+					safeSlug := reTrimHyphens.ReplaceAllString(reSlugNonAlnum.ReplaceAllString(title, "-"), "")
+					fn := safeSlug + ".pdf"
+					if safeSlug == "" {
+						fn = "Catalogue.pdf"
+					} else if strings.HasSuffix(strings.ToLower(safeSlug), ".pdf") {
+						fn = safeSlug
+					}
+					bl := firstNonEmptyStr(it.BrandLabel, "Classic Concepts")
+					builtResources = append(builtResources, cachedMediaResourceDTO{
+						Title:      title,
+						URL:        u,
+						FileName:   fn,
+						BrandLabel: bl,
+						searchHay:  strings.ToLower(title + " " + bl),
+					})
+				}
 			}
-			seenURLs[d.MediaURL] = true
-			title := d.Title
-			if d.DocNumber != "" {
-				title = d.Title + " (" + d.DocNumber + ")"
-			}
-			fn := d.FileName
-			if fn == "" {
-				fn = d.Slug + ".pdf"
-			}
-			resources = append([]cachedMediaResourceDTO{{
-				Title:      title,
-				URL:        d.MediaURL,
-				FileName:   fn,
-				BrandLabel: "Company Document",
-				searchHay:  strings.ToLower(title + " Company Document"),
-			}}, resources...)
-		}
 
-		products = make([]cachedMediaProductDTO, 0)
-		for _, it := range catalog.AllItems {
-			hasMedia := (it.MainImage != nil && *it.MainImage != "") ||
-				len(it.Images) > 0 ||
-				(it.VideoURL != nil && *it.VideoURL != "")
-			if !hasMedia {
-				for _, v := range it.Variants {
-					if v.ImageURL != nil && *v.ImageURL != "" {
-						hasMedia = true
-						break
+			builtProducts := make([]cachedMediaProductDTO, 0)
+			for _, it := range catalog.AllItems {
+				hasMedia := (it.MainImage != nil && *it.MainImage != "") ||
+					len(it.Images) > 0 ||
+					(it.VideoURL != nil && *it.VideoURL != "")
+				if !hasMedia {
+					for _, v := range it.Variants {
+						if v.ImageURL != nil && *v.ImageURL != "" {
+							hasMedia = true
+							break
+						}
 					}
 				}
-			}
-			if !hasMedia {
-				continue
-			}
-
-			cleanName := cleanDisplayProductNameGo(it.Name)
-			seenImg := make(map[string]bool)
-			var gallery []string
-			if it.MainImage != nil {
-				u := strings.TrimSpace(*it.MainImage)
-				if strings.HasPrefix(strings.ToLower(u), "http") && !seenImg[u] {
-					seenImg[u] = true
-					gallery = append(gallery, u)
-				}
-			}
-			for _, ru := range it.Images {
-				u := strings.TrimSpace(ru)
-				if strings.HasPrefix(strings.ToLower(u), "http") && !seenImg[u] {
-					seenImg[u] = true
-					gallery = append(gallery, u)
-				}
-			}
-			if gallery == nil {
-				gallery = []string{}
-			}
-			var mainImg *string
-			if len(gallery) > 0 {
-				m := gallery[0]
-				mainImg = &m
-			}
-			var variants []cachedMediaVariantDTO
-			var varNames []string
-			for _, v := range it.Variants {
-				varNames = append(varNames, v.Name)
-				vImg := v.ImageURL
-				if vImg == nil || *vImg == "" {
-					vImg = mainImg
-				}
-				if vImg == nil || *vImg == "" {
+				if !hasMedia {
 					continue
 				}
-				vPrice := v.Price
-				if vPrice == nil {
-					vPrice = it.BasePrice
+
+				cleanName := cleanDisplayProductNameGo(it.Name)
+				seenImg := make(map[string]bool)
+				var gallery []string
+				if it.MainImage != nil {
+					u := strings.TrimSpace(*it.MainImage)
+					if strings.HasPrefix(strings.ToLower(u), "http") && !seenImg[u] {
+						seenImg[u] = true
+						gallery = append(gallery, u)
+					}
 				}
-				variants = append(variants, cachedMediaVariantDTO{
-					ID:       firstNonEmptyStr(v.ID, v.Name),
-					Name:     v.Name,
-					Price:    vPrice,
-					ImageURL: vImg,
+				for _, ru := range it.Images {
+					u := strings.TrimSpace(ru)
+					if strings.HasPrefix(strings.ToLower(u), "http") && !seenImg[u] {
+						seenImg[u] = true
+						gallery = append(gallery, u)
+					}
+				}
+				if gallery == nil {
+					gallery = []string{}
+				}
+				var mainImg *string
+				if len(gallery) > 0 {
+					m := gallery[0]
+					mainImg = &m
+				}
+				var variants []cachedMediaVariantDTO
+				var varNames []string
+				for _, v := range it.Variants {
+					varNames = append(varNames, v.Name)
+					vImg := v.ImageURL
+					if vImg == nil || *vImg == "" {
+						vImg = mainImg
+					}
+					if vImg == nil || *vImg == "" {
+						continue
+					}
+					vPrice := v.Price
+					if vPrice == nil {
+						vPrice = it.BasePrice
+					}
+					variants = append(variants, cachedMediaVariantDTO{
+						ID:       firstNonEmptyStr(v.ID, v.Name),
+						Name:     v.Name,
+						Price:    vPrice,
+						ImageURL: vImg,
+					})
+				}
+				if variants == nil {
+					variants = []cachedMediaVariantDTO{}
+				}
+				skuVal := ""
+				if it.SKU != nil {
+					skuVal = *it.SKU
+				}
+				builtProducts = append(builtProducts, cachedMediaProductDTO{
+					ID:           it.ID,
+					Name:         cleanName,
+					Slug:         it.Slug,
+					SKU:          it.SKU,
+					BrandLabel:   it.BrandLabel,
+					CategoryName: it.CategoryName,
+					BasePrice:    it.BasePrice,
+					ShortURL:     firstNonEmptyStr(it.ShortURL, it.URL),
+					MainImage:    mainImg,
+					Images:       gallery,
+					Variants:     variants,
+					VideoURL:     it.VideoURL,
+					searchHay:    strings.ToLower(it.Name + " " + skuVal + " " + it.Slug + " " + it.CategoryName + " " + strings.Join(varNames, " ")),
 				})
 			}
-			if variants == nil {
-				variants = []cachedMediaVariantDTO{}
-			}
-			skuVal := ""
-			if it.SKU != nil {
-				skuVal = *it.SKU
-			}
-			products = append(products, cachedMediaProductDTO{
-				ID:           it.ID,
-				Name:         cleanName,
-				Slug:         it.Slug,
-				SKU:          it.SKU,
-				BrandLabel:   it.BrandLabel,
-				CategoryName: it.CategoryName,
-				BasePrice:    it.BasePrice,
-				ShortURL:     firstNonEmptyStr(it.ShortURL, it.URL),
-				MainImage:    mainImg,
-				Images:       gallery,
-				Variants:     variants,
-				VideoURL:     it.VideoURL,
-				searchHay:    strings.ToLower(it.Name + " " + skuVal + " " + it.Slug + " " + it.CategoryName + " " + strings.Join(varNames, " ")),
-			})
-		}
 
-		mediaLibMu.Lock()
-		mediaLibRes = resources
-		mediaLibProds = products
-		mediaLibExpiresAt = time.Now().Add(5 * time.Minute)
-		mediaLibMu.Unlock()
+			mediaLibMu.Lock()
+			mediaLibRes = builtResources
+			mediaLibProds = builtProducts
+			mediaLibExpiresAt = time.Now().Add(5 * time.Minute)
+			mediaLibMu.Unlock()
+			return mediaLibBuildResult{resources: builtResources, products: builtProducts}, nil
+		})
+		if built, ok := sfVal.(mediaLibBuildResult); ok {
+			resources = built.resources
+			products = built.products
+		}
 	}
 
 	filteredProds := make([]cachedMediaProductDTO, 0, 40)

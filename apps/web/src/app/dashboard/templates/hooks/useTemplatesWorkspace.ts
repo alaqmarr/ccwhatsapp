@@ -298,7 +298,7 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
     editorTopRef.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
-  const tplUrlHydratedRef = useRef(false);
+  const [tplUrlHydrated, setTplUrlHydrated] = useState(false);
   const tplFromPopstateRef = useRef(false);
   const pendingEditTplRef = useRef<string | null>(null);
   const pendingTestTplRef = useRef<string | null>(null);
@@ -315,12 +315,13 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
     if (editId) pendingEditTplRef.current = editId;
     const testId = sp.get("test")?.trim();
     if (testId) pendingTestTplRef.current = testId;
-    tplUrlHydratedRef.current = true;
+    setTplUrlHydrated(true);
   }, []);
 
   useEffect(() => {
+    if (templatesQuery.isLoading) return;
     const editId = pendingEditTplRef.current;
-    if (editId && templates.length > 0) {
+    if (editId) {
       pendingEditTplRef.current = null;
       const match = templates.find((t) => t.id === editId);
       if (match) {
@@ -328,14 +329,14 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
       }
     }
     const testId = pendingTestTplRef.current;
-    if (testId && templates.length > 0) {
+    if (testId) {
       pendingTestTplRef.current = null;
       const match = templates.find((t) => t.id === testId);
       if (match) {
         setTestModalTpl(match);
       }
     }
-  }, [templates, loadTemplateIntoEditor]);
+  }, [templates, templatesQuery.isLoading, loadTemplateIntoEditor]);
 
   usePopstateSync((params) => {
     tplFromPopstateRef.current = true;
@@ -364,7 +365,7 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
   });
 
   useEffect(() => {
-    if (!tplUrlHydratedRef.current || tplFromPopstateRef.current) return;
+    if (!tplUrlHydrated || tplFromPopstateRef.current) return;
     syncUrlParams(
       {
         q: searchQuery.trim() || null,
@@ -373,25 +374,25 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
       },
       "replace"
     );
-  }, [searchQuery, catFilter, statusFilter]);
+  }, [tplUrlHydrated, searchQuery, catFilter, statusFilter]);
 
   useEffect(() => {
-    if (!tplUrlHydratedRef.current || tplFromPopstateRef.current) return;
+    if (!tplUrlHydrated || tplFromPopstateRef.current) return;
     if (pendingEditTplRef.current) return;
     syncUrlParams(
       { edit: editingId || null },
       editingId ? "push" : "replace"
     );
-  }, [editingId]);
+  }, [tplUrlHydrated, editingId]);
 
   useEffect(() => {
-    if (!tplUrlHydratedRef.current || tplFromPopstateRef.current) return;
+    if (!tplUrlHydrated || tplFromPopstateRef.current) return;
     if (pendingTestTplRef.current) return;
     syncUrlParams(
       { test: testModalTpl?.id || null },
       testModalTpl ? "push" : "replace"
     );
-  }, [testModalTpl]);
+  }, [tplUrlHydrated, testModalTpl]);
 
   const wrapBodySelection = useCallback(
     (marker: "*" | "_" | "~" | "`") => {

@@ -17,7 +17,10 @@ import { socketHub } from "@cc/sockets";
 import { invalidateWhatsAppCacheTags } from "@cc/storage";
 import { logConversationAssignment } from "@cc/workers/core/assignment-tracking";
 import { processInboundAutomations } from "@cc/workers/core/inbound-ai-orchestrator";
-import { claimInboundWaMessageId } from "@cc/workers/core/webhook-idempotency";
+import {
+  claimInboundWaMessageId,
+  releaseInboundWaMessageId,
+} from "@cc/workers/core/webhook-idempotency";
 import { isOwnerWhatsAppPhone } from "@cc/workers/owner-desk";
 import { parseInboundMessageContent } from "./parse-inbound";
 import { extractQuotedMediaFromMessageRow } from "./quoted-media";
@@ -249,16 +252,8 @@ export async function handleInboundMessage(
       /\.(ogg|opus|mp3|m4a|wav|aac|webm)$/i.test(fLow);
   }
 
-  const custId = await ensureInboundCustomerAndContact({
-    e164,
-    contactName,
-    whatsappProfileName,
-    adPlatformTag: parsed.adReferral?.platformLabel,
-    nowIso,
-  });
-
+  let custId = "";
   const conv = getRawLibSqlClient("conversations");
-  const tx = await conv.transaction("write");
   let convId = "";
   const inboundMsgId = `msg_${crypto.randomUUID().slice(0, 8)}`;
   let isNew = false;
@@ -267,25 +262,38 @@ export async function handleInboundMessage(
   let resetToAcrio = false;
   let priorOutboundMarkedRead = 0;
   let resolvedAdReferral = parsed.adReferral || null;
+  let committed = false;
+  let metaObj: Record<string, unknown> = {};
 
   try {
-    const existingConv = await tx.execute({
-      sql: `SELECT id, status, assigned_staff_id FROM conversations WHERE customer_phone = ? LIMIT 1`,
-      args: [e164],
+    custId = await ensureInboundCustomerAndContact({
+      e164,
+      contactName,
+      whatsappProfileName,
+      adPlatformTag: parsed.adReferral?.platformLabel,
+      nowIso,
     });
-    const origRes = contextWaId
-      ? await tx.execute({
-          sql: `SELECT id, sender_name, sender_type, direction, message_type, body, metadata_json
-                FROM messages WHERE wa_message_id = ? LIMIT 1`,
-          args: [contextWaId],
-        })
-      : null;
 
-    const metaObj = buildInboundMessageMeta(
-      contextWaId,
-      origRes?.rows[0] as Record<string, unknown> | undefined,
-      parsed
-    );
+    const tx = await conv.transaction("write");
+
+    try {
+      const existingConv = await tx.execute({
+        sql: `SELECT id, status, assigned_staff_id FROM conversations WHERE customer_phone = ? LIMIT 1`,
+        args: [e164],
+      });
+      const origRes = contextWaId
+        ? await tx.execute({
+            sql: `SELECT id, sender_name, sender_type, direction, message_type, body, metadata_json
+                  FROM messages WHERE wa_message_id = ? LIMIT 1`,
+            args: [contextWaId],
+          })
+        : null;
+
+      metaObj = buildInboundMessageMeta(
+        contextWaId,
+        origRes?.rows[0] as Record<string, unknown> | undefined,
+        parsed
+      );
 
     isNew = existingConv.rows.length === 0;
     prevStatus = existingConv.rows[0] ? String(existingConv.rows[0].status) : "";
@@ -432,16 +440,23 @@ export async function handleInboundMessage(
     });
 
     await tx.commit();
+    committed = true;
+    } catch (err) {
+      await tx.rollback().catch(() => {});
+      const errCode = String((err as { code?: unknown })?.code || "");
+      const errMsg = String((err as Error)?.message || err || "");
+      if (
+        inboundWaMessageId &&
+        (errCode === "23505" ||
+          /duplicate key value|UNIQUE constraint failed/i.test(errMsg))
+      ) {
+        return;
+      }
+      throw err;
+    }
   } catch (err) {
-    await tx.rollback().catch(() => {});
-    const errCode = String((err as { code?: unknown })?.code || "");
-    const errMsg = String((err as Error)?.message || err || "");
-    if (
-      inboundWaMessageId &&
-      (errCode === "23505" ||
-        /duplicate key value|UNIQUE constraint failed/i.test(errMsg))
-    ) {
-      return;
+    if (!committed && inboundWaMessageId) {
+      releaseInboundWaMessageId(inboundWaMessageId);
     }
     throw err;
   }

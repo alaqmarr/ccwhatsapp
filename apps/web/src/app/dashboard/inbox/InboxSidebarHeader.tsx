@@ -142,7 +142,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
             type="button"
             onClick={onOpenNewChat}
             title="Start a new WhatsApp chat"
-            className="cc-btn cc-btn-sm cc-btn-primary cursor-pointer whitespace-nowrap"
+            className="cc-btn cc-btn-sm cc-btn-primary min-h-[44px] sm:min-h-8 cursor-pointer whitespace-nowrap"
           >
             <WhatsAppLogoIcon className="w-3.5 h-3.5" />
             <span>New</span>

@@ -424,6 +424,7 @@ export const MessageTimeline = React.memo(function MessageTimeline({
 
               {row.kind === "empty_chat_templates" && (
                 <EmptyChatStarterTemplates
+                  key={conversationId}
                   templates={templates}
                   customer={customerContext}
                   onSendTemplate={onSendReadyTemplate}

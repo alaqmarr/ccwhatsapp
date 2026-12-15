@@ -53,7 +53,7 @@ export function AutomationsClient({
   const [deleting, setDeleting] = useState<boolean>(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const autoUrlHydratedRef = useRef(false);
+  const [autoUrlHydrated, setAutoUrlHydrated] = useState(false);
   const autoFromPopstateRef = useRef(false);
   const pendingEditRuleRef = useRef<string | null>(null);
 
@@ -106,7 +106,7 @@ export function AutomationsClient({
     const sp = getClientSearchParams();
     const editId = sp.get("edit")?.trim();
     if (editId) pendingEditRuleRef.current = editId;
-    autoUrlHydratedRef.current = true;
+    setAutoUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -135,13 +135,13 @@ export function AutomationsClient({
   });
 
   useEffect(() => {
-    if (!autoUrlHydratedRef.current || autoFromPopstateRef.current) return;
+    if (!autoUrlHydrated || autoFromPopstateRef.current) return;
     if (pendingEditRuleRef.current) return;
     syncUrlParams(
       { edit: editingRuleId || null },
       editingRuleId ? "push" : "replace"
     );
-  }, [editingRuleId]);
+  }, [autoUrlHydrated, editingRuleId]);
 
   const cancelEdit = useCallback(() => {
     setEditingRuleId(null);

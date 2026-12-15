@@ -221,7 +221,7 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 }
 
 func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user, ok := requirePermission(a, w, r, "inbox:view")
+	user, ok := requirePermission(a, w, r, "enquiries:reply")
 	if !ok {
 		return
 	}
@@ -384,13 +384,25 @@ func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.
 		var staffIDPtr *string
 		staffName := ""
 		if rawSID := strings.TrimSpace(jdCleanStr(body["staffId"], 120)); rawSID != "" {
-			staffIDPtr = &rawSID
-			for _, s := range listActiveNonClientStaffPG(ctx, a) {
-				if s.ID == rawSID {
-					staffName = s.Name
-					break
-				}
+			if rawSID != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to assign leads to another teammate."})
+				return
 			}
+			var foundRole string
+			if a.Pool.QueryRow(ctx, `
+				SELECT COALESCE(name, ''), COALESCE(role, '')
+				FROM core_auth.users
+				WHERE id = $1 AND status = 'ACTIVE' AND role != 'CLIENT'
+				LIMIT 1
+			`, rawSID).Scan(&staffName, &foundRole) != nil {
+				runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Selected staff account was not found or is inactive."})
+				return
+			}
+			if strings.EqualFold(foundRole, "DEV") && rawSID != user.ID && !auth.CanAssignToDev(user.Role) {
+				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only Managers and Superadmins can assign leads to Dev accounts."})
+				return
+			}
+			staffIDPtr = &rawSID
 		}
 		_, _ = a.Pool.Exec(ctx, `UPDATE crm_orders.justdial_leads SET assigned_staff_id = $1, assigned_staff_name = $2, updated_at = $3 WHERE id = $4`,
 			staffIDPtr, staffName, nowISO, id)

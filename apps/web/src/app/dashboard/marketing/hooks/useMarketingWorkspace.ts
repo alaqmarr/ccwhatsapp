@@ -151,14 +151,14 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
 
   const inspectBroadcastIdRef = useRef<string | null>(null);
   inspectBroadcastIdRef.current = inspectBroadcast?.id ?? null;
-  const mktUrlHydratedRef = useRef(false);
+  const [mktUrlHydrated, setMktUrlHydrated] = useState(false);
   const mktFromPopstateRef = useRef(false);
   const pendingQueueIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const qId = getClientSearchParams().get("queue")?.trim();
     if (qId) pendingQueueIdRef.current = qId;
-    mktUrlHydratedRef.current = true;
+    setMktUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -187,13 +187,13 @@ export function useMarketingWorkspace(initialData?: MarketingInitialPayload) {
   });
 
   useEffect(() => {
-    if (!mktUrlHydratedRef.current || mktFromPopstateRef.current) return;
+    if (!mktUrlHydrated || mktFromPopstateRef.current) return;
     if (pendingQueueIdRef.current) return;
     syncUrlParams(
       { queue: inspectBroadcast?.id || null },
       inspectBroadcast ? "push" : "replace"
     );
-  }, [inspectBroadcast]);
+  }, [mktUrlHydrated, inspectBroadcast]);
 
   useEffect(() => {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;

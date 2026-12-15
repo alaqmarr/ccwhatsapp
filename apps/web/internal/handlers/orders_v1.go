@@ -101,10 +101,9 @@ func normalizeOrderStatusStageGo(raw string) string {
 }
 
 func derivePaymentStatusGo(ordRaw, paidRaw, dueRaw any) string {
-	ord := parseMoneyNumberGo(ordRaw)
 	paid := parseMoneyNumberGo(paidRaw)
 	due := parseMoneyNumberGo(dueRaw)
-	if due <= 0 && (ord > 0 || paid > 0) {
+	if paid > 0 && due <= 0 {
 		return "PAID"
 	}
 	if paid > 0 && due > 0 {

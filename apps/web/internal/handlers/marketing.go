@@ -1172,19 +1172,25 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		bid := strings.TrimSpace(jdCleanStr(body["broadcastId"], 120))
+		tx, txErr := a.Pool.Begin(ctx)
+		if txErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database transaction failed"})
+			return
+		}
 		var rem int64
-		_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM marketing.broadcast_recipients WHERE broadcast_id = $1 AND status = 'QUEUED'`, bid).Scan(&rem)
+		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM marketing.broadcast_recipients WHERE broadcast_id = $1 AND status = 'QUEUED'`, bid).Scan(&rem)
 		nextSt := "COMPLETED"
 		var nextDisp *string
 		if rem > 0 {
 			nextSt = "SENDING"
 			nextDisp = &nowISO
 		}
-		_, _ = a.Pool.Exec(ctx, `
+		_, _ = tx.Exec(ctx, `
 			UPDATE marketing.broadcasts
 			SET status = $1, paused_reason = NULL, consecutive_failures = 0, queued_count = $2, next_dispatch_at = $3
 			WHERE id = $4
 		`, nextSt, rem, nextDisp, bid)
+		_ = tx.Commit(ctx)
 		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": nextSt})
@@ -1200,24 +1206,30 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		bid := strings.TrimSpace(jdCleanStr(body["broadcastId"], 120))
-		_, _ = a.Pool.Exec(ctx, `
+		tx, txErr := a.Pool.Begin(ctx)
+		if txErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database transaction failed"})
+			return
+		}
+		_, _ = tx.Exec(ctx, `
 			UPDATE marketing.broadcast_recipients
 			SET status = 'QUEUED', skip_or_error_reason = NULL, scheduled_at = $1
 			WHERE broadcast_id = $2 AND status = 'FAILED'
 		`, nowISO, bid)
 		var rem int64
-		_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM marketing.broadcast_recipients WHERE broadcast_id = $1 AND status = 'QUEUED'`, bid).Scan(&rem)
+		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM marketing.broadcast_recipients WHERE broadcast_id = $1 AND status = 'QUEUED'`, bid).Scan(&rem)
 		nextSt := "COMPLETED"
 		var nextDisp *string
 		if rem > 0 {
 			nextSt = "SENDING"
 			nextDisp = &nowISO
 		}
-		_, _ = a.Pool.Exec(ctx, `
+		_, _ = tx.Exec(ctx, `
 			UPDATE marketing.broadcasts
 			SET status = $1, failed_count = 0, queued_count = $2, paused_reason = NULL, consecutive_failures = 0, next_dispatch_at = $3
 			WHERE id = $4
 		`, nextSt, rem, nextDisp, bid)
+		_ = tx.Commit(ctx)
 		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": nextSt})
@@ -1233,16 +1245,22 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		bid := strings.TrimSpace(jdCleanStr(body["broadcastId"], 120))
-		_, _ = a.Pool.Exec(ctx, `
+		tx, txErr := a.Pool.Begin(ctx)
+		if txErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database transaction failed"})
+			return
+		}
+		_, _ = tx.Exec(ctx, `
 			UPDATE marketing.broadcast_recipients
 			SET status = 'CANCELLED', skip_or_error_reason = 'Campaign cancelled before sending'
 			WHERE broadcast_id = $1 AND status = 'QUEUED'
 		`, bid)
-		_, _ = a.Pool.Exec(ctx, `
+		_, _ = tx.Exec(ctx, `
 			UPDATE marketing.broadcasts
 			SET status = 'CANCELLED', queued_count = 0, next_dispatch_at = NULL, completed_at = $1
 			WHERE id = $2
 		`, nowISO, bid)
+		_ = tx.Commit(ctx)
 		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": "CANCELLED"})

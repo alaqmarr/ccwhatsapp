@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"ccwhatsapp-web/internal/runtime"
@@ -58,53 +59,59 @@ func resolveBackupDirGo(a *runtime.App) string {
 }
 
 func loadMultiDatabaseDiagnosticsPG(ctx context.Context, a *runtime.App) []map[string]any {
-	out := make([]map[string]any, 0, len(pgSchemaRegistry))
+	out := make([]map[string]any, len(pgSchemaRegistry))
 	if a == nil || a.Pool == nil {
-		return out
+		return out[:0]
 	}
-	for _, s := range pgSchemaRegistry {
-		rows, err := a.Pool.Query(ctx, `
-			SELECT table_name
-			FROM information_schema.tables
-			WHERE table_schema = $1 AND table_type = 'BASE TABLE'
-			ORDER BY table_name
-		`, s.Domain)
-		var tblNames []string
-		if err == nil {
-			for rows.Next() {
-				var name string
-				if rows.Scan(&name) == nil && name != "" {
-					tblNames = append(tblNames, name)
+	var wg sync.WaitGroup
+	for idx, schemaMeta := range pgSchemaRegistry {
+		wg.Add(1)
+		go func(i int, s dbSchemaMeta) {
+			defer wg.Done()
+			rows, err := a.Pool.Query(ctx, `
+				SELECT table_name
+				FROM information_schema.tables
+				WHERE table_schema = $1 AND table_type = 'BASE TABLE'
+				ORDER BY table_name
+			`, s.Domain)
+			var tblNames []string
+			if err == nil {
+				for rows.Next() {
+					var name string
+					if rows.Scan(&name) == nil && name != "" {
+						tblNames = append(tblNames, name)
+					}
+				}
+				rows.Close()
+			}
+
+			var totalRows int64
+			for _, tn := range tblNames {
+				safeIdent := strings.ReplaceAll(tn, `"`, `""`)
+				var cnt int64
+				if a.Pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"."%s"`, s.Domain, safeIdent)).Scan(&cnt) == nil {
+					totalRows += cnt
 				}
 			}
-			rows.Close()
-		}
 
-		var totalRows int64
-		for _, tn := range tblNames {
-			safeIdent := strings.ReplaceAll(tn, `"`, `""`)
-			var cnt int64
-			if a.Pool.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"."%s"`, s.Domain, safeIdent)).Scan(&cnt) == nil {
-				totalRows += cnt
+			var sizeBytes int64
+			_ = a.Pool.QueryRow(ctx, `
+				SELECT COALESCE(SUM(pg_total_relation_size(quote_ident(table_schema) || '.' || quote_ident(table_name))), 0)
+				FROM information_schema.tables
+				WHERE table_schema = $1 AND table_type = 'BASE TABLE'
+			`, s.Domain).Scan(&sizeBytes)
+
+			out[i] = map[string]any{
+				"domain":      s.Domain,
+				"fileName":    s.FileName,
+				"description": s.Description,
+				"sizeBytes":   sizeBytes,
+				"tablesCount": len(tblNames),
+				"totalRows":   totalRows,
 			}
-		}
-
-		var sizeBytes int64
-		_ = a.Pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(pg_total_relation_size(quote_ident(table_schema) || '.' || quote_ident(table_name))), 0)
-			FROM information_schema.tables
-			WHERE table_schema = $1 AND table_type = 'BASE TABLE'
-		`, s.Domain).Scan(&sizeBytes)
-
-		out = append(out, map[string]any{
-			"domain":      s.Domain,
-			"fileName":    s.FileName,
-			"description": s.Description,
-			"sizeBytes":   sizeBytes,
-			"tablesCount": len(tblNames),
-			"totalRows":   totalRows,
-		})
+		}(idx, schemaMeta)
 	}
+	wg.Wait()
 	return out
 }
 
@@ -692,7 +699,9 @@ func HandleDevBackupsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 
 	action := firstNonEmptyStr(jdCleanStr(body["action"], 60), "save_config")
 	if action == "run_now" {
-		result := executeMultiDatabaseBackupPG(ctx, a, "MANUAL_DEV")
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer cancel()
+		result := executeMultiDatabaseBackupPG(bgCtx, a, "MANUAL_DEV")
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": result["ok"], "result": result})
 		return
 	}

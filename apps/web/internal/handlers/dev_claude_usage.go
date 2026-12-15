@@ -263,7 +263,11 @@ func fetchAnthropicAdminGETGo(ctx context.Context, targetURL, apiKey string) (ok
 		if err != nil {
 			cancel()
 			if attempt < len(delays) {
-				time.Sleep(delays[attempt])
+				select {
+				case <-ctx.Done():
+					return false, 0, nil, "", ctx.Err().Error()
+				case <-time.After(delays[attempt]):
+				}
 				continue
 			}
 			return false, 0, nil, "", err.Error()
@@ -272,7 +276,11 @@ func fetchAnthropicAdminGETGo(ctx context.Context, targetURL, apiKey string) (ok
 		if (resp.StatusCode == 429 || resp.StatusCode >= 500) && attempt < len(delays) {
 			_ = resp.Body.Close()
 			cancel()
-			time.Sleep(delays[attempt])
+			select {
+			case <-ctx.Done():
+				return false, 0, nil, "", ctx.Err().Error()
+			case <-time.After(delays[attempt]):
+			}
 			continue
 		}
 		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -503,6 +511,14 @@ func buildClaudeUsageAndSpendComparisonPG(ctx context.Context, a *runtime.App, p
 			APIKeysMap:    keysMap,
 		}
 		anthUsageCacheMu.Lock()
+		if len(anthOrgCache) >= 64 {
+			for k := range anthOrgCache {
+				delete(anthOrgCache, k)
+				if len(anthOrgCache) < 48 {
+					break
+				}
+			}
+		}
 		anthOrgCache[cacheKey] = fresh
 		anthUsageCacheMu.Unlock()
 		return fresh, false, false, ""
@@ -613,8 +629,9 @@ func buildClaudeUsageAndSpendComparisonPG(ctx context.Context, a *runtime.App, p
 		if hasAdm {
 			admPrefixPtr = maskKeyPrefixPtrGo(admKey)
 		}
+		integFlagKey := strings.ToUpper(strings.TrimSpace(integ)) + "_WORKSPACE_SHARED_WITH_OTHER_INTEGRATIONS"
 		sharedWsWithOther := isSharedWs ||
-			strings.EqualFold(strings.TrimSpace(savedCfg["ACRIO_WORKSPACE_SHARED_WITH_OTHER_INTEGRATIONS"]), "true") ||
+			strings.EqualFold(strings.TrimSpace(savedCfg[integFlagKey]), "true") ||
 			strings.EqualFold(strings.TrimSpace(savedCfg["ANTHROPIC_WORKSPACE_SHARED"]), "true")
 		if e != nil && wsID != "" {
 			for kid, km := range e.APIKeysMap {

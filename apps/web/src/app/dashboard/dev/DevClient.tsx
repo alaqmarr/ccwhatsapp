@@ -53,7 +53,7 @@ export function DevClient({
     "profit"
   );
   const [range, setRange] = useState<string>("30d");
-  const devUrlHydratedRef = useRef(false);
+  const [devUrlHydrated, setDevUrlHydrated] = useState(false);
   const devFromPopstateRef = useRef(false);
 
   useEffect(() => {
@@ -64,7 +64,7 @@ export function DevClient({
     }
     const r = sp.get("range")?.trim();
     if (r) setRange(r);
-    devUrlHydratedRef.current = true;
+    setDevUrlHydrated(true);
   }, []);
 
   usePopstateSync((params) => {
@@ -78,7 +78,7 @@ export function DevClient({
   });
 
   useEffect(() => {
-    if (!devUrlHydratedRef.current || devFromPopstateRef.current) return;
+    if (!devUrlHydrated || devFromPopstateRef.current) return;
     syncUrlParams(
       {
         tab: activeTab !== "profit" ? activeTab : null,
@@ -86,7 +86,7 @@ export function DevClient({
       },
       "push"
     );
-  }, [activeTab, range]);
+  }, [devUrlHydrated, activeTab, range]);
 
   const [pricing, setPricing] = useState<DevPricingPayload | null>(
     initialData?.pricing ?? null

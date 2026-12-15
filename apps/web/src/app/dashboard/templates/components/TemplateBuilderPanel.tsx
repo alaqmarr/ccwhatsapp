@@ -550,7 +550,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
                 type="button"
                 disabled={savingAction !== ""}
                 onClick={() => void onSaveButtonFlowsOnly()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 font-semibold text-emerald-950 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3.5 py-2.5 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 font-semibold text-emerald-950 cursor-pointer disabled:opacity-50"
                 title="Updates button click actions immediately without changing Meta approval status"
               >
                 <Workflow className="w-3.5 h-3.5 text-[#008069]" />
@@ -565,7 +565,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               type="button"
               disabled={savingAction !== ""}
               onClick={() => void onSaveOrSubmit("save_draft")}
-              className="px-4 py-2.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 font-medium text-neutral-800 cursor-pointer disabled:opacity-50"
+              className="min-h-11 sm:min-h-9 px-4 py-2.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 font-medium text-neutral-800 cursor-pointer disabled:opacity-50"
             >
               {savingAction === "DRAFT" ? "Saving..." : "Save as Draft"}
             </button>
@@ -573,7 +573,7 @@ export function TemplateBuilderPanel(props: TemplateBuilderPanelProps) {
               type="button"
               disabled={savingAction !== "" || liveChecks.issues.length > 0}
               onClick={() => void onSaveOrSubmit("submit_to_meta")}
-              className="cc-btn cc-btn-primary px-5 py-2.5 cursor-pointer disabled:opacity-50"
+              className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 px-5 py-2.5 cursor-pointer disabled:opacity-50"
             >
               <WhatsAppLogoIcon size={14} />
               <span>

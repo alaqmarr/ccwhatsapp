@@ -75,12 +75,22 @@ export async function claimInboundWaMessageId(
   }
 }
 
+export function releaseInboundWaMessageId(waMessageId?: string | null): void {
+  const cleanId = String(waMessageId || "").trim();
+  if (cleanId) claimedInboundWaIds.delete(cleanId);
+}
+
 export function claimAutomationWaMessageId(waMessageId?: string | null): boolean {
   const cleanWaId = String(waMessageId || "").trim();
   if (!cleanWaId) return true;
   if (processedAutomationWaIds.has(cleanWaId)) return false;
   processedAutomationWaIds.add(cleanWaId);
   return true;
+}
+
+export function releaseAutomationWaMessageId(waMessageId?: string | null): void {
+  const cleanWaId = String(waMessageId || "").trim();
+  if (cleanWaId) processedAutomationWaIds.delete(cleanWaId);
 }
 
 export function resetClaimedWaMessageIdsForTest(): void {

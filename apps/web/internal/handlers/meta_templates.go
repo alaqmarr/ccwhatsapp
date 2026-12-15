@@ -1065,9 +1065,6 @@ func draftMetaCompliantTemplateWithAiPG(ctx context.Context, a *runtime.App, pro
 	}
 
 	adminKey, _ := resolveSharedAnthropicAPIKeyPG(ctx, a, "admin")
-	if adminKey == "" {
-		adminKey, _ = resolveSharedAnthropicAPIKeyPG(ctx, a, "client")
-	}
 
 	var lastErr string
 	var lastUsage *aiTokenUsage

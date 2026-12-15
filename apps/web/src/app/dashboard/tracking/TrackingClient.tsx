@@ -74,7 +74,7 @@ export function TrackingClient({
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
-  const trkUrlHydratedRef = useRef(false);
+  const [trkUrlHydrated, setTrkUrlHydrated] = useState(false);
   const trkFromPopstateRef = useRef(false);
   const pendingEditOrderRef = useRef<string | null>(null);
 
@@ -177,7 +177,7 @@ export function TrackingClient({
     if (editId) {
       pendingEditOrderRef.current = editId;
     }
-    trkUrlHydratedRef.current = true;
+    setTrkUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -213,7 +213,7 @@ export function TrackingClient({
   });
 
   useEffect(() => {
-    if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
+    if (!trkUrlHydrated || trkFromPopstateRef.current) return;
     syncUrlParams(
       {
         brand: brandFilter !== "ALL" ? brandFilter : null,
@@ -221,24 +221,24 @@ export function TrackingClient({
       },
       "replace"
     );
-  }, [brandFilter, stageFilter]);
+  }, [trkUrlHydrated, brandFilter, stageFilter]);
 
   useEffect(() => {
-    if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
+    if (!trkUrlHydrated || trkFromPopstateRef.current) return;
     const timer = window.setTimeout(() => {
       syncUrlParams({ q: query.trim() || null }, "replace");
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [trkUrlHydrated, query]);
 
   useEffect(() => {
-    if (!trkUrlHydratedRef.current || trkFromPopstateRef.current) return;
+    if (!trkUrlHydrated || trkFromPopstateRef.current) return;
     if (pendingEditOrderRef.current) return;
     syncUrlParams(
       { edit: editingOrderId || null },
       editingOrderId ? "push" : "replace"
     );
-  }, [editingOrderId]);
+  }, [trkUrlHydrated, editingOrderId]);
 
   const executeDelete = useCallback(
     async (row: OrderTrackingRow) => {

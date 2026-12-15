@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -71,7 +72,7 @@ func HandleCallbackRequestsGET(a *runtime.App, w http.ResponseWriter, r *http.Re
 }
 
 func HandleCallbackRequestsPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user, ok := requirePermission(a, w, r, "inbox:view")
+	user, ok := requirePermission(a, w, r, "call_queue:manage")
 	if !ok {
 		return
 	}
@@ -109,11 +110,29 @@ func HandleCallbackRequestsPATCH(a *runtime.App, w http.ResponseWriter, r *http.
 	}
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 	if assignedID != "" {
+		if assignedID != user.ID && !auth.HasPermission(user.Role, "inbox:assign_chats", user.Status) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to assign callback requests to another staff member."})
+			return
+		}
+		var targetName, targetRole string
+		if a.Pool.QueryRow(r.Context(), `
+			SELECT COALESCE(name, ''), COALESCE(role, '')
+			FROM core_auth.users
+			WHERE id = $1 AND status = 'ACTIVE' AND role != 'CLIENT'
+			LIMIT 1
+		`, assignedID).Scan(&targetName, &targetRole) != nil {
+			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Selected staff account is not active or does not exist."})
+			return
+		}
+		if strings.EqualFold(targetRole, "DEV") && assignedID != user.ID && !auth.CanAssignToDev(user.Role) {
+			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Only Managers and Superadmins can assign leads to Dev accounts."})
+			return
+		}
 		if _, err := a.Pool.Exec(r.Context(), `
 			UPDATE conversations.callback_requests
 			SET assigned_staff_id = $1, assigned_staff_name = $2, updated_at = $3
 			WHERE id = $4
-		`, assignedID, strings.TrimSpace(body.AssignedStaffName), nowISO, id); err != nil {
+		`, assignedID, targetName, nowISO, id); err != nil {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update callback assignment."})
 			return
 		}

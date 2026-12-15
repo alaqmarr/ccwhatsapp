@@ -190,13 +190,10 @@ func resolveSiblingClassicConceptsAnthropicKey(repoRoot string, isAdmin bool) st
 		siblingKeyCachedAt = time.Now()
 	}
 	if isAdmin {
-		if k := siblingKeyCache["ANTHROPIC_ADMIN_API_KEY"]; k != "" {
-			return k
-		}
-	} else {
-		if k := siblingKeyCache["ANTHROPIC_CLIENT_API_KEY"]; k != "" {
-			return k
-		}
+		return siblingKeyCache["ANTHROPIC_ADMIN_API_KEY"]
+	}
+	if k := siblingKeyCache["ANTHROPIC_CLIENT_API_KEY"]; k != "" {
+		return k
 	}
 	return siblingKeyCache["ANTHROPIC_API_KEY"]
 }
@@ -223,8 +220,7 @@ func resolveSharedAnthropicAPIKeyPG(ctx context.Context, a *runtime.App, role st
 				cand := parsed.ClientAPIKey
 				if isAdmin {
 					cand = parsed.AdminAPIKey
-				}
-				if strings.TrimSpace(cand) == "" {
+				} else if strings.TrimSpace(cand) == "" {
 					cand = parsed.AnthropicAPIKey
 				}
 				cand = strings.TrimSpace(cand)

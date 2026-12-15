@@ -1678,10 +1678,12 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 	aiReport := readAiTraceLogsForAnalyticsPG(ctx, a, cutoffISO, 5000)
 	periodAiCosts := computeClaudeAiCostBreakdownGo(aiReport.Entries, usdToInrRate, gstRatePct)
-	var aiLiveCalls int64
-	for _, e := range aiReport.Entries {
-		if e.OutcomeSource == "LIVE_AI" {
-			aiLiveCalls++
+	aiLiveCalls := aiReport.LiveAiRequestCount
+	if aiLiveCalls == 0 && len(aiReport.Entries) > 0 {
+		for _, e := range aiReport.Entries {
+			if e.OutcomeSource == "LIVE_AI" {
+				aiLiveCalls++
+			}
 		}
 	}
 

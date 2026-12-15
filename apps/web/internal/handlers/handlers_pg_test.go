@@ -298,14 +298,30 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			t.Fatalf("/rate?preview=1 expected 307, got %d", rPrevRec.Code)
 		}
 
-		var rawPlatform string
-		if err := pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' LIMIT 1`).Scan(&rawPlatform); err != nil {
-			t.Fatalf("failed to query platform_settings: %v", err)
-		}
 		var ps platformSettingsRecord
-		_ = json.Unmarshal([]byte(rawPlatform), &ps)
+		deadline := time.Now().Add(1 * time.Second)
+		for {
+			var rawPlatform string
+			if err := pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' LIMIT 1`).Scan(&rawPlatform); err != nil {
+				t.Fatalf("failed to query platform_settings: %v", err)
+			}
+			_ = json.Unmarshal([]byte(rawPlatform), &ps)
+			if ps.RatingClickCount == 1 || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		if ps.RatingClickCount != 1 {
 			t.Fatalf("expected ratingClickCount=1 (preview must not increment), got %d", ps.RatingClickCount)
+		}
+		time.Sleep(30 * time.Millisecond)
+		var rawPlatformAfter string
+		if err := pool.QueryRow(ctx, `SELECT value_json FROM core_auth.setup_state WHERE key = 'platform_settings' LIMIT 1`).Scan(&rawPlatformAfter); err == nil {
+			var psAfter platformSettingsRecord
+			_ = json.Unmarshal([]byte(rawPlatformAfter), &psAfter)
+			if psAfter.RatingClickCount != 1 {
+				t.Fatalf("expected ratingClickCount to stay 1 after preview=1, got %d", psAfter.RatingClickCount)
+			}
 		}
 	}
 

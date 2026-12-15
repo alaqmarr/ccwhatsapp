@@ -160,7 +160,7 @@ export function TasksClient({
   const loadError = tasksQuery.error?.message ?? "";
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tasksUrlHydratedRef = useRef(false);
+  const [tasksUrlHydrated, setTasksUrlHydrated] = useState(false);
   const tasksFromPopstateRef = useRef(false);
   const pendingEditTaskRef = useRef<string | null>(null);
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
@@ -216,7 +216,7 @@ export function TasksClient({
     if (editId) {
       pendingEditTaskRef.current = editId;
     }
-    tasksUrlHydratedRef.current = true;
+    setTasksUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -265,7 +265,7 @@ export function TasksClient({
   });
 
   useEffect(() => {
-    if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;
+    if (!tasksUrlHydrated || tasksFromPopstateRef.current) return;
     syncUrlParams(
       {
         owner: ownerFilter !== "MINE" ? ownerFilter : null,
@@ -274,24 +274,24 @@ export function TasksClient({
       },
       "replace"
     );
-  }, [ownerFilter, statusFilter, bucketFilter]);
+  }, [tasksUrlHydrated, ownerFilter, statusFilter, bucketFilter]);
 
   useEffect(() => {
-    if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;
+    if (!tasksUrlHydrated || tasksFromPopstateRef.current) return;
     const timer = window.setTimeout(() => {
       syncUrlParams({ q: search.trim() || null }, "replace");
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [tasksUrlHydrated, search]);
 
   useEffect(() => {
-    if (!tasksUrlHydratedRef.current || tasksFromPopstateRef.current) return;
+    if (!tasksUrlHydrated || tasksFromPopstateRef.current) return;
     if (pendingEditTaskRef.current) return;
     syncUrlParams(
       { edit: editingTaskId || null },
       editingTaskId ? "push" : "replace"
     );
-  }, [editingTaskId]);
+  }, [tasksUrlHydrated, editingTaskId]);
 
   const handleSetOwnerFilter = (next: "ALL" | "MINE") => {
     setOwnerFilter(next);

@@ -278,11 +278,10 @@ export function normalizeOrderStatusStage(raw: unknown): string {
   return clean;
 }
 
-export function derivePaymentStatus(ordamtRaw: unknown, paidamtRaw: unknown, dueamtRaw: unknown): string {
-  const ord = parseMoneyNumber(ordamtRaw);
+export function derivePaymentStatus(_ordamtRaw: unknown, paidamtRaw: unknown, dueamtRaw: unknown): string {
   const paid = parseMoneyNumber(paidamtRaw);
   const due = parseMoneyNumber(dueamtRaw);
-  if (due <= 0 && (ord > 0 || paid > 0)) return "PAID";
+  if (paid > 0 && due <= 0) return "PAID";
   if (paid > 0 && due > 0) return "ADVANCE_PAID";
   return "PENDING";
 }

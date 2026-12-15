@@ -56,7 +56,7 @@ export function AiLogsClient({
   );
   const invalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const logsUrlHydratedRef = useRef(false);
+  const [logsUrlHydrated, setLogsUrlHydrated] = useState(false);
   const logsFromPopstateRef = useRef(false);
   const pendingInspectLogIdRef = useRef<string | null>(null);
 
@@ -167,7 +167,7 @@ export function AiLogsClient({
     }
     const logId = sp.get("log")?.trim();
     if (logId) pendingInspectLogIdRef.current = logId;
-    logsUrlHydratedRef.current = true;
+    setLogsUrlHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -203,7 +203,7 @@ export function AiLogsClient({
   });
 
   useEffect(() => {
-    if (!logsUrlHydratedRef.current || logsFromPopstateRef.current) return;
+    if (!logsUrlHydrated || logsFromPopstateRef.current) return;
     syncUrlParams(
       {
         view: viewMode === "raw" ? "raw" : null,
@@ -214,16 +214,16 @@ export function AiLogsClient({
       },
       "replace"
     );
-  }, [viewMode, websiteFilter, outcomeFilter, cacheFilter, debouncedSearch]);
+  }, [logsUrlHydrated, viewMode, websiteFilter, outcomeFilter, cacheFilter, debouncedSearch]);
 
   useEffect(() => {
-    if (!logsUrlHydratedRef.current || logsFromPopstateRef.current) return;
+    if (!logsUrlHydrated || logsFromPopstateRef.current) return;
     if (pendingInspectLogIdRef.current) return;
     syncUrlParams(
       { log: inspectedEntry?.id || null },
       inspectedEntry ? "push" : "replace"
     );
-  }, [inspectedEntry]);
+  }, [logsUrlHydrated, inspectedEntry]);
   const fullRawFile = rawQuery.data ?? "";
   const loading = logsQuery.isLoading && !data;
   const refreshing = logsQuery.isFetching || rawQuery.isFetching;

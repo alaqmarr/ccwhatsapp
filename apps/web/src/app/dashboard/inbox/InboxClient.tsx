@@ -156,7 +156,7 @@ export function InboxClient({
     initialData.initialSelectedId || null
   );
   const lastAppliedNavKeyRef = useRef<string | null>(null);
-  const inboxUrlHydratedRef = useRef(false);
+  const [inboxUrlHydrated, setInboxUrlHydrated] = useState(false);
   const inboxFromPopstateRef = useRef(false);
   const pushedMobileChatCountRef = useRef(0);
   const pushedMobileInfoRef = useRef(false);
@@ -444,12 +444,17 @@ export function InboxClient({
     selectConversationInStore(convId);
     rt.selectedIdRef.current = convId;
     if (!inboxFromPopstateRef.current) {
+      const hadModalOpen = Boolean(getClientSearchParams().get("modal"));
       if (isMobileViewport) {
         pushedMobileChatCountRef.current += 1;
       }
       syncUrlParams(
-        { chat: convId, pane: isMobileViewport ? "chat" : null },
-        "push"
+        {
+          chat: convId,
+          pane: isMobileViewport ? "chat" : null,
+          ...(hadModalOpen ? { modal: null } : {}),
+        },
+        hadModalOpen ? "replace" : "push"
       );
     }
     const cached = queryClient.getQueryData<ConversationDetailBundle>(
@@ -581,7 +586,7 @@ export function InboxClient({
     if (sp.get("convo") || sp.get("conversation") || sp.get("conversationId")) {
       syncUrlParams({ convo: null, conversation: null, conversationId: null }, "replace");
     }
-    inboxUrlHydratedRef.current = true;
+    setInboxUrlHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -655,7 +660,7 @@ export function InboxClient({
       const urlPane = (params.get("pane") || "").toLowerCase();
       if (urlPane === "info") {
         setMobilePane("INFO");
-      } else if (urlPane === "chat") {
+      } else if (urlPane === "chat" || urlChat) {
         pushedMobileInfoRef.current = false;
         setMobilePane("CHAT");
       } else {
@@ -670,7 +675,7 @@ export function InboxClient({
   });
 
   useEffect(() => {
-    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
+    if (!inboxUrlHydrated || inboxFromPopstateRef.current) return;
     if (typeof window === "undefined") return;
     if (window.innerWidth >= 1024) {
       syncUrlParams({ pane: null }, "replace");
@@ -690,7 +695,7 @@ export function InboxClient({
 
   useEffect(() => {
     const filterSig = `${audienceTab}|${quickFilter}|${teamFilter}|${staffFilter}|${searchQuery.trim()}`;
-    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) {
+    if (!inboxUrlHydrated || inboxFromPopstateRef.current) {
       prevFilterSigRef.current = filterSig;
       skipNextFilterClearRef.current = false;
       return;
@@ -735,8 +740,9 @@ export function InboxClient({
   }, [
     audienceTab,
     canUseChatFilters,
+    inboxUrlHydrated,
     quickFilter,
-    rt,
+    rt.selectedIdRef,
     searchQuery,
     setMobilePane,
     setSelectedId,
@@ -745,12 +751,12 @@ export function InboxClient({
   ]);
 
   useEffect(() => {
-    if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) return;
+    if (!inboxUrlHydrated || inboxFromPopstateRef.current) return;
     const timer = window.setTimeout(() => {
       syncUrlParams({ q: searchQuery.trim() || null }, "replace");
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [searchQuery]);
+  }, [inboxUrlHydrated, searchQuery]);
 
   useEffect(() => {
     const onOpenChat = (ev: Event) => {
@@ -1105,9 +1111,16 @@ export function InboxClient({
     (reply: string) => {
       setComposerMode("REPLY");
       setReplyText(reply);
-      composerInputRef.current?.focus();
+      if (
+        typeof window !== "undefined" &&
+        window.innerWidth < 1024 &&
+        useInboxStore.getState().mobilePane === "INFO"
+      ) {
+        handleMobileBackToChat();
+      }
+      setTimeout(() => composerInputRef.current?.focus(), 20);
     },
-    [setComposerMode, setReplyText]
+    [handleMobileBackToChat, setComposerMode, setReplyText]
   );
 
   const handleAttachMediaListCb = useCallback(
@@ -1150,7 +1163,7 @@ export function InboxClient({
       }
       syncUrlParams(
         { chat: convId, pane: isMobileViewport ? "chat" : null, modal: null },
-        "push"
+        "replace"
       );
       await Promise.all([
         rt.refreshThreadsSilently(),

@@ -74,7 +74,7 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/dashboard/inbox?chat=${encodeURIComponent(c.conversationId)}`}
-                    className="cc-press cc-btn cc-btn-sm cc-btn-secondary"
+                    className="cc-press cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8"
                   >
                     <span>Open chat</span>
                   </Link>
@@ -82,7 +82,7 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
                     type="button"
                     disabled={busyCb === c.id}
                     onClick={() => onMarkCallbackDone(c.id)}
-                    className="cc-press cc-btn cc-btn-sm cc-btn-primary disabled:opacity-50 cursor-pointer"
+                    className="cc-press cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 disabled:opacity-50 cursor-pointer"
                   >
                     <span>Mark called</span>
                   </button>
