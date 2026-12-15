@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -82,9 +81,7 @@ func isRealDownloadableDocURLGo(urlStr, mimeType string) bool {
 
 func HandleMediaLibraryGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 

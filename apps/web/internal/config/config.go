@@ -39,6 +39,7 @@ type Config struct {
 	JustdialAllowedParentIDs   string
 	JustdialFeedbackEmail      string
 	WhatsAppMode               string
+	WhatsAppModeExplicit       bool
 	MetaBusinessPortfolioID    string
 	WhatsAppWabaID             string
 	WhatsAppPhoneNumberID      string
@@ -220,8 +221,10 @@ func Load() *Config {
 	displayPhone := firstNonEmptyConfig(os.Getenv("WHATSAPP_DISPLAY_PHONE"), "+91 73372 20568")
 	verifiedName := firstNonEmptyConfig(os.Getenv("WHATSAPP_VERIFIED_NAME"), "Classic Concepts Acrylic Private Limited")
 	metaAppID := strings.TrimSpace(os.Getenv("META_APP_ID"))
-	waMode := strings.ToUpper(strings.TrimSpace(os.Getenv("WHATSAPP_MODE")))
-	if waMode != "SANDBOX_SIMULATOR" && waMode != "LIVE_META_CLOUD" {
+	waModeRaw := strings.ToUpper(strings.TrimSpace(os.Getenv("WHATSAPP_MODE")))
+	waModeExplicit := waModeRaw == "SANDBOX_SIMULATOR" || waModeRaw == "LIVE_META_CLOUD"
+	waMode := waModeRaw
+	if !waModeExplicit {
 		if phoneNumID != "" && metaToken != "" {
 			waMode = "LIVE_META_CLOUD"
 		} else {
@@ -278,6 +281,7 @@ func Load() *Config {
 		JustdialAllowedParentIDs:   strings.TrimSpace(os.Getenv("JUSTDIAL_ALLOWED_PARENT_IDS")),
 		JustdialFeedbackEmail:      firstNonEmptyConfig(os.Getenv("JUSTDIAL_FEEDBACK_EMAIL"), "sales@classicconcepts.in"),
 		WhatsAppMode:               waMode,
+		WhatsAppModeExplicit:       waModeExplicit,
 		MetaBusinessPortfolioID:    metaPortfolioID,
 		WhatsAppWabaID:             wabaID,
 		WhatsAppPhoneNumberID:      phoneNumID,

@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -397,12 +396,7 @@ func HandleInternalAiLogsPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 }
 
 func HandleDevAiLogsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "DEV access is required to view ai.logs.",
-		})
+	if _, ok := requireRole(a, w, r, "DEV access is required to view ai.logs.", "DEV"); !ok {
 		return
 	}
 
@@ -577,12 +571,7 @@ func HandleDevAiLogsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 }
 
 func HandleDevAiLogsDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "DEV access is required to clear ai.logs.",
-		})
+	if _, ok := requireRole(a, w, r, "DEV access is required to clear ai.logs.", "DEV"); !ok {
 		return
 	}
 

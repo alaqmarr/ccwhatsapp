@@ -46,13 +46,16 @@ type FacebookConfig struct {
 }
 
 type cachedSessionEntry struct {
-	user      auth.AuthenticatedUser
-	expiresAt time.Time
+	user             auth.AuthenticatedUser
+	expiresAt        time.Time
+	sessionExpiresAt time.Time
+	lastRenewedAt    time.Time
 }
 
 const (
 	sessionCacheTTL        = 10 * time.Second
 	maxSessionCacheEntries = 2048
+	sessionRenewCooldown   = 10 * time.Minute
 )
 
 type App struct {
@@ -78,6 +81,8 @@ type App struct {
 	SessionCacheMu sync.RWMutex
 	SessionCache   map[string]cachedSessionEntry
 	sessionSF      singleflight.Group
+
+	PoolMu sync.Mutex
 }
 
 var (
@@ -272,41 +277,173 @@ func (a *App) InvalidateTeamMapCache() {
 	a.TeamMapMu.Unlock()
 }
 
-func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken bool) *auth.AuthenticatedUser {
-	if a == nil || a.Sessions == nil {
+// EnsurePool attempts lazy PG pool recovery if the runtime started before PostgreSQL was reachable.
+func (a *App) EnsurePool(ctx context.Context) *pgxpool.Pool {
+	if a == nil {
 		return nil
+	}
+	if a.Pool != nil {
+		return a.Pool
+	}
+	if a.Cfg == nil || strings.TrimSpace(a.Cfg.DatabaseURL) == "" {
+		return nil
+	}
+	lowerDB := strings.ToLower(a.Cfg.DatabaseURL)
+	if !strings.HasPrefix(lowerDB, "postgres://") && !strings.HasPrefix(lowerDB, "postgresql://") {
+		return nil
+	}
+	a.PoolMu.Lock()
+	defer a.PoolMu.Unlock()
+	if a.Pool != nil {
+		return a.Pool
+	}
+	poolCfg, err := pgxpool.ParseConfig(a.Cfg.DatabaseURL)
+	if err != nil {
+		return nil
+	}
+	poolCfg.MaxConns = 25
+	poolCfg.MinConns = 4
+	poolCfg.MaxConnLifetime = 30 * time.Minute
+	poolCfg.HealthCheckPeriod = 30 * time.Second
+	p, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	err = p.Ping(pingCtx)
+	cancel()
+	if err != nil {
+		p.Close()
+		return nil
+	}
+	a.Pool = p
+	a.Sessions = auth.NewPGSessionStore(p)
+	return a.Pool
+}
+
+func parseSessionExpiryTime(raw string) time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC()
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC()
+	}
+	if t, err := time.Parse("2006-01-02 15:04:05", s); err == nil {
+		return t.UTC()
+	}
+	return time.Time{}
+}
+
+func (a *App) maybeRenewSession(ctx context.Context, tok string, cacheKey string, sessExp time.Time, lastRenewed time.Time) string {
+	if a == nil || tok == "" || sessExp.IsZero() {
+		return ""
+	}
+	now := time.Now().UTC()
+	if time.Until(sessExp) >= auth.SessionRenewThreshold {
+		return ""
+	}
+	if !lastRenewed.IsZero() && now.Sub(lastRenewed) < sessionRenewCooldown {
+		return ""
+	}
+	extStore, ok := a.Sessions.(auth.SessionExpiryStore)
+	if !ok {
+		return ""
+	}
+	nextExp := now.Add(auth.SessionTTL)
+	nextExpISO := nextExp.Format("2006-01-02T15:04:05.000Z")
+
+	a.SessionCacheMu.Lock()
+	if entry, exists := a.SessionCache[cacheKey]; exists {
+		entry.lastRenewedAt = now
+		entry.sessionExpiresAt = nextExp
+		a.SessionCache[cacheKey] = entry
+	}
+	a.SessionCacheMu.Unlock()
+
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = extStore.ExtendSessionExpiry(bgCtx, tok, nextExpISO)
+	}()
+	return tok
+}
+
+func (a *App) CurrentUserWithStatus(ctx context.Context, r *http.Request, allowQueryToken bool) (*auth.AuthenticatedUser, error, string) {
+	if a == nil {
+		return nil, nil, ""
+	}
+	if a.Sessions == nil {
+		if a.EnsurePool(ctx) == nil || a.Sessions == nil {
+			return nil, nil, ""
+		}
 	}
 	tok := auth.ExtractSessionToken(r, allowQueryToken)
 	if tok == "" {
-		return nil
+		return nil, nil, ""
 	}
 	cacheKey := hashSessionTokenKey(tok)
-	now := time.Now()
+	now := time.Now().UTC()
 	a.SessionCacheMu.RLock()
 	if entry, ok := a.SessionCache[cacheKey]; ok && now.Before(entry.expiresAt) {
 		copyUser := entry.user
+		sessExp := entry.sessionExpiresAt
+		lastRenewed := entry.lastRenewedAt
 		a.SessionCacheMu.RUnlock()
-		return &copyUser
+		renewedTok := a.maybeRenewSession(ctx, tok, cacheKey, sessExp, lastRenewed)
+		return &copyUser, nil, renewedTok
 	}
 	a.SessionCacheMu.RUnlock()
 
-	v, _, _ := a.sessionSF.Do(cacheKey, func() (any, error) {
-		nowInner := time.Now()
+	type sfSessionResult struct {
+		user       *auth.AuthenticatedUser
+		sessExp    time.Time
+		renewedTok string
+	}
+	v, err, _ := a.sessionSF.Do(cacheKey, func() (any, error) {
+		nowInner := time.Now().UTC()
 		a.SessionCacheMu.RLock()
 		if entry, ok := a.SessionCache[cacheKey]; ok && nowInner.Before(entry.expiresAt) {
 			copyUser := entry.user
+			sessExp := entry.sessionExpiresAt
+			lastRenewed := entry.lastRenewedAt
 			a.SessionCacheMu.RUnlock()
-			return &copyUser, nil
+			return sfSessionResult{
+				user:       &copyUser,
+				sessExp:    sessExp,
+				renewedTok: a.maybeRenewSession(ctx, tok, cacheKey, sessExp, lastRenewed),
+			}, nil
 		}
 		a.SessionCacheMu.RUnlock()
 
-		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		userOut, err := a.Sessions.GetSessionUserByToken(bgCtx, tok)
+		var (
+			userOut *auth.AuthenticatedUser
+			expRaw  string
+			err     error
+		)
+		for attempt := 0; attempt < 2; attempt++ {
+			bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			if extStore, ok := a.Sessions.(auth.SessionExpiryStore); ok {
+				userOut, expRaw, err = extStore.GetSessionUserWithExpiryByToken(bgCtx, tok)
+			} else {
+				userOut, err = a.Sessions.GetSessionUserByToken(bgCtx, tok)
+			}
+			cancel()
+			if err == nil {
+				break
+			}
+			if attempt == 0 {
+				time.Sleep(75 * time.Millisecond)
+			}
+		}
 		if err != nil {
 			log.Printf("[go-routes] session lookup error: %v", err)
-			return (*auth.AuthenticatedUser)(nil), nil
+			return sfSessionResult{}, err
 		}
+		sessExp := parseSessionExpiryTime(expRaw)
 		if userOut != nil {
 			a.SessionCacheMu.Lock()
 			if a.SessionCache == nil {
@@ -323,19 +460,33 @@ func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken 
 				}
 			}
 			a.SessionCache[cacheKey] = cachedSessionEntry{
-				user:      *userOut,
-				expiresAt: time.Now().Add(sessionCacheTTL),
+				user:             *userOut,
+				expiresAt:        nowInner.Add(sessionCacheTTL),
+				sessionExpiresAt: sessExp,
 			}
 			a.SessionCacheMu.Unlock()
 		}
-		return userOut, nil
+		renewedTok := a.maybeRenewSession(ctx, tok, cacheKey, sessExp, time.Time{})
+		return sfSessionResult{
+			user:       userOut,
+			sessExp:    sessExp,
+			renewedTok: renewedTok,
+		}, nil
 	})
-	u, _ := v.(*auth.AuthenticatedUser)
-	if u == nil {
-		return nil
+	if err != nil {
+		return nil, err, ""
 	}
-	copyU := *u
-	return &copyU
+	res, _ := v.(sfSessionResult)
+	if res.user == nil {
+		return nil, nil, ""
+	}
+	copyU := *res.user
+	return &copyU, nil, res.renewedTok
+}
+
+func (a *App) CurrentUser(ctx context.Context, r *http.Request, allowQueryToken bool) *auth.AuthenticatedUser {
+	u, _, _ := a.CurrentUserWithStatus(ctx, r, allowQueryToken)
+	return u
 }
 
 func (a *App) InvalidateFacebookConfigCache() {
@@ -421,7 +572,7 @@ func (a *App) GetFacebookConfig(ctx context.Context) FacebookConfig {
 	if a.Cfg != nil && a.Cfg.WhatsAppForceSandbox {
 		cfg.Mode = "SANDBOX_SIMULATOR"
 	} else if cfg.PhoneNumberID != "" && cfg.SystemUserAccessToken != "" && cfg.Mode != "LIVE_META_CLOUD" {
-		if a.Cfg == nil || !strings.EqualFold(strings.TrimSpace(a.Cfg.WhatsAppMode), "SANDBOX_SIMULATOR") {
+		if a.Cfg == nil || !a.Cfg.WhatsAppModeExplicit || !strings.EqualFold(strings.TrimSpace(a.Cfg.WhatsAppMode), "SANDBOX_SIMULATOR") {
 			cfg.Mode = "LIVE_META_CLOUD"
 		}
 	}

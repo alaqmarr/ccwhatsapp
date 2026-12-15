@@ -32,9 +32,8 @@ func HandleAuthLogoutPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 }
 
 func HandleOnboardingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
 		return
 	}
 
@@ -91,9 +90,8 @@ func HandleOnboardingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 }
 
 func HandleMobilePushTokenPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requireActiveInternalUser(a, w, r)
+	if !ok {
 		return
 	}
 	raw, _ := runtime.ReadLimitedBody(r, 32*1024)
@@ -143,9 +141,7 @@ func HandleMobilePushTokenPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 }
 
 func HandleMobilePushTokenDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	if _, ok := requireAuthUser(a, w, r); !ok {
 		return
 	}
 	raw, _ := runtime.ReadLimitedBody(r, 32*1024)

@@ -359,15 +359,11 @@ func recordAssignedFirstResponseConvPG(ctx context.Context, a *runtime.App, conv
 
 func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
-	if a == nil || a.Pool == nil {
+	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "conversations": []convListItemDTO{}})
 		return
 	}
@@ -433,7 +429,7 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		whereSQL = "WHERE " + strings.Join(whereParts, " AND ")
 	}
 	sqlLimit := limit
-	if mineOnly || staffFilter != "ALL" || audienceTabFilter != "ALL" {
+	if mineOnly || staffFilter != "ALL" || audienceTabFilter != "" {
 		sqlLimit = limit * 4
 		if sqlLimit < 600 {
 			sqlLimit = 600
@@ -621,16 +617,19 @@ func HandleConversationsGET(a *runtime.App, w http.ResponseWriter, r *http.Reque
 
 func HandleConversationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:reply")
+	if !ok {
 		return
 	}
-	if a == nil || a.Pool == nil {
+	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
-	invalidateOperationalReadCachesPG(a)
+	defer func() {
+		invalidateOperationalReadCachesPG(a)
+		invalidateConversationDrawerCachePG(a)
+		invalidateBadgesCachePG(a)
+	}()
 
 	rawBytes, err := runtime.ReadLimitedBody(r, 2<<20)
 	if err != nil {
@@ -1064,16 +1063,19 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	var sendErrDetails string
 	var sendMetaCode int
 	forceSandbox, _ := body["forceSandbox"].(bool)
+	var savedTplComponents []map[string]any
 
 	if direction == "OUTBOUND" {
 		if templateName != "" {
 			var templateComponents []map[string]any
 			if rawComps, ok := body["templateComponents"].([]any); ok {
+				var rawMaps []map[string]any
 				for _, item := range rawComps {
 					if m, ok := item.(map[string]any); ok {
-						templateComponents = append(templateComponents, m)
+						rawMaps = append(rawMaps, m)
 					}
 				}
+				templateComponents = sanitizeTemplateComponentsGo(rawMaps)
 			}
 			if len(templateComponents) == 0 {
 				var rawVars []any
@@ -1155,6 +1157,7 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 				}
 			}
 
+			savedTplComponents = templateComponents
 			langCode := firstNonEmptyStr(strings.TrimSpace(anyToStr(body["languageCode"])), strings.TrimSpace(tplLang), "en")
 			sendRes := sendWhatsAppCloudTemplatePG(ctx, a, sendWhatsAppTemplateInput{
 				ToPhone:            e164Phone,
@@ -1217,6 +1220,9 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	metadataObj := map[string]any{}
 	if isTemplate {
 		metadataObj["languageCode"] = firstNonEmptyStr(strings.TrimSpace(anyToStr(body["languageCode"])), strings.TrimSpace(tplLang), "en")
+		if len(savedTplComponents) > 0 {
+			metadataObj["templateComponents"] = savedTplComponents
+		}
 		if orderNoRef != "" {
 			metadataObj["orderno"] = orderNoRef
 			metadataObj["orderUpdateKey"] = strings.ToUpper(orderNoRef) + ":" + templateName

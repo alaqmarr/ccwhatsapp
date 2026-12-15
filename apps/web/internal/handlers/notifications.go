@@ -55,12 +55,8 @@ func parseNotificationIDs(raw any) []string {
 }
 
 func requireActiveStaffNotif(a *runtime.App, w http.ResponseWriter, r *http.Request) *auth.AuthenticatedUser {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
 		return nil
 	}
 	return user

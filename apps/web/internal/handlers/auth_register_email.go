@@ -213,9 +213,8 @@ func HandleAuthRegisterPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 }
 
 func HandleProfileEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
 		return
 	}
 	if a.Pool == nil {

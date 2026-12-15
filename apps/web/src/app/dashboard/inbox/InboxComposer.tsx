@@ -818,7 +818,6 @@ export const InboxComposer = React.memo(function InboxComposer({
               <button
                 type="button"
                 onClick={() => {
-                  setComposerMode("TEMPLATE");
                   onOpenTemplateDialog();
                 }}
                 className="cc-press cc-btn cc-btn-sm cc-btn-primary cursor-pointer shrink-0"

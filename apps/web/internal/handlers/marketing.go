@@ -146,9 +146,12 @@ func isFirstContactGreetingTemplateGo(name string) bool {
 
 func HandleMarketingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
+		return
+	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
 
@@ -913,12 +916,11 @@ func enqueueBroadcastSafePG(ctx context.Context, a *runtime.App, name, listID, t
 
 func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
 		return
 	}
-	if a == nil || a.Pool == nil {
+	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
@@ -1117,7 +1119,7 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		`, nextSt, rem, nextDisp, bid)
 		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
-			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": "SENDING"})
+			a.Hub.Emit("broadcast:progress", map[string]any{"broadcastId": bid, "status": nextSt})
 			if rem > 0 {
 				a.Hub.Emit("queue:updated", map[string]any{"reason": "broadcast_wake"})
 			}
@@ -1222,12 +1224,22 @@ func HandleMarketingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 			qInt = 1
 		}
 		_, _ = a.Pool.Exec(ctx, `
-			UPDATE marketing.broadcast_queue_settings
-			SET default_pacing_mode = $1, delay_seconds = $2, batch_size = $3,
-			    batch_pause_seconds = $4, skip_recent_hours = $5, daily_marketing_cap = $6,
-			    auto_pause_on_consecutive_failures = $7, quiet_hours_enabled = $8,
-			    updated_by = $9, updated_at = $10
-			WHERE id = 'default'
+			INSERT INTO marketing.broadcast_queue_settings (
+				id, default_pacing_mode, delay_seconds, batch_size, batch_pause_seconds,
+				skip_recent_hours, daily_marketing_cap, auto_pause_on_consecutive_failures,
+				quiet_hours_enabled, updated_by, updated_at
+			) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (id) DO UPDATE SET
+				default_pacing_mode = excluded.default_pacing_mode,
+				delay_seconds = excluded.delay_seconds,
+				batch_size = excluded.batch_size,
+				batch_pause_seconds = excluded.batch_pause_seconds,
+				skip_recent_hours = excluded.skip_recent_hours,
+				daily_marketing_cap = excluded.daily_marketing_cap,
+				auto_pause_on_consecutive_failures = excluded.auto_pause_on_consecutive_failures,
+				quiet_hours_enabled = excluded.quiet_hours_enabled,
+				updated_by = excluded.updated_by,
+				updated_at = excluded.updated_at
 		`, nextMode, nextDelay, nextBatch, nextPause, nextSkip, nextCap, nextAuto, qInt, user.Name, nowISO)
 		invalidateMarketingCachePG(a)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{

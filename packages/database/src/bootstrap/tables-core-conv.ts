@@ -22,6 +22,9 @@ export async function createCoreAuthTables(): Promise<void> {
         approved_at TEXT,
         rejection_reason TEXT,
         last_active_at TEXT,
+        availability_status TEXT NOT NULL DEFAULT 'ONLINE',
+        availability_until TEXT,
+        availability_note TEXT DEFAULT '',
         assignments_enabled INTEGER NOT NULL DEFAULT 1,
         chat_filter_enabled INTEGER,
         created_at TEXT NOT NULL
@@ -92,6 +95,30 @@ export async function createCoreAuthTables(): Promise<void> {
   try {
     await auth.execute(
       `ALTER TABLE users ADD COLUMN chat_filter_enabled INTEGER`
+    );
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await auth.execute(
+      `ALTER TABLE users ADD COLUMN availability_status TEXT NOT NULL DEFAULT 'ONLINE'`
+    );
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await auth.execute(
+      `ALTER TABLE users ADD COLUMN availability_until TEXT`
+    );
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await auth.execute(
+      `ALTER TABLE users ADD COLUMN availability_note TEXT DEFAULT ''`
     );
   } catch {
     // Column already exists

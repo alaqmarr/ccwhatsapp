@@ -334,8 +334,10 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
-	invalidateOrdersCachePG(a)
-	invalidateAnalyticsCachePG(a)
+	defer func() {
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+	}()
 
 	ctx := r.Context()
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
@@ -554,8 +556,10 @@ func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
-	invalidateOrdersCachePG(a)
-	invalidateAnalyticsCachePG(a)
+	defer func() {
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+	}()
 
 	ctx := r.Context()
 	cleanParam := strings.TrimSpace(idParam)

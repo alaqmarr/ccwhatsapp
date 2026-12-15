@@ -11,7 +11,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -88,7 +87,7 @@ func hydrateTemplatePreviewsForMessagesPG(ctx context.Context, a *runtime.App, c
 		rows, err := a.Pool.Query(ctx, `
 			SELECT r.wa_message_id, t.name
 			FROM marketing.broadcast_recipients r
-			INNER JOIN marketing.broadcast_campaigns c ON c.id = r.broadcast_id
+			INNER JOIN marketing.broadcasts c ON c.id = r.broadcast_id
 			INNER JOIN marketing.templates t ON t.id = c.template_id
 			WHERE r.wa_message_id = ANY($1)
 		`, waLookupIDs)
@@ -658,9 +657,7 @@ func loadConversationDrawerPG(ctx context.Context, a *runtime.App, r *http.Reque
 
 func HandleConversationDetailGET(a *runtime.App, w http.ResponseWriter, r *http.Request, id string) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {

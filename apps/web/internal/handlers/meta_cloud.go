@@ -814,6 +814,15 @@ func sendWhatsAppCloudTemplatePG(ctx context.Context, a *runtime.App, in sendWha
 		}
 	}
 
+	if a != nil && a.Cfg != nil && a.Cfg.NodeEnv == "production" && !useSandbox {
+		return sendWhatsAppTemplateResult{
+			Ok:             false,
+			Mode:           "LIVE_META_CLOUD",
+			DeliveryStatus: "FAILED",
+			Error:          "Meta WhatsApp Cloud API credentials are missing.",
+		}
+	}
+
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	simID := fmt.Sprintf("wamid.sim_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(b))

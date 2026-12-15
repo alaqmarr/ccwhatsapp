@@ -21,6 +21,12 @@ import type {
   AnalyticsRange,
   AnalyticsResponse,
 } from "@/app/dashboard/analytics/analytics-types";
+import type {
+  FailedMessagesResponse,
+  FailedRangeFilter,
+  FailedReasonFilter,
+  FailedTypeFilter,
+} from "@/app/dashboard/failed-messages/types";
 
 export const DASHBOARD_STALE_TIME_MS = 20_000;
 
@@ -49,6 +55,13 @@ export const dashboardKeys = {
   analyticsRoot: ["dashboard", "analytics"] as const,
   analytics: (range: string, teamId: string) =>
     ["dashboard", "analytics", range, teamId] as const,
+  failedMessagesRoot: ["dashboard", "failed-messages"] as const,
+  failedMessages: (
+    range: string,
+    reason: string,
+    type: string,
+    q: string
+  ) => ["dashboard", "failed-messages", range, reason, type, q] as const,
 };
 
 export async function fetchDashboardOverview(): Promise<DashboardData> {
@@ -187,6 +200,31 @@ export async function fetchAnalyticsData(
   return json as AnalyticsResponse;
 }
 
+export async function fetchFailedMessagesData(
+  range: FailedRangeFilter = "30d",
+  reason: FailedReasonFilter = "ALL",
+  type: FailedTypeFilter = "ALL",
+  q = ""
+): Promise<FailedMessagesResponse> {
+  const params = new URLSearchParams({
+    range,
+    reason,
+    type,
+    limit: "150",
+  });
+  if (q.trim()) {
+    params.set("q", q.trim());
+  }
+  const res = await fetch(`/api/failed-messages?${params.toString()}`, {
+    cache: "no-store",
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || "Could not load failed messages.");
+  }
+  return json as FailedMessagesResponse;
+}
+
 export function prefetchDashboardRouteData(
   queryClient: QueryClient,
   href: string
@@ -260,6 +298,13 @@ export function prefetchDashboardRouteData(
       void queryClient.prefetchQuery({
         queryKey: dashboardKeys.analytics("30d", "ALL"),
         queryFn: () => fetchAnalyticsData("30d", "ALL"),
+        staleTime: DASHBOARD_STALE_TIME_MS,
+      });
+      return;
+    case "/dashboard/failed-messages":
+      void queryClient.prefetchQuery({
+        queryKey: dashboardKeys.failedMessages("30d", "ALL", "ALL", ""),
+        queryFn: () => fetchFailedMessagesData("30d", "ALL", "ALL", ""),
         staleTime: DASHBOARD_STALE_TIME_MS,
       });
       return;

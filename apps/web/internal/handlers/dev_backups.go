@@ -24,7 +24,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -204,9 +203,7 @@ func loadQueueTelemetryPG(ctx context.Context, a *runtime.App) map[string]any {
 
 func HandleDevBackupsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "DEV role required for infrastructure & backup controls."})
+	if _, ok := requireRole(a, w, r, "DEV role required for infrastructure & backup controls.", "DEV"); !ok {
 		return
 	}
 
@@ -571,9 +568,8 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 
 func HandleDevBackupsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "DEV role required."})
+	user, ok := requireRole(a, w, r, "DEV role required.", "DEV")
+	if !ok {
 		return
 	}
 
@@ -622,21 +618,30 @@ func HandleDevBackupsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 
 	if a != nil && a.Pool != nil {
 		_, err := a.Pool.Exec(ctx, `
-			UPDATE billing_ops.backup_settings
-			SET enabled = $1,
-			    midnight_hour_ist = $2,
-			    midnight_minute_ist = $3,
-			    google_drive_folder_id = $4,
-			    google_service_account_email = $5,
-			    google_private_key = CASE WHEN $6 != '' THEN $6 ELSE google_private_key END,
-			    google_oauth_refresh_token = CASE WHEN $7 != '' THEN $7 ELSE google_oauth_refresh_token END,
-			    google_client_id = $8,
-			    google_client_secret = CASE WHEN $9 != '' THEN $9 ELSE google_client_secret END,
-			    retention_days = $10,
-			    include_main_website_db = $11,
-			    updated_by = $12,
-			    updated_at = $13
-			WHERE id = 'default'
+			INSERT INTO billing_ops.backup_settings (
+				id, enabled, midnight_hour_ist, midnight_minute_ist, timezone,
+				google_drive_folder_id, google_service_account_email, google_private_key,
+				google_oauth_refresh_token, google_client_id, google_client_secret,
+				retention_days, include_main_website_db, updated_by, updated_at
+			) VALUES (
+				'default', $1, $2, $3, 'Asia/Kolkata',
+				$4, $5, $6, $7, $8, $9,
+				$10, $11, $12, $13
+			)
+			ON CONFLICT (id) DO UPDATE SET
+				enabled = excluded.enabled,
+				midnight_hour_ist = excluded.midnight_hour_ist,
+				midnight_minute_ist = excluded.midnight_minute_ist,
+				google_drive_folder_id = excluded.google_drive_folder_id,
+				google_service_account_email = excluded.google_service_account_email,
+				google_private_key = CASE WHEN excluded.google_private_key != '' THEN excluded.google_private_key ELSE billing_ops.backup_settings.google_private_key END,
+				google_oauth_refresh_token = CASE WHEN excluded.google_oauth_refresh_token != '' THEN excluded.google_oauth_refresh_token ELSE billing_ops.backup_settings.google_oauth_refresh_token END,
+				google_client_id = excluded.google_client_id,
+				google_client_secret = CASE WHEN excluded.google_client_secret != '' THEN excluded.google_client_secret ELSE billing_ops.backup_settings.google_client_secret END,
+				retention_days = excluded.retention_days,
+				include_main_website_db = excluded.include_main_website_db,
+				updated_by = excluded.updated_by,
+				updated_at = excluded.updated_at
 		`, enVal, hourIst, minIst, folderID, svcEmail, privKey, refTok, clientID, clientSec, retDays, incMainVal, user.Name, nowISO)
 		if err != nil {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save backup configuration."})

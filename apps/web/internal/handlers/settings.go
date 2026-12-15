@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -184,12 +183,7 @@ func validateVoiceSttInput(prev storedVoiceSttRow, clearOpenAi, clearGroq bool, 
 }
 
 func HandleSettingsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "settings:organization", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Forbidden. Only managers and admins can open Settings.",
-		})
+	if _, ok := requirePermission(a, w, r, "settings:organization"); !ok {
 		return
 	}
 
@@ -205,12 +199,8 @@ func HandleSettingsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 }
 
 func HandleSettingsSave(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "settings:organization", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Forbidden. Only managers and admins can update Settings.",
-		})
+	user, ok := requirePermission(a, w, r, "settings:organization")
+	if !ok {
 		return
 	}
 

@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -51,9 +50,8 @@ func isQuickReplyManagerRole(role string) bool {
 }
 
 func HandleQuickRepliesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -87,9 +85,8 @@ func HandleQuickRepliesGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 }
 
 func HandleQuickRepliesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:reply")
+	if !ok {
 		return
 	}
 
@@ -184,17 +181,18 @@ func HandleQuickRepliesPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	}
 
 	ownerID := user.ID
+	ownerName := user.Name
 	createdAt := nowISO
 	var usageCount int64
 
 	if reqID != "" {
-		var exStaff, exCreated string
+		var exStaff, exStaffName, exCreated string
 		var exUsage int64
 		err := a.Pool.QueryRow(r.Context(), `
-			SELECT staff_id, COALESCE(created_at, ''), COALESCE(usage_count, 0)
+			SELECT staff_id, COALESCE(staff_name, ''), COALESCE(created_at, ''), COALESCE(usage_count, 0)
 			FROM conversations.staff_quick_replies
 			WHERE id = $1 LIMIT 1
-		`, reqID).Scan(&exStaff, &exCreated, &exUsage)
+		`, reqID).Scan(&exStaff, &exStaffName, &exCreated, &exUsage)
 		if err == nil {
 			if exStaff != user.ID && !isQuickReplyManagerRole(user.Role) {
 				runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
@@ -205,6 +203,9 @@ func HandleQuickRepliesPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			}
 			if exStaff != "" {
 				ownerID = exStaff
+			}
+			if strings.TrimSpace(exStaffName) != "" {
+				ownerName = exStaffName
 			}
 			if exCreated != "" {
 				createdAt = exCreated
@@ -228,7 +229,7 @@ func HandleQuickRepliesPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 			body = EXCLUDED.body,
 			is_shared = EXCLUDED.is_shared,
 			updated_at = EXCLUDED.updated_at
-	`, id, ownerID, user.Name, cmd, title, replyBody, sharedInt, usageCount, createdAt, nowISO)
+	`, id, ownerID, ownerName, cmd, title, replyBody, sharedInt, usageCount, createdAt, nowISO)
 	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save quick reply."})
 		return
@@ -239,12 +240,12 @@ func HandleQuickRepliesPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		"quickReply": QuickReplyDTO{
 			ID:         id,
 			StaffID:    ownerID,
-			StaffName:  user.Name,
+			StaffName:  ownerName,
 			Cmd:        cmd,
 			Title:      title,
 			Body:       replyBody,
 			IsShared:   body.IsShared,
-			IsMine:     true,
+			IsMine:     ownerID == user.ID,
 			UsageCount: usageCount,
 			UpdatedAt:  nowISO,
 		},

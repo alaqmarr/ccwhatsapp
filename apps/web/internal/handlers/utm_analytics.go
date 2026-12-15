@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -152,12 +151,7 @@ func formatUtmEventsCsvGo(events []utmEventNormalized) string {
 }
 
 func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "analytics:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Forbidden: Active account required.",
-		})
+	if _, ok := requirePermission(a, w, r, "analytics:view"); !ok {
 		return
 	}
 
@@ -352,13 +346,13 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		if bFilter != "ALL" && row.Brand != bFilter {
 			return false
 		}
-		if fSource != "" && derefOr(row.UtmSource, "(direct)") != fSource {
+		if fSource != "" && strings.ToLower(derefOr(row.UtmSource, "(direct)")) != fSource {
 			return false
 		}
-		if fMedium != "" && derefOr(row.UtmMedium, "(none)") != fMedium {
+		if fMedium != "" && strings.ToLower(derefOr(row.UtmMedium, "(none)")) != fMedium {
 			return false
 		}
-		if fCampaign != "" && derefOr(row.UtmCampaign, "(untagged)") != fCampaign {
+		if fCampaign != "" && strings.ToLower(derefOr(row.UtmCampaign, "(untagged)")) != fCampaign {
 			return false
 		}
 		if fChannel != "" && row.ChannelGroup != fChannel {

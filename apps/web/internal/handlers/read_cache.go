@@ -397,6 +397,7 @@ func invalidateDashboardCachePG(a *runtime.App) {
 	p := poolCacheKeyPrefix(a)
 	dashboardTeamCache.InvalidatePrefix(p)
 	jsonRespCache.InvalidatePrefix("dashboard:" + p)
+	invalidateBadgesCachePG(a)
 }
 
 func invalidateAnalyticsCachePG(a *runtime.App) {
@@ -414,11 +415,13 @@ func invalidateEnquiriesCachePG(a *runtime.App) {
 	jsonRespCache.InvalidatePrefix("enquiries:" + p)
 	jsonRespCache.InvalidatePrefix("dashboard:" + p)
 	invalidateConversationDrawerCachePG(a)
+	invalidateBadgesCachePG(a)
 }
 
 func invalidateJustdialCachePG(a *runtime.App) {
 	p := poolCacheKeyPrefix(a)
 	jsonRespCache.InvalidatePrefix("justdial:" + p)
+	invalidateBadgesCachePG(a)
 }
 
 func invalidateOperationalReadCachesPG(a *runtime.App) {
@@ -434,6 +437,7 @@ func init() {
 		case "message:new", "note:new", "conversation:updated", "conversation:assigned", "conversation:escalated", "chat:escalated", "conversation:resolved", "message:status", "task:updated", "callback:new", "call_queue:updated":
 			invalidateDashboardCachePG(a)
 			invalidateConversationDrawerCachePG(a)
+			invalidateBadgesCachePG(a)
 		case "order:updated", "quotation:updated":
 			invalidateOrdersCachePG(a)
 			invalidateAnalyticsCachePG(a)
@@ -441,8 +445,10 @@ func init() {
 			invalidateConversationDrawerCachePG(a)
 		case "enquiry:updated":
 			invalidateEnquiriesCachePG(a)
+			invalidateBadgesCachePG(a)
 		case "justdial:updated":
 			invalidateJustdialCachePG(a)
+			invalidateBadgesCachePG(a)
 		case "broadcast:progress", "template:updated":
 			invalidateMarketingCachePG(a)
 		case "staff:approval_changed", "staff:availability_changed":

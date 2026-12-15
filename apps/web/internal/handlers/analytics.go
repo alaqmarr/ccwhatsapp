@@ -93,12 +93,8 @@ func formatContactSourceLabelGo(src string) string {
 }
 
 func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "analytics:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Analytics access required.",
-		})
+	user, ok := requirePermission(a, w, r, "analytics:view")
+	if !ok {
 		return
 	}
 

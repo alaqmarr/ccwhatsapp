@@ -82,6 +82,8 @@ export interface UseInboxMessagingActionsParams {
   scheduleThreadsRefresh: (delayMs?: number) => void;
   showToast: (msg: string) => void;
   moveDraftToNote: (text: string) => void;
+  effectiveWindowExpiresAt?: string | null;
+  effectiveNowMs?: number;
 }
 
 export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
@@ -172,9 +174,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     try {
       const currentConvId = p.selectedId;
       const activeReplyRef = p.replyingTo;
+      const resolvedExpiry = p.effectiveWindowExpiresAt ?? activeConv?.windowExpiresAt;
+      const resolvedNow = p.effectiveNowMs ?? Date.now();
       const windowOpenNow = Boolean(
-        activeConv?.windowExpiresAt &&
-          new Date(String(activeConv.windowExpiresAt)).getTime() > Date.now()
+        resolvedExpiry && new Date(String(resolvedExpiry)).getTime() > resolvedNow
       );
 
       if (effectiveMode !== "NOTE") {
@@ -416,14 +419,10 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       return await executeComposerSend({ modeOverride: "NOTE" });
     }
 
-    if (requestedMode === "TEMPLATE") {
-      p.setTemplateDialogOpen(true);
-      return true;
-    }
-
+    const resolvedExpiry = p.effectiveWindowExpiresAt ?? activeConv?.windowExpiresAt;
+    const resolvedNow = p.effectiveNowMs ?? Date.now();
     const windowOpen = Boolean(
-      activeConv?.windowExpiresAt &&
-        new Date(String(activeConv.windowExpiresAt)).getTime() > Date.now()
+      resolvedExpiry && new Date(String(resolvedExpiry)).getTime() > resolvedNow
     );
     if (!windowOpen) {
       p.setComposerMode("TEMPLATE");
@@ -432,6 +431,15 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
         "24-hour window is closed. Choose a template, or type @ for a private note."
       );
       return true;
+    }
+
+    if (modeOverride === "TEMPLATE") {
+      p.setTemplateDialogOpen(true);
+      return true;
+    }
+
+    if (requestedMode === "TEMPLATE") {
+      p.setComposerMode("REPLY");
     }
 
     if (

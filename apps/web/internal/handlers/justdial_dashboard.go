@@ -80,12 +80,8 @@ func getJustdialLeadByIDPG(ctx context.Context, a *runtime.App, id string) (*jus
 }
 
 func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -120,7 +116,7 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 		cacheKey = "justdial:" + poolCacheKeyPrefix(a) + devFlag + ":" + user.Role
 	}
 
-	ok := getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
+	okCache := getOrComputeJSONCache(ctx, w, cacheKey, 5*time.Second, func(ctx context.Context) (any, error) {
 		where := make([]string, 0, 3)
 		args := make([]any, 0, 4)
 		addArg := func(v any) string {
@@ -219,18 +215,14 @@ func HandleJustdialDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.R
 			},
 		}, nil
 	})
-	if !ok {
+	if !okCache {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list Justdial leads"})
 	}
 }
 
 func HandleJustdialDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {

@@ -15,7 +15,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -90,6 +89,7 @@ func listActiveNonClientStaffWithAvailabilityPG(ctx context.Context, a *runtime.
 	if a == nil || a.Pool == nil {
 		return []callQueueStaffListItemDTO{}
 	}
+	ensureUserAvailabilityColumnsPG(ctx, a.Pool)
 	rows, err := a.Pool.Query(ctx, `
 		SELECT id, name, email, role, COALESCE(department, 'Sales & Support'),
 		       COALESCE(assignments_enabled, 1),
@@ -530,9 +530,8 @@ func createStaffNotificationPG(ctx context.Context, a *runtime.App, staffID, nTy
 }
 
 func HandleCallQueueGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "call_queue:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "call_queue:view")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -589,9 +588,8 @@ var (
 )
 
 func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "call_queue:manage", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "call_queue:manage")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {

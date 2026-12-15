@@ -168,6 +168,7 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       return {
         selectedId: id,
         mobilePane: "CHAT",
+        composerMode: "REPLY",
         replyingToByConvId: nextReplyingMap,
         stagedAttachmentsByConvId: nextStagedMap,
         replyingTo: restoredReply,

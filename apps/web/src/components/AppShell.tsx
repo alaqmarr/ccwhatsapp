@@ -130,13 +130,15 @@ export function AppShell({
             const nextCalls = Number(d.pendingCalls || 0);
             const nextEnq = Number(d.newEnquiries || 0);
             const nextJd = Number(d.newJustdialLeads || 0);
+            const nextFailed = Number(d.failedMessages || 0);
             setLiveBadges((prev) => {
               if (
                 prev.unreadChats === nextUnread &&
                 prev.dueTasks === nextDue &&
                 prev.pendingCalls === nextCalls &&
                 prev.newEnquiries === nextEnq &&
-                prev.newJustdialLeads === nextJd
+                prev.newJustdialLeads === nextJd &&
+                prev.failedMessages === nextFailed
               ) {
                 return prev;
               }
@@ -146,6 +148,7 @@ export function AppShell({
                 pendingCalls: nextCalls,
                 newEnquiries: nextEnq,
                 newJustdialLeads: nextJd,
+                failedMessages: nextFailed,
               };
             });
           }
@@ -162,6 +165,7 @@ export function AppShell({
     loadBadges();
     const events = [
       "message:new",
+      "message:status",
       "conversation:updated",
       "conversation:assigned",
       "conversation:resolved",

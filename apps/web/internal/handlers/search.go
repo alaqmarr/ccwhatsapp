@@ -20,9 +20,7 @@ type GlobalSearchHit struct {
 }
 
 func HandleSearchGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	if _, ok := requireActiveInternalUser(a, w, r); !ok {
 		return
 	}
 

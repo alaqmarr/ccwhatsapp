@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -25,11 +26,15 @@ import (
 )
 
 type stubSessionStore struct {
-	users map[string]*auth.AuthenticatedUser
-	full  map[string]*auth.FullUser
+	users     map[string]*auth.AuthenticatedUser
+	full      map[string]*auth.FullUser
+	lookupErr error
 }
 
 func (s *stubSessionStore) GetSessionUserByToken(_ context.Context, token string) (*auth.AuthenticatedUser, error) {
+	if s.lookupErr != nil {
+		return nil, s.lookupErr
+	}
 	return s.users[token], nil
 }
 
@@ -596,8 +601,8 @@ func TestQuotationsAndTrackingValidationGuards(t *testing.T) {
 	// Tracking DELETE requires active auth & id
 	tGetUnauth := httptest.NewRecorder()
 	HandleTrackingGET(app, tGetUnauth, httptest.NewRequest(http.MethodGet, "/api/tracking", nil))
-	if tGetUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth tracking GET, got %d", tGetUnauth.Code)
+	if tGetUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth tracking GET, got %d", tGetUnauth.Code)
 	}
 	tDelBad := httptest.NewRecorder()
 	HandleTrackingDELETE(app, tDelBad, withCookie(httptest.NewRequest(http.MethodDelete, "/api/tracking", nil), "staff-tok"))
@@ -636,13 +641,13 @@ func TestAutomationsTriggerAndCompanyDocsGuards(t *testing.T) {
 	// Unauthenticated blocked on /api/company-documents GET/POST/DELETE
 	cGetRec := httptest.NewRecorder()
 	HandleCompanyDocumentsGET(app, cGetRec, httptest.NewRequest(http.MethodGet, "/api/company-documents", nil))
-	if cGetRec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/company-documents, got %d", cGetRec.Code)
+	if cGetRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/company-documents, got %d", cGetRec.Code)
 	}
 	cDelRec := httptest.NewRecorder()
 	HandleCompanyDocumentsDELETE(app, cDelRec, httptest.NewRequest(http.MethodDelete, "/api/company-documents?id=1", nil))
-	if cDelRec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth DELETE /api/company-documents, got %d", cDelRec.Code)
+	if cDelRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth DELETE /api/company-documents, got %d", cDelRec.Code)
 	}
 	if slug := makeDocSlug("ISO 9001:2015 Certificate!", "fallback"); slug != "iso-9001-2015-certificate" {
 		t.Fatalf("unexpected doc slug: %q", slug)
@@ -663,11 +668,11 @@ func TestMediaUploadGuardsAndMagicBytes(t *testing.T) {
 	app := newStubApp(t)
 	app.Cfg.UploadsDir = t.TempDir()
 
-	// Unauthenticated -> 403
+	// Unauthenticated -> 401
 	unauthRec := httptest.NewRecorder()
 	HandleMediaUploadPOST(app, unauthRec, httptest.NewRequest(http.MethodPost, "/api/media/upload", nil))
-	if unauthRec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth /api/media/upload, got %d", unauthRec.Code)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth /api/media/upload, got %d", unauthRec.Code)
 	}
 
 	// Missing file part -> 400
@@ -814,20 +819,20 @@ func TestStage5AuthGuards(t *testing.T) {
 
 	jdUnauth := httptest.NewRecorder()
 	HandleJustdialDashboardGET(app, jdUnauth, httptest.NewRequest(http.MethodGet, "/api/justdial", nil))
-	if jdUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/justdial, got %d", jdUnauth.Code)
+	if jdUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/justdial, got %d", jdUnauth.Code)
 	}
 
 	impUnauth := httptest.NewRecorder()
 	HandleChatsImportPOST(app, impUnauth, httptest.NewRequest(http.MethodPost, "/api/chats/import", nil))
-	if impUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth POST /api/chats/import, got %d", impUnauth.Code)
+	if impUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth POST /api/chats/import, got %d", impUnauth.Code)
 	}
 
 	cntUnauth := httptest.NewRecorder()
 	HandleContactsGET(app, cntUnauth, httptest.NewRequest(http.MethodGet, "/api/contacts", nil))
-	if cntUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/contacts, got %d", cntUnauth.Code)
+	if cntUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/contacts, got %d", cntUnauth.Code)
 	}
 
 	ordUnauth := httptest.NewRecorder()
@@ -923,18 +928,18 @@ func TestStage6OtpCostsAnalyticsAndCsvHelpers(t *testing.T) {
 	}
 	teamsUnauth := httptest.NewRecorder()
 	HandleTeamsGET(app, teamsUnauth, httptest.NewRequest(http.MethodGet, "/api/teams", nil))
-	if teamsUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/teams, got %d", teamsUnauth.Code)
+	if teamsUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/teams, got %d", teamsUnauth.Code)
 	}
 	cqUnauth := httptest.NewRecorder()
 	HandleCallQueueGET(app, cqUnauth, httptest.NewRequest(http.MethodGet, "/api/call-queue", nil))
-	if cqUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/call-queue, got %d", cqUnauth.Code)
+	if cqUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/call-queue, got %d", cqUnauth.Code)
 	}
 	dashUnauth := httptest.NewRecorder()
 	HandleDashboardGET(app, dashUnauth, httptest.NewRequest(http.MethodGet, "/api/dashboard", nil))
-	if dashUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/dashboard, got %d", dashUnauth.Code)
+	if dashUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/dashboard, got %d", dashUnauth.Code)
 	}
 	anaDevForbidden := httptest.NewRecorder()
 	HandleAnalyticsGET(app, anaDevForbidden, withCookie(httptest.NewRequest(http.MethodGet, "/api/analytics?scope=dev", nil), "staff-tok"))
@@ -943,8 +948,8 @@ func TestStage6OtpCostsAnalyticsAndCsvHelpers(t *testing.T) {
 	}
 	utmUnauth := httptest.NewRecorder()
 	HandleUtmAnalyticsGET(app, utmUnauth, httptest.NewRequest(http.MethodGet, "/api/utm-analytics", nil))
-	if utmUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth GET /api/utm-analytics, got %d", utmUnauth.Code)
+	if utmUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/utm-analytics, got %d", utmUnauth.Code)
 	}
 }
 
@@ -1038,11 +1043,11 @@ func TestStage7TemplateValidationClaudeAndPricingHelpers(t *testing.T) {
 
 	csRec := httptest.NewRecorder()
 	HandleCacheSyncGET(app, csRec, httptest.NewRequest(http.MethodGet, "/api/cache/sync", nil))
-	checkStatus("unauth /api/cache/sync", csRec.Code, http.StatusForbidden)
+	checkStatus("unauth /api/cache/sync", csRec.Code, http.StatusUnauthorized)
 
 	mlRec := httptest.NewRecorder()
 	HandleMediaLibraryGET(app, mlRec, httptest.NewRequest(http.MethodGet, "/api/media/library", nil))
-	checkStatus("unauth /api/media/library", mlRec.Code, http.StatusForbidden)
+	checkStatus("unauth /api/media/library", mlRec.Code, http.StatusUnauthorized)
 
 	dbRec := httptest.NewRecorder()
 	HandleDevBackupsGET(app, dbRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/dev/backups", nil), "staff-tok"))
@@ -1058,15 +1063,15 @@ func TestStage7TemplateValidationClaudeAndPricingHelpers(t *testing.T) {
 
 	odRec := httptest.NewRecorder()
 	HandleOrdersDashboardGET(app, odRec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
-	checkStatus("unauth /api/orders", odRec.Code, http.StatusForbidden)
+	checkStatus("unauth /api/orders", odRec.Code, http.StatusUnauthorized)
 
 	tpRec := httptest.NewRecorder()
 	HandleTemplatesGET(app, tpRec, httptest.NewRequest(http.MethodGet, "/api/templates", nil))
-	checkStatus("unauth /api/templates", tpRec.Code, http.StatusForbidden)
+	checkStatus("unauth /api/templates", tpRec.Code, http.StatusUnauthorized)
 
 	mkRec := httptest.NewRecorder()
 	HandleMarketingGET(app, mkRec, httptest.NewRequest(http.MethodGet, "/api/marketing", nil))
-	checkStatus("unauth /api/marketing", mkRec.Code, http.StatusForbidden)
+	checkStatus("unauth /api/marketing", mkRec.Code, http.StatusUnauthorized)
 }
 
 func TestStage8ATasksEnquiriesIssuesHelpers(t *testing.T) {
@@ -1106,11 +1111,11 @@ func TestStage8ATasksEnquiriesIssuesHelpers(t *testing.T) {
 
 	tskRec := httptest.NewRecorder()
 	HandleTasksGET(app, tskRec, httptest.NewRequest(http.MethodGet, "/api/tasks", nil))
-	checkCode("unauth /api/tasks", tskRec.Code, http.StatusForbidden)
+	checkCode("unauth /api/tasks", tskRec.Code, http.StatusUnauthorized)
 
 	aitRec := httptest.NewRecorder()
 	HandleAiTrainingGET(app, aitRec, httptest.NewRequest(http.MethodGet, "/api/ai-training", nil))
-	checkCode("unauth /api/ai-training", aitRec.Code, http.StatusForbidden)
+	checkCode("unauth /api/ai-training", aitRec.Code, http.StatusUnauthorized)
 
 	enqRec := httptest.NewRecorder()
 	HandleEnquiriesGET(app, enqRec, httptest.NewRequest(http.MethodGet, "/api/enquiries", nil))
@@ -1201,13 +1206,13 @@ func TestStage8BConversationsHelpers(t *testing.T) {
 	app := newStubApp(t)
 	convUnauth := httptest.NewRecorder()
 	HandleConversationsGET(app, convUnauth, httptest.NewRequest(http.MethodGet, "/api/conversations", nil))
-	if convUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth /api/conversations, got %d", convUnauth.Code)
+	if convUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth /api/conversations, got %d", convUnauth.Code)
 	}
 	detUnauth := httptest.NewRecorder()
 	HandleConversationDetailGET(app, detUnauth, httptest.NewRequest(http.MethodGet, "/api/conversations/c1", nil), "c1")
-	if detUnauth.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 unauth /api/conversations/[id], got %d", detUnauth.Code)
+	if detUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth /api/conversations/[id], got %d", detUnauth.Code)
 	}
 
 	if got := extractAcrioStaffNoteQuestion("@ACRIO please share CCP054 link and details"); got != "please share CCP054 link and details" {
@@ -1545,5 +1550,85 @@ func TestSWRCacheAndConversationInvalidation(t *testing.T) {
 	invalidateBadgesCachePG(app)
 	if _, ok := globalBadgeCountsCache.Get(prefix + "global-badges"); ok {
 		t.Fatal("expected invalidateBadgesCachePG to clear globalBadgeCountsCache")
+	}
+}
+
+func TestSessionGuardMediaMimeAndFailedMessagesHelpers(t *testing.T) {
+	// 1. anyToStr dereferences string pointers safely
+	var nilPtr *string
+	if got := anyToStr(nilPtr); got != "" {
+		t.Fatalf("expected empty string for nil *string, got %q", got)
+	}
+	val := "smtp_verified"
+	if got := anyToStr(&val); got != "smtp_verified" {
+		t.Fatalf("expected dereferenced string pointer, got %q", got)
+	}
+
+	// 2. normalizeWhatsAppMimeGo strips codec suffix and standardizes MIME types
+	if got := normalizeWhatsAppMimeGo("audio/ogg; codecs=opus", "voice.ogg"); got != "audio/ogg" {
+		t.Fatalf("expected audio/ogg, got %q", got)
+	}
+	if got := normalizeWhatsAppMimeGo("audio/mp3", "voice.mp3"); got != "audio/mpeg" {
+		t.Fatalf("expected audio/mpeg for mp3, got %q", got)
+	}
+
+	// 3. classifyFailedReasonCategory classifies 131047/131049/131053/template errors
+	if got := classifyFailedReasonCategory("131047", "Re-engagement message", false, false); got != "WINDOW_CLOSED" {
+		t.Fatalf("expected WINDOW_CLOSED, got %q", got)
+	}
+	if got := classifyFailedReasonCategory("131053", "Media upload error", false, true); got != "MEDIA_ERROR" {
+		t.Fatalf("expected MEDIA_ERROR, got %q", got)
+	}
+	if got := classifyFailedReasonCategory("131049", "Healthy ecosystem limit", true, false); got != "MARKETING_LIMIT" {
+		t.Fatalf("expected MARKETING_LIMIT, got %q", got)
+	}
+	if got := classifyFailedReasonCategory("132001", "Template not found", true, false); got != "TEMPLATE_ERROR" {
+		t.Fatalf("expected TEMPLATE_ERROR, got %q", got)
+	}
+
+	// 4. requireAuthUser / requirePermission returns 401 authRequired on missing session, 403 on pending user, 503 on DB lookup error
+	app := newStubApp(t)
+	unauthRec := httptest.NewRecorder()
+	if _, ok := requirePermission(app, unauthRec, httptest.NewRequest(http.MethodGet, "/api/failed-messages", nil), "inbox:view"); ok {
+		t.Fatal("expected requirePermission to fail without session")
+	}
+	if unauthRec.Code != http.StatusUnauthorized || !strings.Contains(unauthRec.Body.String(), `"authRequired":true`) {
+		t.Fatalf("expected 401 with authRequired:true, got %d %s", unauthRec.Code, unauthRec.Body.String())
+	}
+
+	pendRec := httptest.NewRecorder()
+	if _, ok := requirePermission(app, pendRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/failed-messages", nil), "pending-tok"), "inbox:view"); ok {
+		t.Fatal("expected requirePermission to fail for pending user")
+	}
+	if pendRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for pending user, got %d", pendRec.Code)
+	}
+
+	app.Sessions.(*stubSessionStore).lookupErr = errors.New("temporary postgres timeout")
+	errRec := httptest.NewRecorder()
+	if _, ok := requireAuthUser(app, errRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/failed-messages", nil), "staff-tok")); ok {
+		t.Fatal("expected requireAuthUser to fail on transient session store error")
+	}
+	if errRec.Code != http.StatusServiceUnavailable || !strings.Contains(errRec.Body.String(), `"temporaryError":true`) {
+		t.Fatalf("expected 503 temporaryError on store failure, got %d %s", errRec.Code, errRec.Body.String())
+	}
+	app.Sessions.(*stubSessionStore).lookupErr = nil
+
+	// 5. Failed Messages handlers enforce 401 unauthenticated and 503 when pool is nil
+	fmUnauth := httptest.NewRecorder()
+	HandleFailedMessagesGET(app, fmUnauth, httptest.NewRequest(http.MethodGet, "/api/failed-messages", nil))
+	if fmUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth GET /api/failed-messages, got %d", fmUnauth.Code)
+	}
+	fmPostUnauth := httptest.NewRecorder()
+	HandleFailedMessagesPOST(app, fmPostUnauth, httptest.NewRequest(http.MethodPost, "/api/failed-messages", bytes.NewBufferString(`{"action":"bulk_retry","messageIds":["m1"]}`)))
+	if fmPostUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth POST /api/failed-messages, got %d", fmPostUnauth.Code)
+	}
+
+	fmStaffNoPool := httptest.NewRecorder()
+	HandleFailedMessagesGET(app, fmStaffNoPool, withCookie(httptest.NewRequest(http.MethodGet, "/api/failed-messages", nil), "staff-tok"))
+	if fmStaffNoPool.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 with nil pool, got %d", fmStaffNoPool.Code)
 	}
 }

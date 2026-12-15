@@ -8,7 +8,13 @@ import {
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "analytics:view", user.status)) {
+  if (!user) {
+    return NextResponse.json(
+      { ok: false, authRequired: true, error: "Please sign in to continue." },
+      { status: 401 }
+    );
+  }
+  if (!hasPermission(user.role, "analytics:view", user.status)) {
     return NextResponse.json(
       { ok: false, error: "Forbidden: Active account required." },
       { status: 403 }

@@ -161,6 +161,13 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 			}
 			payload["type"] = mediaField
 			payload[mediaField] = mediaObj
+		case mt != "":
+			return sendWhatsAppCloudMessageResult{
+				Ok:             false,
+				Mode:           "LIVE_META_CLOUD",
+				DeliveryStatus: "FAILED",
+				Error:          "Media attachment could not be uploaded to WhatsApp.",
+			}
 		case in.CTAButton != nil && strings.TrimSpace(in.CTAButton.URL) != "":
 			ctaLabel := firstNonEmptyStr(strings.TrimSpace(in.CTAButton.DisplayText), "Track Order")
 			if len(ctaLabel) > 20 {
@@ -242,6 +249,7 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			metaCode := 0
 			metaMsg := fmt.Sprintf("Meta HTTP %d", resp.StatusCode)
+			metaDetail := ""
 			if errObj, ok := parsed["error"].(map[string]any); ok {
 				if c, ok := errObj["code"].(float64); ok {
 					metaCode = int(c)
@@ -249,6 +257,17 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 				if m, ok := errObj["message"].(string); ok && strings.TrimSpace(m) != "" {
 					metaMsg = strings.TrimSpace(m)
 				}
+				if um, ok := errObj["error_user_msg"].(string); ok && strings.TrimSpace(um) != "" {
+					metaDetail = strings.TrimSpace(um)
+				} else if ed, ok := errObj["error_data"].(map[string]any); ok {
+					if d, ok := ed["details"].(string); ok && strings.TrimSpace(d) != "" {
+						metaDetail = strings.TrimSpace(d)
+					}
+				}
+			}
+			combinedMetaErr := metaMsg
+			if metaDetail != "" && !strings.Contains(metaMsg, metaDetail) {
+				combinedMetaErr = metaMsg + " (" + metaDetail + ")"
 			}
 
 			// Automatic 131053 media format guardrail: resend once as a standard WhatsApp document
@@ -319,7 +338,7 @@ func sendWhatsAppCloudMessagePG(ctx context.Context, a *runtime.App, in sendWhat
 				Ok:             false,
 				Mode:           "LIVE_META_CLOUD",
 				DeliveryStatus: "FAILED",
-				Error:          metaMsg,
+				Error:          combinedMetaErr,
 				MetaErrorCode:  metaCode,
 			}
 		}

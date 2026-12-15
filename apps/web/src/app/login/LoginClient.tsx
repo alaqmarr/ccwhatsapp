@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { AuthPortalShell } from "@/components/auth/AuthPortalShell";
 
 export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -29,13 +27,15 @@ export function LoginClient({ nextPath = "" }: { nextPath?: string }) {
         return;
       }
       if (data.user?.status === "PENDING_EMAIL_OTP") {
-        router.replace("/register");
+        window.location.assign("/register");
       } else if (data.user?.status !== "ACTIVE") {
-        router.replace("/onboarding");
+        window.location.assign("/onboarding");
       } else if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
-        router.replace(nextPath);
+        window.location.assign(nextPath);
       } else {
-        router.replace("/dashboard");
+        window.location.assign(
+          data.user?.role === "CLIENT" ? "/dashboard/pricing" : "/dashboard"
+        );
       }
     } catch {
       setError("Could not reach the server. Please try again.");

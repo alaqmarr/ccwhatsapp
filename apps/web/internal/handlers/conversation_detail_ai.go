@@ -826,7 +826,9 @@ func resolveMessageMediaBytesGo(ctx context.Context, a *runtime.App, meta map[st
 								_ = dlResp.Body.Close()
 								if err == nil && len(bin) > 0 {
 									mm := firstNonEmptyStr(info.MimeType, mimeType)
-									persistMediaAsync(a.Cfg.UploadsDir, safeID, fileName, mm, bin)
+									if a.Cfg != nil && a.Cfg.UploadsDir != "" {
+										persistMediaAsync(a.Cfg.UploadsDir, safeID, fileName, mm, bin)
+									}
 									return bin, fileName, mm, caption, true
 								}
 							}

@@ -3,8 +3,12 @@ package handlers
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"net/http"
 	"strings"
 	"time"
+
+	"ccwhatsapp-web/internal/auth"
+	"ccwhatsapp-web/internal/runtime"
 )
 
 var istLocation = time.FixedZone("Asia/Kolkata", 5*3600+30*60)
@@ -80,4 +84,105 @@ func anyToStrSlice(v any) []string {
 		}
 	}
 	return out
+}
+
+func requireAuthUserWithOptions(a *runtime.App, w http.ResponseWriter, r *http.Request, allowQueryParam bool) (*auth.AuthenticatedUser, bool) {
+	if a == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":             false,
+			"temporaryError": true,
+			"error":          "Service temporarily busy. Please try again.",
+		})
+		return nil, false
+	}
+	user, dbErr, renewedToken := a.CurrentUserWithStatus(r.Context(), r, allowQueryParam)
+	if dbErr != nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":             false,
+			"temporaryError": true,
+			"error":          "Service temporarily busy. Please try again.",
+		})
+		return nil, false
+	}
+	if user == nil {
+		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
+			"ok":           false,
+			"authRequired": true,
+			"error":        "Please sign in to continue.",
+		})
+		return nil, false
+	}
+	if renewedToken != "" {
+		setSessionCookieForRequest(w, r, renewedToken)
+	}
+	return user, true
+}
+
+func requireAuthUser(a *runtime.App, w http.ResponseWriter, r *http.Request) (*auth.AuthenticatedUser, bool) {
+	return requireAuthUserWithOptions(a, w, r, false)
+}
+
+func requireActiveUser(a *runtime.App, w http.ResponseWriter, r *http.Request) (*auth.AuthenticatedUser, bool) {
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
+		return nil, false
+	}
+	if user.Status != "ACTIVE" {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Your account is not active.",
+		})
+		return nil, false
+	}
+	return user, true
+}
+
+func requireActiveInternalUser(a *runtime.App, w http.ResponseWriter, r *http.Request) (*auth.AuthenticatedUser, bool) {
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
+		return nil, false
+	}
+	if user.Role == "CLIENT" {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Forbidden",
+		})
+		return nil, false
+	}
+	return user, true
+}
+
+func requirePermission(a *runtime.App, w http.ResponseWriter, r *http.Request, perm string) (*auth.AuthenticatedUser, bool) {
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
+		return nil, false
+	}
+	if !auth.HasPermission(user.Role, perm, user.Status) {
+		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "Forbidden",
+		})
+		return nil, false
+	}
+	return user, true
+}
+
+func requireRole(a *runtime.App, w http.ResponseWriter, r *http.Request, errMsg string, roles ...string) (*auth.AuthenticatedUser, bool) {
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
+		return nil, false
+	}
+	for _, allowed := range roles {
+		if user.Role == allowed {
+			return user, true
+		}
+	}
+	if strings.TrimSpace(errMsg) == "" {
+		errMsg = "Forbidden"
+	}
+	runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
+		"ok":    false,
+		"error": errMsg,
+	})
+	return nil, false
 }

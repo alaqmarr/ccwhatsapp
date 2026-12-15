@@ -105,16 +105,20 @@ func loadDetailConvRowPG(ctx context.Context, a *runtime.App, id string) (detail
 
 func HandleConversationDetailPOST(a *runtime.App, w http.ResponseWriter, r *http.Request, id string) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:reply")
+	if !ok {
 		return
 	}
-	if a == nil || a.Pool == nil {
+	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Conversation not found."})
 		return
 	}
-	invalidateOperationalReadCachesPG(a)
+	defer func() {
+		invalidateConversationDetailCachePG(a, id)
+		invalidateOperationalReadCachesPG(a)
+		invalidateConversationDrawerCachePG(a)
+		invalidateBadgesCachePG(a)
+	}()
 
 	rawBytes, err := runtime.ReadLimitedBody(r, 4<<20)
 	if err != nil {
@@ -339,9 +343,13 @@ func resolveQuotedReplyPG(ctx context.Context, a *runtime.App, conversationID st
 			if len(snippet) > 280 {
 				snippet = snippet[:280]
 			}
+			var waIDStr any
+			if waID != nil && strings.TrimSpace(*waID) != "" {
+				waIDStr = strings.TrimSpace(*waID)
+			}
 			return map[string]any{
-				"messageId":  id,
-				"waMessageId": waID,
+				"messageId":   id,
+				"waMessageId": waIDStr,
 				"senderName": senderNm,
 				"senderType": senderTyp,
 				"direction":  dir,
@@ -392,6 +400,42 @@ func cleanDetailTemplateParamText(v any) string {
 	s := reDetailCRLFTab.ReplaceAllString(anyToStr(v), " ")
 	s = reDetailMultiSpaces.ReplaceAllString(s, " ")
 	return strings.TrimSpace(s)
+}
+
+func sanitizeTemplateComponentsGo(rawComps []map[string]any) []map[string]any {
+	if len(rawComps) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(rawComps))
+	for _, m := range rawComps {
+		if m == nil {
+			continue
+		}
+		if params, hasP := m["parameters"].([]any); hasP {
+			cleaned := make([]map[string]any, 0, len(params))
+			for _, p := range params {
+				if pm, ok := p.(map[string]any); ok {
+					cp := map[string]any{}
+					for k, v := range pm {
+						cp[k] = v
+					}
+					if strings.EqualFold(anyToStr(cp["type"]), "text") {
+						cp["text"] = cleanDetailTemplateParamText(cp["text"])
+					}
+					cleaned = append(cleaned, cp)
+				}
+			}
+			mc := map[string]any{}
+			for k, v := range m {
+				mc[k] = v
+			}
+			mc["parameters"] = cleaned
+			out = append(out, mc)
+		} else {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
@@ -776,7 +820,7 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	} else {
 		inMsg := sendWhatsAppCloudMessageInput{
 			ToPhone:        cRow.CustomerPhone,
-			BodyText:       text,
+			BodyText:       formatWhatsAppOutboundTextGo(text),
 			ReplyToWaMsgID: anyToStr(replyMeta["waMessageId"]),
 			ForceSandbox:   forceSandbox,
 		}
@@ -786,9 +830,7 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 			inMsg.MediaURL = attachment.URL
 			inMsg.FileName = attachment.FileName
 			inMsg.MimeType = attachment.MimeType
-			if rawText != "" {
-				inMsg.BodyText = rawText
-			}
+			inMsg.BodyText = formatWhatsAppOutboundTextGo(rawText)
 		}
 		if ctaButtonMeta != nil {
 			inMsg.CTAButton = &sendWhatsAppCTAButtonInput{
@@ -798,6 +840,10 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 			}
 		}
 		sendRes = sendWhatsAppCloudMessagePG(ctx, a, inMsg)
+	}
+
+	if sendRes.UsedDocumentFallback && attachment != nil {
+		attachment.MediaType = "DOCUMENT"
 	}
 
 	friendlyErrSum, friendlyErrSug := "", ""
@@ -1183,12 +1229,23 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	})
 }
 
-func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
-	msgID := strings.TrimSpace(anyToStr(ac.Body["messageId"]))
-	asDoc, _ := ac.Body["asDocument"].(bool)
-	if msgID == "" {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "messageId is required."})
-		return
+type retryOutboundResult struct {
+	HTTPStatus     int
+	Ok             bool
+	WindowClosed   bool
+	NotFound       bool
+	MessageID      string
+	ConversationID string
+	MessageType    string
+	WaMessageID    *string
+	DeliveryStatus string
+	ErrorCode      any
+	Error          string
+}
+
+func retryOutboundMessagePG(ctx context.Context, a *runtime.App, conv detailConvRow, msgID string, asDoc bool, forceSandbox bool) retryOutboundResult {
+	if a == nil || a.Pool == nil || conv.ID == "" || strings.TrimSpace(msgID) == "" {
+		return retryOutboundResult{HTTPStatus: http.StatusNotFound, NotFound: true, Error: "Outbound message not found."}
 	}
 
 	var (
@@ -1200,10 +1257,9 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		FROM conversations.messages
 		WHERE id = $1 AND conversation_id = $2
 		LIMIT 1
-	`, msgID, ac.ID).Scan(&rowID, &msgType, &msgBody, &tplName, &metaRaw, &dir)
+	`, msgID, conv.ID).Scan(&rowID, &msgType, &msgBody, &tplName, &metaRaw, &dir)
 	if err != nil || rowID == "" || dir != "OUTBOUND" {
-		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "Outbound message not found."})
-		return
+		return retryOutboundResult{HTTPStatus: http.StatusNotFound, NotFound: true, Error: "Outbound message not found."}
 	}
 
 	meta := map[string]any{}
@@ -1216,19 +1272,18 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		tplStr = strings.TrimSpace(*tplName)
 	}
 	isTemplate := msgType == "TEMPLATE" || tplStr != ""
-	if !isTemplate && !isWhatsAppServiceWindowOpenGo(ac.Conv.WindowExpiresAt, time.UnixMilli(ac.NowMs).UTC()) {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
-			"ok":           false,
-			"windowClosed": true,
-			"error":        "24-hour WhatsApp chat window is closed. Send an approved template instead.",
-		})
-		return
+	if !isTemplate && !isWhatsAppServiceWindowOpenGo(conv.WindowExpiresAt, time.Now().UTC()) {
+		return retryOutboundResult{
+			HTTPStatus:   http.StatusBadRequest,
+			WindowClosed: true,
+			Error:        "24-hour WhatsApp chat window is closed. Send an approved template instead.",
+		}
 	}
 
 	rawMedia, _ := meta["media"].(map[string]any)
 	mediaURL := firstNonEmptyStr(strings.TrimSpace(anyToStr(meta["mediaUrl"])), strings.TrimSpace(anyToStr(meta["imageUrl"])), strings.TrimSpace(anyToStr(rawMedia["downloadUrl"])))
 	origType := strings.ToUpper(strings.TrimSpace(firstNonEmptyStr(anyToStr(meta["mediaType"]), func() string {
-		if msgType != "TEXT" && msgType != "TEMPLATE" {
+		if msgType != "TEXT" && msgType != "TEMPLATE" && msgType != "CUSTOM_LINK" && msgType != "LOCATION" {
 			return msgType
 		}
 		return ""
@@ -1250,20 +1305,22 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		if retryLang == "" {
 			_ = a.Pool.QueryRow(ctx, `SELECT COALESCE(language, 'en') FROM marketing.templates WHERE name = $1 LIMIT 1`, tplStr).Scan(&retryLang)
 		}
-		var retryComps []map[string]any
+		var rawCompsSlice []map[string]any
 		if rawComps, ok := meta["templateComponents"].([]any); ok {
 			for _, item := range rawComps {
 				if cm, ok := item.(map[string]any); ok {
-					retryComps = append(retryComps, cm)
+					rawCompsSlice = append(rawCompsSlice, cm)
 				}
 			}
 		}
+		retryComps := sanitizeTemplateComponentsGo(rawCompsSlice)
 		tplRes := sendWhatsAppCloudTemplatePG(ctx, a, sendWhatsAppTemplateInput{
-			ToPhone:            ac.Conv.CustomerPhone,
+			ToPhone:            conv.CustomerPhone,
 			BodyText:           strings.TrimSpace(msgBody),
 			TemplateName:       tplStr,
 			LanguageCode:       firstNonEmptyStr(retryLang, "en"),
 			TemplateComponents: retryComps,
+			ForceSandbox:       forceSandbox,
 			SkipAutoChatRecord: true,
 		})
 		sendRes = sendWhatsAppCloudMessageResult{
@@ -1275,42 +1332,55 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 			MetaErrorCode:  tplRes.MetaErrorCode,
 		}
 	} else {
+		hasMediaAttachment := mediaURL != "" && (origType != "" || rawMedia != nil)
 		in := sendWhatsAppCloudMessageInput{
-			ToPhone:        ac.Conv.CustomerPhone,
-			BodyText:       strings.TrimSpace(msgBody),
+			ToPhone:        conv.CustomerPhone,
+			BodyText:       formatWhatsAppOutboundTextGo(strings.TrimSpace(msgBody)),
 			ReplyToWaMsgID: anyToStr(replyMeta["waMessageId"]),
+			ForceSandbox:   forceSandbox,
 		}
-		if mediaURL != "" && (origType != "" || rawMedia != nil) {
+		mediaUploadFailed := false
+		if hasMediaAttachment {
 			in.MediaType = resolvedMediaType
 			rawLocalID := firstNonEmptyStr(anyToStr(meta["mediaId"]), anyToStr(rawMedia["mediaId"]))
 			rawWaID := firstNonEmptyStr(anyToStr(meta["waMediaId"]), anyToStr(rawMedia["waMediaId"]), anyToStr(rawMedia["mediaId"]))
 			retryFile := firstNonEmptyStr(anyToStr(meta["fileName"]), anyToStr(meta["filename"]), anyToStr(rawMedia["filename"]), "attachment")
 			retryMime := firstNonEmptyStr(anyToStr(meta["mimeType"]), anyToStr(rawMedia["mimeType"]))
-			resolvedWaID, _ := ensureMetaWaMediaIDForLocalPG(ctx, a, rawWaID, rawLocalID, mediaURL, retryMime, retryFile)
-			if resolvedWaID != "" {
-				in.MediaID = resolvedWaID
-				meta["waMediaId"] = resolvedWaID
-				if rawMedia != nil {
-					rawMedia["waMediaId"] = resolvedWaID
+			resolvedWaID, canLive := ensureMetaWaMediaIDForLocalPG(ctx, a, rawWaID, rawLocalID, mediaURL, retryMime, retryFile)
+			if !forceSandbox && !canLive {
+				mediaUploadFailed = true
+				sendRes = sendWhatsAppCloudMessageResult{
+					Ok:             false,
+					Mode:           "LIVE_META_CLOUD",
+					DeliveryStatus: "FAILED",
+					Error:          "Could not upload attachment to WhatsApp. Please re-upload the file and try again.",
 				}
 			} else {
-				in.MediaID = rawWaID
-			}
-			in.MediaURL = mediaURL
-			in.FileName = retryFile
-			in.MimeType = retryMime
-			if capStr := anyToStr(rawMedia["caption"]); capStr != "" {
-				in.BodyText = capStr
+				if resolvedWaID != "" {
+					in.MediaID = resolvedWaID
+					meta["waMediaId"] = resolvedWaID
+					if rawMedia != nil {
+						rawMedia["waMediaId"] = resolvedWaID
+					}
+				} else {
+					in.MediaID = rawWaID
+				}
+				in.MediaURL = mediaURL
+				in.FileName = retryFile
+				in.MimeType = retryMime
+				in.BodyText = formatWhatsAppOutboundTextGo(anyToStr(rawMedia["caption"]))
 			}
 		}
-		if ctaMeta != nil && anyToStr(ctaMeta["url"]) != "" {
-			in.CTAButton = &sendWhatsAppCTAButtonInput{
-				DisplayText: firstNonEmptyStr(anyToStr(ctaMeta["label"]), "Track Order"),
-				URL:         anyToStr(ctaMeta["url"]),
-				FooterText:  "Classic Concepts & Classic Edge 53",
+		if !mediaUploadFailed {
+			if ctaMeta != nil && anyToStr(ctaMeta["url"]) != "" {
+				in.CTAButton = &sendWhatsAppCTAButtonInput{
+					DisplayText: firstNonEmptyStr(anyToStr(ctaMeta["label"]), "Track Order"),
+					URL:         anyToStr(ctaMeta["url"]),
+					FooterText:  "Classic Concepts & Classic Edge 53",
+				}
 			}
+			sendRes = sendWhatsAppCloudMessagePG(ctx, a, in)
 		}
-		sendRes = sendWhatsAppCloudMessagePG(ctx, a, in)
 	}
 
 	errSum, errSug := "", ""
@@ -1318,6 +1388,8 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		errSum, errSug = explainMetaWhatsAppErrorGo(sendRes.MetaErrorCode, sendRes.Error)
 		if sendRes.MetaErrorCode > 0 {
 			meta["errorCode"] = strconv.Itoa(sendRes.MetaErrorCode)
+		} else {
+			delete(meta, "errorCode")
 		}
 		meta["errorMessage"] = firstNonEmptyStr(errSum, sendRes.Error, "Message failed to send.")
 		meta["errorDetails"] = firstNonEmptyStr(errSug, sendRes.Error)
@@ -1325,13 +1397,13 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		delete(meta, "errorCode")
 		delete(meta, "errorMessage")
 		delete(meta, "errorDetails")
-		if asDoc && mediaURL != "" {
+		if (asDoc || sendRes.UsedDocumentFallback) && mediaURL != "" {
 			meta["mediaType"] = "DOCUMENT"
 		}
 	}
 
 	nextMsgType := msgType
-	if asDoc && mediaURL != "" {
+	if (asDoc || sendRes.UsedDocumentFallback) && mediaURL != "" {
 		nextMsgType = "DOCUMENT"
 	}
 	metaBytes, _ := json.Marshal(meta)
@@ -1346,11 +1418,20 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 		SET message_type = $1, delivery_status = $2, wa_message_id = $3, metadata_json = $4
 		WHERE id = $5
 	`, nextMsgType, sendRes.DeliveryStatus, waArg, string(metaBytes), msgID)
-	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_message_status = $1 WHERE id = $2`, sendRes.DeliveryStatus, ac.ID)
+
+	var latestMsgID string
+	if a.Pool.QueryRow(ctx, `SELECT id FROM conversations.messages WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 1`, conv.ID).Scan(&latestMsgID) == nil && latestMsgID == msgID {
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.conversations SET last_message_status = $1 WHERE id = $2`, sendRes.DeliveryStatus, conv.ID)
+	}
+
+	invalidateConversationDetailCachePG(a, conv.ID)
+	invalidateConversationDrawerCachePG(a)
+	invalidateOperationalReadCachesPG(a)
+	invalidateBadgesCachePG(a)
 
 	if a.Hub != nil {
 		ev := map[string]any{
-			"conversationId": ac.ID,
+			"conversationId": conv.ID,
 			"messageId":      msgID,
 			"waMessageId":    waArg,
 			"status":         sendRes.DeliveryStatus,
@@ -1361,26 +1442,63 @@ func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.Respon
 			ev["errorDetails"] = meta["errorDetails"]
 		}
 		a.Hub.Emit("message:status", ev)
-		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": ac.ID})
+		a.Hub.Emit("conversation:updated", map[string]any{"conversationId": conv.ID})
 	}
 
-	var errOut any
+	errOut := ""
 	if !sendRes.Ok {
 		errOut = firstNonEmptyStr(anyToStr(meta["errorMessage"]), "Retry failed.")
 	}
+	var errCodeVal any
+	if !sendRes.Ok {
+		errCodeVal = meta["errorCode"]
+	}
+	return retryOutboundResult{
+		HTTPStatus:     http.StatusOK,
+		Ok:             sendRes.Ok,
+		MessageID:      msgID,
+		ConversationID: conv.ID,
+		MessageType:    nextMsgType,
+		WaMessageID:    waArg,
+		DeliveryStatus: sendRes.DeliveryStatus,
+		ErrorCode:      errCodeVal,
+		Error:          errOut,
+	}
+}
+
+func handleConvRetryMessagePG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
+	msgID := strings.TrimSpace(anyToStr(ac.Body["messageId"]))
+	asDoc, _ := ac.Body["asDocument"].(bool)
+	forceSandbox, _ := ac.Body["forceSandbox"].(bool)
+	if msgID == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "messageId is required."})
+		return
+	}
+
+	res := retryOutboundMessagePG(ctx, a, ac.Conv, msgID, asDoc, forceSandbox)
+	if res.HTTPStatus != http.StatusOK {
+		payload := map[string]any{
+			"ok":    false,
+			"error": res.Error,
+		}
+		if res.WindowClosed {
+			payload["windowClosed"] = true
+		}
+		runtime.WriteJSON(w, res.HTTPStatus, payload)
+		return
+	}
+	var errVal any
+	if !res.Ok && res.Error != "" {
+		errVal = res.Error
+	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
-		"ok":             sendRes.Ok,
-		"messageId":      msgID,
-		"messageType":    nextMsgType,
-		"waMessageId":    waArg,
-		"deliveryStatus": sendRes.DeliveryStatus,
-		"errorCode": func() any {
-			if !sendRes.Ok {
-				return meta["errorCode"]
-			}
-			return nil
-		}(),
-		"error": errOut,
+		"ok":             res.Ok,
+		"messageId":      res.MessageID,
+		"messageType":    res.MessageType,
+		"waMessageId":    res.WaMessageID,
+		"deliveryStatus": res.DeliveryStatus,
+		"errorCode":      res.ErrorCode,
+		"error":          errVal,
 	})
 }
 

@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -902,12 +901,7 @@ func buildClaudeUsageAndSpendComparisonPG(ctx context.Context, a *runtime.App, p
 
 func HandleDevClaudeUsageGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "DEV access is required to view Claude API Usage & Spend.",
-		})
+	if _, ok := requireRole(a, w, r, "DEV access is required to view Claude API Usage & Spend.", "DEV"); !ok {
 		return
 	}
 
@@ -924,12 +918,7 @@ func HandleDevClaudeUsageGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 
 func HandleDevClaudeUsagePOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "DEV access is required to configure Claude API Usage & Spend.",
-		})
+	if _, ok := requireRole(a, w, r, "DEV access is required to configure Claude API Usage & Spend.", "DEV"); !ok {
 		return
 	}
 

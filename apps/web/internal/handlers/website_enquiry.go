@@ -53,9 +53,7 @@ func resolveSushilaMadamStaffPG(ctx context.Context, a *runtime.App) (id, name, 
 func HandleWebsiteEnquiryGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !isAuthorizedBridgeCallGo(a, r) {
-		user := a.CurrentUser(ctx, r, false)
-		if user == nil || user.Status != "ACTIVE" {
-			runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		if _, ok := requireActiveUser(a, w, r); !ok {
 			return
 		}
 	}
@@ -72,7 +70,7 @@ func HandleWebsiteEnquiryPOST(a *runtime.App, w http.ResponseWriter, r *http.Req
 		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid bridge key"})
 		return
 	}
-	invalidateEnquiriesCachePG(a)
+	defer invalidateEnquiriesCachePG(a)
 	invalidateOrdersCachePG(a)
 	invalidateAnalyticsCachePG(a)
 

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -19,13 +18,12 @@ var (
 
 func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
-	if !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
 		return
 	}
 
@@ -374,6 +372,16 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		`, randomHexID("msg_lead_", 4), clientConvID, user.Name, fmt.Sprintf("%s assigned this lead to %s.\n%s", user.Name, chosen.Name, leadText), string(noteMetaB), nowISO)
 	}
 
+	var mediaItems []fwdItem
+	for _, it := range items {
+		if it.Kind != "" && it.Kind != "TEXT" {
+			mediaItems = append(mediaItems, it)
+		}
+	}
+	if mediaItems == nil {
+		mediaItems = []fwdItem{}
+	}
+
 	delivStatus := "NO_WHATSAPP"
 	delivNote := "Staff member has no WhatsApp number saved"
 	if chosen.Phone != "" {
@@ -384,6 +392,17 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 				ToPhone:  chosen.Phone,
 				BodyText: fmt.Sprintf("*Lead from %s*\n%s", user.Name, leadText),
 			})
+			for _, mi := range mediaItems {
+				if mi.MediaID != "" && (mi.Kind == "IMAGE" || mi.Kind == "VIDEO" || mi.Kind == "DOCUMENT" || mi.Kind == "AUDIO") {
+					_ = sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
+						ToPhone:   chosen.Phone,
+						MediaType: mi.Kind,
+						MediaID:   mi.MediaID,
+						FileName:  mi.FileName,
+						MimeType:  mi.MimeType,
+					})
+				}
+			}
 			if out.Ok {
 				delivStatus = "DELIVERED"
 				delivNote = "Sent as chat text (chat was unlocked)"
@@ -398,7 +417,7 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	mediaJSONB, _ := json.Marshal([]any{})
+	mediaJSONB, _ := json.Marshal(mediaItems)
 	var delivAtPtr *string
 	if delivStatus == "DELIVERED" {
 		delivAtPtr = &nowISO
@@ -414,6 +433,7 @@ func HandleLeadsForwardPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 
 	notifConv := firstNonEmptyStr(clientConvID, "/dashboard/call-queue")
 	createStaffNotificationPG(ctx, a, chosen.ID, "CALLBACK", notifConv, newLeadID, user.Name, firstNonEmptyStr(custName, custPhone, "New lead"), fmt.Sprintf("Lead from %s: %s", user.Name, firstNonEmptyStr(topic, "Forwarded lead")))
+	invalidateDashboardCachePG(a)
 
 	if a != nil && a.Hub != nil {
 		a.Hub.Emit("call_queue:updated", map[string]any{"id": cqID, "action": "created"})

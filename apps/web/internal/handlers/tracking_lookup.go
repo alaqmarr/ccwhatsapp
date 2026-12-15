@@ -584,12 +584,12 @@ func lookupOrderTrackingPG(ctx context.Context, a *runtime.App, orderInput, pref
 		}
 
 		crmRows, err := a.Pool.Query(bgCtx, `
-			SELECT o.id, o.external_order_id, o.order_number, COALESCE(o.custname, c.name, ''),
-			       COALESCE(o.custmobile, o.customer_phone, ''), COALESCE(NULLIF(o.itemname, ''), o.items_summary, ''),
-			       COALESCE(o.qty, CAST(o.quantity AS TEXT), '1'), COALESCE(o.ordamt, CAST(o.total_amount_inr AS TEXT), '0'),
-			       COALESCE(o.paidamt, '0'), COALESCE(o.dueamt, '0'), COALESCE(o.salesperson, ''),
-			       COALESCE(o.dispatchdate, ''), COALESCE(o.orderstatus, o.fulfillment_status, 'IN_PRODUCTION'),
-			       COALESCE(o.msgstatus, 'pending'), COALESCE(o.courier_name, ''), COALESCE(o.awb_no, ''),
+			SELECT o.id, o.external_order_id, o.order_number, COALESCE(NULLIF(TRIM(o.custname), ''), NULLIF(TRIM(c.name), ''), ''),
+			       COALESCE(NULLIF(TRIM(o.custmobile), ''), NULLIF(TRIM(o.customer_phone), ''), ''), COALESCE(NULLIF(TRIM(o.itemname), ''), NULLIF(TRIM(o.items_summary), ''), ''),
+			       COALESCE(NULLIF(TRIM(o.qty), ''), CAST(o.quantity AS TEXT), '1'), COALESCE(NULLIF(TRIM(o.ordamt), ''), CAST(o.total_amount_inr AS TEXT), '0'),
+			       COALESCE(NULLIF(TRIM(o.paidamt), ''), '0'), COALESCE(NULLIF(TRIM(o.dueamt), ''), '0'), COALESCE(o.salesperson, ''),
+			       COALESCE(o.dispatchdate, ''), COALESCE(NULLIF(TRIM(o.orderstatus), ''), NULLIF(TRIM(o.fulfillment_status), ''), 'IN_PRODUCTION'),
+			       COALESCE(NULLIF(TRIM(o.msgstatus), ''), 'pending'), COALESCE(o.courier_name, ''), COALESCE(o.awb_no, ''),
 			       COALESCE(o.invoice_url, '')
 			FROM crm_orders.customer_orders o
 			LEFT JOIN crm_orders.customers c ON c.id = o.customer_id

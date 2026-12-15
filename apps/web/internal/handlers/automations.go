@@ -202,9 +202,7 @@ func matchAutomationTriggerGo(triggerType, triggerCondition, inboundText string,
 }
 
 func HandleAutomationsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -275,12 +273,8 @@ func HandleAutomationsGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 }
 
 func HandleAutomationsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 

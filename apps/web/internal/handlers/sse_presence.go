@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -18,9 +17,8 @@ const (
 )
 
 func HandleRealtimeStreamGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, true)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requireAuthUserWithOptions(a, w, r, true)
+	if !ok {
 		return
 	}
 	if user.Status != "ACTIVE" {
@@ -79,9 +77,7 @@ func HandleRealtimeStreamGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 }
 
 func HandlePresenceGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 	conversationID := strings.TrimSpace(r.URL.Query().Get("conversationId"))
@@ -94,9 +90,8 @@ func HandlePresenceGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 }
 
 func HandlePresencePOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 

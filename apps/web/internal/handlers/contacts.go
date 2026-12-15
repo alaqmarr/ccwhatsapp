@@ -240,6 +240,8 @@ func warmContactsMetaCachePG(ctx context.Context, a *runtime.App) {
 func invalidateContactsMetaRedisPG(ctx context.Context, a *runtime.App) {
 	if a != nil {
 		invalidateContactsCachePG(a)
+		invalidateAnalyticsCachePG(a)
+		invalidateMarketingCachePG(a)
 	}
 	if a != nil && a.Redis != nil {
 		_ = a.Redis.Del(ctx, "contacts:meta:v1").Err()
@@ -247,12 +249,8 @@ func invalidateContactsMetaRedisPG(ctx context.Context, a *runtime.App) {
 }
 
 func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "contacts:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required to view Contacts Database.",
-		})
+	user, ok := requirePermission(a, w, r, "contacts:view")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -1041,20 +1039,14 @@ func HandleContactsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 }
 
 func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "contacts:manage", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Staff permission required to manage contacts.",
-		})
+	user, ok := requirePermission(a, w, r, "contacts:manage")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
-	invalidateAnalyticsCachePG(a)
-	invalidateMarketingCachePG(a)
 
 	ctx := r.Context()
 	rawBytes, _ := runtime.ReadLimitedBody(r, 8<<20)

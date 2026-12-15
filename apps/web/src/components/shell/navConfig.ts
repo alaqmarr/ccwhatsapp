@@ -16,6 +16,7 @@ import {
   Megaphone,
   PhoneCall,
   PhoneIncoming,
+  RotateCcw,
   Settings,
   ShieldAlert,
   TrendingUp,
@@ -54,6 +55,7 @@ export interface LiveSidebarBadges {
   pendingCalls?: number;
   newEnquiries?: number;
   newJustdialLeads?: number;
+  failedMessages?: number;
 }
 
 export function buildPinnedInboxNavItem(
@@ -103,6 +105,16 @@ export function buildNavSections(
           badge:
             (liveBadges.pendingCalls ?? 0) > 0
               ? String(liveBadges.pendingCalls)
+              : undefined,
+        },
+        {
+          href: "/dashboard/failed-messages",
+          label: "Failed Messages",
+          icon: RotateCcw,
+          visible: isInternalStaff,
+          badge:
+            (liveBadges.failedMessages ?? 0) > 0
+              ? String(liveBadges.failedMessages)
               : undefined,
         },
         {

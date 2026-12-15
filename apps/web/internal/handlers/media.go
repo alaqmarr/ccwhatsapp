@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -348,19 +347,7 @@ func HandleMediaGET(a *runtime.App, w http.ResponseWriter, r *http.Request, medi
 		return
 	}
 
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
-			"ok":    false,
-			"error": "Unauthorized access",
-		})
-		return
-	}
-	if !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Forbidden access",
-		})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 

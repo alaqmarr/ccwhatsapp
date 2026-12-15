@@ -12,7 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const SessionCookieName = "ccwa_session"
+const (
+	SessionCookieName     = "ccwa_session"
+	SessionTTL            = 30 * 24 * time.Hour
+	SessionRenewThreshold = 25 * 24 * time.Hour
+	isoMillisLayout       = "2006-01-02T15:04:05.000Z"
+)
 
 type AuthenticatedUser struct {
 	ID                   string
@@ -50,6 +55,13 @@ type SessionStore interface {
 	GetSessionUserByToken(ctx context.Context, token string) (*AuthenticatedUser, error)
 	GetFullUserByID(ctx context.Context, userID string) (*FullUser, error)
 	ListAllStaffAccounts(ctx context.Context) ([]FullUser, error)
+}
+
+// SessionExpiryStore is an optional extension implemented by PGSessionStore
+// to support sliding session extension while staff are actively working.
+type SessionExpiryStore interface {
+	GetSessionUserWithExpiryByToken(ctx context.Context, token string) (*AuthenticatedUser, string, error)
+	ExtendSessionExpiry(ctx context.Context, token string, newExpiresISO string) error
 }
 
 type PGSessionStore struct {
@@ -90,17 +102,20 @@ func resolveChatFilterFlag(role string, raw *int64) bool {
 	return role == "ADMIN"
 }
 
-func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string) (*AuthenticatedUser, error) {
+func (s *PGSessionStore) GetSessionUserWithExpiryByToken(ctx context.Context, token string) (*AuthenticatedUser, string, error) {
 	if s == nil || s.pool == nil || strings.TrimSpace(token) == "" {
-		return nil, nil
+		return nil, "", nil
 	}
-	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
+	nowISO := time.Now().UTC().Format(isoMillisLayout)
 	row := s.pool.QueryRow(ctx, `
-		SELECT u.id, u.name, u.email, u.whatsapp_number, u.role, u.status,
+		SELECT u.id, COALESCE(u.name, ''), COALESCE(u.email, ''),
+		       COALESCE(u.whatsapp_number, ''),
+		       COALESCE(u.role, 'STAFF'), COALESCE(u.status, 'PENDING_APPROVAL'),
 		       COALESCE(u.department, 'Sales & Support'),
 		       COALESCE(u.assignments_enabled, 1),
 		       u.chat_filter_enabled,
-		       COALESCE(u.onboarding_progress_json, '[]')
+		       COALESCE(u.onboarding_progress_json, '[]'),
+		       COALESCE(s.expires_at, '')
 		FROM core_auth.sessions s
 		JOIN core_auth.users u ON u.id = s.user_id
 		WHERE s.token = $1 AND s.expires_at > $2
@@ -108,21 +123,21 @@ func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string
 	`, token, nowISO)
 
 	var (
-		id, name, email, waNum, role, status, dept, onboardingJSON string
-		assignmentsEnabled                                         int64
-		chatFilterRaw                                              *int64
+		id, name, email, waNum, role, status, dept, onboardingJSON, sessionExpiresAt string
+		assignmentsEnabled                                                           int64
+		chatFilterRaw                                                                *int64
 	)
-	err := row.Scan(&id, &name, &email, &waNum, &role, &status, &dept, &assignmentsEnabled, &chatFilterRaw, &onboardingJSON)
+	err := row.Scan(&id, &name, &email, &waNum, &role, &status, &dept, &assignmentsEnabled, &chatFilterRaw, &onboardingJSON, &sessionExpiresAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, nil
+			return nil, "", nil
 		}
-		return nil, err
+		return nil, "", err
 	}
 
 	if status == "REJECTED" || status == "SUSPENDED" || status == "UNVERIFIED_EMAIL" {
 		_, _ = s.pool.Exec(ctx, `DELETE FROM core_auth.sessions WHERE user_id = $1`, id)
-		return nil, nil
+		return nil, "", nil
 	}
 
 	var steps []string
@@ -139,7 +154,36 @@ func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string
 		AssignmentsEnabled:   assignmentsEnabled != 0,
 		ChatFilterEnabled:    resolveChatFilterFlag(role, chatFilterRaw),
 		OnboardingStepsCount: len(steps),
-	}, nil
+	}, sessionExpiresAt, nil
+}
+
+func (s *PGSessionStore) GetSessionUserByToken(ctx context.Context, token string) (*AuthenticatedUser, error) {
+	u, _, err := s.GetSessionUserWithExpiryByToken(ctx, token)
+	return u, err
+}
+
+func (s *PGSessionStore) ExtendSessionExpiry(ctx context.Context, token string, newExpiresISO string) error {
+	if s == nil || s.pool == nil || strings.TrimSpace(token) == "" || strings.TrimSpace(newExpiresISO) == "" {
+		return nil
+	}
+	nowISO := time.Now().UTC().Format(isoMillisLayout)
+	var userID string
+	err := s.pool.QueryRow(ctx, `
+		UPDATE core_auth.sessions
+		SET expires_at = $1
+		WHERE token = $2
+		RETURNING user_id
+	`, newExpiresISO, token).Scan(&userID)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil
+		}
+		return err
+	}
+	if userID != "" {
+		_, _ = s.pool.Exec(ctx, `UPDATE core_auth.users SET last_active_at = $1 WHERE id = $2`, nowISO, userID)
+	}
+	return nil
 }
 
 func scanFullUser(scan func(dest ...any) error) (*FullUser, error) {

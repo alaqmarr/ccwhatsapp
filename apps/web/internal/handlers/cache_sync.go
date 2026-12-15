@@ -51,9 +51,7 @@ func isAuthorizedCacheSyncBridgeGo(a *runtime.App, r *http.Request) bool {
 
 func HandleCacheSyncGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 
@@ -94,9 +92,9 @@ func HandleCacheSyncPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	isBridge := isAuthorizedCacheSyncBridgeGo(a, r)
 	var user *auth.AuthenticatedUser
 	if !isBridge {
-		user = a.CurrentUser(ctx, r, false)
-		if user == nil || user.Status != "ACTIVE" {
-			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+		var ok bool
+		user, ok = requireActiveUser(a, w, r)
+		if !ok {
 			return
 		}
 	}

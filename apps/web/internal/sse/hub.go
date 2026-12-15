@@ -155,10 +155,10 @@ func (h *Hub) handleRedisMessage(raw string) {
 		targetUserID = mt.StaffID
 	}
 	frame := formatSSEFrame(meta.Type, env.Event)
-	h.deliverBytes(meta.Type, targetUserID, frame)
 	if h.OnExternalEvent != nil {
 		h.OnExternalEvent(meta.Type)
 	}
+	h.deliverBytes(meta.Type, targetUserID, frame)
 }
 
 func formatSSEFrame(eventType string, jsonPayload []byte) []byte {

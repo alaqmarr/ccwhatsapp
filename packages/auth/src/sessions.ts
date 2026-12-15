@@ -4,6 +4,8 @@ import { type AuthenticatedUser, mapUserRow } from "./types";
 
 const SESSION_RAM_CACHE_TTL_MS = 10_000;
 const SESSION_RAM_CACHE_MAX_ENTRIES = 500;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_THRESHOLD_MS = 25 * 24 * 60 * 60 * 1000;
 
 interface CachedSessionEntry {
   user: AuthenticatedUser;
@@ -90,7 +92,7 @@ export async function createSessionForUser(userId: string): Promise<string> {
   const token = `ccsess_${crypto.randomUUID().replace(/-/g, "")}${crypto.randomBytes(12).toString("hex")}`;
   const now = new Date();
   const expiresAt = new Date(
-    now.getTime() + 14 * 24 * 60 * 60 * 1000
+    now.getTime() + SESSION_TTL_MS
   ).toISOString();
 
   await auth.batch(
@@ -180,10 +182,30 @@ export async function getSessionUserByToken(
     return null;
   }
 
+  const parsedSessionExp = rawRow.session_expires_at
+    ? Date.parse(String(rawRow.session_expires_at))
+    : NaN;
+  if (
+    Number.isFinite(parsedSessionExp) &&
+    parsedSessionExp - nowMs < SESSION_RENEW_THRESHOLD_MS
+  ) {
+    const nextExpIso = new Date(nowMs + SESSION_TTL_MS).toISOString();
+    const nowActiveIso = new Date(nowMs).toISOString();
+    void auth
+      .execute({
+        sql: `UPDATE sessions SET expires_at = ? WHERE token = ?`,
+        args: [nextExpIso, token],
+      })
+      .catch(() => {});
+    void auth
+      .execute({
+        sql: `UPDATE users SET last_active_at = ? WHERE id = ?`,
+        args: [nowActiveIso, user.id],
+      })
+      .catch(() => {});
+  }
+
   if (cacheEnabled) {
-    const parsedSessionExp = rawRow.session_expires_at
-      ? Date.parse(String(rawRow.session_expires_at))
-      : NaN;
     const ttlCapMs = Date.now() + SESSION_RAM_CACHE_TTL_MS;
     const expiresAtMs = Number.isFinite(parsedSessionExp)
       ? Math.min(ttlCapMs, parsedSessionExp)

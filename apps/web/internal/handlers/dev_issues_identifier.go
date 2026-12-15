@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -842,8 +841,9 @@ func executeAcrioEcosystemAutoFixPG(ctx context.Context, a *runtime.App, fixType
 				repaired = "https://" + strings.TrimPrefix(repaired, "http://")
 			}
 			if repaired != r.targetURL {
-				_, _ = a.Pool.Exec(ctx, `UPDATE conversations.custom_links SET target_url = $1 WHERE id = $2`, repaired, r.id)
-				fixedCnt++
+				if _, uErr := a.Pool.Exec(ctx, `UPDATE conversations.custom_links SET target_url = $1 WHERE id = $2`, repaired, r.id); uErr == nil {
+					fixedCnt++
+				}
 			}
 		}
 
@@ -870,14 +870,15 @@ func executeAcrioEcosystemAutoFixPG(ctx context.Context, a *runtime.App, fixType
 					target = "https://classicconcepts.in/shop/p/" + item.Slug
 				}
 			}
-			_, _ = a.Pool.Exec(ctx, `
+			if _, insErr := a.Pool.Exec(ctx, `
 				INSERT INTO conversations.custom_links (
 					id, code, title, target_url, link_type, product_slug, utm_campaign,
 					created_by_name, clicks_count, created_at
 				) VALUES ($1, $2, $3, $4, 'PRODUCT', $5, 'acrio_auto_sync', $6, 0, $7)
 				ON CONFLICT DO NOTHING
-			`, randomHexID("lnk_", 4), code, cleanDisplayProductNameGo(item.Name), target, prefSlug, firstNonEmptyStr(actorName, "DEV"), nowISO)
-			fixedCnt++
+			`, randomHexID("lnk_", 4), code, cleanDisplayProductNameGo(item.Name), target, prefSlug, firstNonEmptyStr(actorName, "DEV"), nowISO); insErr == nil {
+				fixedCnt++
+			}
 		}
 		invalidateShortLinkCache(a, ctx)
 		invalidateCustomLinksCachePG(a)
@@ -889,12 +890,8 @@ func executeAcrioEcosystemAutoFixPG(ctx context.Context, a *runtime.App, fixType
 
 func HandleDevIssuesIdentifierGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "DEV access is required to run Issues Identifier.",
-		})
+	user, ok := requireRole(a, w, r, "DEV access is required to run Issues Identifier.", "DEV")
+	if !ok {
 		return
 	}
 
@@ -908,12 +905,8 @@ func HandleDevIssuesIdentifierGET(a *runtime.App, w http.ResponseWriter, r *http
 
 func HandleDevIssuesIdentifierPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "DEV access is required.",
-		})
+	user, ok := requireRole(a, w, r, "DEV access is required.", "DEV")
+	if !ok {
 		return
 	}
 

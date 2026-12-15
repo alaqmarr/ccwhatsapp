@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -429,12 +428,8 @@ func importWhatsAppChatTranscriptPG(
 }
 
 func HandleChatsImportPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "contacts:manage", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Forbidden. Only active team members can import chats.",
-		})
+	user, ok := requirePermission(a, w, r, "contacts:manage")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -560,8 +555,11 @@ func HandleChatsImportPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	invalidateOperationalReadCachesPG(a)
+	invalidateContactsMetaRedisPG(r.Context(), a)
 	if a.Hub != nil {
 		if cid, _ := payload["conversationId"].(string); cid != "" {
+			invalidateConversationDetailCachePG(a, cid)
 			a.Hub.Emit("conversation:updated", map[string]any{
 				"conversationId": cid,
 				"importedCount":  payload["importedCount"],

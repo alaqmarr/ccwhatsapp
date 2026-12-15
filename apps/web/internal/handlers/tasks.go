@@ -632,9 +632,8 @@ func strPtr(s string) *string {
 
 func HandleTasksGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
@@ -676,9 +675,8 @@ func HandleTasksGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
@@ -836,9 +834,8 @@ func HandleTasksPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
@@ -970,7 +967,10 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	idPH := addArg(id)
-	_, _ = a.Pool.Exec(ctx, `UPDATE conversations.staff_tasks SET `+strings.Join(sets, ", ")+` WHERE id = `+idPH, args...)
+	if _, execErr := a.Pool.Exec(ctx, `UPDATE conversations.staff_tasks SET `+strings.Join(sets, ", ")+` WHERE id = `+idPH, args...); execErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update task."})
+		return
+	}
 
 	updated, _ := getStaffTaskByIDPG(ctx, a, id)
 	if updated != nil && updated.ConversationID != nil && *updated.ConversationID != "" {
@@ -1013,9 +1013,8 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 func HandleTasksDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Active staff access required."})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
@@ -1040,7 +1039,10 @@ func HandleTasksDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = a.Pool.Exec(ctx, `DELETE FROM conversations.staff_tasks WHERE id = $1`, id)
+	if _, execErr := a.Pool.Exec(ctx, `DELETE FROM conversations.staff_tasks WHERE id = $1`, id); execErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to delete task."})
+		return
+	}
 	if existing.ConversationID != nil && *existing.ConversationID != "" {
 		syncScheduledTaskNoteStatePG(ctx, a, *existing.ConversationID, id, "CANCELLED", user.Name, nil, "", "")
 	}

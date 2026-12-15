@@ -456,7 +456,7 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		createdUser, _ := a.Sessions.GetFullUserByID(ctx, userID)
-		setSessionCookie(w, sesToken)
+		setSessionCookieForRequest(w, r, sesToken)
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "user": createdUser})
 		return
 	}
@@ -464,13 +464,10 @@ func HandleSetupPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	if action == "update_facebook" {
 		var devCount int64
 		_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_auth.users WHERE role = 'DEV'`).Scan(&devCount)
-		user := a.CurrentUser(ctx, r, false)
-		if devCount > 0 && (user == nil || !auth.IsDevRole(user.Role)) {
-			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-				"ok":    false,
-				"error": "Only a DEV account can modify Facebook Cloud API setup.",
-			})
-			return
+		if devCount > 0 {
+			if _, ok := requireRole(a, w, r, "Only a DEV account can modify Facebook Cloud API setup.", "DEV"); !ok {
+				return
+			}
 		}
 
 		fbPatch, _ := body["facebookConfig"].(map[string]any)

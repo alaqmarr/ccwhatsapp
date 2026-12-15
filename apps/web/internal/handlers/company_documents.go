@@ -578,9 +578,7 @@ func fetchRemoteEcosystemDocuments(a *runtime.App) []websiteDocumentRecord {
 }
 
 func HandleCompanyDocumentsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 
@@ -630,8 +628,11 @@ func HandleCompanyDocumentsGET(a *runtime.App, w http.ResponseWriter, r *http.Re
 }
 
 func HandleCompanyDocumentsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || (!auth.HasPermission(user.Role, "acrio:manage_training", user.Status) && !auth.HasPermission(user.Role, "inbox:reply", user.Status)) {
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
+		return
+	}
+	if !auth.HasPermission(user.Role, "acrio:manage_training", user.Status) && !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
 		return
 	}
@@ -769,8 +770,11 @@ func HandleCompanyDocumentsPOST(a *runtime.App, w http.ResponseWriter, r *http.R
 }
 
 func HandleCompanyDocumentsDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || (!auth.HasPermission(user.Role, "acrio:manage_training", user.Status) && !auth.HasPermission(user.Role, "automations:manage", user.Status)) {
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
+		return
+	}
+	if !auth.HasPermission(user.Role, "acrio:manage_training", user.Status) && !auth.HasPermission(user.Role, "automations:manage", user.Status) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
 		return
 	}

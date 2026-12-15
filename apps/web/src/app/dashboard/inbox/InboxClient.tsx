@@ -352,14 +352,35 @@ export function InboxClient({
   const isAssignedToCurrentUser = Boolean(
     activeConv && (isOwnerOfActiveChat || isCollaboratorOfActiveChat)
   );
+  const effectiveWindowExpiresAt = useMemo(() => {
+    const candidates = [
+      activeConv?.windowExpiresAt,
+      selectedThreadSummary?.windowExpiresAt,
+    ];
+    let bestStr: string | null = null;
+    let bestMs = -Infinity;
+    for (const c of candidates) {
+      if (!c) continue;
+      const ms = new Date(String(c)).getTime();
+      if (Number.isFinite(ms) && ms > bestMs) {
+        bestMs = ms;
+        bestStr = String(c);
+      }
+    }
+    return bestStr;
+  }, [activeConv?.windowExpiresAt, selectedThreadSummary?.windowExpiresAt]);
+
   const isWindowOpen = Boolean(
-    activeConv?.windowExpiresAt &&
-      new Date(String(activeConv.windowExpiresAt)).getTime() > rt.nowMs
+    effectiveWindowExpiresAt &&
+      new Date(effectiveWindowExpiresAt).getTime() > rt.nowMs
   );
 
   useEffect(() => {
-    if (activeConv && !isWindowOpen && composerMode === "REPLY") {
+    if (!activeConv) return;
+    if (!isWindowOpen && composerMode === "REPLY") {
       setComposerMode("TEMPLATE");
+    } else if (isWindowOpen && composerMode === "TEMPLATE") {
+      setComposerMode("REPLY");
     }
   }, [activeConv, isWindowOpen, composerMode, setComposerMode]);
   const hasUnreadOutboundByCustomer = useMemo(
@@ -851,6 +872,8 @@ export function InboxClient({
     scheduleThreadsRefresh: rt.scheduleThreadsRefresh,
     showToast,
     moveDraftToNote: helpers.moveDraftToNote,
+    effectiveWindowExpiresAt,
+    effectiveNowMs: rt.nowMs,
   });
 
   const onAfterMarkUnreadCb = useCallback(
@@ -970,9 +993,8 @@ export function InboxClient({
   }, [wfActions.handleGenerateSummary]);
 
   const handleOpenTemplateDialogCb = useCallback(() => {
-    setComposerMode("TEMPLATE");
     setTemplateDialogOpen(true);
-  }, [setComposerMode]);
+  }, []);
 
   const handleUseAiDraftCb = useCallback(
     (reply: string) => {

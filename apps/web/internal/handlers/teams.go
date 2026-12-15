@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -23,12 +22,8 @@ func canManageTeamsRole(role string) bool {
 }
 
 func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -40,11 +35,16 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	canManage := canManageTeamsRole(user.Role)
+	canManageSmtp := user.Role == "DEV" || user.Role == "SUPERADMIN"
 	manageFlag := "0"
 	if canManage {
 		manageFlag = "1"
 	}
-	cacheKey := "teams:" + poolCacheKeyPrefix(a) + manageFlag
+	smtpFlag := "0"
+	if canManageSmtp {
+		smtpFlag = "1"
+	}
+	cacheKey := "teams:" + poolCacheKeyPrefix(a) + manageFlag + ":" + smtpFlag
 
 	_ = getOrComputeJSONCache(r.Context(), w, cacheKey, 10*time.Second, func(ctx context.Context) (any, error) {
 		escKey := poolCacheKeyPrefix(a) + "esc"
@@ -309,8 +309,11 @@ func HandleTeamsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 }
 
 func HandleTeamsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || !canManageTeamsRole(user.Role) {
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
+		return
+	}
+	if !canManageTeamsRole(user.Role) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
 			"ok":    false,
 			"error": "Manager or Admin access required to manage teams.",
@@ -628,10 +631,17 @@ func anyToStr(v any) string {
 	if v == nil {
 		return ""
 	}
-	if s, ok := v.(string); ok {
+	switch s := v.(type) {
+	case string:
 		return s
+	case *string:
+		if s == nil {
+			return ""
+		}
+		return *s
+	default:
+		return strings.TrimSpace(fmt.Sprintf("%v", v))
 	}
-	return strings.TrimSpace(fmt.Sprintf("%v", v))
 }
 
 func anyToInt64Default(v any, def int64) int64 {

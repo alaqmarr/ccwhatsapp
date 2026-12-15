@@ -726,9 +726,7 @@ Return ONLY valid JSON:
 
 func HandleEnquiriesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || strings.ToUpper(user.Role) == "CLIENT" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	if _, ok := requireActiveInternalUser(a, w, r); !ok {
 		return
 	}
 
@@ -797,9 +795,8 @@ func HandleEnquiriesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || strings.ToUpper(user.Role) == "CLIENT" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requireActiveInternalUser(a, w, r)
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
@@ -916,7 +913,7 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				formSrc = "CLASSICEDGE53_FORM"
 				brandTag = "Classic Edge 53"
 			}
-			_, contactID, _, _, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
+			contactID, _, _, _, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
 				Phone:           normPhone,
 				Name:            custName,
 				Email:           custEmail,

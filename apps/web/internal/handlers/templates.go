@@ -80,9 +80,8 @@ func listCustomLinksSlicePG(a *runtime.App, r *http.Request) []map[string]any {
 
 func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Sign in required."})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 
@@ -268,12 +267,8 @@ func HandleTemplatesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 
 func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "templates:manage", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Only Manager, Admin, Superadmin, or Dev accounts can create or edit WhatsApp templates.",
-		})
+	user, ok := requirePermission(a, w, r, "templates:manage")
+	if !ok {
 		return
 	}
 	if a == nil || a.Pool == nil {
@@ -584,7 +579,7 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		}
 		newID := randomHexID("tpl_", 4)
 		cloneName := normalizeTemplateSlugGo(fmt.Sprintf("%s_copy_%d", name, 10+rand.Intn(89)))
-		_, _ = a.Pool.Exec(ctx, `
+		if _, err := a.Pool.Exec(ctx, `
 			INSERT INTO marketing.templates (
 				id, name, language, category, header_type, header_text, header_media_url,
 				header_location_json, body_text, footer_text, cta_label, cta_url, buttons_json,
@@ -592,7 +587,10 @@ func HandleTemplatesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 				code_expiration_minutes, sent_count, created_by_name, updated_at, created_at
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'GREEN', 'DRAFT', $15, $16, 0, $17, $18, $19)
 		`, newID, cloneName, lang, cat, hType, hText, hMedia, hLocJSON, bodyText, fText,
-			cLabel, cURL, btnsJSON, varsJSON, allowCat, codeExp, user.Name, nowISO, nowISO)
+			cLabel, cURL, btnsJSON, varsJSON, allowCat, codeExp, user.Name, nowISO, nowISO); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to duplicate template."})
+			return
+		}
 		invalidateMarketingCachePG(a)
 		if a.Hub != nil {
 			a.Hub.Emit("template:updated", map[string]any{"templateId": newID, "status": "DRAFT"})

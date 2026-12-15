@@ -946,6 +946,10 @@ func handleConvUpdateCustomerProfilePG(ctx context.Context, a *runtime.App, w ht
 		syncIn.Tags = tagsArr
 		syncIn.SetTags = true
 	}
+	if setPrefStaff == 1 && prefStaffID == nil {
+		emptyPref := ""
+		syncIn.PreferredStaffID = &emptyPref
+	}
 	upsertSyncedContactPG(ctx, a, syncIn)
 
 	if a.Hub != nil {
@@ -1228,6 +1232,14 @@ func handleConvSendNoteInChatPG(ctx context.Context, a *runtime.App, w http.Resp
 		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Note text is empty."})
 		return
 	}
+	if !isWhatsAppServiceWindowOpenGo(ac.Conv.WindowExpiresAt, time.UnixMilli(ac.NowMs).UTC()) {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":           false,
+			"windowClosed": true,
+			"error":        "24-hour customer service window is closed. Choose an approved WhatsApp template instead.",
+		})
+		return
+	}
 	sendRes := sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
 		ToPhone:  ac.Conv.CustomerPhone,
 		BodyText: formatWhatsAppOutboundTextGo(textToSend),
@@ -1423,6 +1435,20 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 	}
 
 	forceSandbox, _ := ac.Body["forceSandbox"].(bool)
+	if !isWhatsAppServiceWindowOpenGo(ac.Conv.WindowExpiresAt, time.UnixMilli(ac.NowMs).UTC()) {
+		errTxt := "24-hour customer service window is closed. Choose an approved WhatsApp template instead."
+		pending["status"] = "FAILED"
+		pending["error"] = errTxt
+		meta["pendingAction"] = pending
+		mb, _ := json.Marshal(meta)
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.messages SET metadata_json = $1 WHERE id = $2`, string(mb), noteMsgID)
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":           false,
+			"windowClosed": true,
+			"error":        errTxt,
+		})
+		return
+	}
 	hasAttachment := (mediaURL != "" || waMediaID != "" || mediaID != "") &&
 		(mediaType == "IMAGE" || mediaType == "VIDEO" || mediaType == "DOCUMENT" || mediaType == "AUDIO")
 	if hasAttachment && !forceSandbox {
@@ -1446,9 +1472,13 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 	}
 
 	replyToWaID := anyToStr(pending["replyToWaMessageId"])
+	sendBody := formatWhatsAppOutboundTextGo(msgText)
+	if !hasAttachment && sendBody == "" {
+		sendBody = "Shared update"
+	}
 	sendRes := sendWhatsAppCloudMessagePG(ctx, a, sendWhatsAppCloudMessageInput{
 		ToPhone:        ac.Conv.CustomerPhone,
-		BodyText:       firstNonEmptyStr(formatWhatsAppOutboundTextGo(msgText), "Shared update"),
+		BodyText:       sendBody,
 		MediaType:      mediaType,
 		MediaID:        waMediaID,
 		MediaURL:       mediaURL,
@@ -1467,10 +1497,14 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 		return
 	}
 
+	effectiveMediaType := mediaType
+	if sendRes.UsedDocumentFallback && hasAttachment {
+		effectiveMediaType = "DOCUMENT"
+	}
 	outMsgID := randomHexID("msg_", 4)
 	outMsgType := "TEXT"
 	if hasAttachment {
-		outMsgType = mediaType
+		outMsgType = effectiveMediaType
 	}
 	outBody := firstNonEmptyStr(formatWhatsAppOutboundTextGo(msgText), func() string {
 		if fileName != "" {
@@ -1480,10 +1514,10 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 	}())
 	outMeta := map[string]any{}
 	if hasAttachment {
-		outMeta["mediaType"] = mediaType
+		outMeta["mediaType"] = effectiveMediaType
 		if mediaURL != "" {
 			outMeta["mediaUrl"] = mediaURL
-			if mediaType == "IMAGE" {
+			if effectiveMediaType == "IMAGE" {
 				outMeta["imageUrl"] = mediaURL
 			}
 		}
@@ -1616,18 +1650,34 @@ func handleConvAttachCompanyDocToNotePG(ctx context.Context, a *runtime.App, w h
 		}
 	} else if mURL, title := strings.TrimSpace(anyToStr(body["mediaUrl"])), strings.TrimSpace(anyToStr(body["title"])); mURL != "" && title != "" {
 		newID := randomHexID("cdoc_", 5)
-		slug := strings.ToLower(reOpsGSTUpper.ReplaceAllString(title, "-"))
+		slug := makeDocSlug(firstNonEmptyStr(anyToStr(body["slug"]), title), "company-document")
 		mt := strings.ToUpper(firstNonEmptyStr(anyToStr(body["mediaType"]), "DOCUMENT"))
-		_, _ = a.Pool.Exec(ctx, `
+		var savedID string
+		if insErr := a.Pool.QueryRow(ctx, `
 			INSERT INTO conversations.company_documents (
 				id, slug, title, category, doc_number, media_id, wa_media_id, media_url,
 				media_type, file_name, mime_type, keywords, is_enabled, uploaded_by, created_at, updated_at
 			) VALUES ($1, $2, $3, 'COMPLIANCE', $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14)
+			ON CONFLICT (slug) DO UPDATE SET
+				title = excluded.title,
+				doc_number = excluded.doc_number,
+				media_id = excluded.media_id,
+				wa_media_id = excluded.wa_media_id,
+				media_url = excluded.media_url,
+				media_type = excluded.media_type,
+				file_name = excluded.file_name,
+				mime_type = excluded.mime_type,
+				keywords = excluded.keywords,
+				updated_at = excluded.updated_at
+			RETURNING id
 		`, newID, slug, title, anyToStr(body["docNumber"]), anyToStr(body["mediaId"]), anyToStr(body["waMediaId"]),
 			mURL, mt, anyToStr(body["fileName"]), firstNonEmptyStr(anyToStr(body["mimeType"]), "application/pdf"),
-			anyToStr(body["keywords"]), ac.User.Name, ac.NowISO, ac.NowISO)
+			anyToStr(body["keywords"]), ac.User.Name, ac.NowISO, ac.NowISO).Scan(&savedID); insErr != nil || savedID == "" {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save company document."})
+			return
+		}
 		matched = &companyDocumentRecord{
-			ID:        newID,
+			ID:        savedID,
 			Slug:      slug,
 			Title:     title,
 			Category:  "COMPLIANCE",
@@ -1719,11 +1769,17 @@ func handleConvAttachCompanyDocToNotePG(ctx context.Context, a *runtime.App, w h
 
 func handleConvGenerateSummaryPG(ctx context.Context, a *runtime.App, w http.ResponseWriter, ac *convActionCtx) {
 	rows, err := a.Pool.Query(ctx, `
-		SELECT direction, sender_name, message_type, COALESCE(body, ''), created_at
-		FROM conversations.messages
-		WHERE conversation_id = $1
+		SELECT direction, sender_name, message_type, body, created_at
+		FROM (
+			SELECT direction, COALESCE(sender_name, '') AS sender_name,
+			       COALESCE(message_type, 'TEXT') AS message_type,
+			       COALESCE(body, '') AS body, created_at
+			FROM conversations.messages
+			WHERE conversation_id = $1
+			ORDER BY created_at DESC
+			LIMIT 60
+		) recent
 		ORDER BY created_at ASC
-		LIMIT 60
 	`, ac.ID)
 	var lines []string
 	if err == nil {

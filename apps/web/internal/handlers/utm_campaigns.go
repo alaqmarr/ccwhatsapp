@@ -14,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -130,9 +129,7 @@ func invalidateShortLinkCache(a *runtime.App, ctx context.Context) {
 }
 
 func HandleUtmCampaignsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "analytics:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "analytics:view"); !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -180,12 +177,8 @@ func HandleUtmCampaignsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 }
 
 func HandleUtmCampaignsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "links:use_custom_links", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required to create UTM links.",
-		})
+	user, ok := requirePermission(a, w, r, "links:use_custom_links")
+	if !ok {
 		return
 	}
 
@@ -404,9 +397,7 @@ func HandleUtmCampaignsPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 }
 
 func HandleUtmCampaignsDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "links:manage_custom_links", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "links:manage_custom_links"); !ok {
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("id"))

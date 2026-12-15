@@ -18,6 +18,7 @@ type cachedBadgeCounts struct {
 	pendingCalls     int64
 	newEnquiries     int64
 	newJustdialLeads int64
+	failedMessages   int64
 	expiresAt        time.Time
 }
 
@@ -25,11 +26,12 @@ type globalBadgeCounts struct {
 	adminUnreadChats int64
 	newEnquiries     int64
 	newJustdialLeads int64
+	adminFailedMsgs  int64
 }
 
 var (
-	badgesCacheMu         sync.RWMutex
-	badgesCache           = make(map[string]cachedBadgeCounts)
+	badgesCacheMu          sync.RWMutex
+	badgesCache            = make(map[string]cachedBadgeCounts)
 	globalBadgeCountsCache = newShortTTLCache[globalBadgeCounts](32)
 	globalBadgesSF         singleflight.Group
 )
@@ -56,13 +58,15 @@ func getGlobalBadgeCountsPG(ctx context.Context, a *runtime.App) globalBadgeCoun
 		}
 		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
+		failedCutoff := time.Now().UTC().Add(-30 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 		var out globalBadgeCounts
 		_ = a.Pool.QueryRow(bgCtx, `
 			SELECT
 				(SELECT COUNT(*) FROM conversations.conversations WHERE status != 'RESOLVED' AND COALESCE(unread_count, 0) > 0),
 				(SELECT COUNT(*) FROM crm_orders.ecosystem_enquiries WHERE status = 'New'),
-				(SELECT COUNT(*) FROM crm_orders.justdial_leads WHERE status = 'New')
-		`).Scan(&out.adminUnreadChats, &out.newEnquiries, &out.newJustdialLeads)
+				(SELECT COUNT(*) FROM crm_orders.justdial_leads WHERE status = 'New'),
+				(SELECT COUNT(*) FROM conversations.messages WHERE direction = 'OUTBOUND' AND delivery_status = 'FAILED' AND created_at >= $1)
+		`, failedCutoff).Scan(&out.adminUnreadChats, &out.newEnquiries, &out.newJustdialLeads, &out.adminFailedMsgs)
 		globalBadgeCountsCache.Set(gKey, out, badgesCacheTTL)
 		return out, nil
 	})
@@ -73,8 +77,11 @@ func getGlobalBadgeCountsPG(ctx context.Context, a *runtime.App) globalBadgeCoun
 }
 
 func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" || a.Pool == nil {
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
+		return
+	}
+	if user.Status != "ACTIVE" || user.Role == "CLIENT" || a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":               true,
 			"unreadChats":      0,
@@ -82,12 +89,14 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 			"pendingCalls":     0,
 			"newEnquiries":     0,
 			"newJustdialLeads": 0,
+			"failedMessages":   0,
 		})
 		return
 	}
 
 	isLeadOrAdmin := user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "ADMIN" || user.Role == "MANAGER"
-	cacheKey := fmt.Sprintf("%p:%s:%t", a.Pool, user.ID, isLeadOrAdmin)
+	canSeeAllChats := isLeadOrAdmin || user.ChatFilterEnabled
+	cacheKey := fmt.Sprintf("%p:%s:%t:%t", a.Pool, user.ID, isLeadOrAdmin, user.ChatFilterEnabled)
 	now := time.Now()
 
 	badgesCacheMu.RLock()
@@ -100,6 +109,7 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 			"pendingCalls":     cached.pendingCalls,
 			"newEnquiries":     cached.newEnquiries,
 			"newJustdialLeads": cached.newJustdialLeads,
+			"failedMessages":   cached.failedMessages,
 		})
 		return
 	}
@@ -117,6 +127,7 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
 		endOfTodayISO := endOfTodayIstUtcIso(nowInner)
+		failedCutoff := nowInner.UTC().Add(-30 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 		glob := getGlobalBadgeCountsPG(bgCtx, a)
 
 		var out cachedBadgeCounts
@@ -125,18 +136,28 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 
 		if isLeadOrAdmin {
 			out.unreadChats = glob.adminUnreadChats
+			out.failedMessages = glob.adminFailedMsgs
 			_ = a.Pool.QueryRow(bgCtx, `
 				SELECT
 					(SELECT COUNT(*) FROM conversations.staff_tasks WHERE assigned_staff_id = $1 AND status = 'PENDING' AND due_at IS NOT NULL AND due_at <= $2),
 					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = ''))
 			`, user.ID, endOfTodayISO).Scan(&out.dueTasks, &out.pendingCalls)
-		} else {
+		} else if canSeeAllChats {
+			out.failedMessages = glob.adminFailedMsgs
 			_ = a.Pool.QueryRow(bgCtx, `
 				SELECT
 					(SELECT COUNT(*) FROM conversations.conversations WHERE status != 'RESOLVED' AND COALESCE(unread_count, 0) > 0 AND (assigned_staff_id = $1 OR assigned_staff_id = 'ACRIO' OR assigned_staff_id IS NULL OR assigned_staff_id = '')),
 					(SELECT COUNT(*) FROM conversations.staff_tasks WHERE assigned_staff_id = $1 AND status = 'PENDING' AND due_at IS NOT NULL AND due_at <= $2),
 					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = ''))
 			`, user.ID, endOfTodayISO).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls)
+		} else {
+			_ = a.Pool.QueryRow(bgCtx, `
+				SELECT
+					(SELECT COUNT(*) FROM conversations.conversations WHERE status != 'RESOLVED' AND COALESCE(unread_count, 0) > 0 AND (assigned_staff_id = $1 OR assigned_staff_id = 'ACRIO' OR assigned_staff_id IS NULL OR assigned_staff_id = '')),
+					(SELECT COUNT(*) FROM conversations.staff_tasks WHERE assigned_staff_id = $1 AND status = 'PENDING' AND due_at IS NOT NULL AND due_at <= $2),
+					(SELECT COUNT(*) FROM conversations.call_dispatch_queue WHERE status != 'RESOLVED' AND (assigned_staff_id = $1 OR assigned_staff_id IS NULL OR assigned_staff_id = '')),
+					(SELECT COUNT(*) FROM conversations.messages m JOIN conversations.conversations c ON c.id = m.conversation_id WHERE m.direction = 'OUTBOUND' AND m.delivery_status = 'FAILED' AND m.created_at >= $3 AND (c.assigned_staff_id = $1 OR c.assigned_staff_id = 'ACRIO' OR c.assigned_staff_id IS NULL OR c.assigned_staff_id = ''))
+			`, user.ID, endOfTodayISO, failedCutoff).Scan(&out.unreadChats, &out.dueTasks, &out.pendingCalls, &out.failedMessages)
 		}
 		out.expiresAt = time.Now().Add(badgesCacheTTL)
 
@@ -157,5 +178,6 @@ func HandleShellBadgesGET(a *runtime.App, w http.ResponseWriter, r *http.Request
 		"pendingCalls":     counts.pendingCalls,
 		"newEnquiries":     counts.newEnquiries,
 		"newJustdialLeads": counts.newJustdialLeads,
+		"failedMessages":   counts.failedMessages,
 	})
 }

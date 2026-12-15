@@ -25,8 +25,8 @@ func createSessionForUserPG(ctx context.Context, a *runtime.App, userID string) 
 	token := "ccsess_" + hex.EncodeToString(b)
 	sesID := randomHexID("ses_", 4)
 	now := time.Now().UTC()
-	nowISO := now.Format(time.RFC3339Nano)
-	expiresISO := now.Add(14 * 24 * time.Hour).Format(time.RFC3339Nano)
+	nowISO := now.Format("2006-01-02T15:04:05.000Z")
+	expiresISO := now.Add(auth.SessionTTL).Format("2006-01-02T15:04:05.000Z")
 
 	tx, err := a.Pool.Begin(ctx)
 	if err != nil {
@@ -51,15 +51,33 @@ func createSessionForUserPG(ctx context.Context, a *runtime.App, userID string) 
 	return token, nil
 }
 
-func setSessionCookie(w http.ResponseWriter, token string) {
+func isHTTPSRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(proto, "https")
+}
+
+func setSessionCookieForRequest(w http.ResponseWriter, r *http.Request, token string) {
+	now := time.Now().UTC()
 	http.SetCookie(w, &http.Cookie{
 		Name:     auth.SessionCookieName,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   14 * 24 * 60 * 60,
+		MaxAge:   int(auth.SessionTTL.Seconds()),
+		Expires:  now.Add(auth.SessionTTL),
 	})
+}
+
+func setSessionCookie(w http.ResponseWriter, token string) {
+	setSessionCookieForRequest(w, nil, token)
 }
 
 func HandleAuthLoginPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
@@ -158,7 +176,7 @@ func HandleAuthLoginPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	setSessionCookie(w, sessionToken)
+	setSessionCookieForRequest(w, r, sessionToken)
 	resp := map[string]any{
 		"ok":   true,
 		"user": fullUser,
@@ -377,7 +395,7 @@ func HandleAuthVerifyEmailPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 			"name":   user.Name,
 		})
 	}
-	setSessionCookie(w, sessionToken)
+	setSessionCookieForRequest(w, r, sessionToken)
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
 		"user": user,
@@ -398,12 +416,8 @@ func validatePasswordChangeInput(currentPassword, newPassword string) string {
 }
 
 func HandleProfilePasswordPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
-			"ok":    false,
-			"error": "Sign in required.",
-		})
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
 		return
 	}
 

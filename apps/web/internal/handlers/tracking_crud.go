@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -219,9 +218,7 @@ const dashboardTrackingJoinSelect = `
 `
 
 func HandleTrackingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "crm:view_customer_360", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "crm:view_customer_360"); !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -325,9 +322,8 @@ func jsonOptionalString(m map[string]any, keys ...string) *string {
 }
 
 func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "crm:manage_orders_notes", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "crm:manage_orders_notes")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -696,9 +692,7 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 }
 
 func HandleTrackingDELETE(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "crm:manage_orders_notes", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	if _, ok := requirePermission(a, w, r, "crm:manage_orders_notes"); !ok {
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("id"))

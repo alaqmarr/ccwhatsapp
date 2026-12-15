@@ -5,6 +5,7 @@ import { countPendingStaffApprovals } from "@cc/auth";
 import { isSuperAdminCapable } from "@cc/rbac";
 import { AppShell } from "@/components/AppShell";
 import { AppUpdateBanner } from "@/components/AppUpdateBanner";
+import { AuthSessionGuard } from "@/components/AuthSessionGuard";
 import { QueryProvider } from "@/components/QueryProvider";
 import { defaultThemeSlug, themes } from "@/lib/astryx-themes";
 import { getAppBootContext } from "@/lib/session";
@@ -39,6 +40,7 @@ export default async function DashboardLayout({
   return (
     <Theme theme={themes[defaultThemeSlug]} mode="light">
       <QueryProvider>
+        <AuthSessionGuard />
         <AppUpdateBanner />
         <AppShell user={user} pendingApprovalsCount={pendingCount}>
           {children}

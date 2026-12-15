@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1711,11 +1712,11 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 			}
 		}
 
-		// Denied for unauthenticated requests
+		// Denied for unauthenticated requests (401 authRequired)
 		unauthIb := httptest.NewRecorder()
 		HandleInboxBootstrapGET(app, unauthIb, httptest.NewRequest(http.MethodGet, "/api/inbox/bootstrap", nil))
-		if unauthIb.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 on unauthenticated inbox bootstrap, got %d", unauthIb.Code)
+		if unauthIb.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on unauthenticated inbox bootstrap, got %d", unauthIb.Code)
 		}
 
 		// /api/orders?limit=50 keeps stageCounts and returns valid payload
@@ -1772,16 +1773,19 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		}
 		var convID string
 		_ = pool.QueryRow(ctx, `SELECT id FROM conversations.conversations WHERE customer_phone = '+919618443558' LIMIT 1`).Scan(&convID)
+		winOpenBlock30 := time.Now().UTC().Add(12 * time.Hour).Format("2006-01-02T15:04:05.000Z")
 		if convID == "" {
 			convID = "conv_s50_pg"
 			_, _ = pool.Exec(ctx, `
 				INSERT INTO conversations.conversations (
 					id, customer_phone, customer_name, customer_id, status, priority, smart_category,
-					last_message_preview, last_message_at, created_at
-				) VALUES ($1, '+919618443558', 'S50 Customer', $2, 'OPEN', 'NORMAL', 'General Enquiry', 'Hi', $3, $3)
+					last_message_preview, last_message_at, window_expires_at, created_at
+				) VALUES ($1, '+919618443558', 'S50 Customer', $2, 'OPEN', 'NORMAL', 'General Enquiry', 'Hi', $3, $4, $3)
 				ON CONFLICT (id) DO NOTHING
-			`, convID, custID, nowISO)
+			`, convID, custID, nowISO, winOpenBlock30)
 		}
+		_, _ = pool.Exec(ctx, `UPDATE conversations.conversations SET window_expires_at = $1 WHERE id = $2`, winOpenBlock30, convID)
+		invalidateConversationDetailCachePG(app, convID)
 		noteID := "msg_s50_note"
 		docID := "doc_s50_gst"
 		_, _ = pool.Exec(ctx, `
@@ -1922,6 +1926,103 @@ func TestPGIntegrationAllNativeGoHandlers(t *testing.T) {
 		HandleAiTrainingPOST(app, delMapRec, withCookie(httptest.NewRequest(http.MethodPost, "/api/ai-training", bytes.NewBufferString(`{"action":"delete_ad_mapping","id":"`+mapRowID+`"}`)), devTok))
 		if delMapRec.Code != http.StatusOK {
 			t.Fatalf("delete_ad_mapping expected 200, got %d %s", delMapRec.Code, delMapRec.Body.String())
+		}
+	}
+
+	// 31. Failed Messages Tab, NULL whatsapp_number Session Scan & Sliding Renewal, Enquiries CustomerID
+	{
+		// Session with NULL whatsapp_number + near-threshold expiry triggers clean scan & sliding renewal
+		nullTok := "s50_null_wa_tok_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		shortExp := time.Now().UTC().Add(10 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
+		_, err := pool.Exec(ctx, `
+			INSERT INTO core_auth.users (id, name, email, password_hash, role, status, whatsapp_number, department, created_at)
+			VALUES ('usr_s50_nullwa', 'Null Dept Staff', 'nullwa_s50@ccapl.cc', 'hash', 'STAFF', 'ACTIVE', '+919800112200', NULL, $1)
+			ON CONFLICT (id) DO UPDATE SET department = NULL
+		`, shortExp)
+		if err != nil {
+			t.Fatalf("insert nullwa user failed: %v", err)
+		}
+		_, err = pool.Exec(ctx, `
+			INSERT INTO core_auth.sessions (id, token, user_id, expires_at, created_at)
+			VALUES ($1, $2, 'usr_s50_nullwa', $3, $3)
+		`, "sess_s50_"+strconv.FormatInt(time.Now().UnixNano(), 10), nullTok, shortExp)
+		if err != nil {
+			t.Fatalf("insert nullwa session failed: %v", err)
+		}
+		defer func() {
+			_, _ = pool.Exec(ctx, `DELETE FROM core_auth.sessions WHERE token = $1`, nullTok)
+		}()
+
+		reqWithNullTok := withCookie(httptest.NewRequest(http.MethodGet, "/api/shell-badges", nil), nullTok)
+		uNull, uErr, rTok := app.CurrentUserWithStatus(ctx, reqWithNullTok, false)
+		if uErr != nil || uNull == nil || uNull.ID != "usr_s50_nullwa" {
+			t.Fatalf("expected valid session for NULL whatsapp_number user, got user=%v err=%v", uNull, uErr)
+		}
+		if rTok != nullTok {
+			t.Fatalf("expected sliding renewal for session expiring in 10 days, got renewed=%q", rTok)
+		}
+
+		// Failed message list & retry in sandbox mode (+919618443558)
+		prevSandbox := app.Cfg.WhatsAppForceSandbox
+		app.Cfg.WhatsAppForceSandbox = true
+		defer func() { app.Cfg.WhatsAppForceSandbox = prevSandbox }()
+		nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		winOpen := time.Now().UTC().Add(12 * time.Hour).Format("2006-01-02T15:04:05.000Z")
+		var fmCustID string
+		_ = pool.QueryRow(ctx, `SELECT id FROM crm_orders.customers WHERE phone = '+919618443558' LIMIT 1`).Scan(&fmCustID)
+		if fmCustID == "" {
+			fmCustID = "cust_s50_fm"
+			_, err = pool.Exec(ctx, `
+				INSERT INTO crm_orders.customers (id, name, phone, created_at)
+				VALUES ($1, 'Test Retry Customer', '+919618443558', $2)
+				ON CONFLICT (id) DO NOTHING
+			`, fmCustID, nowISO)
+			if err != nil {
+				t.Fatalf("insert failed msg customer failed: %v", err)
+			}
+		}
+		var fmConvID string
+		_ = pool.QueryRow(ctx, `SELECT id FROM conversations.conversations WHERE customer_phone = '+919618443558' LIMIT 1`).Scan(&fmConvID)
+		if fmConvID == "" {
+			fmConvID = "conv_s50_fm"
+			_, err = pool.Exec(ctx, `
+				INSERT INTO conversations.conversations (id, customer_id, customer_phone, customer_name, status, priority, smart_category, last_message_preview, last_message_at, window_expires_at, created_at)
+				VALUES ($1, $2, '+919618443558', 'Test Retry Customer', 'OPEN', 'NORMAL', 'General Enquiry', 'Retry test message', $3, $4, $3)
+			`, fmConvID, fmCustID, nowISO, winOpen)
+			if err != nil {
+				t.Fatalf("insert failed msg conversation failed: %v", err)
+			}
+		} else {
+			_, err = pool.Exec(ctx, `
+				UPDATE conversations.conversations SET window_expires_at = $1 WHERE id = $2
+			`, winOpen, fmConvID)
+			if err != nil {
+				t.Fatalf("update failed msg conversation window failed: %v", err)
+			}
+		}
+		invalidateConversationDetailCachePG(app, fmConvID)
+		failMsgID := "msg_s50_fail_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		_, err = pool.Exec(ctx, `
+			INSERT INTO conversations.messages (id, conversation_id, direction, sender_type, sender_name, message_type, billing_category, body, delivery_status, metadata_json, created_at)
+			VALUES ($1, $2, 'OUTBOUND', 'STAFF', 'Lalitha', 'TEXT', 'SERVICE', 'Retry test message', 'FAILED', '{"errorCode":"131053","errorMessage":"Media upload failed"}', $3)
+		`, failMsgID, fmConvID, nowISO)
+		if err != nil {
+			t.Fatalf("insert failed msg failed: %v", err)
+		}
+		defer func() {
+			_, _ = pool.Exec(ctx, `DELETE FROM conversations.messages WHERE id = $1`, failMsgID)
+		}()
+
+		fmGet := httptest.NewRecorder()
+		HandleFailedMessagesGET(app, fmGet, withCookie(httptest.NewRequest(http.MethodGet, "/api/failed-messages?range=30d&reason=ALL", nil), devTok))
+		if fmGet.Code != http.StatusOK || !strings.Contains(fmGet.Body.String(), failMsgID) {
+			t.Fatalf("GET /api/failed-messages expected 200 with %s, got %d %s", failMsgID, fmGet.Code, fmGet.Body.String())
+		}
+
+		fmBulk := httptest.NewRecorder()
+		HandleFailedMessagesPOST(app, fmBulk, withCookie(httptest.NewRequest(http.MethodPost, "/api/failed-messages", bytes.NewBufferString(`{"action":"bulk_retry","messageIds":["`+failMsgID+`"],"forceSandbox":true}`)), devTok))
+		if fmBulk.Code != http.StatusOK || !strings.Contains(fmBulk.Body.String(), `"succeededCount":1`) {
+			t.Fatalf("POST /api/failed-messages bulk_retry expected succeededCount:1, got %d %s", fmBulk.Code, fmBulk.Body.String())
 		}
 	}
 }

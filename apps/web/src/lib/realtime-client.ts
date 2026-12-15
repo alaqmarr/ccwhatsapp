@@ -1,5 +1,7 @@
 "use client";
 
+import { redirectToLoginNow } from "@/components/AuthSessionGuard";
+
 type RealtimeListener = (ev: MessageEvent) => void;
 export type RealtimeConnectionStatus = "CONNECTED" | "RECONNECTING" | "OFFLINE";
 type StatusListener = (status: RealtimeConnectionStatus) => void;
@@ -13,6 +15,7 @@ interface SingletonRealtimeHub {
   totalSubscribers: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   reconnectAttempt: number;
+  lastAuthProbeAt: number;
   cleanupWindowSync: (() => void) | null;
 }
 
@@ -28,6 +31,7 @@ function getHub(): SingletonRealtimeHub {
       totalSubscribers: 0,
       reconnectTimer: null,
       reconnectAttempt: 0,
+      lastAuthProbeAt: 0,
       cleanupWindowSync: null,
     };
   }
@@ -177,6 +181,19 @@ function ensureSocketConnected(hub: SingletonRealtimeHub) {
     const isOffline =
       typeof navigator !== "undefined" && navigator.onLine === false;
     notifyConnectionStatus(hub, isOffline ? "OFFLINE" : "RECONNECTING");
+    if (!isOffline) {
+      const now = Date.now();
+      if (now - hub.lastAuthProbeAt > 10_000) {
+        hub.lastAuthProbeAt = now;
+        void fetch("/api/shell-badges", { cache: "no-store" })
+          .then((res) => {
+            if (res.status === 401) {
+              redirectToLoginNow();
+            }
+          })
+          .catch(() => {});
+      }
+    }
     if (hub.es === es && es.readyState === EventSource.CLOSED) {
       teardownEventSource(hub);
       scheduleReconnect(hub);

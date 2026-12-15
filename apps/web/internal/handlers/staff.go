@@ -48,14 +48,13 @@ func resolveTeamEnrollmentForDeptAndRole(deptRaw, role string) (teamID, tier str
 
 func HandleStaffGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Unauthorized"})
+	user, ok := requireAuthUser(a, w, r)
+	if !ok {
 		return
 	}
 
 	cKey := "staff:" + poolCacheKeyPrefix(a) + user.Role
-	ok := getOrComputeJSONCache(ctx, w, cKey, 8*time.Second, func(ctx context.Context) (any, error) {
+	okCache := getOrComputeJSONCache(ctx, w, cKey, 8*time.Second, func(ctx context.Context) (any, error) {
 		accounts, err := a.Sessions.ListAllStaffAccounts(ctx)
 		if err != nil {
 			return nil, err
@@ -88,19 +87,15 @@ func HandleStaffGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 			"staff":      accounts,
 		}, nil
 	})
-	if !ok {
+	if !okCache {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to list staff"})
 	}
 }
 
 func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.IsSuperAdminCapable(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Only SUPERADMIN or DEV can approve or modify staff accounts.",
-		})
+	user, ok := requireRole(a, w, r, "Only SUPERADMIN or DEV can approve or modify staff accounts.", "SUPERADMIN", "DEV")
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -411,18 +406,7 @@ func HandleStaffPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 					WHERE id = $4
 				`, target.Name, target.Email, tier, existingMemberID)
 			} else if errTM == pgx.ErrNoRows {
-				var cleanIDBuf strings.Builder
-				for i := 0; i < len(target.ID); i++ {
-					c := target.ID[i]
-					if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-						cleanIDBuf.WriteByte(c)
-					}
-				}
-				cleanSuffix := cleanIDBuf.String()
-				if len(cleanSuffix) > 10 {
-					cleanSuffix = cleanSuffix[len(cleanSuffix)-10:]
-				}
-				tmID := "tm_" + firstNonEmptyStr(cleanSuffix, randomHexID("", 4))
+				tmID := randomHexID("tm_", 5)
 				_, _ = a.Pool.Exec(ctx, `
 					INSERT INTO conversations.team_members (
 						id, team_id, staff_id, staff_name, staff_email, tier, max_active_chats, is_available, email_alerts_enabled, created_at

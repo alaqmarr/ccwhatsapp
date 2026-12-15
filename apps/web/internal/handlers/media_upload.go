@@ -13,13 +13,13 @@ import (
 	"net/http"
 	"net/textproto"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -113,6 +113,12 @@ func detectCanonicalUploadMimeAndExt(rawMime, fileName string, buf []byte) (stri
 			buf[8] == 0x57 && buf[9] == 0x41 && buf[10] == 0x56 && buf[11] == 0x45 {
 			return "audio/wav", "wav"
 		}
+		if b0 == 0x1a && b1 == 0x45 && b2 == 0xdf && b3 == 0xa3 {
+			if strings.HasPrefix(base, "audio/") || extLower == "weba" || strings.Contains(strings.ToLower(fileName), "voice") {
+				return "audio/webm", "webm"
+			}
+			return "video/webm", "webm"
+		}
 		if b0 == 0xff && (b1&0xf6) == 0xf0 {
 			return "audio/aac", "aac"
 		}
@@ -196,6 +202,103 @@ func classifyUploadMediaType(mimeType, fileName string) string {
 	return "DOCUMENT"
 }
 
+func normalizeWhatsAppMimeGo(mimeType, fileName string) string {
+	base := strings.ToLower(strings.TrimSpace(strings.SplitN(mimeType, ";", 2)[0]))
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(fileName)))
+	switch base {
+	case "", "application/octet-stream":
+		if mapped, ok := uploadExtMimeMap[ext]; ok {
+			base = mapped
+		} else {
+			base = "application/octet-stream"
+		}
+	case "audio/opus", "audio/x-ogg", "application/ogg":
+		base = "audio/ogg"
+	case "audio/mp3", "audio/x-mpeg", "audio/x-mp3":
+		base = "audio/mpeg"
+	case "audio/x-wav", "audio/wave":
+		base = "audio/wav"
+	case "audio/x-m4a", "audio/m4a":
+		base = "audio/mp4"
+	case "audio/x-aac":
+		base = "audio/aac"
+	case "image/jpg":
+		base = "image/jpeg"
+	}
+	return base
+}
+
+func isTranscodableAudioMimeGo(normMime, fileName string) bool {
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(fileName)))
+	switch normMime {
+	case "audio/webm", "audio/wav", "audio/mp4", "video/webm":
+		if normMime == "video/webm" && !strings.HasPrefix(strings.ToLower(filepath.Base(fileName)), "voice") && ext != ".weba" {
+			return false
+		}
+		return true
+	}
+	return ext == ".weba" || ext == ".wav" || ext == ".m4a"
+}
+
+func tryTranscodeAudioToOggGo(ctx context.Context, srcPath string) (string, bool) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		return "", false
+	}
+	tmpOut, err := os.CreateTemp("", "ccwa-audio-*.ogg")
+	if err != nil {
+		return "", false
+	}
+	outPath := tmpOut.Name()
+	_ = tmpOut.Close()
+
+	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "ffmpeg", "-y", "-i", srcPath, "-vn", "-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-ac", "1", "-f", "ogg", outPath)
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(outPath)
+		return "", false
+	}
+	st, err := os.Stat(outPath)
+	if err != nil || st.Size() <= 0 {
+		_ = os.Remove(outPath)
+		return "", false
+	}
+	return outPath, true
+}
+
+func ensureUploadFilenameForMime(uploadName, extHint, normMime string) string {
+	name := strings.TrimSpace(uploadName)
+	targetExt := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(extHint)), ".")
+	switch normMime {
+	case "audio/ogg":
+		targetExt = "ogg"
+	case "audio/mpeg":
+		targetExt = "mp3"
+	case "image/jpeg":
+		if targetExt == "" {
+			targetExt = "jpg"
+		}
+	case "image/png":
+		if targetExt == "" {
+			targetExt = "png"
+		}
+	}
+	if name == "" {
+		return "attachment." + firstNonEmptyStr(targetExt, "bin")
+	}
+	curExt := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
+	if normMime == "audio/ogg" && curExt != "ogg" {
+		if curExt != "" {
+			name = strings.TrimSuffix(name, filepath.Ext(name))
+		}
+		return name + ".ogg"
+	}
+	if targetExt != "" && curExt == "" {
+		return name + "." + targetExt
+	}
+	return name
+}
+
 func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPath, mimeType, fileName, extHint string) string {
 	useSandbox := testing.Testing() ||
 		os.Getenv("WHATSAPP_FORCE_SANDBOX") == "1" ||
@@ -208,12 +311,18 @@ func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPat
 		return fmt.Sprintf("sim_media_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(b))
 	}
 
-	uploadName := strings.TrimSpace(fileName)
-	if uploadName == "" {
-		uploadName = "attachment." + firstNonEmptyStr(extHint, "bin")
-	} else if extHint != "" && !strings.Contains(uploadName, ".") {
-		uploadName = uploadName + "." + extHint
+	normMime := normalizeWhatsAppMimeGo(mimeType, fileName)
+	uploadPath := binPath
+	uploadExt := extHint
+	if isTranscodableAudioMimeGo(normMime, fileName) {
+		if oggPath, ok := tryTranscodeAudioToOggGo(ctx, binPath); ok {
+			defer os.Remove(oggPath)
+			uploadPath = oggPath
+			normMime = "audio/ogg"
+			uploadExt = "ogg"
+		}
 	}
+	uploadName := ensureUploadFilenameForMime(fileName, uploadExt, normMime)
 
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
@@ -224,19 +333,19 @@ func uploadBinaryToMetaCloudFromFile(ctx context.Context, a *runtime.App, binPat
 			_ = pw.CloseWithError(err)
 			return
 		}
-		if err := mw.WriteField("type", mimeType); err != nil {
+		if err := mw.WriteField("type", normMime); err != nil {
 			_ = pw.CloseWithError(err)
 			return
 		}
 		h := make(textproto.MIMEHeader)
 		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(uploadName, `"`, "")))
-		h.Set("Content-Type", mimeType)
+		h.Set("Content-Type", normMime)
 		part, err := mw.CreatePart(h)
 		if err != nil {
 			_ = pw.CloseWithError(err)
 			return
 		}
-		f, err := os.Open(binPath)
+		f, err := os.Open(uploadPath)
 		if err != nil {
 			_ = pw.CloseWithError(err)
 			return
@@ -359,7 +468,7 @@ func ensureMetaWaMediaIDForLocalPG(ctx context.Context, a *runtime.App, waMediaI
 	if err != nil || st.IsDir() {
 		return "", false
 	}
-	useMime := firstNonEmptyStr(strings.TrimSpace(mimeType), strings.TrimSpace(meta.MimeType), "application/octet-stream")
+	useMime := normalizeWhatsAppMimeGo(firstNonEmptyStr(strings.TrimSpace(mimeType), strings.TrimSpace(meta.MimeType), "application/octet-stream"), firstNonEmptyStr(fileName, meta.FileName))
 	useName := firstNonEmptyStr(strings.TrimSpace(fileName), strings.TrimSpace(meta.FileName), "attachment")
 	extHint := strings.TrimPrefix(filepath.Ext(useName), ".")
 	uploadedID := uploadBinaryToMetaCloudFromFile(ctx, a, binPath, useMime, useName, extHint)
@@ -382,9 +491,8 @@ func urlPathEscapeSafe(s string) string {
 
 func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:reply")
+	if !ok {
 		return
 	}
 
@@ -514,11 +622,11 @@ func HandleMediaUploadPOST(a *runtime.App, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	rawMime := inferUploadMimeType(partMime, rawName)
+	rawMime := normalizeWhatsAppMimeGo(inferUploadMimeType(partMime, rawName), rawName)
 	detMime, detExt := detectCanonicalUploadMimeAndExt(rawMime, rawName, headBuf)
 	mimeType := rawMime
 	if detMime != "" && detMime != "application/octet-stream" {
-		mimeType = detMime
+		mimeType = normalizeWhatsAppMimeGo(detMime, rawName)
 	}
 	mediaType := classifyUploadMediaType(mimeType, rawName)
 

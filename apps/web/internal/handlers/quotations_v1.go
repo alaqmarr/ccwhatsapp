@@ -207,8 +207,10 @@ func HandleQuotationsInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.R
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
-	invalidateOrdersCachePG(a)
-	invalidateAnalyticsCachePG(a)
+	defer func() {
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+	}()
 
 	externalQuotationID := strings.TrimSpace(jdCleanStr(jdMapGet(rawBody, "id", "externalQuotationId", "external_quotation_id"), 255))
 	quotationNo := strings.TrimSpace(jdCleanStr(jdMapGet(rawBody, "quotationno", "quotationNo", "quotation_no", "ref"), 255))

@@ -364,15 +364,11 @@ func pickInitialConversationIDGo(threads []convListItemDTO, currentUserID, selec
 
 func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
-	if a == nil || a.Pool == nil {
+	if a.Pool == nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
 		return
 	}
@@ -748,6 +744,8 @@ func HandleInboxBootstrapGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 				break
 			}
 		}
+		invalidateConversationDetailCachePG(a, *preferredID)
+		invalidateBadgesCachePG(a)
 	}
 
 	var effectiveFilterOut any

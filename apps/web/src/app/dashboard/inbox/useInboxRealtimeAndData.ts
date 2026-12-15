@@ -69,6 +69,9 @@ export function useInboxRealtimeAndData({
   const shouldIncludeDrawer = showRightDrawer || mobilePane === "INFO";
 
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const serverOffsetMsRef = useRef<number>(
+    initialData.serverNowMs ? initialData.serverNowMs - Date.now() : 0
+  );
   const [nowMs, setNowMs] = useState<number>(initialData.serverNowMs);
   const [callbackReqs, setCallbackReqs] = useState<Record<string, unknown>[]>(
     []
@@ -544,7 +547,7 @@ export function useInboxRealtimeAndData({
   );
 
   useEffect(() => {
-    const t = setInterval(() => setNowMs(Date.now()), 15000);
+    const t = setInterval(() => setNowMs(Date.now() + serverOffsetMsRef.current), 15000);
     return () => clearInterval(t);
   }, []);
 

@@ -47,9 +47,8 @@ func resolveExternalOrdersAPIKeyMetaPG(ctx context.Context, a *runtime.App) (api
 
 func HandleOrdersDashboardGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "crm:view_customer_360", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "crm:view_customer_360")
+	if !ok {
 		return
 	}
 
@@ -488,12 +487,15 @@ func updateOrderFieldsDashboardPG(ctx context.Context, a *runtime.App, idParam s
 
 func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "crm:manage_orders_notes", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "crm:manage_orders_notes")
+	if !ok {
 		return
 	}
-	invalidateOrdersCachePG(a)
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
+	defer invalidateOrdersCachePG(a)
 
 	rawBytes, _ := runtime.ReadLimitedBody(r, 2<<20)
 	var body map[string]any
@@ -666,12 +668,15 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 		if c := strings.TrimSpace(jdCleanStr(body["conversationId"], 120)); c != "" {
 			convArg = &c
 		}
-		_, _ = a.Pool.Exec(ctx, `
+		if _, execErr := a.Pool.Exec(ctx, `
 			UPDATE crm_orders.quotations
 			SET msgstatus = 'sent', last_sent_at = $1, last_sent_by = $2,
 			    conversation_id = COALESCE($3, conversation_id), updated_at = $4
 			WHERE id = $5
-		`, nowISO, firstNonEmptyStr(user.Name, "Staff"), convArg, nowISO, qID)
+		`, nowISO, firstNonEmptyStr(user.Name, "Staff"), convArg, nowISO, qID); execErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update quotation status."})
+			return
+		}
 
 		var qt quotationRecord
 		err := a.Pool.QueryRow(ctx, `
@@ -712,11 +717,14 @@ func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Re
 			"updatedBy": firstNonEmptyStr(user.Name, "Admin"),
 			"updatedAt": nowISO,
 		})
-		_, _ = a.Pool.Exec(ctx, `
+		if _, execErr := a.Pool.Exec(ctx, `
 			INSERT INTO core_auth.setup_state (key, value_json, updated_at)
 			VALUES ($1, $2, $3)
 			ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
-		`, externalOrdersSetupKey, string(valBytes), nowISO)
+		`, externalOrdersSetupKey, string(valBytes), nowISO); execErr != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save rotated API key."})
+			return
+		}
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"apiKey":    newKey,

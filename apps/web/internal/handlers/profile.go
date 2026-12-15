@@ -1,14 +1,33 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
+
+var (
+	userAvailabilityColsOnce sync.Once
+)
+
+func ensureUserAvailabilityColumnsPG(ctx context.Context, pool *pgxpool.Pool) {
+	if pool == nil {
+		return
+	}
+	userAvailabilityColsOnce.Do(func() {
+		_, _ = pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_status TEXT NOT NULL DEFAULT 'ONLINE'`)
+		_, _ = pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_until TEXT`)
+		_, _ = pool.Exec(ctx, `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS availability_note TEXT DEFAULT ''`)
+	})
+}
 
 func resolveEffectiveAvailabilityStatus(rawStatus string, untilISO *string, now time.Time) string {
 	norm := strings.ToUpper(strings.TrimSpace(rawStatus))
@@ -29,9 +48,8 @@ func resolveEffectiveAvailabilityStatus(rawStatus string, untilISO *string, now 
 }
 
 func HandleProfileGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
 		return
 	}
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{
@@ -48,12 +66,10 @@ func HandleProfileGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 }
 
 func HandleProfilePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
 		return
 	}
-	invalidateActiveStaffCachePG(a)
 	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
 	var body struct {
 		Name           *string `json:"name"`
@@ -107,15 +123,15 @@ func HandleProfilePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.conversations SET assigned_staff_name = $1 WHERE assigned_staff_id = $2`, name, user.ID)
 		a.InvalidateUserSessions(user.ID)
 		a.InvalidateTeamMapCache()
+		invalidateActiveStaffCachePG(a)
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func HandleProfileAvailabilityGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+	user, ok := requireActiveInternalUser(a, w, r)
+	if !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -127,6 +143,7 @@ func HandleProfileAvailabilityGET(a *runtime.App, w http.ResponseWriter, r *http
 		})
 		return
 	}
+	ensureUserAvailabilityColumnsPG(r.Context(), a.Pool)
 
 	var rawStatus, untilRaw, noteRaw *string
 	err := a.Pool.QueryRow(r.Context(), `
@@ -188,11 +205,11 @@ func HandleProfileAvailabilityGET(a *runtime.App, w http.ResponseWriter, r *http
 }
 
 func HandleProfileAvailabilityPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || user.Status != "ACTIVE" || user.Role == "CLIENT" {
-		runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Sign in required."})
+	user, ok := requireActiveInternalUser(a, w, r)
+	if !ok {
 		return
 	}
+	ensureUserAvailabilityColumnsPG(r.Context(), a.Pool)
 	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
 	var body struct {
 		Status          string   `json:"status"`
@@ -241,17 +258,21 @@ func HandleProfileAvailabilityPATCH(a *runtime.App, w http.ResponseWriter, r *ht
 	}
 
 	if a.Pool != nil {
-		_, _ = a.Pool.Exec(r.Context(), `
+		if _, err := a.Pool.Exec(r.Context(), `
 			UPDATE core_auth.users
 			SET availability_status = $1, availability_until = $2, availability_note = $3
 			WHERE id = $4
-		`, effective, nextUntil, nextNote, user.ID)
+		`, effective, nextUntil, nextNote, user.ID); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not update availability status."})
+			return
+		}
 		isAvail := 0
 		if effective == "ONLINE" {
 			isAvail = 1
 		}
 		_, _ = a.Pool.Exec(r.Context(), `UPDATE conversations.team_members SET is_available = $1 WHERE staff_id = $2`, isAvail, user.ID)
 		a.InvalidateUserSessions(user.ID)
+		invalidateActiveStaffCachePG(a)
 	}
 
 	var respUntil any

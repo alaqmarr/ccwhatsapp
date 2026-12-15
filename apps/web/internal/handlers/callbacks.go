@@ -6,17 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
 func HandleCallbackRequestsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	if _, ok := requirePermission(a, w, r, "inbox:view"); !ok {
 		return
 	}
 	if a.Pool == nil {
@@ -77,12 +71,8 @@ func HandleCallbackRequestsGET(a *runtime.App, w http.ResponseWriter, r *http.Re
 }
 
 func HandleCallbackRequestsPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
-	user := a.CurrentUser(r.Context(), r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Active staff access required.",
-		})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 	raw, _ := runtime.ReadLimitedBody(r, 64*1024)
@@ -119,11 +109,14 @@ func HandleCallbackRequestsPATCH(a *runtime.App, w http.ResponseWriter, r *http.
 	}
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 	if assignedID != "" {
-		_, _ = a.Pool.Exec(r.Context(), `
+		if _, err := a.Pool.Exec(r.Context(), `
 			UPDATE conversations.callback_requests
 			SET assigned_staff_id = $1, assigned_staff_name = $2, updated_at = $3
 			WHERE id = $4
-		`, assignedID, strings.TrimSpace(body.AssignedStaffName), nowISO, id)
+		`, assignedID, strings.TrimSpace(body.AssignedStaffName), nowISO, id); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update callback assignment."})
+			return
+		}
 	}
 	if status != "" {
 		var handledBy *string
@@ -137,11 +130,14 @@ func HandleCallbackRequestsPATCH(a *runtime.App, w http.ResponseWriter, r *http.
 			}
 			handledBy = &h
 		}
-		_, _ = a.Pool.Exec(r.Context(), `
+		if _, err := a.Pool.Exec(r.Context(), `
 			UPDATE conversations.callback_requests
 			SET status = $1, handled_by = $2, updated_at = $3
 			WHERE id = $4
-		`, status, handledBy, nowISO, id)
+		`, status, handledBy, nowISO, id); err != nil {
+			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update callback status."})
+			return
+		}
 	}
 	invalidateDashboardCachePG(a)
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})

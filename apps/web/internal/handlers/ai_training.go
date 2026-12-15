@@ -274,9 +274,8 @@ func findMatchingAiTrainingGuidancePG(ctx context.Context, a *runtime.App, query
 
 func HandleAiTrainingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 
@@ -345,9 +344,8 @@ func HandleAiTrainingGET(a *runtime.App, w http.ResponseWriter, r *http.Request)
 
 func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.HasPermission(user.Role, "inbox:view", user.Status) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
+	user, ok := requirePermission(a, w, r, "inbox:view")
+	if !ok {
 		return
 	}
 
@@ -679,22 +677,51 @@ func HandleAiTrainingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request
 			return
 		}
 		id := strings.TrimSpace(jdCleanStr(body["id"], 120))
-		if id == "" {
+		var err error
+		if id != "" {
+			tag, uErr := a.Pool.Exec(ctx, `
+				UPDATE conversations.ctwa_ad_mappings
+				SET ad_source_id = $1,
+				    ad_headline = $2,
+				    product_slug = $3,
+				    product_sku = $4,
+				    product_name = $5,
+				    custom_pitch = $6,
+				    updated_at = $7
+				WHERE id = $8
+			`, adSourceID, adHeadline, productSlug, productSKU, productName, customPitch, nowISO, id)
+			err = uErr
+			if err == nil && tag.RowsAffected() == 0 {
+				_, err = a.Pool.Exec(ctx, `
+					INSERT INTO conversations.ctwa_ad_mappings (
+						id, ad_source_id, ad_headline, product_slug, product_sku, product_name,
+						custom_pitch, created_by_name, created_at, updated_at
+					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+					ON CONFLICT (ad_source_id) DO UPDATE SET
+						ad_headline = excluded.ad_headline,
+						product_slug = excluded.product_slug,
+						product_sku = excluded.product_sku,
+						product_name = excluded.product_name,
+						custom_pitch = excluded.custom_pitch,
+						updated_at = excluded.updated_at
+				`, id, adSourceID, adHeadline, productSlug, productSKU, productName, customPitch, user.Name, nowISO, nowISO)
+			}
+		} else {
 			id = randomHexID("adm_", 4)
+			_, err = a.Pool.Exec(ctx, `
+				INSERT INTO conversations.ctwa_ad_mappings (
+					id, ad_source_id, ad_headline, product_slug, product_sku, product_name,
+					custom_pitch, created_by_name, created_at, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				ON CONFLICT (ad_source_id) DO UPDATE SET
+					ad_headline = excluded.ad_headline,
+					product_slug = excluded.product_slug,
+					product_sku = excluded.product_sku,
+					product_name = excluded.product_name,
+					custom_pitch = excluded.custom_pitch,
+					updated_at = excluded.updated_at
+			`, id, adSourceID, adHeadline, productSlug, productSKU, productName, customPitch, user.Name, nowISO, nowISO)
 		}
-		_, err := a.Pool.Exec(ctx, `
-			INSERT INTO conversations.ctwa_ad_mappings (
-				id, ad_source_id, ad_headline, product_slug, product_sku, product_name,
-				custom_pitch, created_by_name, created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-			ON CONFLICT (ad_source_id) DO UPDATE SET
-				ad_headline = excluded.ad_headline,
-				product_slug = excluded.product_slug,
-				product_sku = excluded.product_sku,
-				product_name = excluded.product_name,
-				custom_pitch = excluded.custom_pitch,
-				updated_at = excluded.updated_at
-		`, id, adSourceID, adHeadline, productSlug, productSKU, productName, customPitch, user.Name, nowISO, nowISO)
 		if err != nil {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
 				"ok":    false,

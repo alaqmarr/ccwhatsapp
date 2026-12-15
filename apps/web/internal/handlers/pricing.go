@@ -443,8 +443,11 @@ func maxFloat(a, b float64) float64 {
 
 func HandlePricingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || user.Status != "ACTIVE" || !canViewCostBreakdownGo(user.Role) {
+	user, ok := requireActiveUser(a, w, r)
+	if !ok {
+		return
+	}
+	if !canViewCostBreakdownGo(user.Role) {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
 			"ok":    false,
 			"error": "Cost breakdown requires Superadmin or Dev access.",
@@ -467,12 +470,8 @@ func HandlePricingGET(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 func HandlePricingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := a.CurrentUser(ctx, r, false)
-	if user == nil || !auth.IsDevRole(user.Role) {
-		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{
-			"ok":    false,
-			"error": "Only DEV can configure wholesale & client pricing rates.",
-		})
+	user, ok := requireRole(a, w, r, "Only DEV can configure wholesale & client pricing rates.", "DEV")
+	if !ok {
 		return
 	}
 
@@ -499,36 +498,61 @@ func HandlePricingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	if a != nil && a.Pool != nil {
+		floatOrDef := func(p *float64, def float64) float64 {
+			if p != nil {
+				return *p
+			}
+			return def
+		}
+		pMkt := toFiniteOrNil("clientMarketingRateInr")
+		pOther := toFiniteOrNil("clientOtherRateInr")
+		pFree := toFiniteOrNil("clientFreeRequestRateInr")
+		pFee := toFiniteOrNil("monthlyPlatformFeeInr")
+		pMin := toFiniteOrNil("monthlyMinimumBillInr")
+		pMetaMkt := toFiniteOrNil("actualMetaMarketingRateInr")
+		pMetaUtil := toFiniteOrNil("actualMetaUtilityRateInr")
+		pMetaAuth := toFiniteOrNil("actualMetaAuthRateInr")
+		pMetaServ := toFiniteOrNil("actualMetaServiceRateInr")
+		pGst := toFiniteOrNil("gstRatePct")
+		pFx := toFiniteOrNil("usdToInrRate")
 		_, err := a.Pool.Exec(ctx, `
-			UPDATE billing_ops.pricing_config
-			SET client_marketing_rate_inr = COALESCE($1, client_marketing_rate_inr),
-			    client_other_rate_inr = COALESCE($2, client_other_rate_inr),
-			    client_free_request_rate_inr = COALESCE($3, client_free_request_rate_inr),
-			    monthly_platform_fee_inr = COALESCE($4, monthly_platform_fee_inr),
-			    monthly_minimum_bill_inr = COALESCE($5, monthly_minimum_bill_inr),
-			    actual_meta_marketing_rate_inr = COALESCE($6, actual_meta_marketing_rate_inr),
-			    actual_meta_utility_rate_inr = COALESCE($7, actual_meta_utility_rate_inr),
-			    actual_meta_auth_rate_inr = COALESCE($8, actual_meta_auth_rate_inr),
-			    actual_meta_service_rate_inr = COALESCE($9, actual_meta_service_rate_inr),
-			    gst_rate_pct = COALESCE($10, gst_rate_pct),
-			    usd_to_inr_rate = COALESCE($11, usd_to_inr_rate),
-			    updated_by = $12,
-			    updated_at = $13
-			WHERE id = 'default'
+			INSERT INTO billing_ops.pricing_config (
+				id, client_marketing_rate_inr, client_other_rate_inr, client_free_request_rate_inr,
+				monthly_platform_fee_inr, monthly_minimum_bill_inr,
+				actual_meta_marketing_rate_inr, actual_meta_utility_rate_inr,
+				actual_meta_auth_rate_inr, actual_meta_service_rate_inr,
+				gst_rate_pct, usd_to_inr_rate, updated_by, updated_at
+			) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			ON CONFLICT (id) DO UPDATE SET
+				client_marketing_rate_inr = CASE WHEN $14 THEN excluded.client_marketing_rate_inr ELSE billing_ops.pricing_config.client_marketing_rate_inr END,
+				client_other_rate_inr = CASE WHEN $15 THEN excluded.client_other_rate_inr ELSE billing_ops.pricing_config.client_other_rate_inr END,
+				client_free_request_rate_inr = CASE WHEN $16 THEN excluded.client_free_request_rate_inr ELSE billing_ops.pricing_config.client_free_request_rate_inr END,
+				monthly_platform_fee_inr = CASE WHEN $17 THEN excluded.monthly_platform_fee_inr ELSE billing_ops.pricing_config.monthly_platform_fee_inr END,
+				monthly_minimum_bill_inr = CASE WHEN $18 THEN excluded.monthly_minimum_bill_inr ELSE billing_ops.pricing_config.monthly_minimum_bill_inr END,
+				actual_meta_marketing_rate_inr = CASE WHEN $19 THEN excluded.actual_meta_marketing_rate_inr ELSE billing_ops.pricing_config.actual_meta_marketing_rate_inr END,
+				actual_meta_utility_rate_inr = CASE WHEN $20 THEN excluded.actual_meta_utility_rate_inr ELSE billing_ops.pricing_config.actual_meta_utility_rate_inr END,
+				actual_meta_auth_rate_inr = CASE WHEN $21 THEN excluded.actual_meta_auth_rate_inr ELSE billing_ops.pricing_config.actual_meta_auth_rate_inr END,
+				actual_meta_service_rate_inr = CASE WHEN $22 THEN excluded.actual_meta_service_rate_inr ELSE billing_ops.pricing_config.actual_meta_service_rate_inr END,
+				gst_rate_pct = CASE WHEN $23 THEN excluded.gst_rate_pct ELSE billing_ops.pricing_config.gst_rate_pct END,
+				usd_to_inr_rate = CASE WHEN $24 THEN excluded.usd_to_inr_rate ELSE billing_ops.pricing_config.usd_to_inr_rate END,
+				updated_by = excluded.updated_by,
+				updated_at = excluded.updated_at
 		`,
-			toFiniteOrNil("clientMarketingRateInr"),
-			toFiniteOrNil("clientOtherRateInr"),
-			toFiniteOrNil("clientFreeRequestRateInr"),
-			toFiniteOrNil("monthlyPlatformFeeInr"),
-			toFiniteOrNil("monthlyMinimumBillInr"),
-			toFiniteOrNil("actualMetaMarketingRateInr"),
-			toFiniteOrNil("actualMetaUtilityRateInr"),
-			toFiniteOrNil("actualMetaAuthRateInr"),
-			toFiniteOrNil("actualMetaServiceRateInr"),
-			toFiniteOrNil("gstRatePct"),
-			toFiniteOrNil("usdToInrRate"),
+			floatOrDef(pMkt, 1.25),
+			floatOrDef(pOther, 0.45),
+			floatOrDef(pFree, 0.25),
+			floatOrDef(pFee, 5500.0),
+			floatOrDef(pMin, 6750.0),
+			floatOrDef(pMetaMkt, 0.8631),
+			floatOrDef(pMetaUtil, 0.115),
+			floatOrDef(pMetaAuth, 0.115),
+			floatOrDef(pMetaServ, 0.0),
+			floatOrDef(pGst, 18.0),
+			floatOrDef(pFx, 93.4),
 			user.Name,
 			time.Now().UTC().Format(time.RFC3339Nano),
+			pMkt != nil, pOther != nil, pFree != nil, pFee != nil, pMin != nil,
+			pMetaMkt != nil, pMetaUtil != nil, pMetaAuth != nil, pMetaServ != nil, pGst != nil, pFx != nil,
 		)
 		if err != nil {
 			runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to update pricing config."})
