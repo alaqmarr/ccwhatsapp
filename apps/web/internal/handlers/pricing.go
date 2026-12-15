@@ -258,7 +258,7 @@ func loadPricingPayloadPG(ctx context.Context, a *runtime.App, user *auth.Authen
 		}
 	}
 
-	aiCosts := computeClaudeAiCostBreakdownGo(aiLogsSummary.Entries, usdToInr, gstPct)
+	aiCosts := computeClaudeAiCostBreakdownSummaryGo(aiLogsSummary, usdToInr, gstPct)
 	liveAnth := fetchLiveAnthropicActualCostsSnapshotGo(ctx, a, "", "", usdToInr, gstPct)
 
 	waAiBase := aiCosts.WhatsappHub.BaseInr

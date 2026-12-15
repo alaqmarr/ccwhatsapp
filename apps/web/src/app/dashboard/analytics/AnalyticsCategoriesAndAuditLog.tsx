@@ -20,6 +20,7 @@ const AUDIT_LOG_PAGE_SIZE = 50;
 const AnalyticsCategoriesAndAuditLog = React.memo(
   function AnalyticsCategoriesAndAuditLog({
     data,
+    isClient = false,
     filteredLogs,
     logSearch,
     onLogSearchChange,
@@ -27,6 +28,7 @@ const AnalyticsCategoriesAndAuditLog = React.memo(
     onOutcomeFilterChange,
   }: {
     data: AnalyticsResponse;
+    isClient?: boolean;
     filteredLogs: AnalyticsResponse["assignmentLogs"];
     logSearch: string;
     onLogSearchChange: (val: string) => void;
@@ -163,6 +165,7 @@ const AnalyticsCategoriesAndAuditLog = React.memo(
         </section>
       </div>
 
+      {!isClient && (
       <section className="bg-white rounded-lg border border-neutral-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -339,6 +342,7 @@ const AnalyticsCategoriesAndAuditLog = React.memo(
           </div>
         )}
       </section>
+      )}
     </>
     );
   }

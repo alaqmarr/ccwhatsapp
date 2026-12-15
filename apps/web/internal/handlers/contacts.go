@@ -1439,6 +1439,22 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		skippedCount := 0
 		webScanned := 0
 
+		mergedContacts := make(map[string]*syncedContactInput)
+		mergedOrder := make([]string, 0, 256)
+		ensureMerged := func(rawPhone string) *syncedContactInput {
+			norm := normalizeWhatsAppPhoneGo(rawPhone)
+			if norm == "" {
+				return nil
+			}
+			cur := mergedContacts[norm]
+			if cur == nil {
+				cur = &syncedContactInput{Phone: norm}
+				mergedContacts[norm] = cur
+				mergedOrder = append(mergedOrder, norm)
+			}
+			return cur
+		}
+
 		crmRows, eCrm := a.Pool.Query(ctx, `
 			SELECT phone, COALESCE(name, ''), COALESCE(email, ''), COALESCE(company_name, ''),
 			       COALESCE(organization_type, ''), COALESCE(city, ''), COALESCE(gst_number, ''),
@@ -1447,82 +1463,71 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			FROM crm_orders.customers
 		`)
 		if eCrm == nil {
-			type custSyncRow struct {
-				phone, name, email, company, orgType, city, gst, segment, notes string
-				optIn                                                          int64
-				ltv                                                            float64
-				orders                                                         int64
-			}
-			var items []custSyncRow
 			for crmRows.Next() {
-				var it custSyncRow
-				if crmRows.Scan(&it.phone, &it.name, &it.email, &it.company, &it.orgType, &it.city, &it.gst, &it.segment, &it.optIn, &it.ltv, &it.orders, &it.notes) == nil {
-					items = append(items, it)
+				var phone, name, email, company, orgType, city, gst, segment, notes string
+				var optIn, orders int64
+				var ltv float64
+				if crmRows.Scan(&phone, &name, &email, &company, &orgType, &city, &gst, &segment, &optIn, &ltv, &orders, &notes) == nil {
+					dst := ensureMerged(phone)
+					if dst == nil {
+						skippedCount++
+						continue
+					}
+					optB := optIn == 1
+					ltvCopy := ltv
+					ordCopy := orders
+					if strings.TrimSpace(name) != "" {
+						dst.Name = name
+					}
+					if strings.TrimSpace(email) != "" {
+						dst.Email = email
+					}
+					if strings.TrimSpace(company) != "" {
+						dst.CompanyName = company
+					}
+					if p := optStrPtr(orgType); p != nil {
+						dst.OrganizationType = p
+					}
+					if strings.TrimSpace(city) != "" {
+						dst.City = city
+					}
+					if p := optStrPtr(gst); p != nil {
+						dst.GstNumber = p
+					}
+					if strings.TrimSpace(segment) != "" {
+						dst.AcrioSegment = segment
+					}
+					dst.OptInMarketing = &optB
+					dst.LifetimeValueInr = &ltvCopy
+					dst.TotalOrdersCount = &ordCopy
+					if p := optStrPtr(notes); p != nil {
+						dst.Notes = p
+					}
 				}
 			}
 			crmRows.Close()
-			for _, c := range items {
-				optB := c.optIn == 1
-				ltvCopy := c.ltv
-				ordCopy := c.orders
-				_, _, isNew, ok, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
-					Phone:            c.phone,
-					Name:             c.name,
-					Email:            c.email,
-					CompanyName:      c.company,
-					OrganizationType: optStrPtr(c.orgType),
-					City:             c.city,
-					GstNumber:        optStrPtr(c.gst),
-					AcrioSegment:     c.segment,
-					OptInMarketing:   &optB,
-					LifetimeValueInr: &ltvCopy,
-					TotalOrdersCount: &ordCopy,
-					Notes:            optStrPtr(c.notes),
-				})
-				if ok {
-					if isNew {
-						importedCount++
-					} else {
-						updatedCount++
-					}
-				} else {
-					skippedCount++
-				}
-			}
 		}
 
 		convRows, eConv := a.Pool.Query(ctx, `SELECT customer_phone, COALESCE(customer_name, ''), COALESCE(last_message_at, '') FROM conversations.conversations`)
 		if eConv == nil {
-			type convSyncRow struct {
-				phone, name, lastAt string
-			}
-			var items []convSyncRow
 			for convRows.Next() {
-				var it convSyncRow
-				if convRows.Scan(&it.phone, &it.name, &it.lastAt) == nil {
-					items = append(items, it)
+				var phone, name, lastAt string
+				if convRows.Scan(&phone, &name, &lastAt) == nil {
+					dst := ensureMerged(phone)
+					if dst == nil {
+						skippedCount++
+						continue
+					}
+					waName := name
+					if strings.TrimSpace(name) != "" {
+						dst.Name = name
+					}
+					dst.WhatsAppName = &waName
+					dst.Source = "WHATSAPP_INBOUND"
+					dst.LastContactedAt = firstNonEmptyStr(lastAt, nowISO)
 				}
 			}
 			convRows.Close()
-			for _, cv := range items {
-				waName := cv.name
-				_, _, isNew, ok, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
-					Phone:           cv.phone,
-					Name:            cv.name,
-					WhatsAppName:    &waName,
-					Source:          "WHATSAPP_INBOUND",
-					LastContactedAt: firstNonEmptyStr(cv.lastAt, nowISO),
-				})
-				if ok {
-					if isNew {
-						importedCount++
-					} else {
-						updatedCount++
-					}
-				} else {
-					skippedCount++
-				}
-			}
 		}
 
 		eqRows, eEq := a.Pool.Query(ctx, `
@@ -1547,6 +1552,11 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			eqRows.Close()
 			webScanned = len(items)
 			for _, eq := range items {
+				dst := ensureMerged(eq.phone)
+				if dst == nil {
+					skippedCount++
+					continue
+				}
 				isEdge := strings.Contains(strings.ToLower(eq.src), "classicedge53") || eq.brand == "CLASSIC_EDGE_53"
 				seg := "Website Product Lead"
 				var grps []string
@@ -1556,34 +1566,43 @@ func HandleContactsPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 					grps = []string{"grp_machines"}
 					setGrps = true
 				}
-				var notePtr *string
+				if strings.TrimSpace(eq.name) != "" {
+					dst.Name = eq.name
+				}
+				if strings.TrimSpace(eq.email) != "" {
+					dst.Email = eq.email
+				}
+				dst.Source = "WEBSITE_ENQUIRY"
+				dst.AcrioSegment = seg
+				if setGrps {
+					dst.Groups = grps
+					dst.SetGroups = true
+				}
 				if eq.msg != "" {
 					s := fmt.Sprintf("Website enquiry (%s): %s", eq.src, eq.msg)
 					if len(s) > 260 {
 						s = s[:260]
 					}
-					notePtr = &s
+					dst.Notes = &s
 				}
-				_, _, isNew, ok, _ := upsertSyncedContactFullPG(ctx, a, syncedContactInput{
-					Phone:           eq.phone,
-					Name:            eq.name,
-					Email:           eq.email,
-					Source:          "WEBSITE_ENQUIRY",
-					AcrioSegment:    seg,
-					Groups:          grps,
-					SetGroups:       setGrps,
-					Notes:           notePtr,
-					LastContactedAt: firstNonEmptyStr(eq.createdAt, nowISO),
-				})
-				if ok {
-					if isNew {
-						importedCount++
-					} else {
-						updatedCount++
-					}
+				dst.LastContactedAt = firstNonEmptyStr(eq.createdAt, nowISO)
+			}
+		}
+
+		for _, phoneKey := range mergedOrder {
+			in := mergedContacts[phoneKey]
+			if in == nil {
+				continue
+			}
+			_, _, isNew, ok, _ := upsertSyncedContactFullPG(ctx, a, *in)
+			if ok {
+				if isNew {
+					importedCount++
 				} else {
-					skippedCount++
+					updatedCount++
 				}
+			} else {
+				skippedCount++
 			}
 		}
 

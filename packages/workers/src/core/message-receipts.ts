@@ -967,28 +967,91 @@ export async function recordExternalOutboundEcho(params: {
     smartCategory: tplName ? "Order Update" : "General Enquiry",
   });
 
-  const newMsgId = `msg_echo_${crypto.randomUUID().slice(0, 10)}`;
-  await conv.execute({
-    sql: `INSERT INTO messages (
-      id, conversation_id, wa_message_id, direction, sender_type, sender_name,
-      message_type, billing_category, body, template_name, metadata_json, delivery_status, created_at
-    ) VALUES (?, ?, ?, 'OUTBOUND', 'AUTOMATION', 'WhatsApp Outbound', ?, ?, ?, ?, ?, 'SENT', ?)`,
-    args: [
-      newMsgId,
-      convTarget.conversationId,
-      waId,
-      tplName ? "TEMPLATE" : msgType,
-      tplName ? "UTILITY" : "FREE_CHAT",
-      body,
-      tplName,
-      JSON.stringify({
-        externalOutbound: true,
+  let newMsgId = `msg_echo_${crypto.randomUUID().slice(0, 10)}`;
+  try {
+    await conv.execute({
+      sql: `INSERT INTO messages (
+        id, conversation_id, wa_message_id, direction, sender_type, sender_name,
+        message_type, billing_category, body, template_name, metadata_json, delivery_status, created_at
+      ) VALUES (?, ?, ?, 'OUTBOUND', 'AUTOMATION', 'WhatsApp Outbound', ?, ?, ?, ?, ?, 'SENT', ?)`,
+      args: [
+        newMsgId,
+        convTarget.conversationId,
+        waId,
+        tplName ? "TEMPLATE" : msgType,
+        tplName ? "UTILITY" : "FREE_CHAT",
+        body,
+        tplName,
+        JSON.stringify({
+          externalOutbound: true,
+          syncedFromEcho: true,
+          ...(params.extraMetadata || {}),
+        }),
+        nowIso,
+      ],
+    });
+  } catch (insertErr) {
+    const errText = insertErr instanceof Error ? insertErr.message : String(insertErr);
+    if (!/23505|unique constraint|duplicate key/i.test(errText)) {
+      throw insertErr;
+    }
+    const dupRes = await conv
+      .execute({
+        sql: `SELECT id, conversation_id, delivery_status, metadata_json
+              FROM messages
+              WHERE wa_message_id = ?
+              LIMIT 1`,
+        args: [waId],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    const dupRow = dupRes.rows[0];
+    if (!dupRow?.id || !dupRow?.conversation_id) {
+      return { recorded: false, conversationId: convTarget.conversationId };
+    }
+    const dupConvId = String(dupRow.conversation_id);
+    const dupId = String(dupRow.id);
+    let dupMeta: Record<string, unknown> = {};
+    if (dupRow.metadata_json) {
+      try {
+        dupMeta = JSON.parse(String(dupRow.metadata_json));
+      } catch {
+        dupMeta = {};
+      }
+    }
+    if (dupMeta.syncedFromMetaStatus === true && !dupMeta.syncedFromEcho) {
+      const mergedMeta = {
+        ...dupMeta,
+        syncedFromMetaStatus: false,
         syncedFromEcho: true,
-        ...(params.extraMetadata || {}),
-      }),
-      nowIso,
-    ],
-  });
+      };
+      await conv.execute({
+        sql: `UPDATE messages
+              SET body = ?,
+                  message_type = COALESCE(NULLIF(?, ''), message_type),
+                  template_name = COALESCE(?, template_name),
+                  metadata_json = ?
+              WHERE id = ?`,
+        args: [body, msgType, tplName, JSON.stringify(mergedMeta), dupId],
+      });
+      await conv
+        .execute({
+          sql: `UPDATE conversations SET last_message_preview = ? WHERE id = ?`,
+          args: [previewText, dupConvId],
+        })
+        .catch(() => {});
+      socketHub.emit("message:new", {
+        conversationId: dupConvId,
+        messageId: dupId,
+        waMessageId: waId,
+        deliveryStatus: String(dupRow.delivery_status || "SENT"),
+        senderName: "WhatsApp Outbound",
+        text: body,
+      });
+      socketHub.emit("conversation:updated", { conversationId: dupConvId });
+      return { recorded: true, conversationId: dupConvId };
+    }
+    return { recorded: false, conversationId: dupConvId };
+  }
 
   if (
     convTarget.isNewConversation ||

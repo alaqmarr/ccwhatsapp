@@ -1677,7 +1677,7 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	aiReport := readAiTraceLogsForAnalyticsPG(ctx, a, cutoffISO, 5000)
-	periodAiCosts := computeClaudeAiCostBreakdownGo(aiReport.Entries, usdToInrRate, gstRatePct)
+	periodAiCosts := computeClaudeAiCostBreakdownSummaryGo(aiReport, usdToInrRate, gstRatePct)
 	aiLiveCalls := aiReport.LiveAiRequestCount
 	if aiLiveCalls == 0 && len(aiReport.Entries) > 0 {
 		for _, e := range aiReport.Entries {
@@ -1721,9 +1721,10 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	if humanAsgCnt > 0 {
 		humanResponseRatePct = int64(math.Round(float64(humanRespCnt) / float64(humanAsgCnt) * 100))
 	}
-	slaUnder5MinPct := int64(100)
+	var slaUnder5MinPct *int64
 	if humanRespCnt > 0 {
-		slaUnder5MinPct = int64(math.Round(float64(humanUnder5Cnt) / float64(humanRespCnt) * 100))
+		v := int64(math.Round(float64(humanUnder5Cnt) / float64(humanRespCnt) * 100))
+		slaUnder5MinPct = &v
 	}
 	escalationRatePct := int64(0)
 	if humanAsgCnt > 0 {
@@ -1809,10 +1810,10 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		"periodCacheReadTokens":  periodAiCosts.AllEcosystem.CacheReadTokens,
 		"periodCacheWriteTokens": periodAiCosts.AllEcosystem.CacheWriteTokens,
 		"periodLiveAiCalls":      aiLiveCalls,
-		"periodTotalTraces":      len(aiReport.Entries),
-		"allTimeTokensIn":        aiReport.TotalInputTokens,
-		"allTimeTokensOut":       aiReport.TotalOutputTokens,
-		"allTimeTokensTotal":     aiReport.TotalCombinedTokens,
+		"periodTotalTraces":      max(aiReport.TotalRequestCount, int64(len(aiReport.Entries))),
+		"allTimeTokensIn":        aiReport.AllTimeInputTokens,
+		"allTimeTokensOut":       aiReport.AllTimeOutputTokens,
+		"allTimeTokensTotal":     aiReport.AllTimeCombinedTokens,
 		"byWebsite": map[string]any{
 			"WHATSAPP_HUB": map[string]any{
 				"inputTokens":  periodAiCosts.WhatsappHub.InputTokens,
@@ -1895,6 +1896,11 @@ func HandleAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	}
 	if assignmentLogs == nil || isClientRole {
 		assignmentLogs = []map[string]any{}
+	}
+	if isClientRole {
+		expiringCnt = 0
+		prefMissingCnt = 0
+		staleHotCnt = 0
 	}
 
 	payload := map[string]any{

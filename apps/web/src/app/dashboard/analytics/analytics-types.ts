@@ -28,7 +28,7 @@ export interface AnalyticsResponse {
     medianHumanFirstResponseSeconds: number | null;
     fastestHumanFirstResponseSeconds: number | null;
     slowestHumanFirstResponseSeconds: number | null;
-    slaUnder5MinPct: number;
+    slaUnder5MinPct: number | null;
     autoEscalationsCount: number;
     escalationRatePct: number;
     acrioAssignmentsCount: number;

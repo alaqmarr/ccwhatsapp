@@ -255,9 +255,6 @@ func triggerRemoteEnquiriesBridgeSyncGo(ctx context.Context, a *runtime.App, wai
 		syncedAny := false
 		var syncedMu sync.Mutex
 		for _, t := range targets {
-			if strings.Contains(strings.ToLower(t.url), "localhost") || strings.Contains(t.url, "127.0.0.1") {
-				continue
-			}
 			wg.Add(1)
 			go func(baseURL, bCode string) {
 				defer wg.Done()
@@ -398,7 +395,7 @@ func syncAndListEcosystemEnquiriesPG(ctx context.Context, a *runtime.App, brand,
 						"customerEmail":    x.cEmail,
 						"customerPhone":    x.cPhone,
 						"source":           brandLabelForCodeGo(x.br),
-						"message":          x.aiRep,
+						"message":          "",
 						"aiSuggestedReply": x.aiRep,
 						"conversationId":   cidStr,
 						"createdAt":        x.cAt,
@@ -475,9 +472,6 @@ func syncWebsiteEnquiryStatusAcrossSitesGo(ctx context.Context, a *runtime.App, 
 	baseURL := strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicConceptsInternalURL, "https://classicconcepts.in"), "/")
 	if brand == "CLASSIC_EDGE_53" {
 		baseURL = strings.TrimRight(firstNonEmptyStr(a.Cfg.ClassicEdgeInternalURL, "https://classicedge53.com"), "/")
-	}
-	if strings.Contains(strings.ToLower(baseURL), "localhost") || strings.Contains(baseURL, "127.0.0.1") {
-		return false, false, false, ""
 	}
 
 	payload, _ := json.Marshal(map[string]any{
@@ -980,12 +974,25 @@ func HandleEnquiriesPOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 					}
 					if convID != "" {
 						outMsgID := randomHexID("msg_", 5)
-						_, _ = a.Pool.Exec(ctx, `
-							INSERT INTO conversations.messages (
-								id, conversation_id, wa_message_id, direction, sender_type, sender_name, sender_staff_id,
-								message_type, billing_category, body, delivery_status, created_at
-							) VALUES ($1, $2, $3, 'OUTBOUND', 'STAFF', $4, $5, 'TEXT', 'FREE_CHAT', $6, $7, $8)
-						`, outMsgID, convID, waRes.WaMessageID, user.Name, user.ID, replyMsg, waRes.DeliveryStatus, nowISO)
+						var waArg *string
+						if waRes.WaMessageID != "" {
+							wID := waRes.WaMessageID
+							waArg = &wID
+						}
+						upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+							ID:              outMsgID,
+							ConversationID:  convID,
+							Direction:       "OUTBOUND",
+							SenderType:      "STAFF",
+							SenderStaffID:   &user.ID,
+							SenderName:      user.Name,
+							MessageType:     "TEXT",
+							BillingCategory: "FREE_CHAT",
+							Body:            replyMsg,
+							WaMessageID:     waArg,
+							DeliveryStatus:  waRes.DeliveryStatus,
+							CreatedAt:       nowISO,
+						})
 						if waDelivered {
 							prev := user.Name + ": " + replyMsg
 							if len(prev) > 140 {

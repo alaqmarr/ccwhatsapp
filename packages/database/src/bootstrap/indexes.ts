@@ -202,6 +202,10 @@ export async function ensureAllDatabaseIndexes(): Promise<void> {
         `CREATE INDEX IF NOT EXISTS idx_co_lower_order_num ON customer_orders (LOWER(order_number))`,
         `CREATE INDEX IF NOT EXISTS idx_co_lower_eff_orderno ON customer_orders (LOWER(COALESCE(NULLIF(orderno, ''), order_number)))`,
         `CREATE INDEX IF NOT EXISTS idx_co_phone_suffix10 ON customer_orders (RIGHT(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g'), 10))`,
+        `CREATE INDEX IF NOT EXISTS idx_co_lower_id ON customer_orders (LOWER(id))`,
+        `CREATE INDEX IF NOT EXISTS idx_co_alnum_order_num ON customer_orders (REGEXP_REPLACE(LOWER(COALESCE(order_number, '')), '[^a-z0-9]', '', 'g'))`,
+        `CREATE INDEX IF NOT EXISTS idx_ot_alnum_orderid ON order_trackings (REGEXP_REPLACE(LOWER(COALESCE(order_id, '')), '[^a-z0-9]', '', 'g'))`,
+        `CREATE INDEX IF NOT EXISTS idx_ot_alnum_awb ON order_trackings (REGEXP_REPLACE(LOWER(COALESCE(awb_no, '')), '[^a-z0-9]', '', 'g'))`,
         ...(hasPgTrgm
           ? [
               `CREATE INDEX IF NOT EXISTS idx_co_orderno_trgm ON customer_orders USING GIN (orderno public.gin_trgm_ops)`,

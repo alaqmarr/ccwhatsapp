@@ -134,6 +134,7 @@ type utmEventNormalized struct {
 	EventLabel         *string           `json:"eventLabel"`
 	PageTitle          *string           `json:"pageTitle"`
 	ConversionValueInr *float64          `json:"conversionValueInr"`
+	extraParamsRaw     string
 }
 
 func formatUtmEventsCsvGo(events []utmEventNormalized) string {
@@ -270,9 +271,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 				e.Brand = b
 				e.IsUniqueVisitor = uniqInt == 1
 				e.IsBot = botInt == 1
-				ep := make(map[string]string)
-				_ = json.Unmarshal([]byte(extraJSON), &ep)
-				e.ExtraParams = ep
+				e.extraParamsRaw = extraJSON
 				list = append(list, e)
 			}
 		}
@@ -298,7 +297,7 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 			return nil
 		})
 
-		if prevCutoffISO != "" {
+		if !isCsv && prevCutoffISO != "" {
 			g.Go(func() error {
 				rows, err := a.Pool.Query(gCtx, utmEventSelectSQL+` WHERE occurred_at >= $1 AND occurred_at < $2`+botClause+` ORDER BY occurred_at DESC LIMIT 15000`, prevCutoffISO, cutoffISO)
 				if err != nil {
@@ -312,66 +311,68 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 			})
 		}
 
-		g.Go(func() error {
-			rows, err := a.Pool.Query(gCtx, `
-				SELECT code, title, target_url, COALESCE(product_slug, ''), utm_campaign,
-				       COALESCE(created_by_name, 'Staff'), COALESCE(clicks_count, 0), last_clicked_at
-				FROM conversations.custom_links
-				ORDER BY clicks_count DESC, created_at DESC
-			`)
-			if err != nil {
-				return nil
-			}
-			defer rows.Close()
-			var list []shortLinkMeta
-			for rows.Next() {
-				var sl shortLinkMeta
-				if rows.Scan(&sl.code, &sl.title, &sl.targetURL, &sl.productSlug, &sl.utmCampaign,
-					&sl.createdByName, &sl.clicksCount, &sl.lastClickedAt) == nil {
-					list = append(list, sl)
+		if !isCsv {
+			g.Go(func() error {
+				rows, err := a.Pool.Query(gCtx, `
+					SELECT code, title, target_url, COALESCE(product_slug, ''), utm_campaign,
+					       COALESCE(created_by_name, 'Staff'), COALESCE(clicks_count, 0), last_clicked_at
+					FROM conversations.custom_links
+					ORDER BY clicks_count DESC, created_at DESC
+				`)
+				if err != nil {
+					return nil
 				}
-			}
-			mu.Lock()
-			shortLinks = list
-			mu.Unlock()
-			return nil
-		})
+				defer rows.Close()
+				var list []shortLinkMeta
+				for rows.Next() {
+					var sl shortLinkMeta
+					if rows.Scan(&sl.code, &sl.title, &sl.targetURL, &sl.productSlug, &sl.utmCampaign,
+						&sl.createdByName, &sl.clicksCount, &sl.lastClickedAt) == nil {
+						list = append(list, sl)
+					}
+				}
+				mu.Lock()
+				shortLinks = list
+				mu.Unlock()
+				return nil
+			})
 
-		g.Go(func() error {
-			var qStr string
-			var args []any
-			if brandFilter != "ALL" {
-				qStr = `SELECT id, name, brand, destination_url, final_utm_url, short_code, short_url,
-				               utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id,
-				               COALESCE(notes, ''), COALESCE(created_by_name, 'Staff'), created_at, updated_at
-				        FROM marketing.utm_saved_campaigns WHERE brand = $1 ORDER BY created_at DESC LIMIT 200`
-				args = append(args, brandFilter)
-			} else {
-				qStr = `SELECT id, name, brand, destination_url, final_utm_url, short_code, short_url,
-				               utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id,
-				               COALESCE(notes, ''), COALESCE(created_by_name, 'Staff'), created_at, updated_at
-				        FROM marketing.utm_saved_campaigns ORDER BY created_at DESC LIMIT 200`
-			}
-			rows, err := a.Pool.Query(gCtx, qStr, args...)
-			if err != nil {
-				return nil
-			}
-			defer rows.Close()
-			var list []SavedUtmCampaignDTO
-			for rows.Next() {
-				var c SavedUtmCampaignDTO
-				if rows.Scan(&c.ID, &c.Name, &c.Brand, &c.DestinationURL, &c.FinalUtmURL,
-					&c.ShortCode, &c.ShortURL, &c.UtmSource, &c.UtmMedium, &c.UtmCampaign,
-					&c.UtmContent, &c.UtmTerm, &c.UtmID, &c.Notes, &c.CreatedByName,
-					&c.CreatedAt, &c.UpdatedAt) == nil {
-					list = append(list, c)
+			g.Go(func() error {
+				var qStr string
+				var args []any
+				if brandFilter != "ALL" {
+					qStr = `SELECT id, name, brand, destination_url, final_utm_url, short_code, short_url,
+					               utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id,
+					               COALESCE(notes, ''), COALESCE(created_by_name, 'Staff'), created_at, updated_at
+					        FROM marketing.utm_saved_campaigns WHERE brand = $1 ORDER BY created_at DESC LIMIT 200`
+					args = append(args, brandFilter)
+				} else {
+					qStr = `SELECT id, name, brand, destination_url, final_utm_url, short_code, short_url,
+					               utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id,
+					               COALESCE(notes, ''), COALESCE(created_by_name, 'Staff'), created_at, updated_at
+					        FROM marketing.utm_saved_campaigns ORDER BY created_at DESC LIMIT 200`
 				}
-			}
-			mu.Lock()
-			savedCampaigns = list
-			mu.Unlock()
-			return nil
-		})
+				rows, err := a.Pool.Query(gCtx, qStr, args...)
+				if err != nil {
+					return nil
+				}
+				defer rows.Close()
+				var list []SavedUtmCampaignDTO
+				for rows.Next() {
+					var c SavedUtmCampaignDTO
+					if rows.Scan(&c.ID, &c.Name, &c.Brand, &c.DestinationURL, &c.FinalUtmURL,
+						&c.ShortCode, &c.ShortURL, &c.UtmSource, &c.UtmMedium, &c.UtmCampaign,
+						&c.UtmContent, &c.UtmTerm, &c.UtmID, &c.Notes, &c.CreatedByName,
+						&c.CreatedAt, &c.UpdatedAt) == nil {
+						list = append(list, c)
+					}
+				}
+				mu.Lock()
+				savedCampaigns = list
+				mu.Unlock()
+				return nil
+			})
+		}
 
 		_ = g.Wait()
 	}
@@ -422,6 +423,16 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 			}
 		}
 		return true
+	}
+
+	if isCsv {
+		var csvRows []utmEventNormalized
+		for _, rRow := range currentPeriodRows {
+			if (includeBots || !rRow.IsBot) && matchesFilters(rRow, brandFilter) {
+				csvRows = append(csvRows, rRow)
+			}
+		}
+		return nil, formatUtmEventsCsvGo(csvRows)
 	}
 
 	srcSet := make(map[string]bool)
@@ -1103,9 +1114,15 @@ func HandleUtmAnalyticsGET(a *runtime.App, w http.ResponseWriter, r *http.Reques
 	if recentLimit > 150 {
 		recentLimit = 150
 	}
-	recentEvents := rows[:recentLimit]
-	if recentEvents == nil {
-		recentEvents = []utmEventNormalized{}
+	recentEvents := make([]utmEventNormalized, recentLimit)
+	for i := 0; i < recentLimit; i++ {
+		ev := rows[i]
+		ep := make(map[string]string)
+		if ev.extraParamsRaw != "" && ev.extraParamsRaw != "{}" {
+			_ = json.Unmarshal([]byte(ev.extraParamsRaw), &ep)
+		}
+		ev.ExtraParams = ep
+		recentEvents[i] = ev
 	}
 
 	if savedCampaigns == nil {

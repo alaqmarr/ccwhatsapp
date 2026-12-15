@@ -418,25 +418,65 @@ export async function recordOutboundTemplateInChat(params: {
     resolvedCustomerId = custInfo.customerId;
   }
 
-  const msgId = `msg_tpl_${crypto.randomUUID().slice(0, 10)}`;
-  await conv.execute({
-    sql: `INSERT INTO messages (
-      id, conversation_id, wa_message_id, direction, sender_type, sender_name,
-      message_type, billing_category, body, template_name, metadata_json, delivery_status, created_at
-    ) VALUES (?, ?, ?, 'OUTBOUND', 'AUTOMATION', ?, 'TEMPLATE', ?, ?, ?, ?, ?, ?)`,
-    args: [
-      msgId,
-      convId,
-      params.waMessageId || null,
-      senderLabel,
-      billingCat,
-      params.bodyText || params.templateName,
-      params.templateName,
-      metadataJson,
-      deliveryStatus,
-      nowIso,
-    ],
-  });
+  let msgId = `msg_tpl_${crypto.randomUUID().slice(0, 10)}`;
+  try {
+    await conv.execute({
+      sql: `INSERT INTO messages (
+        id, conversation_id, wa_message_id, direction, sender_type, sender_name,
+        message_type, billing_category, body, template_name, metadata_json, delivery_status, created_at
+      ) VALUES (?, ?, ?, 'OUTBOUND', 'AUTOMATION', ?, 'TEMPLATE', ?, ?, ?, ?, ?, ?)`,
+      args: [
+        msgId,
+        convId,
+        params.waMessageId || null,
+        senderLabel,
+        billingCat,
+        params.bodyText || params.templateName,
+        params.templateName,
+        metadataJson,
+        deliveryStatus,
+        nowIso,
+      ],
+    });
+  } catch (insertErr) {
+    const errText = insertErr instanceof Error ? insertErr.message : String(insertErr);
+    if (!params.waMessageId || !/23505|unique constraint|duplicate key/i.test(errText)) {
+      throw insertErr;
+    }
+    const existingMsg = await conv
+      .execute({
+        sql: `SELECT id, delivery_status FROM messages WHERE wa_message_id = ? LIMIT 1`,
+        args: [params.waMessageId],
+      })
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    const exRow = existingMsg.rows[0];
+    if (!exRow?.id) {
+      throw insertErr;
+    }
+    msgId = String(exRow.id);
+    const curStatus = String(exRow.delivery_status || "").toUpperCase();
+    const nextStatus = curStatus === "DELIVERED" || curStatus === "READ" ? curStatus : deliveryStatus;
+    await conv.execute({
+      sql: `UPDATE messages
+            SET sender_name = ?,
+                message_type = 'TEMPLATE',
+                billing_category = ?,
+                body = ?,
+                template_name = ?,
+                metadata_json = ?,
+                delivery_status = ?
+            WHERE id = ?`,
+      args: [
+        senderLabel,
+        billingCat,
+        params.bodyText || params.templateName,
+        params.templateName,
+        metadataJson,
+        nextStatus,
+        msgId,
+      ],
+    });
+  }
 
   await conv.execute({
     sql: `UPDATE conversations

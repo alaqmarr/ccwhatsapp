@@ -62,9 +62,11 @@ const AnalyticsCategoriesAndAuditLog = dynamic(
 export function AnalyticsClient({
   initialData,
   isDev = false,
+  isClient = false,
 }: {
   initialData?: AnalyticsResponse;
   isDev?: boolean;
+  isClient?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [range, setRange] = useState<AnalyticsRange>("30d");
@@ -268,15 +270,17 @@ export function AnalyticsClient({
             <span>Refresh</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => data && exportAssignmentLogsCsv(filteredLogs, range)}
-            disabled={!data}
-            className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
+          {!isClient && (
+            <button
+              type="button"
+              onClick={() => data && exportAssignmentLogsCsv(filteredLogs, range)}
+              disabled={!data}
+              className="cc-btn cc-btn-sm cc-btn-primary min-h-11 sm:min-h-8 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -307,10 +311,11 @@ export function AnalyticsClient({
         <>
           <AnalyticsKpiGrid data={data} isDev={isDev} />
           <AnalyticsVolumeCharts data={data} />
-          <AnalyticsBusinessInsights data={data} />
+          <AnalyticsBusinessInsights data={data} isClient={isClient} />
           <AnalyticsPerformanceTables data={data} />
           <AnalyticsCategoriesAndAuditLog
             data={data}
+            isClient={isClient}
             filteredLogs={filteredLogs}
             logSearch={logSearch}
             onLogSearchChange={setLogSearch}

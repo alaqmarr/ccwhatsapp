@@ -1419,7 +1419,6 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	}
 
 	msgID := randomHexID("msg_", 4)
-	upgradedPlaceholder := false
 	msgType := "TEXT"
 	billCat := "FREE_CHAT"
 	if isTemplate {
@@ -1432,52 +1431,47 @@ func handleConversationsCreateOrSendPG(ctx context.Context, a *runtime.App, w ht
 	}
 
 	if direction == "OUTBOUND" && waMessageID != nil {
-		var exID string
 		var exMeta *string
-		if a.Pool.QueryRow(ctx, `SELECT id, metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, *waMessageID).Scan(&exID, &exMeta) == nil && exID != "" {
-			msgID = exID
+		if a.Pool.QueryRow(ctx, `SELECT metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, *waMessageID).Scan(&exMeta) == nil && exMeta != nil && strings.TrimSpace(*exMeta) != "" {
 			merged := map[string]any{}
-			if exMeta != nil && strings.TrimSpace(*exMeta) != "" {
-				_ = json.Unmarshal([]byte(*exMeta), &merged)
+			if json.Unmarshal([]byte(*exMeta), &merged) == nil {
+				for k, v := range metadataObj {
+					merged[k] = v
+				}
+				merged["syncedFromMetaStatus"] = false
+				merged["externalOutbound"] = false
+				if mergedBytes, mErr := json.Marshal(merged); mErr == nil {
+					s := string(mergedBytes)
+					metadataJSON = &s
+				}
 			}
-			for k, v := range metadataObj {
-				merged[k] = v
-			}
-			merged["syncedFromMetaStatus"] = false
-			merged["externalOutbound"] = false
-			mergedBytes, _ := json.Marshal(merged)
-			_, _ = a.Pool.Exec(ctx, `
-				UPDATE conversations.messages
-				SET sender_type = 'STAFF',
-				    sender_staff_id = $1,
-				    sender_name = $2,
-				    message_type = $3,
-				    billing_category = $4,
-				    body = $5,
-				    template_name = $6,
-				    metadata_json = $7
-				WHERE id = $8
-			`, user.ID, user.Name, msgType, billCat, text, tplNameArg, string(mergedBytes), msgID)
-			upgradedPlaceholder = true
 		}
 	}
 
-	if !upgradedPlaceholder {
-		senderType := "CUSTOMER"
-		var senderStaffArg *string
-		senderName := customerName
-		if direction == "OUTBOUND" {
-			senderType = "STAFF"
-			senderStaffArg = &user.ID
-			senderName = user.Name
-		}
-		_, _ = a.Pool.Exec(ctx, `
-			INSERT INTO conversations.messages (
-				id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-				billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-		`, msgID, convID, direction, senderType, senderStaffArg, senderName, msgType, billCat, text, tplNameArg, metadataJSON, waMessageID, deliveryStatus, nowISO)
+	senderType := "CUSTOMER"
+	var senderStaffArg *string
+	senderName := customerName
+	if direction == "OUTBOUND" {
+		senderType = "STAFF"
+		senderStaffArg = &user.ID
+		senderName = user.Name
 	}
+	msgID = upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+		ID:              msgID,
+		ConversationID:  convID,
+		Direction:       direction,
+		SenderType:      senderType,
+		SenderStaffID:   senderStaffArg,
+		SenderName:      senderName,
+		MessageType:     msgType,
+		BillingCategory: billCat,
+		Body:            text,
+		TemplateName:    tplNameArg,
+		MetadataJSON:    metadataJSON,
+		WaMessageID:     waMessageID,
+		DeliveryStatus:  deliveryStatus,
+		CreatedAt:       nowISO,
+	})
 
 	if direction == "OUTBOUND" && sendSucceeded {
 		recordAssignedFirstResponseConvPG(ctx, a, convID, user.ID, user.Name, "team_sales", "Sales Team", msgID, nowISO, nil)

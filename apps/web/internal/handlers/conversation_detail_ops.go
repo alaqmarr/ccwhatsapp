@@ -1290,12 +1290,25 @@ func handleConvSendNoteInChatPG(ctx context.Context, a *runtime.App, w http.Resp
 	}
 	outMsgID := randomHexID("msg_", 4)
 	formattedOut := formatWhatsAppOutboundTextGo(textToSend)
-	_, _ = a.Pool.Exec(ctx, `
-		INSERT INTO conversations.messages (
-			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-			billing_category, body, wa_message_id, delivery_status, created_at
-		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, 'TEXT', 'FREE_CHAT', $5, $6, $7, $8)
-	`, outMsgID, ac.ID, ac.User.ID, ac.User.Name, formattedOut, sendRes.WaMessageID, sendRes.DeliveryStatus, ac.NowISO)
+	var waArg *string
+	if sendRes.WaMessageID != "" {
+		wID := sendRes.WaMessageID
+		waArg = &wID
+	}
+	outMsgID = upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+		ID:              outMsgID,
+		ConversationID:  ac.ID,
+		Direction:       "OUTBOUND",
+		SenderType:      "STAFF",
+		SenderStaffID:   &ac.User.ID,
+		SenderName:      ac.User.Name,
+		MessageType:     "TEXT",
+		BillingCategory: "FREE_CHAT",
+		Body:            formattedOut,
+		WaMessageID:     waArg,
+		DeliveryStatus:  sendRes.DeliveryStatus,
+		CreatedAt:       ac.NowISO,
+	})
 
 	previewNoteChat := reOpsGSTUpper.ReplaceAllString(formattedOut, " ")
 	if len(previewNoteChat) > 140 {
@@ -1609,12 +1622,26 @@ func handleConvConfirmAcrioNoteActionPG(ctx context.Context, a *runtime.App, w h
 		outMetaArg = &s
 	}
 
-	_, _ = a.Pool.Exec(ctx, `
-		INSERT INTO conversations.messages (
-			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-			billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
-		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, $5, 'FREE_CHAT', $6, $7, $8, $9, $10)
-	`, outMsgID, ac.ID, ac.User.ID, ac.User.Name, outMsgType, outBody, outMetaArg, sendRes.WaMessageID, sendRes.DeliveryStatus, ac.NowISO)
+	var waArg *string
+	if sendRes.WaMessageID != "" {
+		wID := sendRes.WaMessageID
+		waArg = &wID
+	}
+	outMsgID = upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+		ID:              outMsgID,
+		ConversationID:  ac.ID,
+		Direction:       "OUTBOUND",
+		SenderType:      "STAFF",
+		SenderStaffID:   &ac.User.ID,
+		SenderName:      ac.User.Name,
+		MessageType:     outMsgType,
+		BillingCategory: "FREE_CHAT",
+		Body:            outBody,
+		MetadataJSON:    outMetaArg,
+		WaMessageID:     waArg,
+		DeliveryStatus:  sendRes.DeliveryStatus,
+		CreatedAt:       ac.NowISO,
+	})
 
 	previewConfirmed := reOpsGSTUpper.ReplaceAllString(outBody, " ")
 	if len(previewConfirmed) > 140 {

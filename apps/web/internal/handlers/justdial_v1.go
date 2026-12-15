@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/ratelimit"
 	"ccwhatsapp-web/internal/runtime"
@@ -285,76 +283,60 @@ func ingestJustdialLeadPG(a *runtime.App, w http.ResponseWriter, r *http.Request
 		normalizedPhone = e164
 	}
 
-	var existingID string
-	err := a.Pool.QueryRow(ctx, `SELECT id FROM crm_orders.justdial_leads WHERE leadid = $1 LIMIT 1`, payload.LeadID).Scan(&existingID)
-	if err != nil && err != pgx.ErrNoRows {
-		writeJustdialPlainText(w, "INVALID", http.StatusInternalServerError, nil)
-		return
-	}
-
-	recordID := existingID
-	action := "updated"
-	if existingID != "" {
-		_, err = a.Pool.Exec(ctx, `
-			UPDATE crm_orders.justdial_leads
-			SET leadtype = CASE WHEN $1 != '' THEN $1 ELSE leadtype END,
-			    prefix = CASE WHEN $2 != '' THEN $2 ELSE prefix END,
-			    name = CASE WHEN $3 != '' THEN $3 ELSE name END,
-			    mobile = CASE WHEN $4 != '' THEN $4 ELSE mobile END,
-			    phone = CASE WHEN $5 != '' THEN $5 ELSE phone END,
-			    normalized_phone = CASE WHEN $6 != '' THEN $6 ELSE normalized_phone END,
-			    email = CASE WHEN $7 != '' THEN $7 ELSE email END,
-			    lead_date = CASE WHEN $8 != '' THEN $8 ELSE lead_date END,
-			    category = CASE WHEN $9 != '' THEN $9 ELSE category END,
-			    city = CASE WHEN $10 != '' THEN $10 ELSE city END,
-			    area = CASE WHEN $11 != '' THEN $11 ELSE area END,
-			    brancharea = CASE WHEN $12 != '' THEN $12 ELSE brancharea END,
-			    dncmobile = $13,
-			    dncphone = $14,
-			    company = CASE WHEN $15 != '' THEN $15 ELSE company END,
-			    pincode = CASE WHEN $16 != '' THEN $16 ELSE pincode END,
-			    lead_time = CASE WHEN $17 != '' THEN $17 ELSE lead_time END,
-			    branchpin = CASE WHEN $18 != '' THEN $18 ELSE branchpin END,
-			    parentid = CASE WHEN $19 != '' THEN $19 ELSE parentid END,
-			    raw_payload_json = $20,
-			    request_method = $21,
-			    updated_at = $22
-			WHERE id = $23
-		`,
-			payload.LeadType, payload.Prefix, payload.Name, payload.Mobile,
-			payload.Phone, normalizedPhone, payload.Email, payload.LeadDate,
-			payload.Category, payload.City, payload.Area, payload.BranchArea,
-			payload.DncMobile, payload.DncPhone, payload.Company, payload.Pincode,
-			payload.LeadTime, payload.BranchPin, payload.ParentID,
-			payload.RawPayloadJSON, requestMethod, nowISO, existingID,
+	newID := randomHexID("jd_", 6)
+	var recordID string
+	var updatedTS, receivedTS string
+	err := a.Pool.QueryRow(ctx, `
+		INSERT INTO crm_orders.justdial_leads (
+			id, leadid, leadtype, prefix, name, mobile, phone, normalized_phone,
+			email, lead_date, category, city, area, brancharea, dncmobile, dncphone,
+			company, pincode, lead_time, branchpin, parentid, status,
+			raw_payload_json, request_method, received_at, updated_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8,
+			$9, $10, $11, $12, $13, $14, $15, $16,
+			$17, $18, $19, $20, $21, 'New',
+			$22, $23, $24, $25
 		)
-	} else {
-		action = "inserted"
-		recordID = randomHexID("jd_", 6)
-		_, err = a.Pool.Exec(ctx, `
-			INSERT INTO crm_orders.justdial_leads (
-				id, leadid, leadtype, prefix, name, mobile, phone, normalized_phone,
-				email, lead_date, category, city, area, brancharea, dncmobile, dncphone,
-				company, pincode, lead_time, branchpin, parentid, status,
-				raw_payload_json, request_method, received_at, updated_at
-			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8,
-				$9, $10, $11, $12, $13, $14, $15, $16,
-				$17, $18, $19, $20, $21, 'New',
-				$22, $23, $24, $25
-			)
-		`,
-			recordID, payload.LeadID, payload.LeadType, payload.Prefix, payload.Name,
-			payload.Mobile, payload.Phone, normalizedPhone,
-			payload.Email, payload.LeadDate, payload.Category, payload.City,
-			payload.Area, payload.BranchArea, payload.DncMobile, payload.DncPhone,
-			payload.Company, payload.Pincode, payload.LeadTime, payload.BranchPin,
-			payload.ParentID, payload.RawPayloadJSON, requestMethod, nowISO, nowISO,
-		)
-	}
+		ON CONFLICT (leadid) DO UPDATE SET
+			leadtype = CASE WHEN EXCLUDED.leadtype != '' THEN EXCLUDED.leadtype ELSE crm_orders.justdial_leads.leadtype END,
+			prefix = CASE WHEN EXCLUDED.prefix != '' THEN EXCLUDED.prefix ELSE crm_orders.justdial_leads.prefix END,
+			name = CASE WHEN EXCLUDED.name != '' THEN EXCLUDED.name ELSE crm_orders.justdial_leads.name END,
+			mobile = CASE WHEN EXCLUDED.mobile != '' THEN EXCLUDED.mobile ELSE crm_orders.justdial_leads.mobile END,
+			phone = CASE WHEN EXCLUDED.phone != '' THEN EXCLUDED.phone ELSE crm_orders.justdial_leads.phone END,
+			normalized_phone = CASE WHEN EXCLUDED.normalized_phone != '' THEN EXCLUDED.normalized_phone ELSE crm_orders.justdial_leads.normalized_phone END,
+			email = CASE WHEN EXCLUDED.email != '' THEN EXCLUDED.email ELSE crm_orders.justdial_leads.email END,
+			lead_date = CASE WHEN EXCLUDED.lead_date != '' THEN EXCLUDED.lead_date ELSE crm_orders.justdial_leads.lead_date END,
+			category = CASE WHEN EXCLUDED.category != '' THEN EXCLUDED.category ELSE crm_orders.justdial_leads.category END,
+			city = CASE WHEN EXCLUDED.city != '' THEN EXCLUDED.city ELSE crm_orders.justdial_leads.city END,
+			area = CASE WHEN EXCLUDED.area != '' THEN EXCLUDED.area ELSE crm_orders.justdial_leads.area END,
+			brancharea = CASE WHEN EXCLUDED.brancharea != '' THEN EXCLUDED.brancharea ELSE crm_orders.justdial_leads.brancharea END,
+			dncmobile = EXCLUDED.dncmobile,
+			dncphone = EXCLUDED.dncphone,
+			company = CASE WHEN EXCLUDED.company != '' THEN EXCLUDED.company ELSE crm_orders.justdial_leads.company END,
+			pincode = CASE WHEN EXCLUDED.pincode != '' THEN EXCLUDED.pincode ELSE crm_orders.justdial_leads.pincode END,
+			lead_time = CASE WHEN EXCLUDED.lead_time != '' THEN EXCLUDED.lead_time ELSE crm_orders.justdial_leads.lead_time END,
+			branchpin = CASE WHEN EXCLUDED.branchpin != '' THEN EXCLUDED.branchpin ELSE crm_orders.justdial_leads.branchpin END,
+			parentid = CASE WHEN EXCLUDED.parentid != '' THEN EXCLUDED.parentid ELSE crm_orders.justdial_leads.parentid END,
+			raw_payload_json = EXCLUDED.raw_payload_json,
+			request_method = EXCLUDED.request_method,
+			updated_at = EXCLUDED.updated_at
+		RETURNING id, received_at, updated_at
+	`,
+		newID, payload.LeadID, payload.LeadType, payload.Prefix, payload.Name,
+		payload.Mobile, payload.Phone, normalizedPhone,
+		payload.Email, payload.LeadDate, payload.Category, payload.City,
+		payload.Area, payload.BranchArea, payload.DncMobile, payload.DncPhone,
+		payload.Company, payload.Pincode, payload.LeadTime, payload.BranchPin,
+		payload.ParentID, payload.RawPayloadJSON, requestMethod, nowISO, nowISO,
+	).Scan(&recordID, &receivedTS, &updatedTS)
 	if err != nil {
 		writeJustdialPlainText(w, "INVALID", http.StatusInternalServerError, nil)
 		return
+	}
+	action := "inserted"
+	if recordID != newID {
+		action = "updated"
 	}
 
 	if normalizedPhone != "" {

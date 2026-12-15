@@ -460,81 +460,12 @@ func updateOrderFieldsDashboardPG(ctx context.Context, a *runtime.App, idParam s
 	if decoded, err := url.PathUnescape(cleanParam); err == nil {
 		cleanParam = strings.TrimSpace(decoded)
 	}
-	prevOrder, _ := getOrderRecordByIDOrNoPG(ctx, a, cleanParam)
-	if prevOrder == nil {
-		return nil, http.StatusNotFound, "Order not found for id '" + cleanParam + "'."
+	_, finalOrderPtr, st, msg := applyOrderUpdateInTxPG(ctx, a, cleanParam, rawBody, false)
+	if st != http.StatusOK || finalOrderPtr == nil {
+		return nil, st, msg
 	}
-
-	pickField := func(fallback string, keys ...string) string {
-		for _, k := range keys {
-			if v, exists := rawBody[k]; exists && v != nil {
-				return strings.TrimSpace(jdCleanStr(v, 1000))
-			}
-		}
-		return fallback
-	}
-	hasField := func(keys ...string) bool {
-		for _, k := range keys {
-			if _, exists := rawBody[k]; exists {
-				return true
-			}
-		}
-		return false
-	}
-
-	nextOrderNo := pickField(firstNonEmptyStr(prevOrder.Orderno, prevOrder.OrderNumber), "orderno", "orderNo", "order_no")
-	nextCustName := pickField(prevOrder.Custname, "custname", "customerName", "customer_name")
-	nextRawMobile := pickField(firstNonEmptyStr(prevOrder.Custmobile, prevOrder.CustomerPhone), "custmobile", "customerPhone", "phone")
-	nextNormPhone := prevOrder.CustomerPhone
-	if hasField("custmobile", "customerPhone", "phone") && nextRawMobile != "" {
-		if norm := normalizeWhatsAppPhoneGo(nextRawMobile); norm != "" {
-			nextNormPhone = norm
-		}
-	}
-	nextItemName := pickField(firstNonEmptyStr(prevOrder.Itemname, prevOrder.ItemsSummary), "itemname", "itemName", "itemsSummary")
-	nextQty := pickField(firstNonEmptyStr(prevOrder.Qty, strconv.FormatInt(prevOrder.Quantity, 10), "1"), "qty")
-	nextOrdamt := pickField(firstNonEmptyStr(prevOrder.Ordamt, strconv.FormatFloat(prevOrder.TotalAmountInr, 'f', -1, 64), "0"), "ordamt")
-	nextPaidamt := pickField(firstNonEmptyStr(prevOrder.Paidamt, "0"), "paidamt")
-	nextDueamt := pickField(firstNonEmptyStr(prevOrder.Dueamt, "0"), "dueamt")
-	nextSalesperson := pickField(prevOrder.Salesperson, "salesperson")
-	nextDispatchDate := pickField(prevOrder.Dispatchdate, "dispatchdate", "dispatchDate")
-	nextOrderStatus := pickField(firstNonEmptyStr(prevOrder.Orderstatus, "pending"), "orderstatus", "orderStatus")
-	nextMsgStatus := pickField(firstNonEmptyStr(prevOrder.Msgstatus, "pending"), "msgstatus", "msgStatus")
-	nextCourierName := pickField(prevOrder.CourierName, "courierName", "couriername", "courier_name")
-	nextAwbNo := pickField(prevOrder.AwbNo, "awbNo", "awbno", "awb_no", "awbNumber")
-
-	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	_, err := a.Pool.Exec(ctx, `
-		UPDATE crm_orders.customer_orders
-		SET order_number = $1, orderno = $2, customer_phone = $3, custname = $4, custmobile = $5,
-		    items_summary = $6, itemname = $7, quantity = $8, qty = $9, total_amount_inr = $10,
-		    ordamt = $11, paidamt = $12, dueamt = $13, salesperson = $14, dispatchdate = $15,
-		    orderstatus = $16, msgstatus = $17, courier_name = $18, awb_no = $19,
-		    payment_status = $20, fulfillment_status = $21, updated_at = $22
-		WHERE id = $23
-	`,
-		firstNonEmptyStr(nextOrderNo, prevOrder.OrderNumber),
-		firstNonEmptyStr(nextOrderNo, prevOrder.Orderno, prevOrder.OrderNumber),
-		nextNormPhone, nextCustName, nextRawMobile,
-		nextItemName, nextItemName, parseQtyIntegerGo(nextQty), nextQty, parseMoneyNumberGo(nextOrdamt),
-		nextOrdamt, nextPaidamt, nextDueamt, nextSalesperson, nextDispatchDate,
-		nextOrderStatus, nextMsgStatus, nextCourierName, nextAwbNo,
-		derivePaymentStatusGo(nextOrdamt, nextPaidamt, nextDueamt),
-		mapOrderStatusToFulfillmentGo(nextOrderStatus),
-		nowISO, prevOrder.ID,
-	)
-	if err != nil {
-		return nil, http.StatusInternalServerError, "Could not update order."
-	}
-
-	_, convID := syncCustomerAndAggregatesPG(ctx, a, nextNormPhone, nextCustName, nowISO)
-	row := a.Pool.QueryRow(ctx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders WHERE id = $1 LIMIT 1`, prevOrder.ID)
-	finalOrder, err := scanCustomerOrderDTO(row.Scan, convID)
-	if err != nil {
-		return nil, http.StatusInternalServerError, "Could not load updated order."
-	}
-	syncOrderTrackingForOrderPG(ctx, a, finalOrder)
-	return &finalOrder, http.StatusOK, ""
+	syncOrderTrackingForOrderPG(ctx, a, *finalOrderPtr)
+	return finalOrderPtr, http.StatusOK, ""
 }
 
 func HandleOrdersDashboardPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {

@@ -30,6 +30,7 @@ export async function loadAnalyticsPayload(
   const { range, cutoffIso, daysSpan, nowMs } = resolveAnalyticsCutoff(opts?.range);
   const requestedScope = opts?.scope ?? null;
   const canViewBilling = canViewCostBreakdown(user.role);
+  const isClientRole = String(user.role || "").trim().toUpperCase() === "CLIENT";
   const isDevPricing = isDevRole(user.role) && requestedScope === "dev";
   const pricingMode = isDevPricing
     ? "dev_actual_and_margin"
@@ -37,7 +38,7 @@ export async function loadAnalyticsPayload(
     ? "client_set_pricing"
     : "hidden";
 
-  const cacheKey = `analytics:${range}:${teamFilter}:${pricingMode}`;
+  const cacheKey = `analytics:${range}:${teamFilter}:${pricingMode}${isClientRole ? ":client" : ""}`;
   const compute = async () => {
 
   const chartDays = Math.min(daysSpan, 30);
@@ -390,10 +391,10 @@ export async function loadAnalyticsPayload(
     metrics.humanAssignmentsCount > 0
       ? Math.round((metrics.humanRespondedCount / metrics.humanAssignmentsCount) * 100)
       : 0;
-  const slaUnder5MinPct =
+  const slaUnder5MinPct: number | null =
     metrics.humanRespondedCount > 0
       ? Math.round((metrics.humanUnder5MinCount / metrics.humanRespondedCount) * 100)
-      : 100;
+      : null;
   const escalationRatePct =
     metrics.humanAssignmentsCount > 0
       ? Math.round((metrics.autoEscalationsCount / metrics.humanAssignmentsCount) * 100)
@@ -575,8 +576,19 @@ export async function loadAnalyticsPayload(
       clicksCount: Number(lnk.clicks_count ?? 0),
       lastClickedAt: lnk.last_clicked_at ? String(lnk.last_clicked_at) : null,
     })),
-    assignmentLogs,
-    businessInsights,
+    assignmentLogs: isClientRole ? [] : assignmentLogs,
+    businessInsights: isClientRole
+      ? {
+          ...businessInsights,
+          followUpInsights: {
+            expiringWindowCount: 0,
+            expiringWindowChats: [],
+            missingPreferredStaffCount: 0,
+            staleHotLeadsCount: 0,
+            staleHotLeads: [],
+          },
+        }
+      : businessInsights,
   };
   };
 

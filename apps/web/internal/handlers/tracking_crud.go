@@ -450,13 +450,21 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 
+	tx, txErr := a.Pool.Begin(ctx)
+	if txErr != nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save tracking"})
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, _ = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, lookupKey)
+
 	var (
 		prevID, prevCustName, prevCustPhone, prevItems, prevQty       string
 		prevOrdamt, prevPaidamt, prevDueamt, prevSalesperson          string
 		prevDispatch, prevEstDelivery, prevOrderStatus, prevMsgStatus string
 		prevAwb, prevShipStatus, prevNotes                            string
 	)
-	errPrev := a.Pool.QueryRow(ctx, `
+	errPrev := tx.QueryRow(ctx, `
 		SELECT id, COALESCE(customer_name, ''), COALESCE(customer_phone, ''), COALESCE(items_summary, ''),
 		       COALESCE(qty, '1'), COALESCE(ordamt, '0'), COALESCE(paidamt, '0'), COALESCE(dueamt, '0'),
 		       COALESCE(salesperson, ''), COALESCE(dispatchdate, ''), COALESCE(estimated_delivery, ''),
@@ -515,7 +523,7 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 		if resolvedShipment != nil {
 			nextShip = *resolvedShipment
 		}
-		_, err = a.Pool.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			UPDATE crm_orders.order_trackings
 			SET order_id = $1,
 			    external_order_id = COALESCE($2, external_order_id),
@@ -578,7 +586,7 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			initStage = *normalizedStage
 		}
 		id := randomHexID("trk_", 4)
-		_, err = a.Pool.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			INSERT INTO crm_orders.order_trackings (
 				id, external_order_id, order_id, lookup_key, brand, customer_name, customer_phone, conversation_id,
 				items_summary, qty, ordamt, paidamt, dueamt, salesperson, dispatchdate, orderstatus, msgstatus,
@@ -599,6 +607,9 @@ func HandleTrackingPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) 
 			outCode, finalProviderName, pickOpt(awbOpt, ""), outURL,
 			initShip, initDispatch, pickOpt(notesOpt, ""), firstNonEmptyStr(user.Name, "Staff"), nowISO, nowISO,
 		)
+	}
+	if err == nil {
+		err = tx.Commit(ctx)
 	}
 	if err != nil {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save tracking"})

@@ -62,8 +62,10 @@ export function DevClient({
     if (t === "profit" || t === "devs" || t === "backups") {
       setActiveTab(t);
     }
-    const r = sp.get("range")?.trim();
-    if (r) setRange(r);
+    const r = (sp.get("range") || "").trim().toLowerCase();
+    if (r === "today" || r === "7d" || r === "30d" || r === "90d" || r === "all") {
+      setRange(r);
+    }
     setDevUrlHydrated(true);
   }, []);
 
@@ -71,7 +73,12 @@ export function DevClient({
     devFromPopstateRef.current = true;
     const t = params.get("tab")?.trim();
     setActiveTab(t === "devs" || t === "backups" ? t : "profit");
-    setRange(params.get("range")?.trim() || "30d");
+    const r = (params.get("range") || "").trim().toLowerCase();
+    setRange(
+      r === "today" || r === "7d" || r === "30d" || r === "90d" || r === "all"
+        ? r
+        : "30d"
+    );
     setTimeout(() => {
       devFromPopstateRef.current = false;
     }, 0);

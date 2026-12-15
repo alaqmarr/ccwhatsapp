@@ -564,43 +564,55 @@ func HandleOrdersInsertPOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	runtime.WriteJSON(w, statusCode, resp)
 }
 
-func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Request, idParam string) {
-	rawBody, ok := authorizeExternalOrdersPostGo(a, w, r, "v1_orders_update")
-	if !ok {
-		return
+func applyOrderUpdateInTxPG(ctx context.Context, a *runtime.App, cleanParam string, rawBody map[string]any, strictMobile bool) (prevOrder *orderRecordDTO, finalOrder *orderRecordDTO, status int, errMsg string) {
+	if a == nil || a.Pool == nil {
+		return nil, nil, http.StatusInternalServerError, "Database unavailable."
 	}
-	if a.Pool == nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
-		return
+	orderTx, txErr := a.Pool.Begin(ctx)
+	if txErr != nil {
+		return nil, nil, http.StatusInternalServerError, "Could not start order update transaction."
 	}
-	defer func() {
-		invalidateOrdersCachePG(a)
-		invalidateAnalyticsCachePG(a)
-		invalidateContactsCachePG(a)
-		invalidateDashboardCachePG(a)
-	}()
-
-	ctx := r.Context()
-	cleanParam := strings.TrimSpace(idParam)
-	if decoded, err := url.PathUnescape(cleanParam); err == nil {
-		cleanParam = strings.TrimSpace(decoded)
-	}
-	if cleanParam == "" {
-		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
-			"ok":    false,
-			"error": "Order ID path parameter is required.",
-		})
-		return
+	defer func() { _ = orderTx.Rollback(ctx) }()
+	if cleanParam != "" {
+		_, _ = orderTx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))`, cleanParam)
 	}
 
-	prevOrder, _ := getOrderRecordByIDOrNoPG(ctx, a, cleanParam)
-	if prevOrder == nil {
-		runtime.WriteJSON(w, http.StatusNotFound, map[string]any{
-			"ok":    false,
-			"error": "Order not found for id '" + cleanParam + "'. Call /v1/orders/insert first.",
-		})
-		return
+	isDigits := true
+	for i := 0; i < len(cleanParam); i++ {
+		if cleanParam[i] < '0' || cleanParam[i] > '9' {
+			isDigits = false
+			break
+		}
 	}
+	var rec orderRecordDTO
+	var qErr error
+	if isDigits && cleanParam != "" {
+		nVal, _ := strconv.ParseInt(cleanParam, 10, 64)
+		row := orderTx.QueryRow(ctx, `
+			SELECT `+customerOrderSelectCols+`
+			FROM crm_orders.customer_orders
+			WHERE external_order_id = $1 OR LOWER(orderno) = LOWER($2) OR LOWER(order_number) = LOWER($2) OR id = $2
+			LIMIT 1
+			FOR UPDATE
+		`, nVal, cleanParam)
+		rec, qErr = scanCustomerOrderDTO(row.Scan, nil)
+	} else {
+		row := orderTx.QueryRow(ctx, `
+			SELECT `+customerOrderSelectCols+`
+			FROM crm_orders.customer_orders
+			WHERE LOWER(orderno) = LOWER($1) OR LOWER(order_number) = LOWER($1) OR id = $1
+			LIMIT 1
+			FOR UPDATE
+		`, cleanParam)
+		rec, qErr = scanCustomerOrderDTO(row.Scan, nil)
+	}
+	if qErr != nil || rec.ID == "" {
+		if strictMobile {
+			return nil, nil, http.StatusNotFound, "Order not found for id '" + cleanParam + "'. Call /v1/orders/insert first."
+		}
+		return nil, nil, http.StatusNotFound, "Order not found for id '" + cleanParam + "'."
+	}
+	prevOrder = &rec
 
 	hasField := func(keys ...string) bool {
 		for _, k := range keys {
@@ -624,16 +636,18 @@ func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	nextRawMobile := pickField(firstNonEmptyStr(prevOrder.Custmobile, prevOrder.CustomerPhone), "custmobile", "customerPhone", "phone")
 	nextNormPhone := prevOrder.CustomerPhone
 	if hasField("custmobile", "customerPhone", "phone") {
-		norm := normalizeWhatsAppPhoneGo(nextRawMobile)
-		if norm == "" || len(digitsOnlyGo(nextRawMobile)) < 7 {
-			runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
-				"ok":    false,
-				"error": "Field 'custmobile' must contain a valid customer phone number.",
-			})
-			return
+		if strictMobile {
+			norm := normalizeWhatsAppPhoneGo(nextRawMobile)
+			if norm == "" || len(digitsOnlyGo(nextRawMobile)) < 7 {
+				return nil, nil, http.StatusBadRequest, "Field 'custmobile' must contain a valid customer phone number."
+			}
+			nextNormPhone = norm
+			nextRawMobile = norm
+		} else if nextRawMobile != "" {
+			if norm := normalizeWhatsAppPhoneGo(nextRawMobile); norm != "" {
+				nextNormPhone = norm
+			}
 		}
-		nextNormPhone = norm
-		nextRawMobile = norm
 	}
 	nextItemName := pickField(firstNonEmptyStr(prevOrder.Itemname, prevOrder.ItemsSummary), "itemname", "itemName", "itemsSummary")
 	nextQty := pickField(firstNonEmptyStr(prevOrder.Qty, strconv.FormatInt(prevOrder.Quantity, 10), "1"), "qty")
@@ -648,7 +662,7 @@ func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 	nextAwbNo := pickField(prevOrder.AwbNo, "awbNo", "awbno", "awb_no", "awbNumber")
 
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	_, err := a.Pool.Exec(ctx, `
+	_, uErr := orderTx.Exec(ctx, `
 		UPDATE crm_orders.customer_orders
 		SET order_number = $1,
 		    orderno = $2,
@@ -685,18 +699,58 @@ func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Reque
 		mapOrderStatusToFulfillmentGo(nextOrderStatus),
 		nowISO, prevOrder.ID,
 	)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not update order."})
-		return
+	if uErr != nil {
+		return nil, nil, http.StatusInternalServerError, "Could not update order."
+	}
+	if cErr := orderTx.Commit(ctx); cErr != nil {
+		return nil, nil, http.StatusInternalServerError, "Could not commit order update transaction."
 	}
 
 	_, conversationID := syncCustomerAndAggregatesPG(ctx, a, nextNormPhone, nextCustName, nowISO)
 	row := a.Pool.QueryRow(ctx, `SELECT `+customerOrderSelectCols+` FROM crm_orders.customer_orders WHERE id = $1 LIMIT 1`, prevOrder.ID)
-	finalOrder, err := scanCustomerOrderDTO(row.Scan, conversationID)
-	if err != nil {
-		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Could not load updated order."})
+	loadedOrder, sErr := scanCustomerOrderDTO(row.Scan, conversationID)
+	if sErr != nil {
+		return nil, nil, http.StatusInternalServerError, "Could not load updated order."
+	}
+	return prevOrder, &loadedOrder, http.StatusOK, ""
+}
+
+func HandleOrdersUpdatePOST(a *runtime.App, w http.ResponseWriter, r *http.Request, idParam string) {
+	rawBody, ok := authorizeExternalOrdersPostGo(a, w, r, "v1_orders_update")
+	if !ok {
 		return
 	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database unavailable"})
+		return
+	}
+	defer func() {
+		invalidateOrdersCachePG(a)
+		invalidateAnalyticsCachePG(a)
+		invalidateContactsCachePG(a)
+		invalidateDashboardCachePG(a)
+	}()
+
+	ctx := r.Context()
+	cleanParam := strings.TrimSpace(idParam)
+	if decoded, err := url.PathUnescape(cleanParam); err == nil {
+		cleanParam = strings.TrimSpace(decoded)
+	}
+	if cleanParam == "" {
+		runtime.WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "Order ID path parameter is required.",
+		})
+		return
+	}
+
+	prevOrderPtr, finalOrderPtr, status, errMsg := applyOrderUpdateInTxPG(ctx, a, cleanParam, rawBody, true)
+	if status != http.StatusOK || prevOrderPtr == nil || finalOrderPtr == nil {
+		runtime.WriteJSON(w, status, map[string]any{"ok": false, "error": errMsg})
+		return
+	}
+	prevOrder := *prevOrderPtr
+	finalOrder := *finalOrderPtr
 	syncOrderTrackingForOrderPG(ctx, a, finalOrder)
 
 	prevStage := normalizeOrderStatusStageGo(prevOrder.Orderstatus)

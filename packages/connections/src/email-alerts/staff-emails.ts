@@ -232,7 +232,10 @@ export async function sendStaffVerificationEmail(params: {
   if (res.ok) {
     return { deliveredViaSmtp: true };
   }
-  return { deliveredViaSmtp: false, devPreviewCode: params.otpCode };
+  return {
+    deliveredViaSmtp: false,
+    devPreviewCode: process.env.NODE_ENV !== "production" ? params.otpCode : undefined,
+  };
 }
 
 /**
@@ -318,7 +321,10 @@ export async function sendEmailChangeOtpEmail(params: {
     text: `Hello ${params.staffName},\n\n${intro}\n\nYour 6-digit code is: ${params.otpCode}\n\nIt is valid for 10 minutes. You need the codes from BOTH the old and the new email to finish. If you did not ask for this, ignore this email and your login email stays the same.\n`,
     dispatchType: "EMAIL_CHANGE_OTP",
   });
-  return { ok: res.ok, devPreviewCode: res.ok ? undefined : params.otpCode };
+  return {
+    ok: res.ok,
+    devPreviewCode: !res.ok && process.env.NODE_ENV !== "production" ? params.otpCode : undefined,
+  };
 }
 
 export async function sendEmailChangedNoticeEmail(params: {

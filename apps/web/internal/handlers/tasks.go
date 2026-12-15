@@ -417,6 +417,16 @@ func executeScheduledStaffTaskPG(ctx context.Context, a *runtime.App, task *staf
 
 	// Branch A: Scheduled CRM action
 	if task.ScheduledAction != nil && task.ConversationID != nil && *task.ConversationID != "" {
+		claimTag, claimErr := a.Pool.Exec(ctx, `
+			UPDATE conversations.staff_tasks
+			SET status = 'PROCESSING',
+			    reminder_sent_at = COALESCE(NULLIF(reminder_sent_at, ''), $1),
+			    updated_at = $1
+			WHERE id = $2 AND status = 'PENDING'
+		`, nowISO, task.ID)
+		if claimErr != nil || claimTag.RowsAffected() == 0 {
+			return false, false, "", "", "Task was already sent or is currently processing."
+		}
 		convID := *task.ConversationID
 		act := task.ScheduledAction
 		var curStatus, curPriority, custName, custPhone string
@@ -554,11 +564,22 @@ func executeScheduledStaffTaskPG(ctx context.Context, a *runtime.App, task *staf
 		return false, false, "", "", "Nothing is configured on this task to execute automatically."
 	}
 
+	waClaimTag, waClaimErr := a.Pool.Exec(ctx, `
+		UPDATE conversations.staff_tasks
+		SET status = 'PROCESSING',
+		    reminder_sent_at = COALESCE(NULLIF(reminder_sent_at, ''), $1),
+		    updated_at = $1
+		WHERE id = $2 AND status = 'PENDING'
+	`, nowISO, task.ID)
+	if waClaimErr != nil || waClaimTag.RowsAffected() == 0 {
+		return false, false, "", "", "Task was already sent or is currently processing."
+	}
+
 	convID := *task.ConversationID
 	var winExp *string
 	_ = a.Pool.QueryRow(ctx, `SELECT window_expires_at FROM conversations.conversations WHERE id = $1 LIMIT 1`, convID).Scan(&winExp)
 	if !isWhatsAppServiceWindowOpenGo(winExp, time.Now()) {
-		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.staff_tasks SET send_error = $1, updated_at = $2 WHERE id = $3`, "24-hour WhatsApp service window is closed.", nowISO, task.ID)
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.staff_tasks SET status = 'PENDING', send_error = $1, updated_at = $2 WHERE id = $3`, "24-hour WhatsApp service window is closed.", nowISO, task.ID)
 		return false, true, "", "", "24-hour WhatsApp service window is closed."
 	}
 
@@ -582,17 +603,30 @@ func executeScheduledStaffTaskPG(ctx context.Context, a *runtime.App, task *staf
 
 	waRes := sendWhatsAppCloudMessagePG(ctx, a, in)
 	if !waRes.Ok {
-		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.staff_tasks SET send_error = $1, updated_at = $2 WHERE id = $3`, waRes.Error, nowISO, task.ID)
+		_, _ = a.Pool.Exec(ctx, `UPDATE conversations.staff_tasks SET status = 'PENDING', send_error = $1, updated_at = $2 WHERE id = $3`, waRes.Error, nowISO, task.ID)
 		return false, false, "", "", firstNonEmptyStr(waRes.Error, "Failed to send WhatsApp message.")
 	}
 
 	outMsgID := randomHexID("msg_sched_", 5)
-	_, _ = a.Pool.Exec(ctx, `
-		INSERT INTO conversations.messages (
-			id, conversation_id, wa_message_id, direction, sender_type, sender_name, sender_staff_id,
-			message_type, billing_category, body, delivery_status, created_at
-		) VALUES ($1, $2, $3, 'OUTBOUND', 'STAFF', $4, $5, $6, 'FREE_CHAT', $7, $8, $9)
-	`, outMsgID, convID, waRes.WaMessageID, actorName, actorID, msgType, msgText, waRes.DeliveryStatus, nowISO)
+	var waArg *string
+	if waRes.WaMessageID != "" {
+		wID := waRes.WaMessageID
+		waArg = &wID
+	}
+	outMsgID = upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+		ID:              outMsgID,
+		ConversationID:  convID,
+		Direction:       "OUTBOUND",
+		SenderType:      "STAFF",
+		SenderStaffID:   &actorID,
+		SenderName:      actorName,
+		MessageType:     msgType,
+		BillingCategory: "FREE_CHAT",
+		Body:            msgText,
+		WaMessageID:     waArg,
+		DeliveryStatus:  waRes.DeliveryStatus,
+		CreatedAt:       nowISO,
+	})
 
 	preview := msgText
 	if len(preview) > 140 {
@@ -600,13 +634,19 @@ func executeScheduledStaffTaskPG(ctx context.Context, a *runtime.App, task *staf
 	}
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE conversations.conversations
-		SET last_message_preview = $1, last_message_at = $2, waiting_since = NULL, unread_count = 0
-		WHERE id = $3
-	`, actorName+": "+preview, nowISO, convID)
+		SET last_message_preview = $1,
+		    last_message_at = $2,
+		    last_message_direction = 'OUTBOUND',
+		    last_message_status = $3,
+		    waiting_since = NULL,
+		    unread_count = 0
+		WHERE id = $4
+	`, actorName+": "+preview, nowISO, waRes.DeliveryStatus, convID)
 
 	_, _ = a.Pool.Exec(ctx, `
 		UPDATE conversations.staff_tasks
 		SET status = 'DONE', sent_at = $1, sent_message_id = $2, send_error = '',
+		    reminder_sent_at = COALESCE(NULLIF(reminder_sent_at, ''), $1),
 		    completed_at = $1, completed_by_name = $3, updated_at = $1
 		WHERE id = $4
 	`, nowISO, outMsgID, actorName, task.ID)
@@ -909,6 +949,10 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 
 	if action == "send_now" {
+		if existing.Status != "PENDING" {
+			runtime.WriteJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Task was already sent or is no longer pending."})
+			return
+		}
 		if !auth.HasPermission(user.Role, "inbox:reply", user.Status) {
 			runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Permission denied to execute scheduled send or action."})
 			return
@@ -940,7 +984,9 @@ func HandleTasksPATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		ok, winClosed, msgID, summary, errMsg := executeScheduledStaffTaskPG(ctx, a, existing, user.ID, user.Name, true)
 		if !ok {
 			st := http.StatusInternalServerError
-			if winClosed || strings.Contains(errMsg, "Nothing is configured") {
+			if strings.Contains(errMsg, "already sent") || strings.Contains(errMsg, "processing") {
+				st = http.StatusConflict
+			} else if winClosed || strings.Contains(errMsg, "Nothing is configured") {
 				st = http.StatusBadRequest
 			}
 			runtime.WriteJSON(w, st, map[string]any{"ok": false, "error": errMsg})

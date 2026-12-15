@@ -442,7 +442,8 @@ export function EnquiriesClient({
 
   const handleMobileBack = useCallback(() => {
     setMobileShowDetail(false);
-    syncUrlParams({ pane: null }, "replace");
+    setSelectedId(null);
+    syncUrlParams({ enquiry: null, pane: null }, "replace");
   }, []);
 
   const handleToggleClaimCb = useCallback(

@@ -151,10 +151,14 @@ export function UtmAnalyticsClient({
     ) {
       setActiveTab(t);
     }
-    const r = sp.get("range")?.trim();
-    if (r) setRange(r as UtmRangeOption);
-    const b = sp.get("brand")?.trim();
-    if (b) setBrand(b as UtmBrandFilter);
+    const r = (sp.get("range") || "").trim().toLowerCase();
+    if (r === "today" || r === "7d" || r === "30d" || r === "90d" || r === "all") {
+      setRange(r as UtmRangeOption);
+    }
+    const b = (sp.get("brand") || "").trim().toUpperCase();
+    if (b === "ALL" || b === "CLASSIC_CONCEPTS" || b === "CLASSIC_EDGE_53") {
+      setBrand(b as UtmBrandFilter);
+    }
     if (sp.get("bots") === "1") setIncludeBots(true);
     if (sp.get("source")) setSource(sp.get("source") || "");
     if (sp.get("medium")) setMedium(sp.get("medium") || "");
@@ -189,8 +193,24 @@ export function UtmAnalyticsClient({
         ? (t as UtmSubTab)
         : "OVERVIEW"
     );
-    setRange((params.get("range")?.trim() as UtmRangeOption) || initialData.range);
-    setBrand((params.get("brand")?.trim() as UtmBrandFilter) || initialData.brandFilter);
+    const nextRange = (params.get("range") || "").trim().toLowerCase();
+    setRange(
+      nextRange === "today" ||
+        nextRange === "7d" ||
+        nextRange === "30d" ||
+        nextRange === "90d" ||
+        nextRange === "all"
+        ? (nextRange as UtmRangeOption)
+        : initialData.range
+    );
+    const nextBrand = (params.get("brand") || "").trim().toUpperCase();
+    setBrand(
+      nextBrand === "ALL" ||
+        nextBrand === "CLASSIC_CONCEPTS" ||
+        nextBrand === "CLASSIC_EDGE_53"
+        ? (nextBrand as UtmBrandFilter)
+        : initialData.brandFilter
+    );
     setIncludeBots(params.get("bots") === "1");
     setSource(params.get("source") || "");
     setMedium(params.get("medium") || "");

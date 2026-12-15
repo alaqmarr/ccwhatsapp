@@ -13,6 +13,7 @@ import {
   upsertCustomerSharedMedia,
   upsertSyncedContact,
 } from "@cc/database";
+import { enqueueJob } from "@cc/queue";
 import { socketHub } from "@cc/sockets";
 import { invalidateWhatsAppCacheTags } from "@cc/storage";
 import { logConversationAssignment } from "@cc/workers/core/assignment-tracking";
@@ -21,6 +22,7 @@ import {
   claimInboundWaMessageId,
   releaseInboundWaMessageId,
 } from "@cc/workers/core/webhook-idempotency";
+import { triggerWorkerQueueDrain } from "@cc/workers/core/worker-daemon";
 import { isOwnerWhatsAppPhone } from "@cc/workers/owner-desk";
 import { parseInboundMessageContent } from "./parse-inbound";
 import { extractQuotedMediaFromMessageRow } from "./quoted-media";
@@ -730,7 +732,7 @@ export async function handleInboundMessage(
     }
   }
 
-  const automationTask = processInboundAutomations({
+  const automationPayload = {
     conversationId: convId,
     customerPhone: e164,
     inboundText: effectiveInboundText,
@@ -758,7 +760,23 @@ export async function handleInboundMessage(
           mimeType: parsed.rawType ? `whatsapp/${parsed.rawType}` : "application/octet-stream",
         }
       : null,
-  })
+  };
+
+  const shouldDurableQueue =
+    process.env.NODE_ENV === "production" &&
+    process.env.WHATSAPP_FORCE_SANDBOX_FOR_TESTS !== "1";
+
+  if (shouldDurableQueue) {
+    try {
+      await enqueueJob("acrio:inbound_turn", automationPayload);
+      triggerWorkerQueueDrain();
+      return;
+    } catch (queueErr) {
+      console.error("[whatsapp webhook] enqueueJob acrio:inbound_turn failed, running inline:", queueErr);
+    }
+  }
+
+  const automationTask = processInboundAutomations(automationPayload)
     .catch((err) => {
       console.error("[whatsapp webhook] processInboundAutomations failed:", err);
     })

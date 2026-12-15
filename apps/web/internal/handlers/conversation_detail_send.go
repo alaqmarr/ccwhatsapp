@@ -1028,56 +1028,40 @@ func handleConvSendMessagePG(ctx context.Context, a *runtime.App, w http.Respons
 	if locationOnly && pinMsgID != nil {
 		msgID = *pinMsgID
 	} else {
-		upgradedPlaceholder := false
 		if waIDArg != nil {
-			var exID string
 			var exMeta *string
-			if a.Pool.QueryRow(ctx, `SELECT id, metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, *waIDArg).Scan(&exID, &exMeta) == nil && exID != "" {
-				msgID = exID
+			if a.Pool.QueryRow(ctx, `SELECT metadata_json FROM conversations.messages WHERE wa_message_id = $1 LIMIT 1`, *waIDArg).Scan(&exMeta) == nil && exMeta != nil && strings.TrimSpace(*exMeta) != "" {
 				merged := map[string]any{}
-				if exMeta != nil && strings.TrimSpace(*exMeta) != "" {
-					_ = json.Unmarshal([]byte(*exMeta), &merged)
+				if json.Unmarshal([]byte(*exMeta), &merged) == nil {
+					for k, v := range metaMap {
+						merged[k] = v
+					}
+					merged["syncedFromMetaStatus"] = false
+					merged["externalOutbound"] = false
+					metaMap = merged
 				}
-				for k, v := range metaMap {
-					merged[k] = v
-				}
-				merged["syncedFromMetaStatus"] = false
-				merged["externalOutbound"] = false
-				metaMap = merged
-				upgradedPlaceholder = true
 			}
 		}
 
 		metaBytes, _ := json.Marshal(metaMap)
 		metaJSONStr := string(metaBytes)
 
-		if upgradedPlaceholder {
-			_, _ = a.Pool.Exec(ctx, `
-				UPDATE conversations.messages
-				SET sender_type = 'STAFF',
-				    sender_staff_id = $1,
-				    sender_name = $2,
-				    message_type = $3,
-				    billing_category = $4,
-				    body = $5,
-				    template_name = $6,
-				    metadata_json = $7
-				WHERE id = $8
-			`, ac.User.ID, ac.User.Name, msgType, billCat, storedBody, tplNameArg, metaJSONStr, msgID)
-		} else {
-			_, _ = a.Pool.Exec(ctx, `
-				INSERT INTO conversations.messages (
-					id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-					billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
-				) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-			`, msgID, ac.ID, ac.User.ID, ac.User.Name, msgType, billCat, storedBody, tplNameArg, metaJSONStr, waIDArg, sendRes.DeliveryStatus, ac.NowISO)
-		}
-		if waIDArg != nil {
-			_, _ = a.Pool.Exec(ctx, `
-				DELETE FROM conversations.messages
-				WHERE conversation_id = $1 AND wa_message_id = $2 AND id != $3 AND metadata_json LIKE '%"externalOutbound":true%'
-			`, ac.ID, *waIDArg, msgID)
-		}
+		msgID = upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+			ID:              msgID,
+			ConversationID:  ac.ID,
+			Direction:       "OUTBOUND",
+			SenderType:      "STAFF",
+			SenderStaffID:   &ac.User.ID,
+			SenderName:      ac.User.Name,
+			MessageType:     msgType,
+			BillingCategory: billCat,
+			Body:            storedBody,
+			TemplateName:    tplNameArg,
+			MetadataJSON:    &metaJSONStr,
+			WaMessageID:     waIDArg,
+			DeliveryStatus:  sendRes.DeliveryStatus,
+			CreatedAt:       ac.NowISO,
+		})
 	}
 
 	autoAsgInt := 0
@@ -1729,12 +1713,22 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 		waArg = &wID
 	}
 
-	_, _ = a.Pool.Exec(ctx, `
-		INSERT INTO conversations.messages (
-			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
-			billing_category, body, metadata_json, wa_message_id, delivery_status, created_at
-		) VALUES ($1, $2, 'OUTBOUND', 'STAFF', $3, $4, 'CUSTOM_LINK', 'FREE_CHAT', $5, $6, $7, $8, $9)
-	`, msgID, ac.ID, ac.User.ID, ac.User.Name, messageBody, string(metaBytes), waArg, sendRes.DeliveryStatus, ac.NowISO)
+	metaStr := string(metaBytes)
+	msgID = upsertOutboundMessagePG(ctx, a, outboundMsgUpsertInput{
+		ID:              msgID,
+		ConversationID:  ac.ID,
+		Direction:       "OUTBOUND",
+		SenderType:      "STAFF",
+		SenderStaffID:   &ac.User.ID,
+		SenderName:      ac.User.Name,
+		MessageType:     "CUSTOM_LINK",
+		BillingCategory: "FREE_CHAT",
+		Body:            messageBody,
+		MetadataJSON:    &metaStr,
+		WaMessageID:     waArg,
+		DeliveryStatus:  sendRes.DeliveryStatus,
+		CreatedAt:       ac.NowISO,
+	})
 
 	preview := fmt.Sprintf("[%s] %s", btnLabel, reConvNewlineSplit.ReplaceAllString(messageBody, " "))
 	if len(preview) > 140 {
@@ -1800,4 +1794,65 @@ func handleConvOrderTrackingPG(ctx context.Context, a *runtime.App, w http.Respo
 		"ctaButton":      ctaButtonMeta,
 		"error":          sendRes.Error,
 	})
+}
+
+type outboundMsgUpsertInput struct {
+	ID              string
+	ConversationID  string
+	Direction       string
+	SenderType      string
+	SenderStaffID   *string
+	SenderName      string
+	MessageType     string
+	BillingCategory string
+	Body            string
+	TemplateName    *string
+	MetadataJSON    *string
+	WaMessageID     *string
+	DeliveryStatus  string
+	CreatedAt       string
+}
+
+func upsertOutboundMessagePG(ctx context.Context, a *runtime.App, in outboundMsgUpsertInput) string {
+	if a == nil || a.Pool == nil {
+		return in.ID
+	}
+	dir := firstNonEmptyStr(in.Direction, "OUTBOUND")
+	sType := firstNonEmptyStr(in.SenderType, "STAFF")
+	if in.WaMessageID != nil && strings.TrimSpace(*in.WaMessageID) != "" && dir == "OUTBOUND" {
+		waID := strings.TrimSpace(*in.WaMessageID)
+		var outID string
+		err := a.Pool.QueryRow(ctx, `
+			INSERT INTO conversations.messages (
+				id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
+				billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			ON CONFLICT (wa_message_id) WHERE wa_message_id IS NOT NULL AND TRIM(wa_message_id) != '' DO UPDATE SET
+				sender_type = EXCLUDED.sender_type,
+				sender_staff_id = EXCLUDED.sender_staff_id,
+				sender_name = EXCLUDED.sender_name,
+				message_type = EXCLUDED.message_type,
+				billing_category = EXCLUDED.billing_category,
+				body = EXCLUDED.body,
+				template_name = COALESCE(NULLIF(EXCLUDED.template_name, ''), conversations.messages.template_name),
+				metadata_json = COALESCE(EXCLUDED.metadata_json, conversations.messages.metadata_json),
+				delivery_status = CASE
+					WHEN UPPER(COALESCE(conversations.messages.delivery_status, '')) IN ('DELIVERED', 'READ') THEN conversations.messages.delivery_status
+					ELSE EXCLUDED.delivery_status
+				END
+			RETURNING id
+		`, in.ID, in.ConversationID, dir, sType, in.SenderStaffID, in.SenderName, in.MessageType,
+			in.BillingCategory, in.Body, in.TemplateName, in.MetadataJSON, waID, in.DeliveryStatus, in.CreatedAt).Scan(&outID)
+		if err == nil && outID != "" {
+			return outID
+		}
+	}
+	_, _ = a.Pool.Exec(ctx, `
+		INSERT INTO conversations.messages (
+			id, conversation_id, direction, sender_type, sender_staff_id, sender_name, message_type,
+			billing_category, body, template_name, metadata_json, wa_message_id, delivery_status, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, in.ID, in.ConversationID, dir, sType, in.SenderStaffID, in.SenderName, in.MessageType,
+		in.BillingCategory, in.Body, in.TemplateName, in.MetadataJSON, in.WaMessageID, in.DeliveryStatus, in.CreatedAt)
+	return in.ID
 }

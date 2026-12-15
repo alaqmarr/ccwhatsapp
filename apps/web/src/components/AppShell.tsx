@@ -996,7 +996,7 @@ export function AppShell({
               type="button"
               onClick={() => setLogoutError(null)}
               aria-label="Dismiss sign out error"
-              className="px-2 py-1 rounded-md bg-white border border-rose-200 text-rose-800 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer shrink-0"
+              className="min-h-11 sm:min-h-0 px-2 py-1 rounded-md bg-white border border-rose-200 text-rose-800 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer shrink-0"
             >
               Dismiss
             </button>

@@ -822,7 +822,7 @@ export function NotificationBell({
                     role="tab"
                     aria-selected={viewTab === "ACTIVE"}
                     onClick={() => switchTab("ACTIVE")}
-                    className={`px-2 py-1 lg:py-0.5 rounded-md cursor-pointer transition-colors ${
+                    className={`min-h-11 lg:min-h-0 px-2 py-1 lg:py-0.5 rounded-md cursor-pointer transition-colors ${
                       viewTab === "ACTIVE"
                         ? "bg-white text-[#111b21] shadow-2xs"
                         : "text-[#54656f] hover:text-[#111b21]"
@@ -835,7 +835,7 @@ export function NotificationBell({
                     role="tab"
                     aria-selected={viewTab === "ARCHIVED"}
                     onClick={() => switchTab("ARCHIVED")}
-                    className={`px-2 py-1 lg:py-0.5 rounded-md cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                    className={`min-h-11 lg:min-h-0 px-2 py-1 lg:py-0.5 rounded-md cursor-pointer transition-colors inline-flex items-center gap-1 ${
                       viewTab === "ARCHIVED"
                         ? "bg-white text-[#111b21] shadow-2xs"
                         : "text-[#54656f] hover:text-[#111b21]"
@@ -860,7 +860,7 @@ export function NotificationBell({
                   <button
                     type="button"
                     onClick={() => void loadSharedNotifications(undefined, true)}
-                    className="px-2 py-0.5 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 font-semibold cursor-pointer shrink-0"
+                    className="min-h-11 lg:min-h-0 px-2 py-0.5 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 font-semibold cursor-pointer shrink-0"
                   >
                     Retry
                   </button>
@@ -882,7 +882,7 @@ export function NotificationBell({
                         onClick={() =>
                           void deleteItems({ scope: viewTab })
                         }
-                        className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                        className="min-h-11 lg:min-h-0 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Delete
                       </button>
@@ -890,7 +890,7 @@ export function NotificationBell({
                         type="button"
                         disabled={busyAction}
                         onClick={() => setConfirmDeleteAll(false)}
-                        className="px-2 py-0.5 rounded bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-100 font-medium cursor-pointer"
+                        className="min-h-11 lg:min-h-0 px-2 py-0.5 rounded bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-100 font-medium cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -904,7 +904,7 @@ export function NotificationBell({
                           type="button"
                           onClick={() => void markAllRead()}
                           disabled={unread === 0 || busyAction}
-                          className="font-medium text-[#008069] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-11 lg:min-h-0 font-medium text-[#008069] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCheck className="w-3.5 h-3.5" /> Mark read
                         </button>
@@ -914,7 +914,7 @@ export function NotificationBell({
                           type="button"
                           onClick={() => void archiveItems(undefined, false)}
                           disabled={busyAction}
-                          className="font-medium text-[#54656f] hover:text-[#111b21] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-11 lg:min-h-0 font-medium text-[#54656f] hover:text-[#111b21] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Archive className="w-3.5 h-3.5" /> Archive all
                         </button>
@@ -923,7 +923,7 @@ export function NotificationBell({
                           type="button"
                           onClick={() => void archiveItems(undefined, true)}
                           disabled={busyAction}
-                          className="font-medium text-[#008069] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-11 lg:min-h-0 font-medium text-[#008069] hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
                         >
                           <ArchiveRestore className="w-3.5 h-3.5" /> Restore all
                         </button>
@@ -933,7 +933,7 @@ export function NotificationBell({
                       type="button"
                       onClick={() => setConfirmDeleteAll(true)}
                       disabled={busyAction}
-                      className="font-medium text-rose-700 hover:text-rose-800 hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-11 lg:min-h-0 font-medium text-rose-700 hover:text-rose-800 hover:underline disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> Delete all
                     </button>
@@ -960,7 +960,7 @@ export function NotificationBell({
                     <button
                       type="button"
                       onClick={() => void handleEnableChromeAlerts()}
-                      className="px-2.5 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white font-semibold cursor-pointer"
+                      className="min-h-11 lg:min-h-0 px-2.5 py-1 rounded-md bg-[#008069] hover:bg-[#006b57] text-white font-semibold cursor-pointer"
                     >
                       Enable
                     </button>
@@ -973,7 +973,7 @@ export function NotificationBell({
                           setChromeNotificationsEnabled(!chromePrefs.enabled);
                           syncChromePrefs();
                         }}
-                        className={`px-2 py-1 rounded-md border font-medium cursor-pointer ${
+                        className={`min-h-11 lg:min-h-0 px-2 py-1 rounded-md border font-medium cursor-pointer ${
                           chromePrefs.enabled
                             ? "bg-[#e8f5f0] border-emerald-200 text-[#008069]"
                             : "bg-white border-neutral-300 text-[#54656f]"
@@ -1011,7 +1011,7 @@ export function NotificationBell({
                       <button
                         type="button"
                         onClick={() => void handleSendTestAlert()}
-                        className="px-2 py-1 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-[#111b21] font-medium cursor-pointer"
+                        className="min-h-11 lg:min-h-0 px-2 py-1 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 text-[#111b21] font-medium cursor-pointer"
                       >
                         Test
                       </button>

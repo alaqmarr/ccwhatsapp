@@ -118,7 +118,7 @@ export const DashboardLeadsAndCallbacks = React.memo(function DashboardLeadsAndC
                 role="tab"
                 aria-selected={leadTab === key}
                 onClick={() => onChangeLeadTab(key)}
-                className={`cc-segmented-item px-2.5 py-1 font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`cc-segmented-item min-h-11 sm:min-h-0 inline-flex items-center px-2.5 py-1 font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
                   leadTab === key
                     ? "bg-white text-neutral-900 shadow-2xs"
                     : "text-neutral-600 hover:text-neutral-900"

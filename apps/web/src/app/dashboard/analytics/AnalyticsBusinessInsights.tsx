@@ -8,8 +8,10 @@ import type { AnalyticsResponse } from "./analytics-types";
 const AnalyticsBusinessInsights = React.memo(
   function AnalyticsBusinessInsights({
   data,
+  isClient = false,
 }: {
   data: AnalyticsResponse;
+  isClient?: boolean;
 }) {
   const insights = data.businessInsights;
   if (!insights) return null;
@@ -24,6 +26,7 @@ const AnalyticsBusinessInsights = React.memo(
   return (
     <div className="space-y-6">
       {/* Follow-Up Opportunities & SLA Gap Snapshot */}
+      {!isClient && (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-[#d1d7db]/80 p-4 space-y-1.5 shadow-2xs">
           <div className="flex items-center justify-between text-xs font-medium text-[#54656f]">
@@ -96,9 +99,10 @@ const AnalyticsBusinessInsights = React.memo(
           )}
         </div>
       </div>
+      )}
 
       {/* Actionable Queues: Expiring Windows & Stale Hot Leads */}
-      {(followUpInsights.expiringWindowChats.length > 0 ||
+      {!isClient && (followUpInsights.expiringWindowChats.length > 0 ||
         followUpInsights.staleHotLeads.length > 0) && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           <section className="bg-white rounded-lg border border-neutral-200 overflow-hidden">

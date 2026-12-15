@@ -48,9 +48,13 @@ export const AnalyticsKpiGrid = React.memo(function AnalyticsKpiGrid({
                 {formatDuration(data.kpis.medianHumanFirstResponseSeconds)}
               </strong>
             </span>
-            <span className="text-emerald-700 font-semibold">
-              {data.kpis.slaUnder5MinPct}% under 5m
-            </span>
+            {data.kpis.slaUnder5MinPct === null ? (
+              <span className="text-neutral-500">No replies yet</span>
+            ) : (
+              <span className="text-emerald-700 font-semibold">
+                {data.kpis.slaUnder5MinPct}% under 5m
+              </span>
+            )}
           </div>
         </div>
 

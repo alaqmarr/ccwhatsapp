@@ -432,6 +432,13 @@
     font-size: 0.75rem;
   }
 
+  @media (max-width: 639px) {
+    .cc-btn,
+    .cc-btn-sm {
+      min-height: 2.75rem;
+    }
+  }
+
   .cc-btn-primary {
     background: var(--color-brand);
     color: #ffffff;

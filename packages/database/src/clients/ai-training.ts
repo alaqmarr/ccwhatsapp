@@ -28,46 +28,57 @@ export interface AiTrainingRuleRecord {
   updatedAt: string;
 }
 
+let ensureAiTrainingTablesPromise: Promise<void> | null = null;
+
 async function ensureAiTrainingTables(): Promise<void> {
-  const conv = getRawLibSqlClient("conversations");
-  await conv.batch(
-    [
-      `CREATE TABLE IF NOT EXISTS ai_training_examples (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        category TEXT NOT NULL DEFAULT 'Product Knowledge',
-        guidance_type TEXT NOT NULL DEFAULT 'FIXED_ANSWER',
-        customer_question TEXT NOT NULL,
-        ideal_answer TEXT NOT NULL,
-        do_not_say TEXT DEFAULT '',
-        product_slug TEXT DEFAULT '',
-        priority TEXT NOT NULL DEFAULT 'NORMAL',
-        is_enabled INTEGER NOT NULL DEFAULT 1,
-        usage_count INTEGER NOT NULL DEFAULT 0,
-        created_by_name TEXT NOT NULL DEFAULT 'Team',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS ai_training_rules (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        rule_text TEXT NOT NULL,
-        scope TEXT NOT NULL DEFAULT 'BOTH',
-        is_enabled INTEGER NOT NULL DEFAULT 1,
-        created_by_name TEXT NOT NULL DEFAULT 'Team',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-    ],
-    "write"
-  );
-  try {
-    await conv.execute(
-      `ALTER TABLE ai_training_examples ADD COLUMN guidance_type TEXT NOT NULL DEFAULT 'FIXED_ANSWER'`
-    );
-  } catch {
-    // Column already exists on migrated databases
+  if (ensureAiTrainingTablesPromise) {
+    return ensureAiTrainingTablesPromise;
   }
+  ensureAiTrainingTablesPromise = (async () => {
+    const conv = getRawLibSqlClient("conversations");
+    await conv.batch(
+      [
+        `CREATE TABLE IF NOT EXISTS ai_training_examples (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'Product Knowledge',
+          guidance_type TEXT NOT NULL DEFAULT 'FIXED_ANSWER',
+          customer_question TEXT NOT NULL,
+          ideal_answer TEXT NOT NULL,
+          do_not_say TEXT DEFAULT '',
+          product_slug TEXT DEFAULT '',
+          priority TEXT NOT NULL DEFAULT 'NORMAL',
+          is_enabled INTEGER NOT NULL DEFAULT 1,
+          usage_count INTEGER NOT NULL DEFAULT 0,
+          created_by_name TEXT NOT NULL DEFAULT 'Team',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS ai_training_rules (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          rule_text TEXT NOT NULL,
+          scope TEXT NOT NULL DEFAULT 'BOTH',
+          is_enabled INTEGER NOT NULL DEFAULT 1,
+          created_by_name TEXT NOT NULL DEFAULT 'Team',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+      ],
+      "write"
+    );
+    try {
+      await conv.execute(
+        `ALTER TABLE ai_training_examples ADD COLUMN guidance_type TEXT NOT NULL DEFAULT 'FIXED_ANSWER'`
+      );
+    } catch {
+      // Column already exists on migrated databases
+    }
+  })().catch((err) => {
+    ensureAiTrainingTablesPromise = null;
+    throw err;
+  });
+  return ensureAiTrainingTablesPromise;
 }
 
 export async function listAiTrainingData(): Promise<{

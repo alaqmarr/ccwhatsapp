@@ -328,37 +328,106 @@ func computeClaudeAiCostBreakdownGo(entries []aiTraceLogEntry, usdToInrRate, gst
 	}
 }
 
+type aiWebsiteTokenSummary struct {
+	TracesCount      int64
+	BilledCalls      int64
+	InputTokens      int64
+	OutputTokens     int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
+}
+
 type aiLogsSummaryForAnalytics struct {
-	Entries             []aiTraceLogEntry
-	TotalRequestCount   int64
-	LiveAiRequestCount  int64
-	TotalInputTokens    int64
-	TotalOutputTokens   int64
-	TotalCombinedTokens int64
+	Entries                    []aiTraceLogEntry
+	TotalRequestCount          int64
+	LiveAiRequestCount         int64
+	TotalInputTokens           int64
+	TotalOutputTokens          int64
+	TotalCombinedTokens        int64
+	TotalCacheReadTokens       int64
+	TotalCacheCreationTokens   int64
+	AllTimeRequestCount        int64
+	AllTimeInputTokens         int64
+	AllTimeOutputTokens        int64
+	AllTimeCombinedTokens      int64
+	AllTimeCacheReadTokens     int64
+	AllTimeCacheCreationTokens int64
+	ByWebsitePeriod            map[string]aiWebsiteTokenSummary
 }
 
 func readAiTraceLogsForAnalyticsPG(ctx context.Context, a *runtime.App, sinceUTC string, limit int) aiLogsSummaryForAnalytics {
-	out := aiLogsSummaryForAnalytics{Entries: []aiTraceLogEntry{}}
+	out := aiLogsSummaryForAnalytics{
+		Entries:         []aiTraceLogEntry{},
+		ByWebsitePeriod: make(map[string]aiWebsiteTokenSummary),
+	}
 	if a == nil || a.Pool == nil {
 		return out
 	}
 	if limit <= 0 {
 		limit = 5000
 	}
-	_ = a.Pool.QueryRow(ctx, `
-		SELECT COUNT(*),
+
+	wRows, wErr := a.Pool.Query(ctx, `
+		SELECT COALESCE(website, ''),
+		       COUNT(*),
 		       COALESCE(SUM(CASE WHEN outcome_source = 'LIVE_AI' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN (input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens) > 0 THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(input_tokens), 0),
-		       COALESCE(SUM(output_tokens), 0)
+		       COALESCE(SUM(output_tokens), 0),
+		       COALESCE(SUM(cache_read_tokens), 0),
+		       COALESCE(SUM(cache_creation_tokens), 0)
 		FROM billing_ops.ai_trace_logs
 		WHERE ($1 = '' OR timestamp_utc >= $1)
-	`, sinceUTC).Scan(&out.TotalRequestCount, &out.LiveAiRequestCount, &out.TotalInputTokens, &out.TotalOutputTokens)
+		GROUP BY COALESCE(website, '')
+	`, sinceUTC)
+	if wErr == nil {
+		defer wRows.Close()
+		for wRows.Next() {
+			var site string
+			var cnt, liveCnt, billedCnt, inT, outT, crT, cwT int64
+			if wRows.Scan(&site, &cnt, &liveCnt, &billedCnt, &inT, &outT, &crT, &cwT) == nil {
+				out.TotalRequestCount += cnt
+				out.LiveAiRequestCount += liveCnt
+				out.TotalInputTokens += inT
+				out.TotalOutputTokens += outT
+				out.TotalCacheReadTokens += crT
+				out.TotalCacheCreationTokens += cwT
+				cur := out.ByWebsitePeriod[site]
+				cur.TracesCount += cnt
+				cur.BilledCalls += billedCnt
+				cur.InputTokens += inT
+				cur.OutputTokens += outT
+				cur.CacheReadTokens += crT
+				cur.CacheWriteTokens += cwT
+				out.ByWebsitePeriod[site] = cur
+			}
+		}
+	}
 	out.TotalCombinedTokens = out.TotalInputTokens + out.TotalOutputTokens
+
+	if sinceUTC == "" {
+		out.AllTimeRequestCount = out.TotalRequestCount
+		out.AllTimeInputTokens = out.TotalInputTokens
+		out.AllTimeOutputTokens = out.TotalOutputTokens
+		out.AllTimeCombinedTokens = out.TotalCombinedTokens
+		out.AllTimeCacheReadTokens = out.TotalCacheReadTokens
+		out.AllTimeCacheCreationTokens = out.TotalCacheCreationTokens
+	} else {
+		_ = a.Pool.QueryRow(ctx, `
+			SELECT COUNT(*),
+			       COALESCE(SUM(input_tokens), 0),
+			       COALESCE(SUM(output_tokens), 0),
+			       COALESCE(SUM(cache_read_tokens), 0),
+			       COALESCE(SUM(cache_creation_tokens), 0)
+			FROM billing_ops.ai_trace_logs
+		`).Scan(&out.AllTimeRequestCount, &out.AllTimeInputTokens, &out.AllTimeOutputTokens, &out.AllTimeCacheReadTokens, &out.AllTimeCacheCreationTokens)
+		out.AllTimeCombinedTokens = out.AllTimeInputTokens + out.AllTimeOutputTokens
+	}
 
 	rows, err := a.Pool.Query(ctx, `
 		SELECT payload_json
 		FROM billing_ops.ai_trace_logs
-		WHERE timestamp_utc >= $1
+		WHERE ($1 = '' OR timestamp_utc >= $1)
 		ORDER BY timestamp_utc DESC
 		LIMIT $2
 	`, sinceUTC, limit)
@@ -378,6 +447,73 @@ func readAiTraceLogsForAnalyticsPG(ctx context.Context, a *runtime.App, sinceUTC
 		}
 	}
 	return out
+}
+
+func computeClaudeAiCostBreakdownSummaryGo(summary aiLogsSummaryForAnalytics, usdToInrRate, gstRatePct float64) ecosystemAiCostSummaryDTO {
+	if usdToInrRate <= 0 {
+		usdToInrRate = 93.4
+	}
+	if gstRatePct < 0 {
+		gstRatePct = 18.0
+	}
+	res := computeClaudeAiCostBreakdownGo(summary.Entries, usdToInrRate, gstRatePct)
+	applySqlTotals := func(dst *aiCostBucketDTO, sqlTot aiWebsiteTokenSummary) {
+		if sqlTot.TracesCount > dst.TracesCount {
+			dst.TracesCount = sqlTot.TracesCount
+		}
+		if sqlTot.BilledCalls > dst.BilledCalls {
+			dst.BilledCalls = sqlTot.BilledCalls
+		}
+		if sqlTot.InputTokens > dst.InputTokens {
+			dst.InputTokens = sqlTot.InputTokens
+		}
+		if sqlTot.OutputTokens > dst.OutputTokens {
+			dst.OutputTokens = sqlTot.OutputTokens
+		}
+		if sqlTot.CacheReadTokens > dst.CacheReadTokens {
+			dst.CacheReadTokens = sqlTot.CacheReadTokens
+		}
+		if sqlTot.CacheWriteTokens > dst.CacheWriteTokens {
+			dst.CacheWriteTokens = sqlTot.CacheWriteTokens
+		}
+		*dst = finalizeCostBucketGo(*dst, usdToInrRate, gstRatePct)
+	}
+	if summary.TotalRequestCount > int64(len(summary.Entries)) {
+		if waTot, ok := summary.ByWebsitePeriod["WHATSAPP_HUB"]; ok {
+			applySqlTotals(&res.WhatsappHub, waTot)
+		}
+		if ccTot, ok := summary.ByWebsitePeriod["CLASSIC_CONCEPTS"]; ok {
+			applySqlTotals(&res.ClassicConcepts, ccTot)
+		}
+		if ceTot, ok := summary.ByWebsitePeriod["CLASSIC_EDGE_53"]; ok {
+			applySqlTotals(&res.ClassicEdge53, ceTot)
+		}
+		ccTot := summary.ByWebsitePeriod["CLASSIC_CONCEPTS"]
+		ceTot := summary.ByWebsitePeriod["CLASSIC_EDGE_53"]
+		webTot := aiWebsiteTokenSummary{
+			TracesCount:      ccTot.TracesCount + ceTot.TracesCount,
+			BilledCalls:      ccTot.BilledCalls + ceTot.BilledCalls,
+			InputTokens:      ccTot.InputTokens + ceTot.InputTokens,
+			OutputTokens:     ccTot.OutputTokens + ceTot.OutputTokens,
+			CacheReadTokens:  ccTot.CacheReadTokens + ceTot.CacheReadTokens,
+			CacheWriteTokens: ccTot.CacheWriteTokens + ceTot.CacheWriteTokens,
+		}
+		applySqlTotals(&res.WebsitesOnly, webTot)
+		var allBilled int64
+		for _, v := range summary.ByWebsitePeriod {
+			allBilled += v.BilledCalls
+		}
+		applySqlTotals(&res.AllEcosystem, aiWebsiteTokenSummary{
+			TracesCount:      summary.TotalRequestCount,
+			BilledCalls:      allBilled,
+			InputTokens:      summary.TotalInputTokens,
+			OutputTokens:     summary.TotalOutputTokens,
+			CacheReadTokens:  summary.TotalCacheReadTokens,
+			CacheWriteTokens: summary.TotalCacheCreationTokens,
+		})
+		res.TotalRequestsAllModels = summary.TotalRequestCount
+	}
+	return res
 }
 
 type liveAnthropicActualCostsSnapshot struct {

@@ -326,7 +326,7 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
 
         await mkt.execute({
           sql: `UPDATE broadcasts
-                SET status = ?,
+                SET status = CASE WHEN status IN ('PAUSED', 'CANCELLED') THEN status ELSE ? END,
                     sent_count = sent_count + 1,
                     delivered_count = delivered_count + (CASE WHEN ? = 'DELIVERED' THEN 1 ELSE 0 END),
                     queued_count = ?,
@@ -412,7 +412,7 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
           ).toISOString();
           await mkt.execute({
             sql: `UPDATE broadcasts
-                  SET status = ?,
+                  SET status = CASE WHEN status IN ('PAUSED', 'CANCELLED') THEN status ELSE ? END,
                       failed_count = failed_count + 1,
                       queued_count = ?,
                       consecutive_failures = ?,

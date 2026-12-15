@@ -618,7 +618,7 @@ export function FailedMessagesClient({
           <button
             type="button"
             onClick={() => setBulkReport(null)}
-            className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+            className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
             aria-label="Dismiss bulk result"
           >
             <X className="h-4 w-4" />
@@ -643,7 +643,7 @@ export function FailedMessagesClient({
               <button
                 type="button"
                 onClick={() => void query.refetch()}
-                className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
+                className="min-h-11 sm:min-h-8 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
               >
                 Retry
               </button>
@@ -736,7 +736,7 @@ export function FailedMessagesClient({
           <button
             type="button"
             onClick={() => void query.refetch()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 cursor-pointer"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Try again
@@ -884,7 +884,7 @@ export function FailedMessagesClient({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleRetryOne(item, false)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                              className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
                               {retryingIds.has(item.id) ? "Retrying" : "Retry"}
@@ -897,7 +897,7 @@ export function FailedMessagesClient({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleRetryOne(item, true)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 disabled:opacity-50"
+                                className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 disabled:opacity-50"
                               >
                                 <FileText className="h-3.5 w-3.5" />
                                 Retry as Document
@@ -907,7 +907,7 @@ export function FailedMessagesClient({
                             href={`/dashboard/inbox?chat=${encodeURIComponent(
                               item.conversationId
                             )}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                            className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             Open Chat

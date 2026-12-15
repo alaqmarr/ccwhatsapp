@@ -20,6 +20,7 @@ export async function AnalyticsDataBoundary({
   return (
     <AnalyticsClient
       isDev={user.role === "DEV"}
+      isClient={user.role === "CLIENT"}
       initialData={
         initialData as React.ComponentProps<typeof AnalyticsClient>["initialData"]
       }
