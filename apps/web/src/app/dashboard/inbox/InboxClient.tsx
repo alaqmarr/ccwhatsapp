@@ -799,9 +799,12 @@ export function InboxClient({
     status: "IN_PROGRESS" | "RESOLVED"
   ) {
     const res = await fetch("/api/call-queue", {
-      method: "PATCH",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: callQueueId, status }),
+      body: JSON.stringify({
+        action: status === "RESOLVED" ? "resolve" : "pick_up",
+        id: callQueueId,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.ok) {

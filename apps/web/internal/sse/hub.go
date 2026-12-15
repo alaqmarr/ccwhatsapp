@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +39,7 @@ type mentionTarget struct {
 
 type Client struct {
 	UserID string
+	Role   string
 	Ch     chan []byte
 }
 
@@ -177,8 +179,17 @@ func FormatEventFrame(evt Event) ([]byte, error) {
 }
 
 func (h *Hub) Subscribe(userID string) *Client {
+	return h.SubscribeWithRole(userID, "STAFF")
+}
+
+func (h *Hub) SubscribeWithRole(userID string, userRole string) *Client {
+	role := userRole
+	if role == "" {
+		role = "STAFF"
+	}
 	c := &Client{
 		UserID: userID,
+		Role:   role,
 		Ch:     make(chan []byte, 64),
 	}
 	h.mu.Lock()
@@ -242,6 +253,15 @@ func (h *Hub) deliverBytes(eventType string, targetUserID string, frame []byte) 
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for c := range h.clients {
+		if c.Role == "CLIENT" {
+			continue
+		}
+		if (eventType == "ai:log" || strings.HasPrefix(eventType, "dev:")) && c.Role != "DEV" {
+			continue
+		}
+		if eventType == "settings:updated" && c.Role != "DEV" && c.Role != "SUPERADMIN" && c.Role != "MANAGER" && c.Role != "ADMIN" {
+			continue
+		}
 		if eventType == "staff:mention" && c.UserID != targetUserID {
 			continue
 		}

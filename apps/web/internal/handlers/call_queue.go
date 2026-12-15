@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"ccwhatsapp-web/internal/auth"
 	"ccwhatsapp-web/internal/runtime"
 )
 
@@ -603,6 +604,40 @@ func HandleCallQueuePOST(a *runtime.App, w http.ResponseWriter, r *http.Request)
 	if body == nil {
 		body = map[string]any{}
 	}
+	handleCallQueueMutationWithBody(a, w, r, user, body)
+}
+
+func HandleCallQueuePATCH(a *runtime.App, w http.ResponseWriter, r *http.Request) {
+	user, ok := requirePermission(a, w, r, "call_queue:manage")
+	if !ok {
+		return
+	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Database unavailable."})
+		return
+	}
+
+	raw, _ := runtime.ReadLimitedBody(r, 128*1024)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	if body == nil {
+		body = map[string]any{}
+	}
+	if strings.TrimSpace(anyToStr(body["action"])) == "" {
+		st := strings.ToUpper(strings.TrimSpace(anyToStr(body["status"])))
+		switch st {
+		case "RESOLVED", "DONE":
+			body["action"] = "resolve"
+		case "IN_PROGRESS", "PICK_UP":
+			body["action"] = "pick_up"
+		case "PENDING", "REOPEN":
+			body["action"] = "reopen"
+		}
+	}
+	handleCallQueueMutationWithBody(a, w, r, user, body)
+}
+
+func handleCallQueueMutationWithBody(a *runtime.App, w http.ResponseWriter, r *http.Request, user *auth.AuthenticatedUser, body map[string]any) {
 
 	action := firstNonEmptyStr(anyToStr(body["action"]), "create")
 	nowISO := time.Now().UTC().Format(time.RFC3339Nano)

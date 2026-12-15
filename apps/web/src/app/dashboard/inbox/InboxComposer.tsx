@@ -373,10 +373,14 @@ export const InboxComposer = React.memo(function InboxComposer({
         onShowToast("Take over this chat first to attach files.");
         return;
       }
+      const startConvId = activeConvIdRef.current;
       const switchedToNote = !windowOpen && !isAtNote;
       const uploaded: StagedComposerAttachment[] = [];
       try {
         for (let i = 0; i < files.length; i += 1) {
+          if (!isMountedRef.current || activeConvIdRef.current !== startConvId) {
+            return;
+          }
           const file = files[i];
           setUploadingFileName(
             files.length > 1
@@ -385,12 +389,21 @@ export const InboxComposer = React.memo(function InboxComposer({
           );
           const res = await uploadChatFileToStage(file);
           if (!res.ok) {
-            onShowToast(res.error);
+            if (activeConvIdRef.current === startConvId) {
+              onShowToast(res.error);
+            }
             continue;
           }
           uploaded.push(res.attachment);
         }
         if (uploaded.length === 0) return;
+        if (!isMountedRef.current || activeConvIdRef.current !== startConvId) {
+          useInboxStore.getState().addStagedAttachmentsForConv(startConvId, uploaded);
+          onShowToast(
+            `Uploaded ${uploaded.length} file${uploaded.length === 1 ? "" : "s"} to the previous chat draft.`
+          );
+          return;
+        }
         if (onAddStagedAttachments && (uploaded.length > 1 || stagedAttachment)) {
           onAddStagedAttachments(uploaded);
         } else {

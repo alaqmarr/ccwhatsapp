@@ -361,9 +361,23 @@ export async function snapshotAllDatabasesToFolder(
     const outFile = path.join(/*turbopackIgnore: true*/ targetFolder, "ccwhatsapp_postgres.dump");
     if (fs.existsSync(/*turbopackIgnore: true*/ outFile)) fs.unlinkSync(/*turbopackIgnore: true*/ outFile);
     const execFileAsync = promisify(execFile);
-    await execFileAsync("pg_dump", ["-Fc", "-d", pgUrl, "-f", outFile], {
-      timeout: 120_000,
-    });
+    const parsedPg = new URL(pgUrl);
+    const pgHost = parsedPg.hostname || "127.0.0.1";
+    const pgPort = parsedPg.port || "5432";
+    const pgUser = decodeURIComponent(parsedPg.username || "postgres");
+    const pgPass = decodeURIComponent(parsedPg.password || "");
+    const pgDb = decodeURIComponent((parsedPg.pathname || "/postgres").replace(/^\/+/, "") || "postgres");
+    const pgSsl = parsedPg.searchParams.get("sslmode") || "";
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(pgPass ? { PGPASSWORD: pgPass } : {}),
+      ...(pgSsl ? { PGSSLMODE: pgSsl } : {}),
+    };
+    await execFileAsync(
+      "pg_dump",
+      ["-Fc", "-h", pgHost, "-p", pgPort, "-U", pgUser, "-d", pgDb, "-f", outFile],
+      { timeout: 120_000, env: childEnv }
+    );
     const stat = fs.statSync(/*turbopackIgnore: true*/ outFile);
     files.push({
       domain: "postgres_all_schemas",

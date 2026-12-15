@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto"
@@ -408,28 +407,60 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 		retentionDays = 1
 	}
 
-	var dbEntries []map[string]any
+	var dbCount int
 	var totalBytes int64
 	pgURL := ""
 	if a != nil && a.Cfg != nil {
 		pgURL = strings.TrimSpace(a.Cfg.DatabaseURL)
 	}
+	archiveName := ""
+	archivePath := ""
+	archiveMimeType := "application/gzip"
 	usedPgDump := false
 	if pgURL != "" && !strings.Contains(strings.ToLower(pgURL), "pglite") && !strings.Contains(strings.ToLower(pgURL), "simple_protocol") {
-		dumpFile := filepath.Join(runFolder, "ccwhatsapp_postgres.dump")
-		cmdCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		cmd := exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-d", pgURL, "-f", dumpFile)
+		archiveName = "ccwhatsapp_pg_backup_" + stamp + ".dump"
+		archivePath = filepath.Join(runFolder, archiveName)
+		archiveMimeType = "application/octet-stream"
+		cmdCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		var cmd *exec.Cmd
+		if parsedPG, err := url.Parse(pgURL); err == nil && parsedPG != nil {
+			pgHost := parsedPG.Hostname()
+			if pgHost == "" {
+				pgHost = "127.0.0.1"
+			}
+			pgPort := parsedPG.Port()
+			if pgPort == "" {
+				pgPort = "5432"
+			}
+			pgUser := "postgres"
+			if parsedPG.User != nil {
+				if u := parsedPG.User.Username(); u != "" {
+					pgUser = u
+				}
+			}
+			pgDB := strings.TrimPrefix(parsedPG.Path, "/")
+			if pgDB == "" {
+				pgDB = "postgres"
+			}
+			cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-h", pgHost, "-p", pgPort, "-U", pgUser, "-d", pgDB, "-f", archivePath)
+			cmdEnv := os.Environ()
+			if parsedPG.User != nil {
+				if pw, ok := parsedPG.User.Password(); ok && pw != "" {
+					cmdEnv = append(cmdEnv, "PGPASSWORD="+pw)
+				}
+			}
+			if sslMode := parsedPG.Query().Get("sslmode"); sslMode != "" {
+				cmdEnv = append(cmdEnv, "PGSSLMODE="+sslMode)
+			}
+			cmd.Env = cmdEnv
+		} else {
+			cmd = exec.CommandContext(cmdCtx, "pg_dump", "-Fc", "-d", pgURL, "-f", archivePath)
+		}
 		if err := cmd.Run(); err == nil {
-			if st, err := os.Stat(dumpFile); err == nil && st.Size() > 0 {
+			if st, err := os.Stat(archivePath); err == nil && st.Size() > 0 {
 				usedPgDump = true
+				dbCount = 1
 				totalBytes += st.Size()
-				rawDump, _ := os.ReadFile(dumpFile)
-				dbEntries = append(dbEntries, map[string]any{
-					"domain":    "postgres_all_schemas",
-					"fileName":  "ccwhatsapp_postgres.dump",
-					"sizeBytes": st.Size(),
-					"base64":    base64.StdEncoding.EncodeToString(rawDump),
-				})
 			}
 		}
 		cancel()
@@ -440,60 +471,79 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 		diagBytes, _ := json.MarshalIndent(diags, "", "  ")
 		diagFile := filepath.Join(runFolder, "postgres_diagnostics.json")
 		_ = os.WriteFile(diagFile, diagBytes, 0o644)
+		dbCount = len(diags)
+		if dbCount == 0 {
+			dbCount = 1
+		}
 		totalBytes += int64(len(diagBytes))
-		dbEntries = append(dbEntries, map[string]any{
-			"domain":    "postgres_diagnostics",
-			"fileName":  "postgres_diagnostics.json",
-			"sizeBytes": len(diagBytes),
-			"base64":    base64.StdEncoding.EncodeToString(diagBytes),
-		})
+		archiveName = "ccwhatsapp_pg_backup_" + stamp + ".json.gz"
+		archivePath = filepath.Join(runFolder, archiveName)
+		archiveMimeType = "application/gzip"
+		if gzFile, err := os.OpenFile(archivePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644); err == nil {
+			gzw := gzip.NewWriter(gzFile)
+			_, _ = gzw.Write(diagBytes)
+			_ = gzw.Close()
+			_ = gzFile.Close()
+		}
 	}
 
-	bundleBytes, _ := json.Marshal(map[string]any{
-		"createdAt":     startedAt,
-		"triggerSource": triggerSource,
-		"databases":     dbEntries,
-	})
-	var gzBuf bytes.Buffer
-	gzw := gzip.NewWriter(&gzBuf)
-	_, _ = gzw.Write(bundleBytes)
-	_ = gzw.Close()
-
-	archiveName := "ccwhatsapp_pg_backup_" + stamp + ".json.gz"
-	_ = os.WriteFile(filepath.Join(runFolder, archiveName), gzBuf.Bytes(), 0o644)
+	archiveBytes := totalBytes
+	if st, err := os.Stat(archivePath); err == nil && st.Size() > 0 {
+		archiveBytes = st.Size()
+	}
 
 	status := "SAVED_LOCAL_SNAPSHOT"
 	var gdFileID, gdLink *string
-	detailsMsg := fmt.Sprintf("Saved backup of %d PostgreSQL snapshot item(s) (%.1f KB) on server. Add Google Drive settings below to upload automatically every midnight.", len(dbEntries), float64(totalBytes)/1024.0)
+	detailsMsg := fmt.Sprintf("Saved backup of %d PostgreSQL snapshot item(s) (%.1f KB) on server. Add Google Drive settings below to upload automatically every midnight.", dbCount, float64(totalBytes)/1024.0)
 
-	if tok := getGoogleDriveTokenGo(ctx, svcEmail, privKey, refTok, clientID, clientSec); tok != "" {
+	if tok := getGoogleDriveTokenGo(ctx, svcEmail, privKey, refTok, clientID, clientSec); tok != "" && archivePath != "" {
 		metaObj := map[string]any{
 			"name":     archiveName,
-			"mimeType": "application/gzip",
+			"mimeType": archiveMimeType,
 		}
 		if folderID != "" {
 			metaObj["parents"] = []string{folderID}
 		}
 		metaBytes, _ := json.Marshal(metaObj)
-		var mp bytes.Buffer
-		mw := multipart.NewWriter(&mp)
-		metaHdr := make(textproto.MIMEHeader)
-		metaHdr.Set("Content-Type", "application/json; charset=UTF-8")
-		if pw, err := mw.CreatePart(metaHdr); err == nil {
-			_, _ = pw.Write(metaBytes)
-		}
-		binHdr := make(textproto.MIMEHeader)
-		binHdr.Set("Content-Type", "application/gzip")
-		if pw, err := mw.CreatePart(binHdr); err == nil {
-			_, _ = pw.Write(gzBuf.Bytes())
-		}
-		_ = mw.Close()
 
-		reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", &mp); err == nil {
+		pr, pw := io.Pipe()
+		mw := multipart.NewWriter(pw)
+		boundary := mw.Boundary()
+		go func() {
+			metaHdr := make(textproto.MIMEHeader)
+			metaHdr.Set("Content-Type", "application/json; charset=UTF-8")
+			if part, err := mw.CreatePart(metaHdr); err == nil {
+				_, _ = part.Write(metaBytes)
+			} else {
+				_ = pw.CloseWithError(err)
+				return
+			}
+			binHdr := make(textproto.MIMEHeader)
+			binHdr.Set("Content-Type", archiveMimeType)
+			if part, err := mw.CreatePart(binHdr); err == nil {
+				if f, err := os.Open(archivePath); err == nil {
+					_, copyErr := io.Copy(part, f)
+					_ = f.Close()
+					if copyErr != nil {
+						_ = pw.CloseWithError(copyErr)
+						return
+					}
+				} else {
+					_ = pw.CloseWithError(err)
+					return
+				}
+			} else {
+				_ = pw.CloseWithError(err)
+				return
+			}
+			_ = pw.CloseWithError(mw.Close())
+		}()
+
+		reqCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		if req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", pr); err == nil {
 			req.Header.Set("Authorization", "Bearer "+tok)
-			req.Header.Set("Content-Type", "multipart/related; boundary="+mw.Boundary())
-			if resp, err := sharedHTTPClient(30 * time.Second).Do(req); err == nil {
+			req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
+			if resp, err := sharedHTTPClient(120 * time.Second).Do(req); err == nil {
 				rb, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 				_ = resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -507,12 +557,16 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 							gdLink = &upOut.WebViewLink
 						}
 						status = "UPLOADED_TO_GDRIVE"
-						detailsMsg = fmt.Sprintf("Uploaded %d backup archive(s) (%.1f KB) to Google Drive.", len(dbEntries), float64(gzBuf.Len())/1024.0)
+						detailsMsg = fmt.Sprintf("Uploaded %d backup archive(s) (%.1f KB) to Google Drive.", dbCount, float64(archiveBytes)/1024.0)
 					}
 				} else {
 					detailsMsg = fmt.Sprintf("Saved local backup, but Google Drive upload returned HTTP %d.", resp.StatusCode)
 				}
+			} else {
+				_ = pr.Close()
 			}
+		} else {
+			_ = pr.Close()
 		}
 		cancel()
 	}
@@ -536,7 +590,7 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 				id, started_at, completed_at, trigger_source, status, databases_count,
 				total_bytes, local_folder_path, google_drive_file_id, google_drive_link, details_message
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		`, randomHexID("bkp_", 4), startedAt, completedAt, triggerSource, status, len(dbEntries), totalBytes, runFolder, gdFileID, gdLink, detailsMsg)
+		`, randomHexID("bkp_", 4), startedAt, completedAt, triggerSource, status, dbCount, totalBytes, runFolder, gdFileID, gdLink, detailsMsg)
 
 		_, _ = a.Pool.Exec(ctx, `
 			UPDATE billing_ops.backup_settings
@@ -548,7 +602,7 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 	if a != nil && a.Hub != nil {
 		a.Hub.Emit("backup:completed", map[string]any{
 			"status":         status,
-			"databasesCount": len(dbEntries),
+			"databasesCount": dbCount,
 			"totalBytes":     totalBytes,
 			"completedAt":    completedAt,
 		})
@@ -557,7 +611,7 @@ func executeMultiDatabaseBackupPG(ctx context.Context, a *runtime.App, triggerSo
 	return map[string]any{
 		"ok":                true,
 		"status":            status,
-		"databasesCount":    len(dbEntries),
+		"databasesCount":    dbCount,
 		"totalBytes":        totalBytes,
 		"localFolderPath":   runFolder,
 		"googleDriveFileId": gdFileID,

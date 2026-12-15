@@ -72,7 +72,9 @@ interface InboxUiState {
   setReplyingTo: (ref: QuotedMessageRef | null) => void;
   setStagedAttachment: (att: StagedComposerAttachment | null) => void;
   setStagedAttachments: (atts: StagedComposerAttachment[]) => void;
+  setStagedAttachmentsForConv: (convId: string | null, atts: StagedComposerAttachment[]) => void;
   addStagedAttachments: (atts: StagedComposerAttachment[]) => void;
+  addStagedAttachmentsForConv: (convId: string | null, atts: StagedComposerAttachment[]) => void;
   removeStagedAttachmentAt: (index: number) => void;
   setPendingSendConfirm: (target: PreSendFileConfirmationTarget | null) => void;
   setHighlightedMsgId: (id: string | null) => void;
@@ -290,6 +292,19 @@ export const useInboxStore = create<InboxUiState>((set) => ({
           }
         : {}),
     })),
+  setStagedAttachmentsForConv: (convId, atts) =>
+    set((s) => {
+      if (!convId) return s;
+      const nextMap = { ...s.stagedAttachmentsByConvId, [convId]: atts };
+      if (s.selectedId !== convId) {
+        return { stagedAttachmentsByConvId: nextMap };
+      }
+      return {
+        stagedAttachments: atts,
+        stagedAttachment: atts[0] ?? null,
+        stagedAttachmentsByConvId: nextMap,
+      };
+    }),
   addStagedAttachments: (atts) =>
     set((s) => {
       if (atts.length === 0) return s;
@@ -305,6 +320,24 @@ export const useInboxStore = create<InboxUiState>((set) => ({
               },
             }
           : {}),
+      };
+    }),
+  addStagedAttachmentsForConv: (convId, atts) =>
+    set((s) => {
+      if (!convId || atts.length === 0) return s;
+      const existing =
+        s.selectedId === convId
+          ? s.stagedAttachments
+          : s.stagedAttachmentsByConvId[convId] ?? [];
+      const merged = [...existing, ...atts];
+      const nextMap = { ...s.stagedAttachmentsByConvId, [convId]: merged };
+      if (s.selectedId !== convId) {
+        return { stagedAttachmentsByConvId: nextMap };
+      }
+      return {
+        stagedAttachments: merged,
+        stagedAttachment: merged[0] ?? null,
+        stagedAttachmentsByConvId: nextMap,
       };
     }),
   removeStagedAttachmentAt: (index) =>
@@ -325,7 +358,14 @@ export const useInboxStore = create<InboxUiState>((set) => ({
     }),
   setPendingSendConfirm: (pendingSendConfirm) => set({ pendingSendConfirm }),
   setHighlightedMsgId: (highlightedMsgId) => set({ highlightedMsgId }),
-  resetInboxState: () =>
+  resetInboxState: () => {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(INBOX_DRAFTS_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
     set({
       selectedId: null,
       mobilePane: "LIST",
@@ -339,5 +379,6 @@ export const useInboxStore = create<InboxUiState>((set) => ({
       draftsByKey: {},
       pendingSendConfirm: null,
       highlightedMsgId: null,
-    }),
+    });
+  },
 }));

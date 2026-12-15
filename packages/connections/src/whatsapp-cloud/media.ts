@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import fs from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +11,101 @@ import { loadMetaWhatsAppSetupConfig } from "./config";
 import type { WhatsAppMediaAttachmentType } from "./types";
 
 const execFileAsync = promisify(execFile);
+
+function isPublicExternalIpAddress(ip: string): boolean {
+  const clean = String(ip || "").trim().toLowerCase();
+  if (!clean) return false;
+  if (clean.startsWith("::ffff:")) {
+    return isPublicExternalIpAddress(clean.slice(7));
+  }
+  const version = net.isIP(clean);
+  if (version === 4) {
+    const parts = clean.split(".").map((n) => Number(n));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+      return false;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (version === 6) {
+    if (clean === "::" || clean === "::1") return false;
+    if (clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("ff")) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function isAllowedMetaCdnUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return [".fbsbx.com", ".fbcdn.net", ".facebook.com", ".whatsapp.net", ".cdninstagram.com"].some(
+      (suf) => host === suf.slice(1) || host.endsWith(suf)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function validateExternalPublicHttpUrl(rawUrl: string): Promise<URL | null> {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+      return null;
+    }
+    if (net.isIP(host)) {
+      return isPublicExternalIpAddress(host) ? parsed : null;
+    }
+    const records = await dns.lookup(host, { all: true }).catch(() => []);
+    if (!records || records.length === 0) return null;
+    for (const rec of records) {
+      if (!isPublicExternalIpAddress(rec.address)) {
+        return null;
+      }
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchExternalUrlWithSsrfGuard(
+  rawUrl: string,
+  init: { headers?: Record<string, string>; timeoutMs?: number } = {}
+): Promise<Response | null> {
+  let currentUrl = rawUrl;
+  const timeoutMs = init.timeoutMs ?? 8000;
+  for (let hop = 0; hop < 4; hop++) {
+    const safeUrl = await validateExternalPublicHttpUrl(currentUrl);
+    if (!safeUrl) return null;
+    const res = await fetch(safeUrl.toString(), {
+      method: "GET",
+      headers: init.headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) return null;
+      currentUrl = new URL(loc, safeUrl).toString();
+      continue;
+    }
+    return res;
+  }
+  return null;
+}
 
 const SAMPLE_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -550,16 +647,14 @@ export async function downloadExternalAdThumbnailToDisk(params: {
   }
 
   try {
-    const res = await fetch(rawUrl, {
-      method: "GET",
+    const res = await fetchExternalUrlWithSsrfGuard(rawUrl, {
       headers: {
         "User-Agent": "ccwhatsapp/1.0",
         Accept: "image/*,*/*;q=0.8",
       },
-      redirect: "follow",
-      signal: AbortSignal.timeout(8000),
+      timeoutMs: 8000,
     });
-    if (!res.ok) {
+    if (!res || !res.ok) {
       return { ok: false };
     }
     const contentType = String(res.headers.get("content-type") || "")
@@ -670,11 +765,8 @@ export async function downloadAndPersistMetaMediaToDisk(params: {
       return { ok: false, cachedLocally: false };
     }
     const cdnHost = parsedCdn.hostname.toLowerCase();
-    const isAllowedMetaHost =
-      parsedCdn.protocol === "https:" &&
-      [".fbsbx.com", ".fbcdn.net", ".facebook.com", ".whatsapp.net", ".cdninstagram.com"].some(
-        (suf) => cdnHost === suf.slice(1) || cdnHost.endsWith(suf)
-      );
+    const isAllowedMetaHost = isAllowedMetaCdnUrl(parsedCdn.toString());
+    void cdnHost;
     if (!isAllowedMetaHost) return { ok: false, cachedLocally: false };
 
     const cdn = await fetch(parsedCdn.toString(), {
@@ -794,8 +886,12 @@ export async function prepareInboundMediaForForward(params: {
       if (!metaRes.ok || !meta?.url) {
         return { ok: false, error: `Could not find the attachment on WhatsApp (HTTP ${metaRes.status}). It may be older than 30 days.` };
       }
+      if (!isAllowedMetaCdnUrl(String(meta.url))) {
+        return { ok: false, error: "Blocked untrusted attachment download origin." };
+      }
       const cdn = await fetch(String(meta.url), {
         headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: "error",
         signal: AbortSignal.timeout(30000),
       });
       if (!cdn.ok) return { ok: false, error: `Could not download the attachment (HTTP ${cdn.status}).` };
@@ -902,8 +998,8 @@ export async function uploadSampleMediaForTemplateHeader(params: {
 
   if (/^https?:\/\//i.test(raw)) {
     try {
-      const dl = await fetch(raw, { signal: AbortSignal.timeout(8000) });
-      if (dl.ok) {
+      const dl = await fetchExternalUrlWithSsrfGuard(raw, { timeoutMs: 8000 });
+      if (dl && dl.ok) {
         const arr = await dl.arrayBuffer();
         if (arr.byteLength > 0 && arr.byteLength <= 15 * 1024 * 1024) {
           fileBuf = Buffer.from(arr);

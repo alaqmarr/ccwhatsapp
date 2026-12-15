@@ -536,7 +536,19 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     [queryClient]
   );
 
+  const autoTranslateAbortRef = useRef<{ convId: string; controllers: Set<AbortController> }>({
+    convId: selectedId || "",
+    controllers: new Set(),
+  });
+
   useEffect(() => {
+    for (const c of autoTranslateAbortRef.current.controllers) {
+      c.abort();
+    }
+    autoTranslateAbortRef.current = {
+      convId: selectedId || "",
+      controllers: new Set(),
+    };
     setChatSearchOpen(false);
     setChatSearchQuery("");
     setChatSearchIdx(0);
@@ -547,6 +559,12 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     autoTranscribedVoiceIdsRef.current.clear();
     voiceSttUnavailableRef.current = false;
     setManualTargetLanguage(null);
+    return () => {
+      for (const c of autoTranslateAbortRef.current.controllers) {
+        c.abort();
+      }
+      autoTranslateAbortRef.current.controllers.clear();
+    };
   }, [selectedId]);
 
   const noteAttachmentsByMsgId = useMemo(() => {
@@ -717,10 +735,12 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
 
     const batch = pendingIds.slice(-6);
     const batchKeySet = new Set(batch);
+    const batchReqKeys: string[] = [];
     for (const rk of requestKeys) {
       const idPart = rk.split(":")[0];
       if (batchKeySet.has(idPart)) {
         requestedTranslateIdsRef.current.add(rk);
+        batchReqKeys.push(rk);
       }
     }
     setTranslatingMsgIds((prev) => {
@@ -730,7 +750,12 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     });
 
     const controller = new AbortController();
+    const ctrlBucket = autoTranslateAbortRef.current;
+    if (ctrlBucket.convId === convIdForReq) {
+      ctrlBucket.controllers.add(controller);
+    }
     const timeoutId = setTimeout(() => controller.abort(), 16000);
+    let translateSucceeded = false;
 
     void fetch(`/api/conversations/${convIdForReq}`, {
       method: "POST",
@@ -748,6 +773,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
           return;
         }
         if (!data?.ok) return;
+        translateSucceeded = true;
         const incoming = (data.translations || {}) as Record<
           string,
           MessageAiTranslationData
@@ -776,20 +802,20 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
       .catch(() => {})
       .finally(() => {
         clearTimeout(timeoutId);
-        if (controller.signal.aborted || activeConvIdRef.current !== convIdForReq) {
-          return;
+        ctrlBucket.controllers.delete(controller);
+        if (!translateSucceeded && activeConvIdRef.current === convIdForReq) {
+          for (const rk of batchReqKeys) {
+            requestedTranslateIdsRef.current.delete(rk);
+          }
         }
-        setTranslatingMsgIds((prev) => {
-          const next = new Set(prev);
-          for (const id of batch) next.delete(id);
-          return next;
-        });
+        if (activeConvIdRef.current === convIdForReq) {
+          setTranslatingMsgIds((prev) => {
+            const next = new Set(prev);
+            for (const id of batch) next.delete(id);
+            return next;
+          });
+        }
       });
-
-    return () => {
-      clearTimeout(timeoutId);
-      controller.abort();
-    };
   }, [
     selectedId,
     messages,
@@ -1082,15 +1108,17 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
 
   const handleTranslateDraftInComposer = useCallback(async () => {
     const st = useInboxStore.getState();
+    const convIdForReq = selectedId;
+    const modeForReq = st.composerMode;
     const curText = (
-      st.draftsByKey[getDraftKey(selectedId, st.composerMode)] ?? ""
+      st.draftsByKey[getDraftKey(convIdForReq, modeForReq)] ?? ""
     ).trim();
-    if (!selectedId || !effectiveTargetLanguage || !curText || translatingDraft) {
+    if (!convIdForReq || !effectiveTargetLanguage || !curText || translatingDraft) {
       return;
     }
     setTranslatingDraft(true);
     try {
-      const res = await fetch(`/api/conversations/${selectedId}`, {
+      const res = await fetch(`/api/conversations/${convIdForReq}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1103,13 +1131,20 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok && typeof data?.translatedText === "string" && data.translatedText.trim()) {
-        setReplyText(data.translatedText.trim());
-        showToast(`Draft translated to ${effectiveTargetLanguage.languageName}.`);
-      } else {
+        const translated = data.translatedText.trim();
+        if (activeConvIdRef.current === convIdForReq) {
+          setReplyText(translated);
+          showToast(`Draft translated to ${effectiveTargetLanguage.languageName}.`);
+        } else {
+          useInboxStore.getState().setDraft(convIdForReq, modeForReq, translated);
+        }
+      } else if (activeConvIdRef.current === convIdForReq) {
         showToast(data?.error || "Could not translate reply right now.");
       }
     } catch {
-      showToast("Network error while translating draft.");
+      if (activeConvIdRef.current === convIdForReq) {
+        showToast("Network error while translating draft.");
+      }
     } finally {
       setTranslatingDraft(false);
     }

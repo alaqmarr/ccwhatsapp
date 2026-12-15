@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -105,7 +106,18 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 	}
 
 	fbCfg := a.GetFacebookConfig(r.Context())
-	if fbCfg.MetaAppSecret != "" {
+	requireSig := fbCfg.MetaAppSecret != "" ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production") ||
+		(fbCfg.SystemUserAccessToken != "" && fbCfg.PhoneNumberID != "" && (a.Cfg == nil || !a.Cfg.WhatsAppForceSandbox))
+	if requireSig {
+		if fbCfg.MetaAppSecret == "" {
+			log.Printf("[whatsapp webhook] rejecting POST: MetaAppSecret is not configured")
+			runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"ok":    false,
+				"error": "Webhook signature secret not configured",
+			})
+			return
+		}
 		sig := r.Header.Get("X-Hub-Signature-256")
 		if !verifyMetaSignature(rawBody, sig, fbCfg.MetaAppSecret) {
 			runtime.WriteJSON(w, http.StatusUnauthorized, map[string]any{
@@ -127,6 +139,13 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 
 	if len(parsed.Entry) == 0 {
 		runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	if a.Pool == nil {
+		runtime.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":    false,
+			"error": "Database unavailable",
+		})
 		return
 	}
 
@@ -173,7 +192,7 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if a.Pool != nil && !enqueued {
+	if !enqueued {
 		runtime.WriteJSON(w, http.StatusInternalServerError, map[string]any{
 			"ok":    false,
 			"error": "Failed to enqueue webhook event",
@@ -181,11 +200,8 @@ func HandleWebhookPOST(a *runtime.App, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if enqueued {
-		invalidateOperationalReadCachesPG(a)
-		if a.Hub != nil {
-			a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
-		}
+	if a.Hub != nil {
+		a.Hub.Emit("queue:updated", map[string]any{"reason": "queue_wake"})
 	}
 
 	runtime.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})

@@ -160,12 +160,36 @@ else
 fi
 
 # 5. Re-initialize fresh production schemas with ZERO dummy data (SEED_DEMO_DATA=0)
+load_dotenv_file_safe() {
+  local env_file="$1"
+  [ -f "$env_file" ] || return 0
+  local kv k v
+  while IFS= read -r kv; do
+    [ -n "$kv" ] || continue
+    k="${kv%%=*}"
+    v="${kv#*=}"
+    export "${k}=${v}"
+  done < <(node -e '
+    const fs = require("fs");
+    for (const raw of fs.readFileSync(process.argv[1], "utf8").split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq <= 0) continue;
+      const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) continue;
+      let v = line.slice(eq + 1).trim();
+      if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("\x27") && v.endsWith("\x27"))) v = v.slice(1, -1);
+      process.stdout.write(`${k}=${v.replace(/\r?\n/g, " ")}\n`);
+    }
+  ' "$env_file" 2>/dev/null || true)
+}
+
 if [ -f "node_modules/.bin/tsx" ]; then
   echo "[5/6] Bootstrapping fresh empty schemas across all 7 databases (SEED_DEMO_DATA=0)..."
-  set -a
-  [ -f ".env" ] && . ./.env
-  [ -f ".env.production" ] && . ./.env.production
-  set +a
+  load_dotenv_file_safe ".env"
+  load_dotenv_file_safe ".env.production"
+  load_dotenv_file_safe ".env.production.local"
   SEED_DEMO_DATA=0 ./node_modules/.bin/tsx -e '
     import { ensureDatabasesBootstrapped, getRawLibSqlClient } from "./packages/database/src/index.ts";
     (async () => {

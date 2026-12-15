@@ -592,7 +592,7 @@ export async function sendWhatsAppCloudMessage(params: {
               WHERE customer_phone = ?
                  OR (? != '' AND customer_phone LIKE '%' || ?)
               ORDER BY CASE WHEN customer_phone = ? THEN 0 ELSE 1 END,
-                       window_expires_at DESC
+                       COALESCE(window_expires_at, '') DESC
               LIMIT 1`,
         args: [lookupPhone, suffix10, suffix10, lookupPhone],
       });

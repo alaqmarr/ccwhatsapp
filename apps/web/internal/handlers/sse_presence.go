@@ -66,7 +66,8 @@ func HandleRealtimeStreamGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	if user.Status != "ACTIVE" {
+	isStaffRole := user.Role == "DEV" || user.Role == "SUPERADMIN" || user.Role == "MANAGER" || user.Role == "ADMIN" || user.Role == "STAFF"
+	if user.Status != "ACTIVE" || !isStaffRole {
 		runtime.WriteJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Forbidden"})
 		return
 	}
@@ -82,7 +83,7 @@ func HandleRealtimeStreamGET(a *runtime.App, w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	client := a.Hub.Subscribe(user.ID)
+	client := a.Hub.SubscribeWithRole(user.ID, user.Role)
 	defer a.Hub.Unsubscribe(client)
 
 	connectedPayload := map[string]any{

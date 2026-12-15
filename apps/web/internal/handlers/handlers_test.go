@@ -1908,3 +1908,99 @@ func TestWave3ABackendPerfAndSafety(t *testing.T) {
 		t.Fatalf("expected 400 on malformed settings JSON, got %d (%s)", badSettingsRec.Code, badSettingsRec.Body.String())
 	}
 }
+
+func TestWave4ASecurityAndRegressionGuards(t *testing.T) {
+	store := &stubSessionStore{
+		users: map[string]*auth.AuthenticatedUser{
+			"client-tok": {ID: "usr_client_w4a", Name: "Client User", Role: "CLIENT", Status: "ACTIVE"},
+			"staff-tok":  {ID: "usr_staff_w4a", Name: "Staff User", Role: "STAFF", Status: "ACTIVE"},
+			"dev-tok":    {ID: "usr_dev_w4a", Name: "Dev User", Role: "DEV", Status: "ACTIVE"},
+		},
+	}
+	hub := sse.NewHub(nil)
+	app := runtime.NewForTest(&config.Config{RepoRoot: "."}, nil, nil, store, hub)
+
+	// 1. SSE stream rejects CLIENT accounts with 403 Forbidden
+	sseClientRec := httptest.NewRecorder()
+	HandleRealtimeStreamGET(app, sseClientRec, withCookie(httptest.NewRequest(http.MethodGet, "/api/realtime/stream", nil), "client-tok"))
+	if sseClientRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for CLIENT on SSE stream, got %d (%s)", sseClientRec.Code, sseClientRec.Body.String())
+	}
+
+	// 2. SSE Hub role isolation: ai:log -> DEV only; settings:updated -> non-STAFF managers only
+	staffClient := hub.SubscribeWithRole("usr_staff_w4a", "STAFF")
+	devClient := hub.SubscribeWithRole("usr_dev_w4a", "DEV")
+	defer hub.Unsubscribe(staffClient)
+	defer hub.Unsubscribe(devClient)
+
+	hub.Emit("ai:log", map[string]any{"secret": "prompt"})
+	select {
+	case <-staffClient.Ch:
+		t.Fatal("STAFF SSE subscriber must not receive ai:log events")
+	default:
+	}
+	select {
+	case frame := <-devClient.Ch:
+		if !strings.Contains(string(frame), "ai:log") {
+			t.Fatalf("expected ai:log frame for DEV, got %s", string(frame))
+		}
+	default:
+		t.Fatal("expected DEV SSE subscriber to receive ai:log")
+	}
+
+	hub.Emit("settings:updated", map[string]any{"ok": true})
+	select {
+	case <-staffClient.Ch:
+		t.Fatal("STAFF SSE subscriber must not receive settings:updated events")
+	default:
+	}
+	select {
+	case <-devClient.Ch:
+	default:
+		t.Fatal("expected DEV SSE subscriber to receive settings:updated")
+	}
+
+	// 3. HandleWebhookPOST fails closed when Pool == nil for non-empty events (503) and in production without MetaAppSecret (503)
+	nonEmptyPayload := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"waba_1","changes":[]}]}`)
+	nilPoolRec := httptest.NewRecorder()
+	HandleWebhookPOST(app, nilPoolRec, httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewReader(nonEmptyPayload)))
+	if nilPoolRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when Pool is nil for non-empty webhook payload, got %d", nilPoolRec.Code)
+	}
+
+	t.Setenv("NODE_ENV", "production")
+	prodNoSecretRec := httptest.NewRecorder()
+	HandleWebhookPOST(app, prodNoSecretRec, httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", bytes.NewBufferString(`{"entry":[]}`)))
+	if prodNoSecretRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 in production when MetaAppSecret is unset, got %d", prodNoSecretRec.Code)
+	}
+
+	// 4. HandleCallQueuePATCH requires auth and handles unavailable DB cleanly instead of 405
+	cqUnauth := httptest.NewRecorder()
+	HandleCallQueuePATCH(app, cqUnauth, httptest.NewRequest(http.MethodPatch, "/api/call-queue", bytes.NewBufferString(`{"id":"cq_1","status":"RESOLVED"}`)))
+	if cqUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauth PATCH /api/call-queue, got %d", cqUnauth.Code)
+	}
+	cqNoDB := httptest.NewRecorder()
+	HandleCallQueuePATCH(app, cqNoDB, withCookie(httptest.NewRequest(http.MethodPatch, "/api/call-queue", bytes.NewBufferString(`{"id":"cq_1","status":"RESOLVED"}`)), "staff-tok"))
+	if cqNoDB.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for PATCH /api/call-queue with nil pool, got %d", cqNoDB.Code)
+	}
+
+	// 5. SSRF URL guard blocks private/loopback/metadata/userinfo targets
+	for _, blocked := range []string{
+		"http://127.0.0.1:8080/a.png",
+		"http://localhost/a.png",
+		"http://169.254.169.254/latest/meta-data",
+		"http://10.0.0.5/internal.png",
+		"https://user:pass@example.com/a.png",
+		"file:///etc/passwd",
+	} {
+		if _, err := validateSafeExternalURL(blocked); err == nil {
+			t.Fatalf("expected validateSafeExternalURL to block %q", blocked)
+		}
+	}
+	if _, err := validateSafeExternalURL("https://www.classicconcepts.in/logo.png"); err != nil {
+		t.Fatalf("expected valid external URL to pass, got %v", err)
+	}
+}

@@ -136,20 +136,27 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
 
       const rec = nextRecRes.rows[0] as Record<string, unknown> | undefined;
       if (!rec) {
-        // No more QUEUED recipients -> finalize campaign as COMPLETED
-        await mkt.execute({
-          sql: `UPDATE broadcasts
-                SET status = 'COMPLETED',
-                    queued_count = 0,
-                    next_dispatch_at = NULL,
-                    completed_at = COALESCE(completed_at, ?)
-                WHERE id = ?`,
-          args: [nowIso, bcId],
+        const activeRemRes = await mkt.execute({
+          sql: `SELECT COUNT(*) AS cnt FROM broadcast_recipients WHERE broadcast_id = ? AND status IN ('QUEUED', 'SENDING')`,
+          args: [bcId],
         });
-        socketHub.emit("broadcast:progress", {
-          broadcastId: bcId,
-          status: "COMPLETED",
-        });
+        const activeRem = Number(activeRemRes.rows[0]?.cnt ?? 0);
+        if (activeRem === 0) {
+          // No more QUEUED or SENDING recipients -> finalize campaign as COMPLETED
+          await mkt.execute({
+            sql: `UPDATE broadcasts
+                  SET status = 'COMPLETED',
+                      queued_count = 0,
+                      next_dispatch_at = NULL,
+                      completed_at = COALESCE(completed_at, ?)
+                  WHERE id = ?`,
+            args: [nowIso, bcId],
+          });
+          socketHub.emit("broadcast:progress", {
+            broadcastId: bcId,
+            status: "COMPLETED",
+          });
+        }
         continue;
       }
 
@@ -273,13 +280,17 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
           "write"
         );
 
-        // Recount remaining queued items accurately
+        // Recount remaining queued and in-flight sending items accurately
         const remRes = await mkt.execute({
-          sql: `SELECT COUNT(*) as cnt FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'QUEUED'`,
+          sql: `SELECT COUNT(*) AS active_cnt,
+                       COALESCE(SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queued_cnt
+                FROM broadcast_recipients
+                WHERE broadcast_id = ? AND status IN ('QUEUED', 'SENDING')`,
           args: [bcId],
         });
-        const remainingQueued = Number(remRes.rows[0]?.cnt ?? 0);
-        const nextStatus = remainingQueued === 0 ? "COMPLETED" : "SENDING";
+        const remainingInFlight = Number(remRes.rows[0]?.active_cnt ?? 0);
+        const remainingQueued = Number(remRes.rows[0]?.queued_cnt ?? 0);
+        const nextStatus = remainingInFlight === 0 ? "COMPLETED" : "SENDING";
 
         await mkt.execute({
           sql: `UPDATE broadcasts
@@ -288,8 +299,8 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
                     delivered_count = delivered_count + (CASE WHEN ? = 'DELIVERED' THEN 1 ELSE 0 END),
                     queued_count = ?,
                     consecutive_failures = 0,
-                    client_billed_inr = ROUND(client_billed_inr + ?, 2),
-                    actual_meta_cost_inr = ROUND(actual_meta_cost_inr + ?, 4),
+                    client_billed_inr = ROUND(CAST(client_billed_inr + ? AS NUMERIC), 2),
+                    actual_meta_cost_inr = ROUND(CAST(actual_meta_cost_inr + ? AS NUMERIC), 4),
                     next_dispatch_at = ?,
                     started_at = COALESCE(started_at, ?),
                     completed_at = CASE WHEN ? = 0 THEN ? ELSE completed_at END
@@ -302,7 +313,7 @@ export async function processMarketingBroadcastQueue(): Promise<number> {
             billed.actualMetaUnitCostInr,
             remainingQueued > 0 ? nextDispatchIso : null,
             finishedIso,
-            remainingQueued,
+            remainingInFlight,
             finishedIso,
             bcId,
           ],

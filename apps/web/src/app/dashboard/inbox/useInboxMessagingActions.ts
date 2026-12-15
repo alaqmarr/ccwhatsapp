@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   describeAttachmentType,
   type PreSendFileConfirmationTarget,
@@ -101,6 +101,14 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   const sendingComposerRef = useRef(false);
   const polishAbortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    polishAbortRef.current?.abort();
+    polishAbortRef.current = null;
+    setPendingPolish(null);
+    p.setPendingSendConfirm(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.selectedId]);
+
   const mediaAndTemplate = useInboxMediaAndTemplateActions({
     selectedId: p.selectedId,
     detail: p.detail,
@@ -129,6 +137,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   const activeConv = p.detail?.conversation || null;
 
   async function executeComposerSend(opts?: {
+    targetConvId?: string;
     overrideAttachment?: StagedComposerAttachment | null;
     overrideAttachments?: StagedComposerAttachment[];
     overrideCaption?: string;
@@ -137,6 +146,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
   }): Promise<boolean> {
     const storeMode = useInboxStore.getState().composerMode;
     const prevComposerMode = p.composerMode;
+    const targetConvId = opts?.targetConvId || p.selectedId;
     const currentReplyText = p.getReplyText();
     const rawDraftToRestore = currentReplyText;
     const rawCaptionText = (
@@ -164,7 +174,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       ? [p.stagedAttachment]
       : [];
 
-    if (!p.selectedId || (!rawCaptionText && queuedAttachments.length === 0) || !p.detail) {
+    if (!targetConvId || (!rawCaptionText && queuedAttachments.length === 0) || !p.detail) {
       return false;
     }
     if (sendingComposerRef.current) return false;
@@ -172,7 +182,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     sendingComposerRef.current = true;
     setSendingComposer(true);
     try {
-      const currentConvId = p.selectedId;
+      const currentConvId = targetConvId;
       const activeReplyRef = p.replyingTo;
       const resolvedExpiry = p.effectiveWindowExpiresAt ?? activeConv?.windowExpiresAt;
       const resolvedNow = p.effectiveNowMs ?? Date.now();
@@ -183,10 +193,11 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       if (effectiveMode !== "NOTE") {
         p.setDraft(currentConvId, effectiveMode, "");
         p.setDraft(currentConvId, prevComposerMode, "");
-        p.setReplyingTo(null);
-        p.setStagedAttachment(null);
-        p.setStagedAttachments?.([]);
-        p.setShowAttachmentPicker(false);
+        useInboxStore.getState().setStagedAttachmentsForConv(currentConvId, []);
+        if (useInboxStore.getState().selectedId === currentConvId) {
+          p.setReplyingTo(null);
+          p.setShowAttachmentPicker(false);
+        }
       } else if (prevComposerMode !== "NOTE" && rawDraftToRestore) {
         p.setDraft(currentConvId, "NOTE", rawDraftToRestore);
       }
@@ -301,8 +312,9 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
                 .map((it) => it.att)
                 .filter((a): a is StagedComposerAttachment => Boolean(a));
               if (remainingAtts.length > 0) {
-                p.setStagedAttachments?.(remainingAtts);
-                p.setStagedAttachment(remainingAtts[0]);
+                useInboxStore
+                  .getState()
+                  .setStagedAttachmentsForConv(currentConvId, remainingAtts);
               }
               p.showToast(noteData?.error || "Failed to save internal note.");
               return false;
@@ -347,8 +359,9 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
                 .map((it) => it.att)
                 .filter((a): a is StagedComposerAttachment => Boolean(a));
               if (remainingAtts.length > 0) {
-                p.setStagedAttachments?.(remainingAtts);
-                p.setStagedAttachment(remainingAtts[0]);
+                useInboxStore
+                  .getState()
+                  .setStagedAttachmentsForConv(currentConvId, remainingAtts);
               }
               p.showToast(data.error || "Message failed to send.");
               return false;
@@ -366,8 +379,9 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
             .map((it) => it.att)
             .filter((a): a is StagedComposerAttachment => Boolean(a));
           if (remainingAtts.length > 0) {
-            p.setStagedAttachments?.(remainingAtts);
-            p.setStagedAttachment(remainingAtts[0]);
+            useInboxStore
+              .getState()
+              .setStagedAttachmentsForConv(currentConvId, remainingAtts);
           }
           if (effectiveMode === "NOTE") {
             p.removeOptimisticMessage?.(currentConvId, tempId);
@@ -399,11 +413,12 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
       if (effectiveMode === "NOTE") {
         p.setDraft(currentConvId, "NOTE", "");
         p.setDraft(currentConvId, prevComposerMode, "");
-        p.setComposerMode(windowOpenNow ? "REPLY" : "TEMPLATE");
-        p.setReplyingTo(null);
-        p.setStagedAttachment(null);
-        p.setStagedAttachments?.([]);
-        p.setShowAttachmentPicker(false);
+        useInboxStore.getState().setStagedAttachmentsForConv(currentConvId, []);
+        if (useInboxStore.getState().selectedId === currentConvId) {
+          p.setComposerMode(windowOpenNow ? "REPLY" : "TEMPLATE");
+          p.setReplyingTo(null);
+          p.setShowAttachmentPicker(false);
+        }
       }
 
       return true;
@@ -473,6 +488,7 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     ) {
       const singleDoc = queuedAtts[0];
       p.setPendingSendConfirm({
+        convId: p.selectedId,
         mode: "SEND",
         staged: singleDoc,
         fileName: singleDoc.fileName,
@@ -580,11 +596,17 @@ export function useInboxMessagingActions(p: UseInboxMessagingActionsParams) {
     aiTranslationMeta?: MessageAiTranslationData | null
   ) {
     const cleanChoice = chosenText.trim();
+    const lockedConvId = pendingPolish?.convId;
     polishAbortRef.current?.abort();
     polishAbortRef.current = null;
     setPendingPolish(null);
     if (!cleanChoice) return;
+    if (lockedConvId && p.selectedId !== lockedConvId) {
+      p.showToast("Switched chat before sending; message was not sent.");
+      return;
+    }
     await executeComposerSend({
+      targetConvId: lockedConvId || p.selectedId || undefined,
       overrideCaption: cleanChoice,
       modeOverride: "REPLY",
       aiTranslation: aiTranslationMeta || null,

@@ -14,3 +14,7 @@ func GET(w http.ResponseWriter, r *http.Request) {
 func POST(w http.ResponseWriter, r *http.Request) {
 	handlers.HandleCallQueuePOST(runtime.Shared(), w, r)
 }
+
+func PATCH(w http.ResponseWriter, r *http.Request) {
+	handlers.HandleCallQueuePATCH(runtime.Shared(), w, r)
+}

@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 import {
@@ -11,7 +13,7 @@ import {
 } from "@cc/database";
 import { socketHub } from "@cc/sockets";
 
-const gzipAsync = promisify(zlib.gzip);
+const execFileAsync = promisify(execFile);
 
 // ============================================================================
 // 3. GOOGLE DRIVE MIDNIGHT MULTI-DB BACKUP CONNECTOR
@@ -112,28 +114,41 @@ export async function executeMultiDatabaseBackup(
 
     const snap = await snapshotAllDatabasesToFolder(runFolder, includeMain);
 
-    // Bundle all SQLite snapshots into a compressed .json.gz archive ready for Google Drive upload
-    const databases = await Promise.all(
-      snap.files.map(async (f) => ({
-        domain: f.domain,
-        fileName: path.basename(/*turbopackIgnore: true*/ f.filePath),
-        sizeBytes: f.sizeBytes,
-        base64: (
-          await fs.promises.readFile(/*turbopackIgnore: true*/ f.filePath)
-        ).toString("base64"),
-      }))
-    );
-    const bundlePayload = {
-      createdAt: startedAt,
-      triggerSource,
-      databases,
-    };
-    const compressedArchive = await gzipAsync(
-      Buffer.from(JSON.stringify(bundlePayload), "utf8")
-    );
-    const archiveName = `ccwhatsapp_libsql_backup_${stamp}.json.gz`;
-    const archivePath = path.join(/*turbopackIgnore: true*/ runFolder, archiveName);
-    await fs.promises.writeFile(/*turbopackIgnore: true*/ archivePath, compressedArchive);
+    // Stream backup archive on disk directly (avoid loading entire DB dump + base64 into RAM)
+    let archiveName = "";
+    let archivePath = "";
+    let archiveMimeType = "application/gzip";
+    if (snap.files.length === 1 && snap.files[0].filePath.endsWith(".dump")) {
+      archiveName = `ccwhatsapp_pg_backup_${stamp}.dump`;
+      archivePath = path.join(/*turbopackIgnore: true*/ runFolder, archiveName);
+      await fs.promises.rename(/*turbopackIgnore: true*/ snap.files[0].filePath, archivePath);
+      archiveMimeType = "application/octet-stream";
+    } else if (snap.files.length > 0) {
+      archiveName = `ccwhatsapp_libsql_backup_${stamp}.tar.gz`;
+      archivePath = path.join(/*turbopackIgnore: true*/ runFolder, archiveName);
+      const fileNames = snap.files.map((f) => path.basename(/*turbopackIgnore: true*/ f.filePath));
+      try {
+        await execFileAsync("tar", ["-czf", archivePath, "-C", runFolder, ...fileNames], {
+          timeout: 120_000,
+        });
+      } catch {
+        // Fallback when tar is unavailable on host: gzip first snapshot file via streams
+        archiveName = `${fileNames[0]}.gz`;
+        archivePath = path.join(/*turbopackIgnore: true*/ runFolder, archiveName);
+        await new Promise<void>((resolve, reject) => {
+          const rs = fs.createReadStream(/*turbopackIgnore: true*/ snap.files[0].filePath);
+          const gz = zlib.createGzip();
+          const ws = fs.createWriteStream(/*turbopackIgnore: true*/ archivePath);
+          rs.on("error", reject);
+          gz.on("error", reject);
+          ws.on("error", reject);
+          ws.on("finish", resolve);
+          rs.pipe(gz).pipe(ws);
+        });
+      }
+    }
+    const archiveStat = archivePath ? await fs.promises.stat(/*turbopackIgnore: true*/ archivePath) : null;
+    const archiveBytes = archiveStat?.size ?? snap.totalBytes;
 
     let status: "UPLOADED_TO_GDRIVE" | "SAVED_LOCAL_SNAPSHOT" =
       "SAVED_LOCAL_SNAPSHOT";
@@ -151,49 +166,58 @@ export async function executeMultiDatabaseBackup(
       clientSecret: String(cfg.google_client_secret || "").trim(),
     }).catch(() => null);
 
-    if (token) {
+    if (token && archivePath && archiveStat) {
       const folderId = String(cfg.google_drive_folder_id || "").trim();
       const metadata = {
         name: archiveName,
-        mimeType: "application/gzip",
+        mimeType: archiveMimeType,
         ...(folderId ? { parents: [folderId] } : {}),
       };
-      const boundary = `ccbackup_${crypto.randomBytes(8).toString("hex")}`;
-      const multipartBody = Buffer.concat([
-        Buffer.from(
-          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(
-            metadata
-          )}\r\n--${boundary}\r\nContent-Type: application/gzip\r\n\r\n`,
-          "utf8"
-        ),
-        compressedArchive,
-        Buffer.from(`\r\n--${boundary}--`, "utf8"),
-      ]);
-
-      const upRes = await fetch(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink",
+      const initRes = await fetch(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink",
         {
           method: "POST",
           headers: {
             Authorization: `Bearer ${token}`,
-            "Content-Type": `multipart/related; boundary=${boundary}`,
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": archiveMimeType,
+            "X-Upload-Content-Length": String(archiveStat.size),
           },
-          body: multipartBody,
-          signal: AbortSignal.timeout(30000),
+          body: JSON.stringify(metadata),
+          signal: AbortSignal.timeout(15000),
         }
       );
+      const uploadLocation = initRes.headers.get("location");
+      let upRes: Response | null = null;
+      if (initRes.ok && uploadLocation) {
+        const readStream = Readable.toWeb(fs.createReadStream(/*turbopackIgnore: true*/ archivePath)) as unknown as BodyInit;
+        upRes = await fetch(uploadLocation, {
+          method: "PUT",
+          headers: {
+            "Content-Type": archiveMimeType,
+            "Content-Length": String(archiveStat.size),
+          },
+          body: readStream,
+          // @ts-expect-error Node fetch requires duplex="half" for readable stream bodies
+          duplex: "half",
+          signal: AbortSignal.timeout(120000),
+        });
+      }
 
-      if (upRes.ok) {
+      if (upRes && upRes.ok) {
         const upJson: any = await upRes.json();
         gdriveFileId = String(upJson.id || "");
         gdriveLink = upJson.webViewLink ? String(upJson.webViewLink) : undefined;
         status = "UPLOADED_TO_GDRIVE";
         detailsMessage = `Uploaded ${snap.files.length} databases (${(
-          compressedArchive.length / 1024
+          archiveBytes / 1024
         ).toFixed(1)} KB) to Google Drive.`;
       } else {
-        const errTxt = await upRes.text().catch(() => "");
-        detailsMessage = `Saved local backup (${snap.files.length} databases), but Google Drive upload returned HTTP ${upRes.status}: ${errTxt.slice(0, 140)}`;
+        const statusCode = upRes ? upRes.status : initRes.status;
+        const errTxt = upRes
+          ? await upRes.text().catch(() => "")
+          : await initRes.text().catch(() => "");
+        detailsMessage = `Saved local backup (${snap.files.length} databases), but Google Drive upload returned HTTP ${statusCode}: ${errTxt.slice(0, 140)}`;
       }
     }
 

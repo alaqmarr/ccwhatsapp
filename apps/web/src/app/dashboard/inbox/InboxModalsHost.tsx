@@ -140,6 +140,7 @@ export const InboxModalsHost = React.memo(function InboxModalsHost({
   ) => Promise<void>;
   onCancelPolish: () => void;
   executeComposerSend: (opts?: {
+    targetConvId?: string;
     overrideAttachment?: StagedComposerAttachment | null;
     overrideCaption?: string;
     modeOverride?: "REPLY" | "NOTE";
@@ -236,10 +237,16 @@ export const InboxModalsHost = React.memo(function InboxModalsHost({
           }}
           onConfirmSend={() => {
             const st = useInboxStore.getState();
+            const targetConvId = pendingSendConfirm.convId || activeConv?.id || st.selectedId;
+            if (!targetConvId || (st.selectedId && targetConvId !== st.selectedId)) {
+              setPendingSendConfirm(null);
+              return;
+            }
             const curDraft = (
-              st.draftsByKey[getDraftKey(activeConv?.id ?? st.selectedId, st.composerMode)] ?? ""
+              st.draftsByKey[getDraftKey(targetConvId, st.composerMode)] ?? ""
             ).trim();
             void executeComposerSend({
+              targetConvId,
               overrideAttachment:
                 pendingSendConfirm.staged || stagedAttachment,
               overrideCaption:

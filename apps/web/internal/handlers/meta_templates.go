@@ -486,19 +486,22 @@ func uploadSampleMediaForHeaderGo(ctx context.Context, mediaURL, headerType, acc
 	}
 
 	if strings.HasPrefix(strings.ToLower(raw), "http") {
-		dlCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		if req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, raw, nil); err == nil {
-			if dl, err := client.Do(req); err == nil {
-				if dl.StatusCode >= 200 && dl.StatusCode < 300 {
-					b, _ := io.ReadAll(io.LimitReader(dl.Body, 15<<20))
-					if len(b) > 0 {
-						fileBuf = b
+		if _, err := validateSafeExternalURL(raw); err == nil {
+			dlCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			dlClient := safeExternalHTTPClient(8 * time.Second)
+			if req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, raw, nil); err == nil {
+				if dl, err := dlClient.Do(req); err == nil {
+					if dl.StatusCode >= 200 && dl.StatusCode < 300 {
+						b, _ := io.ReadAll(io.LimitReader(dl.Body, 15<<20))
+						if len(b) > 0 {
+							fileBuf = b
+						}
 					}
+					_ = dl.Body.Close()
 				}
-				_ = dl.Body.Close()
 			}
+			cancel()
 		}
-		cancel()
 	}
 	if len(fileBuf) == 0 {
 		switch headerType {

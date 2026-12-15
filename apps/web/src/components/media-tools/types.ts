@@ -27,6 +27,7 @@ export interface NormalizedMessageMedia {
 }
 
 export interface PreSendFileConfirmationTarget {
+  convId?: string;
   mode: "UPLOAD" | "SEND";
   file?: File;
   files?: File[];

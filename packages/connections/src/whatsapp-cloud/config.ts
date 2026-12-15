@@ -181,7 +181,9 @@ export function verifyMetaWebhookSignature(
   signatureHeader: string | null,
   appSecret: string
 ): boolean {
-  if (!appSecret) return true;
+  if (!appSecret) {
+    return process.env.NODE_ENV !== "production";
+  }
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
   const expected =
     "sha256=" +
