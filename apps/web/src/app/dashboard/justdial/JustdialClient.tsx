@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   getClientSearchParams,
   syncUrlParams,
@@ -74,8 +74,6 @@ export function JustdialClient({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
-  const requestedLeadId = searchParams.get("lead");
   const isDev = currentUserRole === "DEV";
 
   const justdialQuery = useQuery<JustdialQueryData, Error>({
@@ -91,13 +89,10 @@ export function JustdialClient({
   const [dndOnly, setDndOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(
-    requestedLeadId && initialLeads.some((l) => l.id === requestedLeadId)
-      ? requestedLeadId
-      : initialLeads[0]?.id ?? null
+    initialLeads[0]?.id ?? null
   );
-  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(() =>
-    Boolean(requestedLeadId && initialLeads.some((l) => l.id === requestedLeadId))
-  );
+  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(false);
+  const pendingLeadIdRef = useRef<string | null>(null);
   const [showApiGuide, setShowApiGuide] = useState(initialLeads.length === 0 && canManageApi);
   const syncing = justdialQuery.isFetching;
   const loadError = justdialQuery.error?.message ?? null;
@@ -197,10 +192,20 @@ export function JustdialClient({
     if (sp.get("dnd") === "1") {
       setDndOnly(true);
     }
+    const leadParam = sp.get("lead")?.trim();
+    if (leadParam) {
+      pendingLeadIdRef.current = leadParam;
+      if (initialLeads.some((l) => l.id === leadParam)) {
+        pendingLeadIdRef.current = null;
+        setSelectedId(leadParam);
+        setMobileShowDetail(true);
+      }
+    }
     if (sp.get("pane") === "detail") {
       setMobileShowDetail(true);
     }
     jdUrlHydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   usePopstateSync((params) => {
@@ -249,11 +254,13 @@ export function JustdialClient({
   }, [searchQuery]);
 
   useEffect(() => {
-    if (requestedLeadId && leads.some((l) => l.id === requestedLeadId)) {
-      setSelectedId(requestedLeadId);
+    const reqLead = pendingLeadIdRef.current;
+    if (reqLead && leads.some((l) => l.id === reqLead)) {
+      pendingLeadIdRef.current = null;
+      setSelectedId(reqLead);
       setMobileShowDetail(true);
     }
-  }, [requestedLeadId, leads]);
+  }, [leads]);
 
   const handleCopy = useCallback((key: string, val: string) => {
     void navigator.clipboard?.writeText(val);

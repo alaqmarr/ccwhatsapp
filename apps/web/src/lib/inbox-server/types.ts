@@ -204,7 +204,7 @@ export interface ApprovedTemplateOption {
   bodyText: string;
   footerText: string | null;
   ctaUrl: string | null;
-  buttons: { type: string; text: string }[];
+  buttons: { type: string; text: string; url?: string }[];
   variablesSchema: TemplateVariableSpecOption[];
 }
 

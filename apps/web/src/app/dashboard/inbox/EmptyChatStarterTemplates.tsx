@@ -110,7 +110,22 @@ export function EmptyChatStarterTemplates({
           const bodyIdx = varIndices(tpl.bodyText);
           const isSending = sendingTplId === tpl.id;
           const cardError = errorByTplId[tpl.id] || "";
-          const canSend = filled.missingVars.length === 0 && !isSending;
+          const needsHdrMedia =
+            tpl.headerType === "IMAGE" ||
+            tpl.headerType === "VIDEO" ||
+            tpl.headerType === "DOCUMENT";
+          const hasSavedHdrMedia = Boolean(
+            tpl.headerMediaUrl && /^https?:\/\//i.test(tpl.headerMediaUrl)
+          );
+          const hasDynamicUrlBtn = Boolean(
+            tpl.buttons?.some(
+              (b) => b.type === "URL" && /\{\{1\}\}/.test(String(b.url || ""))
+            ) || /\{\{1\}\}/.test(String(tpl.ctaUrl || ""))
+          );
+          const needsFullPicker =
+            (needsHdrMedia && !hasSavedHdrMedia) || hasDynamicUrlBtn;
+          const canSend =
+            (needsFullPicker || filled.missingVars.length === 0) && !isSending;
 
           return (
             <div
@@ -247,6 +262,10 @@ export function EmptyChatStarterTemplates({
                 type="button"
                 disabled={!canSend}
                 onClick={async () => {
+                  if (needsFullPicker) {
+                    onOpenAllTemplates();
+                    return;
+                  }
                   setSendingTplId(tpl.id);
                   setErrorByTplId((prev) => ({ ...prev, [tpl.id]: "" }));
                   try {
@@ -284,6 +303,11 @@ export function EmptyChatStarterTemplates({
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>Sending...</span>
+                  </>
+                ) : needsFullPicker ? (
+                  <>
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Finish Details &amp; Send</span>
                   </>
                 ) : (
                   <>

@@ -87,6 +87,7 @@ export function TemplateSendDialog({
   const [bodyVals, setBodyVals] = useState<Record<number, string>>({});
   const [headerVals, setHeaderVals] = useState<Record<number, string>>({});
   const [headerMediaUrl, setHeaderMediaUrl] = useState("");
+  const [buttonUrlSuffix, setButtonUrlSuffix] = useState("");
   const [autoSrc, setAutoSrc] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [sending, setSending] = useState(false);
@@ -115,6 +116,7 @@ export function TemplateSendDialog({
       setBodyVals({});
       setHeaderVals({});
       setHeaderMediaUrl("");
+      setButtonUrlSuffix("");
       setAutoSrc({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -145,6 +147,11 @@ export function TemplateSendDialog({
     tpl?.headerType === "IMAGE" ||
     tpl?.headerType === "VIDEO" ||
     tpl?.headerType === "DOCUMENT";
+  const hasDynamicUrlButton = Boolean(
+    tpl?.buttons?.some(
+      (b) => b.type === "URL" && /\{\{1\}\}/.test(String(b.url || ""))
+    ) || /\{\{1\}\}/.test(String(tpl?.ctaUrl || ""))
+  );
 
   function choose(t: ApprovedTemplateOption) {
     setTpl(t);
@@ -169,15 +176,24 @@ export function TemplateSendDialog({
       t.headerType === "IMAGE" ||
       t.headerType === "VIDEO" ||
       t.headerType === "DOCUMENT";
+    const needsDynamicUrl = Boolean(
+      t.buttons?.some(
+        (btn) => btn.type === "URL" && /\{\{1\}\}/.test(String(btn.url || ""))
+      ) || /\{\{1\}\}/.test(String(t.ctaUrl || ""))
+    );
+    const prefilledUrlSuffix =
+      customer.order?.orderno?.trim() || customer.latestOrderNumber?.trim() || "";
     setBodyVals(b);
     setHeaderVals(h);
     setHeaderMediaUrl(existingHdrMedia);
+    setButtonUrlSuffix(needsDynamicUrl ? prefilledUrlSuffix : "");
     setAutoSrc(src);
     setConfirmed(false);
     setError("");
     setStep(
       varIndices(t.bodyText).length + varIndices(t.headerText).length > 0 ||
-        (needsHdrMedia && !existingHdrMedia)
+        (needsHdrMedia && !existingHdrMedia) ||
+        (needsDynamicUrl && !prefilledUrlSuffix)
         ? "FILL"
         : "REVIEW"
     );
@@ -201,8 +217,22 @@ export function TemplateSendDialog({
         errs.push(`Header ${tpl?.headerType?.toLowerCase()} needs a valid public HTTPS link`);
       }
     }
+    if (hasDynamicUrlButton) {
+      const e = validateValue(buttonUrlSuffix, 200);
+      if (e) errs.push(`Button link suffix {{1}}: ${e}`);
+    }
     return errs;
-  }, [bodyIdx, headerIdx, bodyVals, headerVals, needsHeaderMediaUrl, headerMediaUrl, tpl]);
+  }, [
+    bodyIdx,
+    headerIdx,
+    bodyVals,
+    headerVals,
+    needsHeaderMediaUrl,
+    headerMediaUrl,
+    hasDynamicUrlButton,
+    buttonUrlSuffix,
+    tpl,
+  ]);
 
   const renderedHeader = tpl?.headerText ? fillText(tpl.headerText, headerVals) : "";
   const renderedBody = tpl ? fillText(tpl.bodyText, bodyVals) : "";
@@ -212,15 +242,7 @@ export function TemplateSendDialog({
     if (!tpl || allErrors.length > 0 || !confirmed) return;
     setSending(true);
     setError("");
-    const hasDynamicUrlBtn = Boolean(
-      tpl.buttons?.some(
-        (b) =>
-          b.type === "URL" &&
-          /\{\{1\}\}/.test(String((b as { url?: string }).url || ""))
-      ) || /\{\{1\}\}/.test(String(tpl.ctaUrl || ""))
-    );
-    const orderSuffix =
-      customer.order?.orderno?.trim() || customer.latestOrderNumber?.trim() || "";
+    const trimmedSuffix = buttonUrlSuffix.trim();
     const res = await onSend({
       template: tpl,
       bodyValues: bodyIdx.map((i) => (bodyVals[i] || "").trim()),
@@ -228,7 +250,7 @@ export function TemplateSendDialog({
       ...(needsHeaderMediaUrl && headerMediaUrl.trim()
         ? { headerMediaUrl: headerMediaUrl.trim() }
         : {}),
-      ...(hasDynamicUrlBtn && orderSuffix ? { buttonUrlSuffix: orderSuffix } : {}),
+      ...(hasDynamicUrlButton && trimmedSuffix ? { buttonUrlSuffix: trimmedSuffix } : {}),
       renderedText,
     });
     setSending(false);
@@ -485,6 +507,31 @@ export function TemplateSendDialog({
                       value={headerMediaUrl}
                       onChange={(e) => setHeaderMediaUrl(e.target.value)}
                       placeholder={`https://... (${tpl.headerType.toLowerCase()} URL for WhatsApp header)`}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069]"
+                    />
+                  </label>
+                )}
+                {hasDynamicUrlButton && (
+                  <label className="block space-y-1">
+                    <span className="flex items-center justify-between text-xs font-medium text-neutral-700">
+                      <span>Button link suffix {`{{1}}`}</span>
+                      {validateValue(buttonUrlSuffix, 200) ? (
+                        <span className="text-[11px] text-rose-600 font-semibold">
+                          {validateValue(buttonUrlSuffix, 200)}
+                        </span>
+                      ) : customer.order?.orderno || customer.latestOrderNumber ? (
+                        <span className="text-[11px] text-emerald-700 inline-flex items-center gap-1">
+                          <Check className="w-3 h-3" /> From Order #
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-neutral-500">Typed by you</span>
+                      )}
+                    </span>
+                    <input
+                      type="text"
+                      value={buttonUrlSuffix}
+                      onChange={(e) => setButtonUrlSuffix(e.target.value)}
+                      placeholder="Order number or link suffix"
                       className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008069]/35 focus-visible:border-[#008069]"
                     />
                   </label>

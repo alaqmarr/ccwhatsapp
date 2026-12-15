@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, X } from "lucide-react";
 import { WhatsAppLogoIcon } from "@cc/ui";
@@ -89,8 +89,13 @@ export function NewChatTemplateModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  const lastInitTplKeyRef = useRef<string>("");
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      lastInitTplKeyRef.current = "";
+      return;
+    }
     setMode(initialMode);
     setPhone(initialPhone);
     setName(initialName);
@@ -177,12 +182,16 @@ export function NewChatTemplateModal({
   // Smartly fill template variables from customer name/phone (or "Hey there" when name is unavailable)
   useEffect(() => {
     if (!open || !activeTpl) return;
+    const isFreshTplOrOpen = lastInitTplKeyRef.current !== activeTpl.id;
+    lastInitTplKeyRef.current = activeTpl.id;
     const savedMedia =
       activeTpl.headerMediaUrl && /^https?:\/\//i.test(activeTpl.headerMediaUrl)
         ? activeTpl.headerMediaUrl
         : "";
-    setHeaderMediaUrl(savedMedia);
-    setButtonUrlSuffix("");
+    if (isFreshTplOrOpen) {
+      setHeaderMediaUrl(savedMedia);
+      setButtonUrlSuffix("");
+    }
     const filled = smartFillTemplateForCustomer(activeTpl, {
       name,
       phone,
@@ -193,7 +202,7 @@ export function NewChatTemplateModal({
     setHeaderVals((prev) => {
       const next: Record<number, string> = {};
       for (const idx of varIndices(activeTpl.headerText)) {
-        const cur = prev[idx];
+        const cur = isFreshTplOrOpen ? "" : prev[idx];
         next[idx] =
           !cur || cur === "Hey there"
             ? filled.headerValues[idx] || ""
@@ -204,7 +213,7 @@ export function NewChatTemplateModal({
     setBodyVals((prev) => {
       const next: Record<number, string> = {};
       for (const idx of varIndices(activeTpl.bodyText)) {
-        const cur = prev[idx];
+        const cur = isFreshTplOrOpen ? "" : prev[idx];
         next[idx] =
           !cur || cur === "Hey there"
             ? filled.bodyValues[idx] || ""
@@ -253,14 +262,24 @@ export function NewChatTemplateModal({
         return;
       }
       for (const idx of headerVars) {
-        if (!(headerVals[idx] || "").trim()) {
+        const val = headerVals[idx] || "";
+        if (!val.trim()) {
           setError(`Please fill header variable {{${idx}}}.`);
+          return;
+        }
+        if (/[\n\r\t]/.test(val) || / {4,}/.test(val)) {
+          setError(`Header {{${idx}}} cannot contain line breaks, tabs, or 4+ spaces.`);
           return;
         }
       }
       for (const idx of bodyVars) {
-        if (!(bodyVals[idx] || "").trim()) {
+        const val = bodyVals[idx] || "";
+        if (!val.trim()) {
           setError(`Please fill body variable {{${idx}}}.`);
+          return;
+        }
+        if (/[\n\r\t]/.test(val) || / {4,}/.test(val)) {
+          setError(`Body {{${idx}}} cannot contain line breaks, tabs, or 4+ spaces.`);
           return;
         }
       }
@@ -478,8 +497,8 @@ export function NewChatTemplateModal({
               <button
                 type="button"
                 onClick={() => {
-                  onOpenExistingChat(existingMatch.id);
                   onClose();
+                  onOpenExistingChat(existingMatch.id);
                 }}
                 className="shrink-0 cc-btn cc-btn-sm bg-[#008069] hover:bg-[#006b57] text-white cursor-pointer"
               >

@@ -690,7 +690,7 @@ export function useContactsWorkspace(initialData?: ContactsPayload) {
           contacts: prev.contacts.map((c) => {
             if (!idSet.has(c.id)) return c;
             if (sub === "set_opt_in") {
-              const nextOptIn = Boolean(payload.optInMarketing);
+              const nextOptIn = Boolean(payload.optIn ?? payload.optInMarketing);
               return {
                 ...c,
                 optInMarketing: nextOptIn,

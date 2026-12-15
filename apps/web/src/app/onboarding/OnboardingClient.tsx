@@ -199,6 +199,53 @@ export function OnboardingClient({
             Refresh Status
           </button>
         </div>
+      ) : initialUser.status === "UNVERIFIED_EMAIL" ? (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <h1 className="font-display text-sm font-semibold text-amber-950">
+                Please Verify Your Email First
+              </h1>
+              <p className="text-xs text-amber-900 mt-0.5">
+                Open the verification link sent to <strong>{initialUser.email}</strong> so
+                your admin can approve your account.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 cursor-pointer shrink-0"
+          >
+            Refresh Status
+          </button>
+        </div>
+      ) : initialUser.status === "REJECTED" || initialUser.status === "SUSPENDED" ? (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Clock className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+            <div>
+              <h1 className="font-display text-sm font-semibold text-rose-950">
+                {initialUser.status === "SUSPENDED"
+                  ? "Account Paused by Admin"
+                  : "Account Request Not Approved"}
+              </h1>
+              <p className="text-xs text-rose-900 mt-0.5">
+                Your account (<strong>{initialUser.email}</strong>) is currently{" "}
+                {initialUser.status === "SUSPENDED" ? "paused" : "not active"}. Contact your
+                team admin to enable access.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-white border border-rose-300 hover:bg-rose-100 text-rose-950 cursor-pointer shrink-0"
+          >
+            Refresh Status
+          </button>
+        </div>
       ) : (
         <div className="border-b border-neutral-200 pb-4 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -213,17 +260,19 @@ export function OnboardingClient({
             <span className="text-xs font-medium tabular-nums text-neutral-600">
               {completedSteps.length} of {ONBOARDING_MODULES.length} read
             </span>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => markStepAndNext(activeModule.id, true)}
-              className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-60"
-            >
-              <WhatsAppLogoIcon size={14} />
-              <span>
-                {initialUser.role === "CLIENT" ? "Open Rate Card" : "Open Customer Chats"}
-              </span>
-            </button>
+            {initialUser.status === "ACTIVE" && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => markStepAndNext(activeModule.id, true)}
+                className="cc-btn cc-btn-primary min-h-11 sm:min-h-9 cursor-pointer disabled:opacity-60"
+              >
+                <WhatsAppLogoIcon size={14} />
+                <span>
+                  {initialUser.role === "CLIENT" ? "Open Rate Card" : "Open Customer Chats"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}

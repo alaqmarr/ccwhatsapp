@@ -1406,6 +1406,8 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
         showToast("Take over this chat first to attach files.");
         return;
       }
+      const startConvId = activeConv.id;
+      const currentComposerMode = composerMode;
       const switchedToNote = !windowOpen;
       const uploaded: StagedComposerAttachment[] = [];
       try {
@@ -1424,12 +1426,22 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
           uploaded.push(res.attachment);
         }
         if (uploaded.length === 0) return;
+        const currentSelectedId = useInboxStore.getState().selectedId;
+        if (currentSelectedId !== startConvId) {
+          useInboxStore.getState().addStagedAttachmentsForConv(startConvId, uploaded);
+          showToast(
+            uploaded.length === 1
+              ? `Attached ${uploaded[0].fileName} to previous chat.`
+              : `Attached ${uploaded.length} files to previous chat.`
+          );
+          return;
+        }
         if (addStagedAttachments) {
           addStagedAttachments(uploaded);
         } else {
           setStagedAttachment(uploaded[0]);
         }
-        setComposerMode(switchedToNote ? "NOTE" : "REPLY");
+        setComposerMode(switchedToNote ? "NOTE" : currentComposerMode === "TEMPLATE" ? "REPLY" : currentComposerMode);
         showToast(
           switchedToNote
             ? `Attached ${uploaded[0].fileName} to private team note. Press Enter to post.`
@@ -1462,6 +1474,7 @@ export const InboxConversationPane = React.memo(function InboxConversationPane({
     const onWindowKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
         e.preventDefault();
         setChatSearchOpen(true);
         setTimeout(() => chatSearchInputRef.current?.focus(), 20);

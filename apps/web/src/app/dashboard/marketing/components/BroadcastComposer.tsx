@@ -50,7 +50,7 @@ export const BroadcastComposer = React.memo(function BroadcastComposer({
   const [bcName, setBcName] = useState<string>("");
   const [bcListId, setBcListId] = useState<string>(lists[0]?.id || "");
   const [bcTemplateId, setBcTemplateId] = useState<string>(
-    () => approvedTemplates[0]?.id || templates[0]?.id || ""
+    () => approvedTemplates[0]?.id || ""
   );
   const [bcPacingMode, setBcPacingMode] = useState<PacingMode>(
     queueSettings.defaultPacingMode || "SAFE_STEADY"
@@ -59,6 +59,8 @@ export const BroadcastComposer = React.memo(function BroadcastComposer({
     Number(queueSettings.skipRecentHours ?? 24)
   );
   const [bcScheduledFor, setBcScheduledFor] = useState<string>("");
+  const pacingDirtyRef = React.useRef(false);
+  const skipDirtyRef = React.useRef(false);
 
   useEffect(() => {
     if (!bcListId && lists[0]?.id) {
@@ -67,10 +69,19 @@ export const BroadcastComposer = React.memo(function BroadcastComposer({
   }, [bcListId, lists]);
 
   useEffect(() => {
-    if (!bcTemplateId && templates.length > 0) {
-      setBcTemplateId(approvedTemplates[0]?.id || templates[0]?.id || "");
+    if (!bcTemplateId && approvedTemplates.length > 0) {
+      setBcTemplateId(approvedTemplates[0]?.id || "");
     }
-  }, [approvedTemplates, bcTemplateId, templates]);
+  }, [approvedTemplates, bcTemplateId]);
+
+  useEffect(() => {
+    if (!pacingDirtyRef.current && queueSettings.defaultPacingMode) {
+      setBcPacingMode(queueSettings.defaultPacingMode);
+    }
+    if (!skipDirtyRef.current && typeof queueSettings.skipRecentHours === "number") {
+      setBcSkipRecentHours(Number(queueSettings.skipRecentHours));
+    }
+  }, [queueSettings.defaultPacingMode, queueSettings.skipRecentHours]);
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -189,7 +200,10 @@ export const BroadcastComposer = React.memo(function BroadcastComposer({
             <select
               id="bc-pacing"
               value={bcPacingMode}
-              onChange={(e) => setBcPacingMode(e.target.value as PacingMode)}
+              onChange={(e) => {
+                pacingDirtyRef.current = true;
+                setBcPacingMode(e.target.value as PacingMode);
+              }}
               className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white font-medium"
             >
               <option value="SAFE_STEADY">
@@ -212,7 +226,10 @@ export const BroadcastComposer = React.memo(function BroadcastComposer({
               <select
                 id="bc-skip-hours"
                 value={bcSkipRecentHours}
-                onChange={(e) => setBcSkipRecentHours(Number(e.target.value))}
+                onChange={(e) => {
+                  skipDirtyRef.current = true;
+                  setBcSkipRecentHours(Number(e.target.value));
+                }}
                 className="w-full rounded-md border border-neutral-300 px-3 py-2 bg-white"
               >
                 <option value={0}>Send to everyone opted in (0 hrs)</option>
@@ -279,7 +296,7 @@ export const BroadcastComposer = React.memo(function BroadcastComposer({
 
           <button
             type="submit"
-            disabled={launching || !canSendBroadcasts || !bcTemplateId}
+            disabled={launching || !canSendBroadcasts || !bcTemplateId || !bcListId}
             className="w-full cc-btn cc-btn-primary py-2.5 disabled:opacity-50 cursor-pointer"
           >
             <WhatsAppLogoIcon size={14} />

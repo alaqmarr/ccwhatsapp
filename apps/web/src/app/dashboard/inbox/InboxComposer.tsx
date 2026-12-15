@@ -1437,7 +1437,15 @@ export const InboxComposer = React.memo(function InboxComposer({
                         return;
                       }
                     }
-                    if (e.key === "Escape" && replyingTo) {
+                    if (
+                      e.key === "Escape" &&
+                      replyingTo &&
+                      !showToolsMenu &&
+                      !showEmojiMenu &&
+                      !showQuickQuote &&
+                      !showLanguagePicker &&
+                      !showSchedulePopover
+                    ) {
                       e.preventDefault();
                       e.stopPropagation();
                       setReplyingTo(null);
@@ -1578,7 +1586,11 @@ export const InboxComposer = React.memo(function InboxComposer({
                                           if (ok) {
                                             setReplyText("");
                                             if (schedAtt) {
-                                              setStagedAttachment(null);
+                                              if (onRemoveStagedAttachmentAt) {
+                                                onRemoveStagedAttachmentAt(0);
+                                              } else {
+                                                setStagedAttachment(null);
+                                              }
                                             }
                                             setShowSchedulePopover(false);
                                           }
@@ -1620,11 +1632,18 @@ export const InboxComposer = React.memo(function InboxComposer({
                                           schedulingBusy
                                         )
                                           return;
+                                        const parsedDt = new Date(
+                                          `${schedCustomDt}:00+05:30`
+                                        );
+                                        if (Number.isNaN(parsedDt.getTime())) {
+                                          onShowToast?.(
+                                            "Enter a valid date and time."
+                                          );
+                                          return;
+                                        }
                                         setSchedulingBusy(true);
                                         try {
-                                          const dueIso = new Date(
-                                            `${schedCustomDt}:00+05:30`
-                                          ).toISOString();
+                                          const dueIso = parsedDt.toISOString();
                                           const ok =
                                             await onScheduleReplyMessage({
                                               messageText: replyText.trim(),
@@ -1634,7 +1653,11 @@ export const InboxComposer = React.memo(function InboxComposer({
                                           if (ok) {
                                             setReplyText("");
                                             if (schedAtt) {
-                                              setStagedAttachment(null);
+                                              if (onRemoveStagedAttachmentAt) {
+                                                onRemoveStagedAttachmentAt(0);
+                                              } else {
+                                                setStagedAttachment(null);
+                                              }
                                             }
                                             setSchedCustomDt("");
                                             setShowSchedulePopover(false);

@@ -227,13 +227,17 @@ export function FailedMessagesClient({
     });
   }, [queryClient]);
 
+  const retryableIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    retryableIdsRef.current = new Set(retryableItems.map((item) => item.id));
+  }, [retryableItems]);
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const schedule = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(invalidateAll, 600);
     };
-    const retryableIds = new Set(retryableItems.map((item) => item.id));
     const u1 = subscribeRealtimeEvent("message:status", (ev) => {
       try {
         const p = JSON.parse(ev.data || "{}") as {
@@ -242,7 +246,7 @@ export function FailedMessagesClient({
         };
         const st = String(p?.status || "").toUpperCase();
         const mid = p?.messageId ? String(p.messageId) : "";
-        if (st === "FAILED" || (mid && retryableIds.has(mid))) {
+        if (st === "FAILED" || (mid && retryableIdsRef.current.has(mid))) {
           schedule();
         }
       } catch {
@@ -265,7 +269,7 @@ export function FailedMessagesClient({
       u1();
       u2();
     };
-  }, [invalidateAll, retryableItems]);
+  }, [invalidateAll]);
 
   const handleReasonChange = useCallback((nextReason: FailedReasonFilter) => {
     setReason(nextReason);
@@ -434,7 +438,7 @@ export function FailedMessagesClient({
     summary.otherErrorCount;
 
   return (
-    <div className="w-full px-4 sm:px-6 py-5 space-y-5 bg-neutral-50 min-h-[calc(100vh-4rem)]">
+    <div className="w-full px-4 sm:px-6 py-5 space-y-5 bg-neutral-50 min-h-[calc(100dvh-4rem)]">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
@@ -457,7 +461,7 @@ export function FailedMessagesClient({
                   asDocForMediaErrors
                 )
               }
-              className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 min-h-11 sm:min-h-9 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Send className="h-4 w-4" />
               {bulkRetrying
@@ -469,7 +473,7 @@ export function FailedMessagesClient({
             type="button"
             disabled={query.isFetching}
             onClick={() => query.refetch()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3.5 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3.5 py-2 min-h-11 sm:min-h-9 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 transition-colors cursor-pointer"
           >
             <RefreshCw
               className={`h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useUrlParamState } from "@/lib/url-state";
 import dynamic from "next/dynamic";
 import {
@@ -85,13 +85,15 @@ export function TeamsClient({
   const [showNewTeamModal, setShowNewTeamModal] = useState<boolean>(false);
 
   const { reloadSilently, smtpSummary, reloading, ecosystemHealth } = ws;
+  const attemptedTabsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (
       (activeView === "EMAIL_DISPATCH" && !smtpSummary) ||
       (activeView === "BRIDGES" && !ecosystemHealth)
     ) {
-      if (!reloading) {
+      if (!reloading && !attemptedTabsRef.current.has(activeView)) {
+        attemptedTabsRef.current.add(activeView);
         void reloadSilently();
       }
     }

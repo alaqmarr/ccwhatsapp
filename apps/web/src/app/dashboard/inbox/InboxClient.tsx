@@ -459,19 +459,23 @@ export function InboxClient({
     }
   }, [detail, queryClient, rt, selectConversationInStore, selectedId, setAudienceTab, setMobilePane, syncProfileFields]);
 
+  const closingToMobileListRef = useRef(false);
+
   const handleMobileBackToList = useCallback(() => {
     if (typeof window !== "undefined" && pushedMobileChatCountRef.current > 0) {
       pushedMobileChatCountRef.current = Math.max(
         0,
         pushedMobileChatCountRef.current - 1
       );
+      closingToMobileListRef.current = true;
       window.history.back();
       return;
     }
+    closingToMobileListRef.current = false;
     setSelectedId(null);
     rt.selectedIdRef.current = null;
     setMobilePane("LIST");
-    syncUrlParams({ chat: null, pane: null }, "replace");
+    syncUrlParams({ chat: null, pane: null, modal: null }, "replace");
   }, [rt, setMobilePane, setSelectedId]);
 
   const handleMobileBackToChat = useCallback(() => {
@@ -591,6 +595,23 @@ export function InboxClient({
     }
     setSearchQuery(urlQ);
 
+    const forceMobileList = closingToMobileListRef.current;
+    closingToMobileListRef.current = false;
+    if (forceMobileList) {
+      pushedMobileChatCountRef.current = 0;
+      pushedMobileInfoRef.current = false;
+      setSelectedId(null);
+      rt.selectedIdRef.current = null;
+      setMobilePane("LIST");
+      if (params.get("chat") || params.get("pane") || params.get("modal")) {
+        syncUrlParams({ chat: null, pane: null, modal: null }, "replace");
+      }
+      setTimeout(() => {
+        inboxFromPopstateRef.current = false;
+      }, 0);
+      return;
+    }
+
     const urlChat = params.get("chat");
     if (urlChat && urlChat !== selectedId) {
       if (urlChat === MY_LEADS_THREAD_ID) {
@@ -652,13 +673,16 @@ export function InboxClient({
     const filterSig = `${audienceTab}|${quickFilter}|${teamFilter}|${staffFilter}|${searchQuery.trim()}`;
     if (!inboxUrlHydratedRef.current || inboxFromPopstateRef.current) {
       prevFilterSigRef.current = filterSig;
+      skipNextFilterClearRef.current = false;
       return;
     }
     if (prevFilterSigRef.current === null) {
       prevFilterSigRef.current = filterSig;
+      skipNextFilterClearRef.current = false;
       return;
     }
     if (prevFilterSigRef.current === filterSig) {
+      skipNextFilterClearRef.current = false;
       return;
     }
     prevFilterSigRef.current = filterSig;
@@ -721,24 +745,25 @@ export function InboxClient({
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-      if (ev.key.toLowerCase() !== "u") return;
-      ev.preventDefault();
-      const candidates = rt.filteredThreads.filter(
-        (t) =>
-          !t.isInternalTeamChat &&
-          (t.unreadCount > 0 || t.status === "OPEN")
-      );
-      if (candidates.length === 0) {
-        showToast("All open chats are caught up right now.");
-        return;
-      }
-      const curIdx = candidates.findIndex((t) => t.id === selectedId);
-      const next = candidates[(curIdx + 1) % candidates.length] || candidates[0];
-      if (next && next.id !== selectedId) {
-        handleSelectConversation(next.id);
-      } else {
-        showToast("No other chat needing reply in this list.");
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.key.toLowerCase() === "u") {
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+        ev.preventDefault();
+        const candidates = rt.filteredThreads.filter(
+          (t) =>
+            !t.isInternalTeamChat &&
+            (t.unreadCount > 0 || t.status === "OPEN")
+        );
+        if (candidates.length === 0) {
+          showToast("All open chats are caught up right now.");
+          return;
+        }
+        const curIdx = candidates.findIndex((t) => t.id === selectedId);
+        const next = candidates[(curIdx + 1) % candidates.length] || candidates[0];
+        if (next && next.id !== selectedId) {
+          handleSelectConversation(next.id);
+        } else {
+          showToast("No other chat needing reply in this list.");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1081,18 +1106,40 @@ export function InboxClient({
     [addStagedAttachments, setComposerMode, setMobilePane, showToast]
   );
 
+  useEffect(() => {
+    if (!correctAiDraft) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !correctAiDraft.saving) {
+        e.preventDefault();
+        setCorrectAiDraft(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [correctAiDraft, setCorrectAiDraft]);
+
   const handleNewChatCompletedCb = useCallback(
     async (convId: string, msg: string) => {
+      const isMobileViewport =
+        typeof window !== "undefined" && window.innerWidth < 1024;
       selectConversationInStore(convId);
       rt.selectedIdRef.current = convId;
       rt.lastSyncedProfileConvIdRef.current = null;
+      if (isMobileViewport) {
+        pushedMobileChatCountRef.current += 1;
+        setMobilePane("CHAT");
+      }
+      syncUrlParams(
+        { chat: convId, pane: isMobileViewport ? "chat" : null, modal: null },
+        "push"
+      );
       await Promise.all([
         rt.refreshThreadsSilently(),
         rt.fetchAndCacheDetail(convId, true),
       ]);
       showToast(msg);
     },
-    [rt, selectConversationInStore, showToast]
+    [rt, selectConversationInStore, setMobilePane, showToast]
   );
 
   return (
@@ -1374,6 +1421,11 @@ export function InboxClient({
           role="dialog"
           aria-modal="true"
           aria-label="Correct ACRIO AI reply"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !correctAiDraft.saving) {
+              setCorrectAiDraft(null);
+            }
+          }}
         >
           <form
             onSubmit={(e) => void handleSaveAiCorrection(e)}

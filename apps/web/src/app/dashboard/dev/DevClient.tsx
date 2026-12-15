@@ -222,6 +222,11 @@ export function DevClient({
   );
 
   useEffect(() => {
+    if (!pricing && !initialData) {
+      skippedInitialFetchRef.current = false;
+      void loadAllDevData(range);
+      return;
+    }
     if (skippedInitialFetchRef.current) {
       skippedInitialFetchRef.current = false;
       if (range !== lastFetchedRangeRef.current) {
@@ -230,7 +235,7 @@ export function DevClient({
       return;
     }
     void fetchAnalyticsForRange(range);
-  }, [fetchAnalyticsForRange, range]);
+  }, [fetchAnalyticsForRange, initialData, loadAllDevData, pricing, range]);
 
   const handleRefreshAll = useCallback(async () => {
     await loadAllDevData(range);

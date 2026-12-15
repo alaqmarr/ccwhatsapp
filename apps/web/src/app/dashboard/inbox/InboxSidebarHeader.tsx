@@ -303,7 +303,7 @@ export const InboxSidebarHeader = React.memo(function InboxSidebarHeader({
               aria-selected={audienceTab === "STAFF_ADMIN"}
               onClick={() => {
                 setAudienceTab("STAFF_ADMIN");
-                if (quickFilter === "MINE") {
+                if (!["ALL", "UNREAD", "ACTIVE", "RESOLVED"].includes(quickFilter)) {
                   setQuickFilter("ALL");
                 }
               }}

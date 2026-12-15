@@ -148,9 +148,8 @@ export function useTemplatesWorkspace(initialData?: TemplatesInitialData) {
   }, []);
 
   const loadTemplatesData = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: dashboardKeys.templates });
     await refetchTemplates();
-  }, [queryClient, refetchTemplates]);
+  }, [refetchTemplates]);
 
   useEffect(() => {
     const combined = `${headerType === "TEXT" ? headerText : ""} ${bodyText}`;

@@ -95,7 +95,7 @@ export const UtmKpiAndBrandStrip = React.memo(function UtmKpiAndBrandStrip({
         tone: "text-neutral-700 bg-neutral-100 border-neutral-200",
       },
     ],
-    [data.includeBots, summary]
+    [data.includeBots, data.range, summary]
   );
 
   const cc = useMemo(

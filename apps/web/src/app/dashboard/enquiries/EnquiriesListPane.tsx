@@ -62,7 +62,7 @@ export const EnquiriesListPane = React.memo(function EnquiriesListPane({
           </p>
         </div>
       ) : (
-        <div ref={scrollParentRef} className="max-h-[72vh] overflow-y-auto">
+        <div ref={scrollParentRef} className="max-h-[72dvh] overflow-y-auto scroll-contain">
           <div
             style={{
               height: `${rowVirtualizer.getTotalSize()}px`,

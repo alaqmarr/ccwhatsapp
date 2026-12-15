@@ -8,7 +8,13 @@ export const dynamic = "force-dynamic";
 
 export default async function CostBreakdownPage() {
   const user = await getCurrentUser();
-  if (!user || user.status !== "ACTIVE" || !canViewCostBreakdown(user.role)) {
+  if (!user) {
+    redirect("/login");
+  }
+  if (user.status !== "ACTIVE") {
+    redirect("/onboarding");
+  }
+  if (!canViewCostBreakdown(user.role)) {
     redirect("/dashboard/inbox");
   }
 

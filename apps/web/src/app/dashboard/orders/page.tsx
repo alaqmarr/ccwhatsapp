@@ -8,11 +8,14 @@ export const dynamic = "force-dynamic";
 
 export default async function OrdersDashboardPage() {
   const user = await getCurrentUser();
-  if (!user || user.status !== "ACTIVE") {
+  if (!user) {
     redirect("/login");
   }
+  if (user.status !== "ACTIVE") {
+    redirect("/onboarding");
+  }
   if (!hasPermission(user.role, "crm:view_customer_360", user.status)) {
-    redirect("/dashboard/inbox");
+    redirect(user.role === "CLIENT" ? "/dashboard/pricing" : "/dashboard/inbox");
   }
 
   return <OrdersDataBoundary userRole={user.role} />;

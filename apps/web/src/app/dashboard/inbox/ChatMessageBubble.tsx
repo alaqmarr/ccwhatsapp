@@ -955,7 +955,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         {isMarketingCapErr ? "Send Utility Template" : "Send Template Instead"}
                       </button>
                     ) : (
-                      onRetryFailedMessage && (
+                      onRetryFailedMessage &&
+                      !m.id.startsWith("optimistic_") && (
                         <button
                           type="button"
                           onClick={() => onRetryFailedMessage(m.id)}

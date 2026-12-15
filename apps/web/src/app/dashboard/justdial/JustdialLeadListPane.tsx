@@ -169,7 +169,7 @@ export const JustdialLeadListPane = React.memo(function JustdialLeadListPane({
       ) : (
         <div
           ref={scrollParentRef}
-          className="max-h-[72vh] overflow-y-auto scroll-contain"
+          className="max-h-[72dvh] overflow-y-auto scroll-contain"
         >
           <div
             style={{

@@ -249,7 +249,7 @@ export function QuickJumpPalette({
           id="cc-quick-jump-listbox"
           role="listbox"
           aria-label="Quick jump results"
-          className="max-h-80 overflow-y-auto scroll-contain p-1.5 space-y-0.5"
+          className="max-h-[60dvh] sm:max-h-80 overflow-y-auto scroll-contain p-1.5 space-y-0.5"
         >
           {rows.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs text-[#667781]">
@@ -277,7 +277,7 @@ export function QuickJumpPalette({
                     aria-selected={selected}
                     onMouseEnter={() => setActiveIdx(idx)}
                     onClick={() => choose(row)}
-                    className={`cc-press w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
+                    className={`cc-press w-full px-3 min-h-11 sm:min-h-0 py-2.5 sm:py-2 rounded-[10px] flex items-center justify-between gap-3 text-left text-[13px] cursor-pointer ${
                       selected
                         ? "bg-[#e8f5f0] text-[#008069] font-semibold"
                         : "text-[#111b21] hover:bg-neutral-50"

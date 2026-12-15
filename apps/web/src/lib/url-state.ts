@@ -106,13 +106,20 @@ export function useUrlParamState(
     if (typeof window === "undefined") return;
     const initialFromUrl = readUrlParam(key);
     mountedRef.current = true;
+    let resetTimer: number | null = null;
     if (initialFromUrl !== null && initialFromUrl !== value) {
       fromPopstateRef.current = true;
       lastValueRef.current = initialFromUrl;
       onRestoreRef.current(initialFromUrl);
+      resetTimer = window.setTimeout(() => {
+        fromPopstateRef.current = false;
+      }, 0);
     } else if (!skipInitialSync && value) {
       syncUrlParams({ [key]: value }, "replace");
     }
+    return () => {
+      if (resetTimer !== null) window.clearTimeout(resetTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

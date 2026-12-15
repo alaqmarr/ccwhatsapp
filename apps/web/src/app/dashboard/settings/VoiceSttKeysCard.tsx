@@ -260,7 +260,7 @@ export const VoiceSttKeysCard = React.memo(function VoiceSttKeysCard({
                     onClick={() => setClearTarget("groq")}
                     disabled={saving}
                     aria-label="Remove saved Groq API key"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:text-rose-800 cursor-pointer shrink-0 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 px-2 py-1 text-xs font-medium text-rose-700 hover:text-rose-800 cursor-pointer shrink-0 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Remove</span>
@@ -287,7 +287,7 @@ export const VoiceSttKeysCard = React.memo(function VoiceSttKeysCard({
                 type="button"
                 onClick={() => setShowGroqKey((v) => !v)}
                 aria-label={showGroqKey ? "Hide Groq API key" : "Show Groq API key"}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-8 sm:h-8 rounded inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 cursor-pointer"
               >
                 {showGroqKey ? (
                   <EyeOff className="w-3.5 h-3.5" />
@@ -337,7 +337,7 @@ export const VoiceSttKeysCard = React.memo(function VoiceSttKeysCard({
                     onClick={() => setClearTarget("openai")}
                     disabled={saving}
                     aria-label="Remove saved OpenAI API key"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:text-rose-800 cursor-pointer shrink-0 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 px-2 py-1 text-xs font-medium text-rose-700 hover:text-rose-800 cursor-pointer shrink-0 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Remove</span>
@@ -364,7 +364,7 @@ export const VoiceSttKeysCard = React.memo(function VoiceSttKeysCard({
                 type="button"
                 onClick={() => setShowOpenAiKey((v) => !v)}
                 aria-label={showOpenAiKey ? "Hide OpenAI API key" : "Show OpenAI API key"}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-8 sm:h-8 rounded inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 cursor-pointer"
               >
                 {showOpenAiKey ? (
                   <EyeOff className="w-3.5 h-3.5" />

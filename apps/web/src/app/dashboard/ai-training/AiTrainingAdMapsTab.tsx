@@ -46,6 +46,7 @@ const AiTrainingAdMapsTab = React.memo(function AiTrainingAdMapsTab({
     setAdHeadline("");
     setProductSlug("");
     setCustomPitch("");
+    setProductFilter("");
   }
 
   function startEdit(m: CtwaAdMapping) {
@@ -220,7 +221,7 @@ const AiTrainingAdMapsTab = React.memo(function AiTrainingAdMapsTab({
         <button
           type="submit"
           disabled={!canEdit || saving}
-          className="cc-btn cc-btn-primary w-full justify-center min-h-10 cursor-pointer disabled:opacity-50"
+          className="cc-btn cc-btn-primary w-full justify-center min-h-11 sm:min-h-10 cursor-pointer disabled:opacity-50"
         >
           <Plus className="w-4 h-4" />
           <span>{saving ? "Saving..." : editId ? "Update Ad Mapping" : "Save Ad Mapping"}</span>
@@ -281,7 +282,7 @@ const AiTrainingAdMapsTab = React.memo(function AiTrainingAdMapsTab({
                     <button
                       type="button"
                       onClick={() => startEdit(m)}
-                      className="cc-btn cc-btn-sm cc-btn-secondary cursor-pointer"
+                      className="cc-btn cc-btn-sm cc-btn-secondary min-h-11 sm:min-h-8 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>Edit</span>
@@ -290,7 +291,7 @@ const AiTrainingAdMapsTab = React.memo(function AiTrainingAdMapsTab({
                       type="button"
                       disabled={deletingId === m.id}
                       onClick={() => void handleDelete(m.id)}
-                      className="cc-btn cc-btn-sm bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 cursor-pointer disabled:opacity-50"
+                      className="cc-btn cc-btn-sm min-h-11 sm:min-h-8 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 cursor-pointer disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete</span>

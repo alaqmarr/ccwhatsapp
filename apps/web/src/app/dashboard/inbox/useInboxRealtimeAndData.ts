@@ -259,16 +259,25 @@ export function useInboxRealtimeAndData({
   useEffect(() => {
     let cancelled = false;
     let lastSignalsAt = 0;
-    const loadSignals = async () => {
+    let debounceTimer: number | null = null;
+    let inflightAbort: AbortController | null = null;
+    const runLoadSignals = async () => {
+      inflightAbort?.abort();
+      const ctrl = new AbortController();
+      inflightAbort = ctrl;
       try {
         lastSignalsAt = Date.now();
         const [cbRes, ntfRes, taskRes] = await Promise.all([
           fetch("/api/callback-requests?status=PENDING", {
             cache: "no-store",
+            signal: ctrl.signal,
           }),
-          fetch("/api/notifications", { cache: "no-store" }),
-          fetch("/api/tasks?status=PENDING", { cache: "no-store" }),
+          fetch("/api/notifications", { cache: "no-store", signal: ctrl.signal }),
+          fetch("/api/tasks?status=PENDING", { cache: "no-store", signal: ctrl.signal }),
         ]);
+        if (cbRes.status === 401 || ntfRes.status === 401 || taskRes.status === 401) {
+          return;
+        }
         const [cbData, ntfData, taskData] = await Promise.all([
           cbRes.json().catch(() => ({})),
           ntfRes.json().catch(() => ({})),
@@ -292,10 +301,18 @@ export function useInboxRealtimeAndData({
           setUnreadMentionConvIds(Array.from(new Set(unreadIds)));
         }
       } catch {
-        // ignore transient signal fetch errors
+        // ignore transient signal fetch errors and aborts
       }
     };
-    void loadSignals();
+    const loadSignals = () => {
+      if (cancelled) return;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void runLoadSignals();
+      }, 200);
+    };
+    void runLoadSignals();
     const unsubCb = subscribeRealtimeEvent("callback:new", loadSignals);
     const unsubMention = subscribeRealtimeEvent("staff:mention", loadSignals);
     const unsubTask = subscribeRealtimeEvent("task:updated", loadSignals);
@@ -311,12 +328,14 @@ export function useInboxRealtimeAndData({
       if (document.visibilityState !== "visible") return;
       if (Date.now() - lastSignalsAt < 3_000) return;
       setNowMs(Date.now() + serverOffsetMsRef.current);
-      void loadSignals();
+      loadSignals();
     };
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       cancelled = true;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      inflightAbort?.abort();
       unsubCb();
       unsubMention();
       unsubTask();
@@ -330,6 +349,7 @@ export function useInboxRealtimeAndData({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const k = e.key.toLowerCase();
       if (k === "r") {
         e.preventDefault();
